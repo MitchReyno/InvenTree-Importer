@@ -4,7 +4,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
 import { connect as netConnect } from 'node:net'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
@@ -15,7 +16,20 @@ import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/guest-turn.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { closes, guestRoot, pairedGuestSocket } from '#test/support/vm-hops.ts'
+import { freePort } from '@invimport/test-kit/io'
+import { FIXTURES } from '#test/support/paths.ts'
+import { nativeTurn } from './native-turn.ts'
+import { startGuestProvider } from './provider-proxy.ts'
+import { openToolWorker, runToolWorker } from './worker-turn.ts'
+import { isolatedToolTurnAt } from './tool-client.ts'
+import {
+  closes,
+  guestRoot,
+  pairedGuestSocket,
+  controlledProxy,
+  toolWorkerListening,
+  viaProxy,
+} from '#test/support/vm-hops.ts'
 import {
   laneContext,
   laneGreeting,
@@ -45,6 +59,268 @@ describe('shared-vm-lanes', () => {
 
   function failureCode(error: unknown) {
     return error instanceof NativeSessionError ? error.code : error
+  }
+
+  test('an absent plain key relay reports VM unavailable before checking credentials', async (t) => {
+    const world = await laneWorld(t, {}, { peerWaitMs: 50 })
+    const turn = laneContext(laneManifest('codex', 'plain', 'api_key'), { credentialVersion: V1 })
+    assert.equal(
+      failureCode(await settledWith(world.bridge.driver(laneTurn, turn.value))),
+      'agent_vm_unavailable',
+    )
+    assert.deepEqual(turn.children, [])
+  })
+
+  for (const provider of ['claude', 'codex'] as const) {
+    for (const profile of ['plain', 'tools'] as const) {
+      test(
+        provider + ' admitted key turn reaches its provider through the ' + profile + ' listener',
+        async (t) => {
+          const world = await laneWorld(t, {}, { startedIdleMs: 10000 })
+          const root = world.root
+          const turn = laneContext(laneManifest(provider, profile, 'api_key'), {
+            credentialVersion: V1,
+          })
+          const port = await freePort()
+          const sessions =
+            profile === 'tools' ? join(root, 'home/node/sessions') : world.sessionsRoot
+          const cwd = join(sessions, turn.value.identity.lineage)
+          for (const path of ['run/turn', 'run/api-key', 'run/egress', 'home/node/.claude'])
+            await mkdir(join(root, path), { recursive: true })
+          await mkdir(cwd, { recursive: true, mode: 0o700 })
+          await writeFile(
+            join(cwd, 'fake-session.json'),
+            JSON.stringify({
+              mode: 'resume-only',
+              tools: ['status'],
+              toolProfile: profile === 'tools',
+              proxyPort: port,
+              connectProvider: true,
+            }),
+          )
+          await writeFile(join(root, 'run/api-key/secret'), 'fixture-worker', { mode: 0o600 })
+          const executable = join(root, 'provider.cjs')
+          await writeFile(
+            executable,
+            '#!/usr/bin/env node\n' + (await readFile(join(FIXTURES, 'session-agent.cjs'), 'utf8')),
+            { mode: 0o700 },
+          )
+          const name =
+            provider === 'claude' ? 'INTAKE_CLAUDE_EXECUTABLE' : 'INTAKE_CODEX_EXECUTABLE'
+          for (const [key, value] of [
+            [name, executable],
+            ['INTAKE_VM_API_KEY_PROVIDER', provider],
+          ]) {
+            const previous = process.env[key]
+            process.env[key] = value
+            t.after(() => {
+              if (previous === undefined) delete process.env[key]
+              else process.env[key] = previous
+            })
+          }
+          world.keeper.versions.add(V1)
+          await world.offer(provider === 'claude' ? 'claude-key' : 'codex-key', profile)
+          const running = settledWith(
+            world.bridge.driver(
+              { ...laneTurn, tools: ['status'], nextDelivery: async () => undefined },
+              turn.value,
+            ),
+          )
+          const started = await world.started()
+          assert.equal(started.binding.version_id, V1)
+          const deployment = join(import.meta.dirname, '../../../../tooling/deployment')
+          const policy = join(root, 'policy-' + started.binding.run_id + '.json')
+          if (profile === 'plain') {
+            const specs = await import(join(deployment, 'keeper/container-specs.mjs'))
+            await writeFile(policy, JSON.stringify(specs.plainKeyPolicy(started.binding.route)))
+          }
+          // On tool profiles only the paired supervisor publishes this file.
+          const sidecar = spawn(
+            'python3',
+            ['-B', join(deployment, 'tests/dispatch/controlled-egress.py'), root, policy],
+            {
+              env: { PATH: process.env.PATH, INTAKE_VM_API_KEY_PROVIDER: provider },
+              stdio: ['ignore', 'pipe', 'inherit'],
+            },
+          )
+          const closed = once(sidecar, 'close')
+          t.after(async () => {
+            sidecar.kill()
+            await closed
+          })
+          const ready = await Promise.race([once(sidecar.stdout, 'data'), closed])
+          assert.equal(String(ready[0]).trim(), 'ready')
+          if (profile === 'plain') {
+            const { proxy } = await startGuestProvider(process.env, {
+              port,
+              egressRoot: join(root, 'run/egress'),
+            })
+            assert.ok(proxy)
+            t.after(() => proxy.close())
+            await realGuest(world, started, (context, opening, request, tools, evidence) =>
+              nativeTurn(context, opening, request, tools, evidence, root, port),
+            )
+          } else {
+            for (const [name, value] of Object.entries({
+              INTAKE_VM_LANE_SELECTOR: started.binding.selector,
+              INTAKE_VM_CREDENTIAL_VERSION: started.binding.version_id!,
+              INTAKE_VM_CREDENTIAL_MISSING: '0',
+              INTAKE_VM_RUN_ID: started.binding.run_id,
+            })) {
+              const previous = process.env[name]
+              process.env[name] = value
+              t.after(() => {
+                if (previous === undefined) delete process.env[name]
+                else process.env[name] = previous
+              })
+            }
+            const worker = await openToolWorker(root, port)
+            t.after(() => {
+              worker.server.close()
+              worker.proxy.close()
+            })
+            await Promise.all([
+              runToolWorker(worker),
+              realGuest(
+                world,
+                started,
+                isolatedToolTurnAt(join(root, 'run/turn/worker.sock'), worker.credential),
+              ),
+            ])
+          }
+          assert.equal(await running, undefined)
+          assert.equal(
+            await readFile(join(root, 'resolved'), 'utf8'),
+            provider === 'codex' ? 'api.openai.com.' : 'api.anthropic.com.',
+          )
+        },
+      )
+    }
+    for (const kind of ['plain', 'tools'] as const) {
+      test(
+        provider + ' ' + kind + ' probes the original key turn after its version is removed',
+        async (t) => {
+          const route = provider === 'claude' ? 'claude-key' : 'codex-key'
+          for (const proof of ['wire', 'removal']) {
+            const world = await laneWorld(t)
+            world.keeper.holdRemovals = true
+            world.keeper.versions.add(V1).add(V2)
+            await world.offer(route, kind)
+            await world.offer(route, kind)
+            const turn = laneContext(laneManifest(provider, kind, 'api_key'), {
+              credentialVersion: V1,
+            })
+            const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+            const first = await world.started()
+            const command = await (await rawGuest(first)).read()
+            const recorded = (turn.children[0] as { command: string }).command
+            assert.equal(JSON.stringify(command), recorded)
+            assert.equal(first.binding.version_id, V1)
+            first.socket.destroy()
+            await closes(first.lane)
+            await world.keeper.remove(first.binding.run_id)
+            world.keeper.versions.delete(V1)
+            world.keeper.defaults[route] = V2
+            const probe = await world.started()
+            assert.equal(probe.selector, 'probe')
+            assert.equal(probe.binding.route, route)
+            assert.deepEqual(
+              [probe.binding.version_id, probe.binding.credential_missing],
+              [null, false],
+            )
+            if (proof === 'wire') {
+              const peer = await rawGuest(probe)
+              assert.equal(JSON.stringify((await peer.read()).inspectTerminal), recorded)
+              await peer.send({ terminalOutcome: 'done' })
+              assert.equal(await running, undefined)
+            } else {
+              await realGuest(world, probe, async () => assert.fail('probe launched a provider'))
+              assert.equal(failureCode(await running), 'agent_process_failed')
+            }
+          }
+        },
+      )
+
+      test(
+        provider + ' key on ' + kind + ' reaches its provider and resumes across rotation',
+        async (t) => {
+          const world = await laneWorld(t)
+          world.keeper.versions.add(V1).add(V2)
+          const route = provider === 'claude' ? 'claude-key' : 'codex-key'
+          const seen: (string | undefined)[] = []
+          for (const credentialVersion of [V1, V2]) {
+            await world.offer(route, kind)
+            const turn = laneContext(laneManifest(provider, kind, 'api_key'), { credentialVersion })
+            const resume = credentialVersion === V2 ? 'thread-one' : undefined
+            const running = settledWith(world.bridge.driver({ ...laneTurn, resume }, turn.value))
+            const started = await world.started()
+            assert.equal(started.binding.route, route)
+            assert.equal(started.binding.version_id, credentialVersion)
+            const turnThroughProxy =
+              (port: number): NonNullable<Parameters<typeof realGuest>[2]> =>
+              async (context, opening) => {
+                assert.equal(context.manifest.agent?.authentication, 'api_key')
+                assert.equal(await viaProxy(port), 'pong')
+                seen.push(opening.resume)
+              }
+            if (kind === 'tools') {
+              const worker = await toolWorkerListening(
+                t,
+                turnThroughProxy,
+                provider,
+                undefined,
+                'api_key',
+                started.binding,
+              )
+              await realGuest(
+                world,
+                started,
+                isolatedToolTurnAt(worker.socketPath, worker.credential),
+              )
+              await worker.running
+            } else {
+              const { port } = await controlledProxy(t, provider, 'api_key')
+              await realGuest(world, started, turnThroughProxy(port))
+            }
+            assert.equal(await running, undefined)
+          }
+          assert.deepEqual(seen, [undefined, 'thread-one'])
+        },
+      )
+    }
+  }
+
+  for (const kind of ['plain', 'tools'] as const) {
+    test('a lost key file on ' + kind + ' sends no command for the named version', async (t) => {
+      const world = await laneWorld(t)
+      world.keeper.versions.add(V1).add(V2)
+      world.keeper.defaults['codex-key'] = V1
+      world.keeper.lostKeys.add(V2)
+      await world.offer('codex-key', kind)
+      const turn = laneContext(laneManifest('codex', kind, 'api_key'), { credentialVersion: V2 })
+      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+      const started = await world.started()
+      assert.equal(started.binding.credential_missing, true)
+      assert.equal(started.binding.version_id, null)
+      const frames = await rawGuest(started)
+      await assert.rejects(frames.read())
+      assert.equal(failureCode(await running), 'agent_login_required')
+      assert.deepEqual(turn.children, [])
+    })
+
+    test('a missing key on ' + kind + ' starts no turn even with a subscription', async (t) => {
+      const world = await laneWorld(t)
+      world.keeper.versions.add(V1)
+      world.keeper.defaults.codex = V1
+      await world.offer('codex-key', kind)
+      const turn = laneContext(laneManifest('codex', kind, 'api_key'))
+      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+      const started = await world.started()
+      assert.equal(started.binding.credential_missing, true)
+      await realGuest(world, started, async () => assert.fail('started')).catch(() => undefined)
+      assert.equal(failureCode(await running), 'agent_login_required')
+      assert.deepEqual(turn.children, [])
+    })
   }
 
   test('the relay fixture preserves guest bytes after a split start line', async (t) => {
@@ -354,6 +630,23 @@ describe('shared-vm-lanes', () => {
       assert.deepEqual(journals, [], JSON.stringify(credential))
     }
     assert.deepEqual(runs, [])
+    const mismatch = await pairedGuestSocket(t, root)
+    const rejected = serveGuestTurn(mismatch.socket, options)
+    await mismatch.coordinator.frame()
+    mismatch.coordinator.send({
+      ...command(own),
+      manifest: laneManifest('claude', 'plain', 'api_key'),
+    })
+    await assert.rejects(rejected, /wrong_guest_route/)
+    assert.deepEqual(runs, [])
+    // Reverse the mismatch with a credential that does match the key mount.
+    const keyPeer = await pairedGuestSocket(t, root)
+    const keyLane = { ...lane, route: 'claude-key' as const }
+    const refused = serveGuestTurn(keyPeer.socket, { ...options, lane: keyLane })
+    await keyPeer.coordinator.frame()
+    keyPeer.coordinator.send(command({ ...own, route: keyLane.route }))
+    await assert.rejects(refused, /wrong_guest_route/)
+    assert.deepEqual(runs, [])
     // Its own credential runs.
     const peer = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(peer.socket, options)
@@ -362,6 +655,121 @@ describe('shared-vm-lanes', () => {
     assert.deepEqual(await peer.coordinator.frame(), { done: true })
     await serving
     assert.deepEqual(runs, ['ran'])
+  })
+
+  test('keeper launch arguments let tool probes and missing credentials reach their supervisor', async (t) => {
+    const specs = await import(
+      join(import.meta.dirname, '../../../../tooling/deployment/keeper/container-specs.mjs')
+    )
+    for (const route of ['claude', 'codex', 'claude-key', 'codex-key']) {
+      for (const mode of ['probe', 'missing', 'selected']) {
+        await t.test(route + ' ' + mode, async (t) => {
+          const root = await guestRoot(t)
+          await mkdir(join(root, 'run/turn'), { recursive: true })
+          const spec = specs.toolTurn({
+            runId: randomUUID(),
+            route,
+            guestDir: root,
+            turnDir: join(root, 'turn'),
+            image: 'fixture',
+            delivery: 'file',
+            selector: mode === 'probe' ? 'probe' : 'default',
+            versionId: mode === 'selected' ? V1 : null,
+            credentialMissing: mode === 'missing',
+            removalRecords: join(root, 'removed'),
+          })
+          // Feed the production worker the keeper's exact environment, not a fabricated socket.
+          for (let i = 0; i < spec.worker.args.length; i++) {
+            if (spec.worker.args[i] !== '--env') continue
+            const [name, ...parts] = spec.worker.args[++i].split('=')
+            const previous = process.env[name]
+            process.env[name] = parts.join('=')
+            t.after(() => {
+              if (previous === undefined) delete process.env[name]
+              else process.env[name] = previous
+            })
+          }
+          const worker = await openToolWorker(root, await freePort())
+          t.after(() => {
+            worker.server.close()
+            worker.proxy.close()
+          })
+          let ran = false
+          worker.runNative = async () => {
+            ran = true
+          }
+          const serving = runToolWorker(worker)
+          const socket = netConnect(join(root, 'run/turn/worker.sock'))
+          t.after(() => socket.destroy())
+          await once(socket, 'connect')
+          // Keeper can now observe the real socket and launch the supervisor, even without a key.
+          const frames = new Frames(socket)
+          await frames.send({
+            credential: worker.credential,
+            manifest: laneManifest(
+              route.startsWith('claude') ? 'claude' : 'codex',
+              'tools',
+              route.endsWith('-key') ? 'api_key' : 'subscription',
+            ),
+            identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
+            opening: laneTurn,
+          })
+          assert.equal(
+            (await frames.read()).outcome,
+            mode === 'selected' ? 'done' : 'agent_turn_failed',
+          )
+          await serving
+          assert.equal(ran, mode === 'selected')
+        })
+      }
+    }
+  })
+
+  test('the worker checks the command credential before starting the provider', async (t) => {
+    for (const method of ['subscription', 'api_key'] as const) {
+      for (const variant of ['version', 'run', 'route', 'missing', 'method', 'matching']) {
+        const runs: string[] = []
+        const worker = await toolWorkerListening(
+          t,
+          () => async () => {
+            runs.push('ran')
+          },
+          'claude',
+          false,
+          method,
+        )
+        const credential = {
+          ...worker.credential,
+          ...(variant === 'version' ? { version_id: V2 } : {}),
+          ...(variant === 'run' ? { run_id: randomUUID() } : {}),
+          ...(variant === 'route' ? { route: 'codex-key' } : {}),
+        }
+        const socket = netConnect(worker.socketPath)
+        t.after(() => {
+          socket.destroy()
+        })
+        await once(socket, 'connect')
+        const frames = new Frames(socket)
+        await frames.send({
+          ...(variant === 'missing' ? {} : { credential }),
+          manifest: laneManifest(
+            'claude',
+            'tools',
+            variant === 'method' ? (method === 'api_key' ? 'subscription' : 'api_key') : method,
+          ),
+          identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
+          opening: laneTurn,
+        })
+        const answer = await frames.read()
+        await worker.running
+        assert.equal(
+          answer.outcome,
+          variant === 'matching' ? 'done' : 'agent_turn_failed',
+          method + ' ' + variant,
+        )
+        assert.deepEqual(runs, variant === 'matching' ? ['ran'] : [], method + ' ' + variant)
+      }
+    }
   })
 
   test('a probe after a rotation starts with go probe and resends the recorded command byte for byte', async (t) => {

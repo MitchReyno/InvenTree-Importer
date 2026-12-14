@@ -6,6 +6,18 @@ set -eu
 umask 077
 root=${1:?guest directory}
 mode=${2:?smoke mode}
+if [ "$mode" = keys ]; then
+  for provider in claude codex; do
+    version=$3
+    if [ "$provider" = codex ]; then version=$4; fi
+    kind=$root/$provider-versions/key
+    mkdir -p "$kind/$version"
+    printf '%s' fixture-only > "$kind/$version/secret"
+    printf '{"default":"%s"}' "$version" > "$kind/store.json"
+    chown -R 1000:1000 "$root/$provider-versions"
+  done
+  exit 0
+fi
 claude=$root/claude-versions/token
 version=${3:?Claude version}
 mkdir -p "$claude/$version"

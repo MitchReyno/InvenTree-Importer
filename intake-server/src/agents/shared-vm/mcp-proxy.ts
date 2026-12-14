@@ -1,3 +1,4 @@
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { evidenceRequest, type EvidenceRequestKind } from './evidence-request.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { finished } from 'node:stream/promises'
@@ -9,16 +10,26 @@ import {
   stageToolImage,
   type EvidenceDelivery,
 } from './stage-evidence.ts'
-import { readBounded } from './frames.ts'
+import { strictJson } from '@invimport/contracts/json'
+import { frameLimit, readBounded } from './frames.ts'
 import { settled } from '#/events/settled.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { registerSecret } from '#/redaction/secrets.ts'
+
+function safeToolRequest(body: string, key: string) {
+  try {
+    return !body.includes(key) && safeGuestOutput(strictJson(body, frameLimit / 2), key)
+  } catch {
+    return false
+  }
+}
 
 /** Serializes provider tool responses with their delivery receipts for one guest turn. */
 export async function startMcpProxy(
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
   guestTools: boolean,
   delivery: EvidenceDelivery,
+  guestKey?: string,
 ) {
   const capability = registerSecret(randomBytes(32).toString('hex'), 'session capability')
   let evidenceDir: Promise<string> | undefined
@@ -38,6 +49,11 @@ export async function startMcpProxy(
             return
           }
           const body = await readBounded(req)
+          // Check the wire text and decoded JSON before the paired peer sees either.
+          if (guestKey && !safeToolRequest(body, guestKey)) {
+            res.writeHead(403).end()
+            return
+          }
 
           const deliver = async () => {
             if (closing || res.destroyed) {

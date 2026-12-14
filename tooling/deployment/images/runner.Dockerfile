@@ -26,7 +26,7 @@ USER root
 RUN { printf '#!/usr/bin/env node\n'; cat /opt/fixture/provider.cjs; } > /opt/fixture/provider && chmod 0555 /opt/fixture/provider
 USER node
 ENV INTAKE_CLAUDE_EXECUTABLE=/opt/fixture/provider INTAKE_CODEX_EXECUTABLE=/opt/fixture/provider
-ENV ANTHROPIC_API_KEY=fixture-only OPENAI_API_KEY=fixture-only
+# Smoke mounts inert keys through the same version paths as a personal runner.
 # Each controlled target names itself, so a smoke mode refuses an image built for another.
 LABEL bench.fixture-target=controlled-provider
 

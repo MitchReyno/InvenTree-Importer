@@ -13,7 +13,7 @@ import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 
 /**
@@ -49,9 +49,25 @@ export async function guestTurn(
   const source = await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')
   await writeFile(executable, '#!/usr/bin/env node\n' + source)
   await chmod(executable, 0o755)
-  // The guest's driver reads its CLI and key from its own environment.
+  // A temporary directory stands in for the keeper's version bind in nativeTurn.
+  const keyMount = join(root, 'run/api-key')
+  await mkdir(keyMount, { recursive: true })
+  await mkdir(join(root, 'home/node/.claude'), { recursive: true })
+  await writeFile(join(keyMount, 'secret'), 'test-key', { mode: 0o600 })
+  const before = { ...process.env }
   process.env.INTAKE_CLAUDE_EXECUTABLE = executable
-  process.env.ANTHROPIC_API_KEY = 'test-key'
+  process.env.INTAKE_VM_API_KEY_PROVIDER = 'claude'
+  process.env.ANTHROPIC_API_KEY = 'ambient-key'
+  t.after(() => {
+    for (const name of [
+      'INTAKE_CLAUDE_EXECUTABLE',
+      'INTAKE_VM_API_KEY_PROVIDER',
+      'ANTHROPIC_API_KEY',
+    ]) {
+      if (before[name] === undefined) delete process.env[name]
+      else process.env[name] = before[name]
+    }
+  })
   // The runner drains a VM turn only when its own profile matches the attempt's.
   const fixture = await processingFixture({
     profileId: runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1',
@@ -110,8 +126,13 @@ export async function guestTurn(
       AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     ),
   )
-  // The general relay's guest, started for this turn.
-  const { socket, binding } = await laneGuest(t, { port, root }, 'none', 'plain')
+  // The manifest's guest, started for this turn.
+  const { socket, binding } = await laneGuest(
+    t,
+    { port, root },
+    runSynthetic ? 'none' : 'claude-key',
+    'plain',
+  )
   own(async () => {
     socket.destroy()
   })
@@ -119,13 +140,15 @@ export async function guestTurn(
   const [served, outcome] = await Promise.allSettled([
     serveGuestTurn(socket, {
       lane: binding,
-      provider: undefined,
+      provider: runSynthetic ? undefined : 'claude',
       isolated: false,
       reapProof: false,
       sessionsRoot,
       reapPath: join(root, 'reap'),
       policyPath: join(root, 'policy.json'),
-      runNative,
+      runNative:
+        runNative ??
+        ((context, opening, request) => nativeTurn(context, opening, request, false, 'file', root)),
       runSynthetic,
     }),
     session,

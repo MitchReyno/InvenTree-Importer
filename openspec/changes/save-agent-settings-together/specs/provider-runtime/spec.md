@@ -6,7 +6,7 @@ A native attempt SHALL use only its sealed authentication route, with no fallbac
 
 - a sealed Claude subscription turn MAY use a configured operator setup-token as its exclusive credential;
 - a Codex subscription turn MAY use the guest's managed ChatGPT login;
-- an API-key turn SHALL use the key version in use in the guest, named in its manifest at dispatch, never a worker environment variable.
+- an API-key turn SHALL use the key version in use in the guest, named in its turn command at dispatch, never a host worker environment variable.
 
 Without the credential required by the sealed route, the attempt SHALL settle `waiting_for_login` without starting a turn.
 
@@ -63,7 +63,7 @@ For existing host profiles a provider child SHALL receive only `PATH`, `HOME`, `
 #### Scenario: Shared VM token isolation
 
 - **WHEN** a shared VM provider process starts
-- **THEN** the runner injects the configured setup token only for the selected Claude subscription route and the API key version in use only for that provider's API-key route, and strips unrelated credentials and endpoints.
+- **THEN** the runner injects the configured setup token only for the selected Claude subscription route and the API key version in use only for that provider's API-key route, and strips unrelated credentials and endpoints. On a tool profile the provider runs in the tool worker. Its paired supervisor and egress sidecar receive no key.
 
 ### Requirement: Provider default sealed at queue time
 

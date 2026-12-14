@@ -32,10 +32,11 @@ const MANAGEMENT = new Set(['bench-claude-management', 'bench-codex-management']
 const MOUNTS = {
   'bench-claude-egress': ['egress'],
   'bench-claude-management': ['claude-store', 'claude-versions', 'egress', 'guest'],
-  'bench-claude-catalog': ['claude-versions', 'egress', 'guest'],
-  'bench-codex-egress': ['codex-egress'],
+  'bench-claude-catalog': ['claude-versions', 'claude-versions/key/checks', 'egress', 'guest'],
+  'bench-codex-egress': ['codex-egress', 'codex-management-egress'],
   'bench-codex-management': [
     'codex-egress',
+    'codex-management-egress',
     'codex-state',
     'codex-threads/subscription',
     'codex-versions',

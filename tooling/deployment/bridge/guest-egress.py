@@ -26,12 +26,17 @@ from guest_destinations import (
 )
 
 CODEX = os.environ.get("INTAKE_VM_CODEX_SUBSCRIPTION") == "1"
+KEY_PROVIDER = os.environ.get("INTAKE_VM_API_KEY_PROVIDER")
+ROUTE = KEY_PROVIDER + "-key" if KEY_PROVIDER else ("codex" if CODEX else "claude")
 HOSTS = {"auth.openai.com", "chatgpt.com"} if CODEX else {"api.anthropic.com"}
-SOCKET = Path("/run/egress/codex.sock" if CODEX else "/run/egress/claude.sock")
+if ROUTE == "codex-key":
+    HOSTS = set()
+MANAGEMENT = Path("/run/management-egress/codex.sock")
+SOCKET = Path("/run/egress/codex.sock" if ROUTE.startswith("codex") else "/run/egress/claude.sock")
 # Mounted read-only from the supervisor's turn directory; absent outside tool turns.
 POLICY_PATH = Path("/run/policy/policy.json")
-POLICY_VERSION = 1
-POLICY_KEYS = {"version", "public_pages", "protected_hosts"}
+POLICY_VERSION = 2
+POLICY_KEYS = {"version", "route", "public_pages", "protected_hosts"}
 # Both limits match intake-server/src/agents/shared-vm/turn-policy.ts, which refuses larger.
 MAX_PROTECTED_HOSTS = 32
 MAX_POLICY_BYTES = 16384
@@ -86,6 +91,8 @@ class BoundedResolver:
 
 PROVIDER_DNS = BoundedResolver("provider-dns")
 PUBLIC_DNS = BoundedResolver("public-dns")
+# Key checks and catalogue reads cannot consume subscription DNS slots.
+MANAGEMENT_DNS = BoundedResolver("management-dns")
 # A provider CONNECT waits this long for protected-name refreshes; a name still refreshing
 # after it blocks the addresses it has already answered with.
 PROTECTED_LOOKUP_BUDGET_S = 2
@@ -98,9 +105,13 @@ class Tunnel:
     connected to. Revoking aborts its streams at once, so no relay writes after it.
     """
 
-    def __init__(self, addresses, public_request):
+    def __init__(self, addresses, public_request, protected):
         self.addresses = {normalized(address) for address in addresses}
         self.public_request = public_request
+        # Public-only API alias checks must not revoke an approved provider
+        # stream on a shared address. Explicit protected entries always apply.
+        self.public_api_only = (ROUTE != "codex-key" and not public_request
+                                and "api.openai.com" not in protected)
         self.revoked = False
         self.streams = []
         self.revocation = asyncio.Event()
@@ -181,7 +192,8 @@ class TurnProtection:
             else:
                 known |= added
                 self.recorded += len(added)
-                affected = [tunnel for tunnel in self.tunnels if tunnel.addresses & added]
+                affected = [tunnel for tunnel in self.tunnels if tunnel.addresses & added
+                            and not (name == "api.openai.com" and tunnel.public_api_only)]
         for tunnel in affected:
             tunnel.revoke()
 
@@ -202,7 +214,7 @@ class TurnProtection:
         blocked = self.blocked(protected)
         if any(normalized(address) in blocked for address in addresses):
             raise Refused("protected_destination")
-        tunnel = Tunnel(addresses, public_request)
+        tunnel = Tunnel(addresses, public_request, protected)
         self.tunnels.add(tunnel)
         return tunnel
 
@@ -258,6 +270,8 @@ def load_policy():
     if (not isinstance(policy, dict) or set(policy) != POLICY_KEYS
             or type(policy["version"]) is not int or policy["version"] != POLICY_VERSION):
         return None
+    if policy["route"] != ROUTE:
+        return None
     hosts = policy["protected_hosts"]
     if (not isinstance(policy.get("public_pages"), bool) or not isinstance(hosts, list)
             or len(hosts) > MAX_PROTECTED_HOSTS or not all(protected_entry(host) for host in hosts)):
@@ -312,7 +326,7 @@ def protecting_name(host, protected):
                key=len)
 
 
-async def provider_addresses(host, protected):
+async def provider_addresses(host, protected, management=False):
     """The provider host's checked addresses, or Refused.
 
     Its own lookup and the protected refreshes run at the same time. The provider waits at
@@ -326,7 +340,8 @@ async def provider_addresses(host, protected):
     budget = (asyncio.ensure_future(asyncio.wait(refreshes, timeout=PROTECTED_LOOKUP_BUDGET_S))
               if refreshes else None)
     try:
-        addresses = await PROVIDER_DNS.run(provider_answers, host)
+        resolver = MANAGEMENT_DNS if management else PROVIDER_DNS
+        addresses = await resolver.run(provider_answers, host)
         if budget is not None:
             await budget
     except Refused:
@@ -564,7 +579,7 @@ def abort(writer):
         transport.abort()
 
 
-async def handle(reader, client):
+async def handle(reader, client, management=False):
     global public_tunnels, provider_tunnels
     upstream = None
     tunnel = None
@@ -574,15 +589,24 @@ async def handle(reader, client):
     drop = False
     try:
         host, port = await read_request(reader)
-        provider = host in HOSTS and port == 443
         policy, protected = current_protection()
+        provider = not management and host in HOSTS and port == 443
+        if host.lower().rstrip(".") == "api.openai.com":
+            # Never let the public-pages branch grant this provider destination.
+            if host != "api.openai.com" or port != 443 or not (management or (ROUTE == "codex-key" and policy)):
+                raise Refused("protected_destination")
+            provider = True
         if provider:
             if provider_tunnels >= MAX_PROVIDER_TUNNELS:
                 raise Refused("too_many_connections")
             provider_tunnels += 1
             counted_provider = True
-            addresses = await provider_addresses(host, protected)
+            addresses = await provider_addresses(host, protected, management)
         else:
+            # Apply the usual public DNS and address checks to API aliases too.
+            # Explicit provider hosts keep their own rules even on shared CDNs.
+            if ROUTE != "codex-key":
+                protected = protected | {"api.openai.com"}
             check_public_request(host, port, policy, protected)
             PROTECTION.check_latches(True)
             # Counted before any DNS work, so idle or slow public tunnels can't crowd out the
@@ -645,7 +669,17 @@ async def main():
     SOCKET.unlink(missing_ok=True)
     server = await asyncio.start_unix_server(handle, SOCKET, limit=8192)
     async with server:
-        await server.serve_forever()
+        if CODEX and os.environ.get("INTAKE_VM_MANAGEMENT_EGRESS") == "1":
+            MANAGEMENT.unlink(missing_ok=True)
+
+            async def manage(reader, client):
+                await handle(reader, client, management=True)
+
+            separate = await asyncio.start_unix_server(manage, MANAGEMENT, limit=8192)
+            async with separate:
+                await asyncio.gather(server.serve_forever(), separate.serve_forever())
+        else:
+            await server.serve_forever()
 
 
 if __name__ == "__main__":

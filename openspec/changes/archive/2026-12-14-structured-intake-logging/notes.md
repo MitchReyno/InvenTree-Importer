@@ -1803,7 +1803,7 @@ What was tried, and what was found:
 | 1 | `vm_agent_drain_waiting` and `vm_agent_drain_complete` were `info` records that a `warn` or `error` minimum dropped, though the cutover waits on `vm_agent_drain_complete` and the spec keeps drain records at any minimum. | Blocking, fixed: both are `always`. Unit test at `error`. |
 | 2 | The Codex account's background check turned an app-server failure into a cached or `unavailable` status, with no record. | Blocking; fixed under the rule below. |
 | 3 | The Claude catalogue reader turned a body-read failure into `CatalogReadError('unavailable')` without its cause, which the guest endpoint then treated as a provider's answer. | Blocking; fixed under the rule below. |
-| 4 | The VM Claude catalogue sends a mounted token without registering it; the notes said VM stores were registered. | Redaction edge case (the context matcher covers the token's shape): #838 (Low), `TODO(#838)`; the notes' claim is corrected. |
+| 4 | The VM Claude catalogue sends a mounted token without registering it; the notes said VM stores were registered. | Redaction edge case (the context matcher covers the token's shape): #838 (Low); the notes' claim is corrected. |
 | 5 | A full raw-output queue counts below-minimum events as dropped. | #839 (Low), `TODO(#839)`. |
 
 Rounds 2 and 3 found the same class twice: a reader turns an unexpected failure into a code or status and keeps no record. Patching one site per round was not converging, so this round applies one rule to every reader on the VM credential, status and catalogue paths, and tests it at each boundary:

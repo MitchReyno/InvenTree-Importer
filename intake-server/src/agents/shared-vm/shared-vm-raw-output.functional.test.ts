@@ -436,6 +436,7 @@ describe('shared-vm-raw-output', () => {
       await once(supervisor, 'connect')
       const peer = wire(supervisor)
       peer.send({
+        credential: worker.credential,
         manifest: guestManifest('shared-vm-agent/3', 'claude'),
         identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
         opening: { text: 'Opening', instructions: 'Rules', tools: [] },
@@ -464,7 +465,7 @@ describe('shared-vm-raw-output', () => {
         workerSends,
       )
       const sink = new RawOutputSink(performance.now() + 10_000)
-      const ended = await isolatedToolTurnAt(worker.socketPath)(
+      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
           manifest: guestManifest('shared-vm-agent/3', 'claude'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -656,7 +657,7 @@ describe('shared-vm-raw-output', () => {
     )
     const atGuest = new RawOutputSink(performance.now() + 10_000)
     const guestEvents = await dropEvents(async () => {
-      const ended = await isolatedToolTurnAt(worker.socketPath)(
+      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
           manifest: guestManifest('shared-vm-agent/3', 'codex'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -758,7 +759,7 @@ describe('shared-vm-raw-output', () => {
       true,
     )
     const atGuest = new RawOutputSink(performance.now() + 10_000)
-    const ended = await isolatedToolTurnAt(worker.socketPath)(
+    const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
       {
         manifest: guestManifest('shared-vm-agent/3', 'claude'),
         identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -803,6 +804,7 @@ describe('shared-vm-raw-output', () => {
     const frames = new Frames(socket)
     await new Promise((resolve) => setTimeout(resolve, 300))
     await frames.send({
+      credential: worker.credential,
       manifest: guestManifest('shared-vm-agent/3', 'claude'),
       identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
       opening: { text: 'Opening', instructions: 'Rules', tools: [] },

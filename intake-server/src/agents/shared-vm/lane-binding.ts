@@ -7,11 +7,11 @@
 /** A credential version's ID, as the guest's versions store makes it. */
 const VERSION_ID = /^[0-9a-f]{32}$/
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const ROUTES = ['claude', 'codex', 'none'] as const
+const ROUTES = ['claude', 'codex', 'claude-key', 'codex-key', 'none'] as const
 const BINDING_KEYS = ['credential_missing', 'route', 'run_id', 'selector', 'version_id']
 const CREDENTIAL_KEYS = ['route', 'run_id', 'version_id']
 
-/** The keeper's route: a provider's subscription, or `none` for the general relay. */
+/** The keeper's route: a provider and method, or `none` for the general relay. */
 export type LaneRoute = (typeof ROUTES)[number]
 
 /** What a start line asks the keeper to mount: the route's default, one version, or nothing. */
@@ -34,6 +34,36 @@ export interface TurnCredential {
   route: LaneRoute
   version_id: string | null
   run_id: string
+}
+
+export function providerRoute(
+  provider: 'claude' | 'codex',
+  method: 'subscription' | 'api_key',
+): LaneRoute {
+  if (method === 'subscription') {
+    return provider
+  }
+  return provider === 'claude' ? 'claude-key' : 'codex-key'
+}
+
+/** Exactly one flag selects the provider and billing method. */
+export function guestProvider(env: NodeJS.ProcessEnv) {
+  const claude = env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1'
+  const codex = env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
+  const key = env.INTAKE_VM_API_KEY_PROVIDER
+  if (key !== undefined) {
+    if (claude || codex || (key !== 'codex' && key !== 'claude')) {
+      throw new Error('invalid_lane')
+    }
+    return { provider: key, authentication: 'api_key' } as const
+  }
+  if (claude && codex) {
+    throw new Error('invalid_lane')
+  }
+  if (!claude && !codex) {
+    return undefined
+  }
+  return { provider: claude ? 'claude' : 'codex', authentication: 'subscription' } as const
 }
 
 export function isVersionId(value: unknown): value is string {

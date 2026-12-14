@@ -1,3 +1,5 @@
+import { keyRunner, keyCatalogReader, catalogByMethod, sweepIncompleteKeys } from './api-key.ts'
+import { isKeyCommand } from './credential-command.ts'
 import type { Server } from 'node:net'
 
 import { CodexAccount } from './codex-login.ts'
@@ -99,9 +101,13 @@ export async function startCredentialProcess(
     check: (token) => checkClaudeToken(token, { signal: AbortSignal.timeout(TOKEN_CHECK_MS), log }),
     keeper,
   })
+  const keys = new VersionStore(join(account ? paths.codexVersions : paths.claudeVersions, 'key'))
+  await sweepIncompleteKeys(keys, keeper)
+  const keyCommands = keyRunner(provider, keys, keeper)
+  const subscription = account ? codexCommandRunner({ account, store: signins }) : claudeRunner
   const commands = await startCommandService(
     provider,
-    account ? codexCommandRunner({ account, store: signins }) : claudeRunner,
+    (command) => (isKeyCommand(command) ? keyCommands(command) : subscription(command)),
     paths.pairDirectory,
     paths.commandSocket,
     log,
@@ -111,7 +117,7 @@ export async function startCredentialProcess(
   const catalog = account
     ? await startCatalogService(
         'codex',
-        codexCatalogReader(account),
+        catalogByMethod(codexCatalogReader(account), keyCatalogReader('codex', keys)),
         paths.pairDirectory,
         paths.catalogSocket,
         log,

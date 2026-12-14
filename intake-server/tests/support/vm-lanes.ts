@@ -38,7 +38,7 @@ import type { TurnChild } from '#/agents/session/slots.ts'
 import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 
 export type LaneProvider = 'claude' | 'codex'
-export type LaneRoute = LaneProvider | 'none'
+export type LaneRoute = LaneProvider | 'claude-key' | 'codex-key' | 'none'
 export type LaneKind = 'tools' | 'plain'
 
 export type { LaneBinding }
@@ -70,9 +70,15 @@ export const TIMING: TurnTiming = {
 
 /** The guest store and the keeper's journal and removal records. */
 export class FakeKeeper {
-  readonly defaults: Record<LaneProvider, string | null> = { claude: null, codex: null }
+  readonly defaults: Record<Exclude<LaneRoute, 'none'>, string | null> = {
+    claude: null,
+    codex: null,
+    'claude-key': null,
+    'codex-key': null,
+  }
   readonly versions = new Set<string>()
   readonly retired = new Set<string>()
+  readonly lostKeys = new Set<string>()
   /** Every run the keeper journaled, by `run_id`, with what it mounted. */
   readonly runs = new Map<string, LaneBinding>()
   /** While set, runs keep their containers when their connection ends: no record is written. */
@@ -87,7 +93,11 @@ export class FakeKeeper {
     let missing = false
     if (selector !== 'probe' && route !== 'none') {
       const wanted = selector === 'default' ? this.defaults[route] : selector
-      const usable = wanted !== null && this.versions.has(wanted) && !this.retired.has(wanted)
+      const usable =
+        wanted !== null &&
+        this.versions.has(wanted) &&
+        !this.retired.has(wanted) &&
+        !(route.endsWith('-key') && this.lostKeys.has(wanted))
       version = usable ? wanted : null
       missing = !usable
     }
@@ -111,7 +121,11 @@ export class FakeKeeper {
 }
 
 /** A sealed session input the guest accepts for the route: `/3` for tools, `/1` otherwise. */
-export function laneManifest(provider: LaneProvider, kind: LaneKind) {
+export function laneManifest(
+  provider: LaneProvider,
+  kind: LaneKind,
+  authentication: 'api_key' | 'subscription' = 'subscription',
+) {
   const capture = manualInputFixture()
   const lot = capture.lots[0].id
   const media = emptyProcessingMedia(capture, lot)
@@ -126,7 +140,7 @@ export function laneManifest(provider: LaneProvider, kind: LaneKind) {
         id: profile,
         agent: {
           provider,
-          authentication: 'subscription',
+          authentication,
           model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
         },
         settingsRevision: '1',
@@ -273,8 +287,8 @@ export function laneRelay(
     sockets.add(lane)
     lane.on('error', () => lane.destroy())
     await once(lane, 'connect')
-    const method = route === 'none' ? 'none' : 'subscription'
-    lane.write(offerLine ?? `bench-lane/2 ${route} ${method} ${kind}\n`)
+    const method = route === 'none' ? 'none' : route.endsWith('-key') ? 'api_key' : 'subscription'
+    lane.write(offerLine ?? `bench-lane/2 ${route.replace('-key', '')} ${method} ${kind}\n`)
     const startLine = new Promise<string>((settle, fail) => {
       let received = Buffer.alloc(0)
       const read = (bytes: Buffer) => {
@@ -373,6 +387,9 @@ export function laneGreeting(started: StartedLane, extra: Record<string, unknown
     ...(tools ? { evidenceRelease: 1 } : {}),
     turnPolicy: tools,
     claudeSubscription: started.binding.route === 'claude',
+    apiKeyProvider: started.binding.route.endsWith('-key')
+      ? started.binding.route.slice(0, -4)
+      : undefined,
     codexSubscription: started.binding.route === 'codex',
     lane: started.binding,
     ...extra,
@@ -395,7 +412,7 @@ export function realGuest(
   const tools = started.kind === 'tools'
   const route = started.binding.route
   return serveGuestTurn(started.socket, {
-    provider: route === 'none' ? undefined : route,
+    provider: route === 'none' ? undefined : route.startsWith('claude') ? 'claude' : 'codex',
     isolated: tools,
     reapProof: tools,
     sessionsRoot: world.sessionsRoot,
@@ -442,6 +459,8 @@ export async function laneOffer(
   keeper.versions.add(DEFAULT_VERSION)
   keeper.defaults.claude = DEFAULT_VERSION
   keeper.defaults.codex = DEFAULT_VERSION
+  keeper.defaults['codex-key'] = DEFAULT_VERSION
+  keeper.defaults['claude-key'] = DEFAULT_VERSION
   return laneRelay(t, { port, root, keeper }).offer(route, kind)
 }
 

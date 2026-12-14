@@ -27,15 +27,17 @@ const LEGACY_OFFER = /^bench-lane\/1 (claude|codex|none) (tools|plain)$/
  * The route key a relay lane's offer names, as `routeKey` in the coordinator spells it, or
  * undefined. The offer is the first line a lane writes, before any guest exists: `bench-lane/2`,
  * the provider, its sign-in method (`none` with the general relay) and whether its guests have
- * tools. API-key lanes aren't offered yet.
+ * tools.
  */
 export function offerRoute(line: string) {
   const match =
-    /^bench-lane\/2 (?:(claude|codex) subscription (tools|plain)|(none) none (plain))$/.exec(line)
+    /^bench-lane\/2 (?:(claude|codex) (subscription|api_key) (tools|plain)|(none) none (plain))$/.exec(
+      line,
+    )
   if (!match) {
     return undefined
   }
-  return `${match[1] ?? match[3]}:${match[2] ?? match[4]}`
+  return `${match[1] ?? 'none'}${match[2] === 'api_key' ? '-key' : ''}:${match[3] ?? match[5]}`
 }
 
 /** The route key an older relay's offer names, so it can be reported outdated; else undefined. */

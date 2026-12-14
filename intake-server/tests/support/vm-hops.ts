@@ -16,12 +16,12 @@ import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
 import { runToolWorker } from '#/agents/shared-vm/worker-turn.ts'
-import { providerProxy } from '#/agents/shared-vm/provider-proxy.ts'
+import { startGuestProvider } from '#/agents/shared-vm/provider-proxy.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { recordingLog } from '#/events/log.ts'
-import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
+import { providerRoute, turnCredential, type LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 import { DEFAULT_VERSION as FIXTURE_VERSION, FakeKeeper, laneRelay } from './vm-lanes.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
@@ -146,6 +146,39 @@ export async function viaProxy(port: number) {
   }
 }
 
+/** A real provider proxy and a disposable upstream socket for one guest. */
+export async function controlledProxy(
+  t: TestContext,
+  provider: Provider,
+  authentication: 'subscription' | 'api_key' = 'subscription',
+) {
+  const root = await mkdtemp(join(tmpdir(), 'egress-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const egressRoot = join(root, 'egress')
+  await mkdir(egressRoot)
+  const upstream = createNetServer((socket) => {
+    socket.on('data', () => socket.write('pong'))
+    socket.on('error', () => {})
+  })
+  upstream.listen(join(egressRoot, provider + '.sock'))
+  await once(upstream, 'listening')
+  t.after(() => upstream.close())
+  const port = await freePort()
+  const env =
+    authentication === 'api_key'
+      ? { INTAKE_VM_API_KEY_PROVIDER: provider }
+      : {
+          [provider === 'codex' ? 'INTAKE_VM_CODEX_SUBSCRIPTION' : 'INTAKE_VM_CLAUDE_SUBSCRIPTION']:
+            '1',
+        }
+  const { proxy, selected } = await startGuestProvider(env, { port, egressRoot })
+  if (!proxy || selected?.provider !== provider || selected.authentication !== authentication)
+    throw new Error('wrong_guest_proxy')
+  t.after(() => proxy.close())
+
+  return { proxy, port }
+}
+
 export type ControlledTurn = (proxyPort: number, events: string[]) => typeof nativeTurn
 
 /**
@@ -158,22 +191,18 @@ export async function toolWorkerListening(
   turn: ControlledTurn,
   provider: Provider,
   rawOutputHandshake?: boolean,
+  authentication: 'subscription' | 'api_key' = 'subscription',
+  lane: LaneBinding = {
+    route: providerRoute(provider, authentication),
+    selector: 'default',
+    version_id: '1'.repeat(32),
+    run_id: randomUUID(),
+    credential_missing: false,
+  },
 ) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const egressRoot = join(root, 'egress')
-  await mkdir(egressRoot)
-  const upstream = createNetServer((socket) => {
-    socket.on('data', () => socket.write('pong'))
-    socket.on('error', () => {})
-  })
-  upstream.listen(join(egressRoot, provider + '.sock'))
-  await once(upstream, 'listening')
-  t.after(() => upstream.close())
-  const port = await freePort()
-  const proxy = await providerProxy(provider, { port, egressRoot })
-  t.after(() => proxy.close())
-
+  const { proxy, port } = await controlledProxy(t, provider, authentication)
   const events: string[] = []
   const server = createNetServer()
   server.on('connection', (socket: Socket) => {
@@ -193,7 +222,10 @@ export async function toolWorkerListening(
   await once(server, 'listening')
   t.after(() => server.close())
 
+  const credential = turnCredential(lane)
   const running = runToolWorker({
+    credential,
+    authentication,
     provider,
     delivery: 'file',
     server,
@@ -207,7 +239,7 @@ export async function toolWorkerListening(
     runNative: turn(port, events),
     rawOutputHandshake,
   })
-  return { socketPath, events, running, port }
+  return { socketPath, events, running, port, credential }
 }
 
 /** The entrypoint as above, with the test as its supervisor, the command already sent. */
@@ -223,6 +255,7 @@ export async function toolWorker(
   const peer = wire(supervisor)
   // The supervisor's command, as isolatedToolTurnAt sends it (tool-client.ts).
   peer.send({
+    credential: worker.credential,
     manifest: guestManifest('shared-vm-agent/3', provider),
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     opening: { text: 'Opening', instructions: 'Rules', tools: [] },
@@ -276,18 +309,23 @@ export const GUEST_LANE: LaneBinding = {
   credential_missing: false,
 }
 
-/** What a command to a guest on `GUEST_LANE` names, as the coordinator copies it from the greeting. */
-export const GUEST_CREDENTIAL = { route: 'none', version_id: null, run_id: GUEST_LANE.run_id }
+export function guestCredential(route: LaneBinding['route'] = 'claude-key') {
+  return { route, version_id: route === 'none' ? null : FIXTURE_VERSION, run_id: GUEST_LANE.run_id }
+}
 
-export function guestOptions(root: string) {
+export const GUEST_CREDENTIAL = guestCredential()
+
+export function guestOptions(root: string, route: LaneBinding['route'] = 'claude-key') {
+  const provider: Provider | undefined =
+    route === 'none' ? undefined : route.startsWith('claude') ? 'claude' : 'codex'
   return {
-    provider: undefined,
+    provider,
     isolated: false,
     reapProof: false,
     sessionsRoot: join(root, 'sessions'),
     reapPath: join(root, 'reap'),
     policyPath: join(root, 'policy.json'),
-    lane: GUEST_LANE,
+    lane: { ...GUEST_LANE, ...guestCredential(route) },
   }
 }
 

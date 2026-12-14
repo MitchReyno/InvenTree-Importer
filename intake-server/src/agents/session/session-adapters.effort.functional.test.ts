@@ -128,6 +128,25 @@ describe('session-effort', () => {
 
   const signal = () => AbortSignal.timeout(20_000)
 
+  for (const mode of ['claude-key-refused', 'codex-key-refused', 'codex-http-refused']) {
+    test(mode + ' requires login on the selected API key route', async (t) => {
+      const h = await harness(t)
+      await h.useMode(mode)
+      const { turn } = sessionTurn(h)
+      const running = mode.startsWith('claude')
+        ? runClaudeSession(
+            h.host,
+            { ...claude(), authentication: 'api_key' },
+            turn,
+            h.cwd,
+            { PATH: h.env.PATH, ANTHROPIC_API_KEY: 'test' },
+            signal(),
+          )
+        : runCodexSession(h.host, codex(), turn, h.cwd, h.env, signal())
+      await assert.rejects(running, { code: 'agent_login_required' })
+    })
+  }
+
   test('a Claude turn passes the sealed effort on fresh and resumed turns, and reports it', async (t) => {
     const h = await harness(t)
     await h.useMode('normal')

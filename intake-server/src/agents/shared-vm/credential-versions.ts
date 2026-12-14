@@ -1,3 +1,4 @@
+import { registerSecret } from '#/redaction/secrets.ts'
 // One kind of credential version in the guest (design decision 3): its versions, each a directory
 // created whole and never changed, and the kind's `store.json`, which names the default with the
 // store's epoch and generation, and records the intent of a multi-step change before its first
@@ -5,7 +6,7 @@
 // keeper reads only `default` from `store.json`.
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IntakeError } from '#/errors/intake-error.ts'
 
@@ -125,11 +126,14 @@ export interface VersionList extends StoreState {
 }
 
 export interface NewSecretVersion {
+  kind?: 'key' | 'token'
   secret: string
   checked: CheckedBy
   modelCount: number | null
   /** The import's match; a checked secret's hash is worked out from it. */
   contentHash?: string
+  /** Make any initial check result before the version is listed. */
+  prepareCheck?: (id: string) => Promise<void>
 }
 
 export type RemoveOutcome = 'removed' | 'is_default'
@@ -152,8 +156,7 @@ function newVersionId() {
 }
 
 /** Replaces `path` with `text`: written beside it, synced, renamed over it, its directory synced. */
-async function replaceDurably(path: string, text: string) {
-  const incoming = `${path}.tmp`
+export async function replaceDurably(path: string, text: string, incoming = `${path}.tmp`) {
   const file = await open(incoming, 'w', 0o600)
   try {
     await file.writeFile(text)
@@ -165,7 +168,7 @@ async function replaceDurably(path: string, text: string) {
   await syncDirectory(join(path, '..'))
 }
 
-async function syncDirectory(path: string) {
+export async function syncDirectory(path: string) {
   const directory = await open(path, 'r')
   try {
     await directory.sync()
@@ -460,17 +463,32 @@ export class VersionStore {
     return join(this.directory, versionId)
   }
 
+  private async hasSecret(versionId: string) {
+    try {
+      const file = await lstat(join(this.path(versionId), SECRET_FILE))
+      return file.isFile() && file.size > 0
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        return false
+      }
+      throw error
+    }
+  }
+
   /**
    * A token or key version's secret, read without writing anything, so a read-only mount can be
    * read. Undefined when the version doesn't exist.
    */
-  // TODO(#838): the secret read here is not registered with the process redactor.
   async readSecret(versionId: string): Promise<string | undefined> {
-    if (!VERSION_ID_PATTERN.test(versionId)) {
+    if (!VERSION_ID_PATTERN.test(versionId) || !(await this.hasSecret(versionId))) {
       return undefined
     }
     try {
-      return await readFile(join(this.path(versionId), SECRET_FILE), 'utf8')
+      return registerSecret(
+        await readFile(join(this.path(versionId), SECRET_FILE), 'utf8'),
+        'provider credential',
+      )
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         return undefined
@@ -479,21 +497,25 @@ export class VersionStore {
     }
   }
 
-  async list(): Promise<VersionList> {
+  async list(material: 'directory' | 'secret' = 'directory'): Promise<VersionList> {
     return this.serially(async () => {
       const state = publicState(await this.readState())
-      const versions = (await this.records()).map(({ content_hash: _hash, ...facts }) => facts)
+      const versions = (await this.records(material)).map(
+        ({ content_hash: _hash, ...facts }) => facts,
+      )
       return { ...state, versions }
     })
   }
 
   /**
    * Removes what a crash left of a version: one not yet renamed into place, or one renamed whose
-   * record was never written. Neither was ever listed, so nothing can name it, apart from a
-   * recorded login's completion, whose version is spared for the start to place.
+   * record is absent. A placed key may have lost its record while mounted.
+   * Its owner must check with the keeper outside the store lock before removal.
+   * Spare a recorded login's completion for the start to place.
    */
-  async sweepIncomplete() {
-    return this.serially(async () => {
+  async sweepIncomplete(removePlaced?: (id: string) => Promise<void>) {
+    const placed: string[] = []
+    await this.serially(async () => {
       const { pending } = await this.readState()
       const completing = pending?.op === 'complete_login' ? pending.version_id : undefined
       const names = await readdir(this.directory)
@@ -502,24 +524,31 @@ export class VersionStore {
         const unplaced = name.startsWith(INCOMING_PREFIX)
         const unrecorded = VERSION_ID_PATTERN.test(name) && !present.has(`${name}.json`)
         const spared = name === completing || name === `${INCOMING_PREFIX}${completing}`
-        if ((unplaced || unrecorded) && !spared) {
+        if (unrecorded && !spared && removePlaced) {
+          placed.push(name)
+        } else if ((unplaced || unrecorded) && !spared) {
           await rm(join(this.directory, name), { recursive: true, force: true })
         }
       }
     })
+    for (const id of placed) {
+      await removePlaced?.(id)
+    }
   }
 
   /** Stores a token or key as a new version, whole or not at all, and answers its ID. */
   async createSecret(version: NewSecretVersion): Promise<string> {
     return this.create(
-      async (incoming) => {
-        await writeFile(join(incoming, SECRET_FILE), version.secret, { mode: 0o600 })
+      async (incoming, id) => {
+        await version.prepareCheck?.(id)
+        await replaceDurably(join(incoming, SECRET_FILE), version.secret)
       },
       {
         checked: version.checked,
         modelCount: version.modelCount,
         contentHash: version.contentHash ?? contentHash(version.secret),
       },
+      version.kind === 'key' ? 'secret' : 'directory',
     )
   }
 
@@ -528,26 +557,37 @@ export class VersionStore {
    * filled, and its record written beside it after, so a listed version is always whole.
    */
   async create(
-    fill: (incoming: string) => Promise<void>,
+    fill: (incoming: string, id: string) => Promise<void>,
     facts: { checked: CheckedBy; modelCount: number | null; contentHash: string },
+    material: 'directory' | 'secret' = 'directory',
   ): Promise<string> {
     return this.serially(async () => {
       await this.readState()
-      if ((await this.records()).length >= MAX_VERSIONS_PER_KIND) {
+      if ((await this.records(material)).length >= MAX_VERSIONS_PER_KIND) {
         throw new VersionLimitError()
       }
       const versionId = newVersionId()
       const incoming = join(this.directory, `${INCOMING_PREFIX}${versionId}`)
       await mkdir(incoming, { mode: 0o700 })
       try {
-        await fill(incoming)
+        await fill(incoming, versionId)
         await rename(incoming, this.path(versionId))
       } catch (error) {
         await rm(incoming, { recursive: true, force: true })
         throw error
       }
       this.checkpoint('place')
-      await this.writeRecord(versionId, facts)
+      try {
+        await this.writeRecord(versionId, facts)
+      } catch (error) {
+        // The final rename can be visible even when its directory sync fails.
+        // Withdraw this new ID before a queued list can observe a failed creation.
+        await this.removeFiles(versionId)
+        await rm(join(this.directory, versionId + '.json.tmp'), { force: true })
+        await syncDirectory(this.directory)
+        throw error
+      }
+      this.checkpoint('record')
       return versionId
     })
   }
@@ -605,6 +645,7 @@ export class VersionStore {
         modelCount: facts.modelCount,
         contentHash: hash,
       })
+      this.checkpoint('record')
       return true
     })
   }
@@ -681,7 +722,6 @@ export class VersionStore {
       content_hash: facts.contentHash,
     }
     await replaceDurably(join(this.directory, `${versionId}.json`), JSON.stringify(record))
-    this.checkpoint('record')
   }
 
   /** Its record first, so a crash in between leaves a directory the next start sweeps. */
@@ -689,6 +729,8 @@ export class VersionStore {
     await rm(join(this.directory, `${versionId}.json`), { force: true })
     this.checkpoint('unrecord')
     await rm(this.path(versionId), { recursive: true, force: true })
+    // Even a retry that found neither entry must persist removal before keeper release.
+    await syncDirectory(this.directory)
     this.checkpoint('unplace')
   }
 
@@ -737,13 +779,16 @@ export class VersionStore {
   }
 
   /** Every whole version, oldest first; a version without a readable record isn't listed. */
-  private async records(): Promise<VersionRecord[]> {
+  private async records(material: 'directory' | 'secret' = 'directory'): Promise<VersionRecord[]> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
     const names = await readdir(this.directory)
     const present = new Set(names)
     const records: VersionRecord[] = []
     for (const name of names) {
       if (!VERSION_ID_PATTERN.test(name) || !present.has(`${name}.json`)) {
+        continue
+      }
+      if (material === 'secret' && !(await this.hasSecret(name))) {
         continue
       }
       const text = await readFile(join(this.directory, `${name}.json`), 'utf8')

@@ -8,6 +8,11 @@ export interface NativeAgentHost {
   claudeExecutable: string
   stateRoot: string
   env: NodeJS.ProcessEnv
+  /** A VM child can only receive a key from the version mounted by its keeper. */
+  guest?: boolean
+  guestRoot?: string
+  guestProxyPort?: number
+  guestKey?: { provider: 'claude' | 'codex'; key: string }
   guestTools?: boolean
   guestCodexSubscription?: boolean
   guestClaudeToken?: string
@@ -86,7 +91,18 @@ export function agentEnvironment(
   }
   if (selection.authentication === 'api_key') {
     const keyName = selection.provider === 'codex' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'
-    const key = host.env[keyName]
+    const key = host.guest
+      ? host.guestKey?.provider === selection.provider
+        ? host.guestKey.key
+        : undefined
+      : host.env[keyName]
+    if (host.guest) {
+      env.HTTPS_PROXY = 'http://127.0.0.1:' + (host.guestProxyPort ?? 14316)
+      env.NO_PROXY = 'localhost,127.0.0.1,::1'
+      if (selection.provider === 'codex') {
+        env.CODEX_HOME = join(host.guestRoot ?? '/', 'run/codex-api')
+      }
+    }
     if (!key?.trim()) {
       throw new NativeSessionError('agent_login_required')
     }

@@ -1,6 +1,16 @@
+import {
+  commandCredential,
+  guestProvider,
+  laneFromEnvironment,
+  providerRoute,
+  sameCredential,
+  turnCredential,
+  type TurnCredential,
+} from './lane-binding.ts'
 import { once } from 'node:events'
 import { mkdir } from 'node:fs/promises'
-import type { Server } from 'node:net'
+import { createServer, type Server } from 'node:net'
+import { startGuestProvider } from './provider-proxy.ts'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
@@ -12,13 +22,55 @@ import { evidenceRequest } from './evidence-request.ts'
 import { Frames, guestEvidenceReplyLimit } from './frames.ts'
 import { nativeTurn } from './native-turn.ts'
 import { sessionManifest } from './session-manifest.ts'
-import type { EvidenceDelivery } from './stage-evidence.ts'
+import { evidenceDelivery, type EvidenceDelivery } from './stage-evidence.ts'
 import { workerFailure, workerFrame } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
 import { rawOutputHandshake } from './tool-client.ts'
 
+/** The container's startup path. Tests substitute only the mount root and loopback port. */
+export async function openToolWorker(root = '/', port = 14316): Promise<ToolWorkerOptions> {
+  const delivery = evidenceDelivery(process.env.INTAKE_VM_EVIDENCE_DELIVERY)
+  const selected = guestProvider(process.env)
+  if (!selected) {
+    throw new Error('invalid_lane')
+  }
+  const lane = laneFromEnvironment(
+    process.env,
+    providerRoute(selected.provider, selected.authentication),
+  )
+  // The keeper waits for worker.sock before starting even a probe or missing-credential
+  // supervisor. Such workers listen but cannot execute a turn without a mounted version.
+  const { proxy } = await startGuestProvider(process.env, {
+    port,
+    egressRoot: join(root, 'run/egress'),
+  })
+  if (!proxy) {
+    throw new Error('invalid_lane')
+  }
+  const server = createServer()
+  try {
+    server.listen(join(root, 'run/turn/worker.sock'))
+    await once(server, 'listening')
+  } catch (error) {
+    proxy.close()
+    throw error
+  }
+  return {
+    ...selected,
+    credential: turnCredential(lane),
+    delivery,
+    server,
+    proxy,
+    sessionsRoot: join(root, 'home/node/sessions'),
+    runNative: (context, opening, request, tools, evidence) =>
+      nativeTurn(context, opening, request, tools, evidence, root, port),
+  }
+}
+
 export interface ToolWorkerOptions {
+  credential: TurnCredential
+  authentication?: 'subscription' | 'api_key'
   provider: 'claude' | 'codex'
   delivery: EvidenceDelivery
   /** Listening for the supervisor's one connection. */
@@ -70,10 +122,14 @@ async function workerTurn(
   }
   const manifest = sessionManifest(message.manifest)
   const identity = message.identity as SessionDriverContext['identity']
+  const credential = commandCredential(message.credential)
   if (
+    options.credential.version_id === null ||
+    !credential ||
+    !sameCredential(credential, options.credential) ||
     !vmToolProfile(manifest.profile_id) ||
     manifest.agent?.provider !== options.provider ||
-    manifest.agent.authentication !== 'subscription' ||
+    manifest.agent.authentication !== (options.authentication ?? 'subscription') ||
     !/^[0-9a-f-]{36}$/.test(identity.lineage)
   ) {
     throw new Error('invalid_tool_worker_route')
