@@ -114,7 +114,7 @@ describe('shared-vm-api-key', () => {
       if (provider === 'codex') assert.deepEqual(read.raw, { pages: [], ids: ['model-one'] })
       status = 403
       // A restarted reader after clock rollback must still supersede the prior success.
-      const earlier = Date.now() - 60_000
+      const earlier = 0
       t.mock.method(Date, 'now', () => earlier)
       t.mock.method(performance, 'now', () => 0)
       const restarted = keyRunner(provider, new VersionStore(join(root, 'key')), keeper, fetcher)

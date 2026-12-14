@@ -84,7 +84,7 @@ describe('shared-vm-codex-threads', () => {
           ' and resumes through the guest after key rotation and deletion',
         async (t) => {
           const root = await scratch(t)
-          const { port } = await controlledProxy(t, provider)
+          const { port } = await controlledProxy(t, provider, 'api_key')
           const toolProfile = kind === 'tools'
           const settings = { mode: 'resume-only', tools: ['status'], toolProfile, proxyPort: port }
           const keys = new VersionStore(join(root, provider + '-versions', 'key'))
@@ -147,6 +147,15 @@ describe('shared-vm-codex-threads', () => {
           }
           const first = await run('fixture-a')
           assert.equal(await run('fixture-b', first), first)
+          if (provider === 'claude') {
+            await writeFile(
+              join(cwd, 'fake-session.json'),
+              JSON.stringify({ ...settings, reflectVersion: true }),
+            )
+            await assert.rejects(run('fixture-version'), { code: 'agent_policy_refused' })
+            assert.equal(forwarded, false)
+            await rm(mount)
+          }
           await writeFile(
             join(cwd, 'fake-session.json'),
             JSON.stringify({ ...settings, reflectModel: true }),

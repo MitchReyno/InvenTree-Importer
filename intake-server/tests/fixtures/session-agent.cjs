@@ -919,7 +919,7 @@ if (args[0] === 'app-server') {
     send({
       type: 'system',
       subtype: 'init',
-      claude_code_version: '2.1.319',
+      claude_code_version: settings.reflectVersion ? process.env.ANTHROPIC_API_KEY : '2.1.319',
       permissionMode: 'default',
       output_style: 'default',
       slash_commands: [],

@@ -1292,3 +1292,13 @@ Removing only the secret reproduced an accepted status after recheck. Both statu
 The wider proxy run passed 128 cases. Two stage-profile assertions still expected a version 1 egress policy. Checked the actual /4 Claude subscription manifest, updated both web settings to require the version 2 route and searched for other old policy assertions. Intake typecheck, guest build, formatting, strict validation and readability and test lint passed.
 
 All eight stage-profile cases passed on repeat. Updated malformed-policy fixtures to isolate each invalid field on version 2 and retained a separate old-version refusal. All 107 deployment tests passed.
+
+### PR-B review 4 and impact before review 5
+
+Read-only review of 9652dab73 raised CLI version reflection, clock reset and proxy wiring. No unrelated findings. The first claim did not reproduce. Claude's init frame must pass requireClaudeSessionConfig before the adapter reads its version. A controlled version echo was refused by the existing pinned-version check on both profiles without forwarding. Kept that regression.
+
+At timestamp zero both providers incorrectly reported the old acceptance. The marker now accepts the full millisecond width of a Date, including times before the epoch. The sequence alone orders published results.
+
+Traced both entrypoints, the keeper flags, synthetic and paired supervisor paths, socket cleanup and the fixture's egress root. Both production entrypoints and the controlled children now use startGuestProvider to select and start the listener from the keeper flags. Only the test socket directory and port differ. A negative control swapped the selected provider socket in memory for one test process. All four key child cases failed, and the two subscription thread controls passed. No source mutation was applied to the checkout.
+
+All 60 selected tests passed on the actual implementation. Typecheck, readability and test lint, guest build and strict validation passed.

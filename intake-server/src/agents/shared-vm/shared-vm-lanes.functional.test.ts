@@ -100,7 +100,7 @@ describe('shared-vm-lanes', () => {
               await realGuest(world, started, isolatedToolTurnAt(worker.socketPath))
               await worker.running
             } else {
-              const { port } = await controlledProxy(t, provider)
+              const { port } = await controlledProxy(t, provider, 'api_key')
               await realGuest(world, started, turnThroughProxy(port))
             }
             assert.equal(await running, undefined)

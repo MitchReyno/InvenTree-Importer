@@ -16,7 +16,7 @@ import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
 import { runToolWorker } from '#/agents/shared-vm/worker-turn.ts'
-import { providerProxy } from '#/agents/shared-vm/provider-proxy.ts'
+import { startGuestProvider } from '#/agents/shared-vm/provider-proxy.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -146,7 +146,11 @@ export async function viaProxy(port: number) {
 }
 
 /** A real provider proxy and a disposable upstream socket for one guest. */
-export async function controlledProxy(t: TestContext, provider: Provider) {
+export async function controlledProxy(
+  t: TestContext,
+  provider: Provider,
+  authentication: 'subscription' | 'api_key' = 'subscription',
+) {
   const root = await mkdtemp(join(tmpdir(), 'egress-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const egressRoot = join(root, 'egress')
@@ -159,7 +163,16 @@ export async function controlledProxy(t: TestContext, provider: Provider) {
   await once(upstream, 'listening')
   t.after(() => upstream.close())
   const port = await freePort()
-  const proxy = await providerProxy(provider, { port, egressRoot })
+  const env =
+    authentication === 'api_key'
+      ? { INTAKE_VM_API_KEY_PROVIDER: provider }
+      : {
+          [provider === 'codex' ? 'INTAKE_VM_CODEX_SUBSCRIPTION' : 'INTAKE_VM_CLAUDE_SUBSCRIPTION']:
+            '1',
+        }
+  const { proxy, selected } = await startGuestProvider(env, { port, egressRoot })
+  if (!proxy || selected?.provider !== provider || selected.authentication !== authentication)
+    throw new Error('wrong_guest_proxy')
   t.after(() => proxy.close())
 
   return { proxy, port }
@@ -181,7 +194,7 @@ export async function toolWorkerListening(
 ) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const { proxy, port } = await controlledProxy(t, provider)
+  const { proxy, port } = await controlledProxy(t, provider, authentication)
   const events: string[] = []
   const server = createNetServer()
   server.on('connection', (socket: Socket) => {

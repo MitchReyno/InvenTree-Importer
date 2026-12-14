@@ -86,7 +86,7 @@ async function checkOrder(directory: string) {
   throw new Error('key_check_busy')
 }
 
-const marker = /^\d{18}\.(accepted|refused|unavailable)\.(\d{13})$/
+const marker = /^\d{18}\.(accepted|refused|unavailable)\.(-?\d{1,16})$/
 
 async function results(directory: string) {
   return (await readdir(directory)).filter((name) => marker.test(name)).sort()
