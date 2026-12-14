@@ -1,5 +1,7 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import {
@@ -65,6 +67,40 @@ describe('shared-vm-api-key', () => {
       (await reopened.list()).versions.map((version) => version.version_id),
       [retry.version_id],
     )
+  })
+
+  test('pruning failure preserves the committed provider refusal', async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'key-prune-'))
+    t.after(() => rm(directory, { recursive: true, force: true }))
+    const store = new VersionStore(directory)
+    let refused = false
+    const run = keyRunner(
+      'claude',
+      store,
+      { retire: async () => 'retired', release: async () => {} },
+      async () => (refused ? new Response(null, { status: 403 }) : Response.json({ data: [] })),
+    )
+    const base = { provider: 'claude', kind: 'key' } as const
+    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-prune-fixture' })
+    assert.equal(held.outcome, 'held')
+    refused = true
+    const original = fs.rm
+    const mock = t.mock.method(fs, 'rm', async (...args: Parameters<typeof fs.rm>) => {
+      if (String(args[0]).includes('.accepted.')) throw new Error('prune failed')
+      return original(...args)
+    })
+    syncBuiltinESMExports()
+    try {
+      const result = await run({ ...base, action: 'recheck', version_id: held.version_id })
+      assert.ok(result.outcome === 'checked' && result.result === 'refused')
+      assert.deepEqual(
+        await run({ ...base, action: 'status', version_id: held.version_id }),
+        result,
+      )
+    } finally {
+      mock.mock.restore()
+      syncBuiltinESMExports()
+    }
   })
 
   test('a failed result sync cannot replace a refusal with acceptance', async (t) => {

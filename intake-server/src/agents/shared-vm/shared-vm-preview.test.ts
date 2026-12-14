@@ -30,6 +30,18 @@ describe('shared-vm-preview', () => {
     })
     assert.equal(forwarded, false)
     assert.equal(response.status, 403)
+    const ordinary = await fetch(proxy.toolUrl, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + proxy.capability },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'status', arguments: { text: 'Checking LTE bearer support' } },
+      }),
+    })
+    assert.equal(ordinary.status, 200)
+    assert.equal(forwarded, true)
   })
 
   test('nested escapes in tool arguments are checked before forwarding', async (t) => {

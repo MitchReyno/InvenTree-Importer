@@ -549,6 +549,11 @@ export class Redactor {
     if (this.patternRemains(text)) {
       return true
     }
+    return this.leaksKnownValue(text)
+  }
+
+  /** Known credential fragments only, without diagnostic pattern heuristics. */
+  leaksKnownValue(text: string): boolean {
     const pieces = this.leakPieces()
     if (!pieces.size) {
       return false

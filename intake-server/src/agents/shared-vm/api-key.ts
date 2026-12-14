@@ -155,9 +155,14 @@ async function publishResult(
     await syncDirectory(directory)
     throw error
   }
-  const published = await results(directory)
-  for (const older of published.slice(0, -1)) {
-    await rm(join(directory, older), { force: true })
+  try {
+    const published = await results(directory)
+    for (const older of published.slice(0, -1)) {
+      await rm(join(directory, older), { force: true })
+    }
+  } catch {
+    // Publication is already durable. A later check retries pruning, and status
+    // still selects the highest completed result if older files remain.
   }
   return new Date(now).toISOString()
 }

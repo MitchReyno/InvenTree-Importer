@@ -1456,3 +1456,9 @@ Merged main through #864. Its subject-based test moves conflicted with the guest
 Review of b5f65821f found two catalogue blockers. A complete-key substring check permitted a key split across model fields. Pagination fields were retained after paging and could exceed the paired frame budget.
 
 Guest output checks now use the existing redactor's credential-fragment check in both raw and unquoted views. Claude pages retain only the fields normalization consumes. The paired catalogue fixture first supplies a large unused cursor with a valid list, then splits a synthetic key across id and display name. The former failed before removing pagination fields. Both cases now pass with the correct outcomes.
+
+### PR-B review 25 and impact before review 26
+
+Review of e54e5cd8b found that diagnostic pattern heuristics rejected valid tool text containing bearer. Guest output now checks only known credential fragments, while raw diagnostic redaction retains its pattern checks. Added the ordinary LTE bearer phrase as a forwarded control beside the reflected-key refusal.
+
+A second finding concerned cleanup after a committed recheck. Pruning failure now leaves the committed result authoritative, with cleanup retried on a later check. Injected unlink failure on an older accepted marker after a refusal was synced and asserted the same refusal from recheck and status.
