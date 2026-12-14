@@ -75,6 +75,13 @@ const FILES = {
     "import { matches } from './schema.ts'",
   ],
   'db/database.ts': ["import * as schema from './schema.ts'"],
+  'execution/transaction.ts': [
+    "export { pool, transaction as executorTransaction } from '#/db/database.ts'",
+  ],
+  'execution/runs.repository.ts': [
+    "import { executorTransaction } from './transaction.ts'",
+    "import { pool } from '#/execution/transaction.ts'",
+  ],
 }
 
 const REFUSED = {
@@ -83,6 +90,7 @@ const REFUSED = {
   'review/summary.ts': [1, 2, 8],
   'review/live.repository.ts': [2, 3, 5],
   'processing/match/held.ts': [1, 2],
+  'execution/runs.repository.ts': [1],
 }
 
 test('the data-layer ESLint rules refuse only the imports the layer rules forbid', async (t) => {

@@ -370,3 +370,19 @@ Five blocking findings and one non-blocking, all fixed:
   - Default, namespace and side-effect imports of a producer file all fail.
   - Template-literal `import()` is covered; a non-literal one is a gap, like other SQL built at run time.
   - Replacement by shape lets a joined statement be swapped for another on the same tables, and producer totals let one consumer be swapped for another. Neither grows the lists, which is the rule CI enforces. Accepted.
+
+### PR-A round 2 (GPT-6.2 Sol, 488c794a5)
+
+Three blocking findings, all fixed, and one non-blocking finding:
+
+1. A repository could import `transaction` through `execution/transaction.ts`'s `executorTransaction` re-export. The analyser now resolves re-exported names to their origin, and ESLint restricts every file that re-exports `transaction` under the name it gives it, with a case in each test.
+2. The standard move told authors to give fragment producers `joined` entries, which the check refuses. The guidelines, task step 5 and PR-G now say that a producer keeps its `fragments` entry and loses its legacy one.
+3. The guidelines did not place advisory locks or a `pg_notify` tied to a use case's commit. Both are repository functions called on the service's client; a channel adapter keeps its connection's order.
+4. (Non-blocking) ESLint lets a bare import through a fragment allowance; the policy test refuses it. Filed as #816 (Low), with a TODO at the site.
+
+### PR-A: impact check and adversarial pass before round 3
+
+- **Readers:** `resolveExport` was already used for fragment and constant imports; the repository-import rule now calls it for every named value import of a repository file, so a re-export chain of any length resolves. The real tree's only re-export of `transaction` is `execution/transaction.ts`, and no repository imports it today. `generate` and `check` still give 0 failures.
+- **Siblings:** a search for `export {` with `from` naming `db/database.ts`, `db/authority.ts`, a service or `routes.ts` found only `execution/transaction.ts`. ESLint's alias scan matches only `db/database.ts` re-exports. A re-export of a service or `db/authority.ts` name is covered by the analyser, which is the CI gate.
+- **RED:** both new alias cases fail against the round-2 code.
+- **What was tried:** `export { transaction }` without a rename, a second name in the same re-export (`pool` stays allowed), a `#/` specifier and a relative one, and a type-only import of the alias, which passes.

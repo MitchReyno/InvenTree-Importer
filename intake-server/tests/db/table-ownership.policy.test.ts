@@ -631,6 +631,8 @@ export async function f(client: any) {
       'src/db/authority.ts': 'export const appendEvent = 1\nexport type Authority = unknown\n',
       'src/review/notes.service.ts': 'export const addNotes = 1\nexport type Note = unknown\n',
       'src/review/routes.ts': 'export const routes = 1\n',
+      'src/execution/transaction.ts':
+        "export { transaction as executorTransaction } from '#/db/database.ts'\n",
     }
     const repository = (imports: string) => ({
       ...files,
@@ -648,6 +650,7 @@ export async function f(client: any) {
       `import { appendEvent } from '#/db/authority.ts'`,
       `import { addNotes } from './notes.service.ts'`,
       `import { routes } from './routes.ts'`,
+      `import { executorTransaction } from '../execution/transaction.ts'`,
     ]) {
       assert.deepEqual(
         kinds(fixture({ files: repository(refused) })),

@@ -28,6 +28,25 @@ function directories(root) {
   return found
 }
 
+/** Files that re-export db/database.ts's `transaction`, with the name each gives it. */
+function transactionAliases(root, dirs) {
+  const aliases = []
+  const reexport = /export\s*\{([^}]*)\}\s*from\s*['"]([^'"]*db\/database\.ts)['"]/g
+  for (const dir of dirs) {
+    for (const entry of readdirSync(join(root, SOURCE, dir), { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.ts')) continue
+      const file = dir ? `${dir}/${entry.name}` : entry.name
+      for (const match of readFileSync(join(root, SOURCE, file), 'utf8').matchAll(reexport)) {
+        for (const part of match[1].split(',')) {
+          const named = /^\s*transaction(?:\s+as\s+(\w+))?\s*$/.exec(part)
+          if (named) aliases.push({ file, name: named[1] ?? 'transaction' })
+        }
+      }
+    }
+  }
+  return aliases
+}
+
 /** The ways a file in `from` can name `target` (both relative to src): `#/` or a relative path. */
 function specifiers(from, target) {
   const relative = posix.relative(from || '.', target)
@@ -35,9 +54,16 @@ function specifiers(from, target) {
   return `(?:#/${escape(target)}|${escape(local)})`
 }
 
-function layerPatterns({ dir, repository, module, migrated, subAreas, allowed }) {
+function layerPatterns({ dir, repository, module, migrated, subAreas, allowed, aliases }) {
   const patterns = []
   if (repository) {
+    for (const alias of aliases) {
+      patterns.push({
+        regex: `^${specifiers(dir, alias.file)}$`,
+        importNames: [alias.name],
+        message: `${alias.name} is db/database.ts's transaction; services own transactions.`,
+      })
+    }
     patterns.push(
       {
         regex: `^${specifiers(dir, DATABASE_FILE)}$`,
@@ -78,6 +104,7 @@ function layerPatterns({ dir, repository, module, migrated, subAreas, allowed })
       message: `Call ${owner}'s services; its repositories are its own.`,
     })
     // A listed fragment consumer imports only the producers its edges name.
+    // TODO(#816): a bare `import '<producer file>'` passes; the policy test still refuses it.
     for (const [file, names] of allowed) {
       const inSubArea = nested.some((area) => file.startsWith(`${area}/`))
       if (!file.startsWith(`${owner}/`) || inSubArea) continue
@@ -128,6 +155,7 @@ export default function dataLayerConfig(root) {
     }
     return module
   }
+  const aliases = transactionAliases(root, dirs)
   const glob = (dir, name) => `${SOURCE}/${dir ? `${dir}/` : ''}${name}`
 
   const configs = []
@@ -141,6 +169,7 @@ export default function dataLayerConfig(root) {
         migrated,
         subAreas,
         allowed: new Map(),
+        aliases,
       })
       if (patterns.length === 0) continue
       const ignores = repository
@@ -178,6 +207,7 @@ export default function dataLayerConfig(root) {
       migrated,
       subAreas,
       allowed,
+      aliases,
     })
     configs.push(block([`${SOURCE}/${relative}`], [], patterns))
   }

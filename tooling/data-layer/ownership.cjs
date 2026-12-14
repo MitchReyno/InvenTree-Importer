@@ -1534,14 +1534,24 @@ function analyse({ files, migrations, map }) {
   const repositoryImport = (file, record) => {
     const values = record.named.filter((named) => !named.typeOnly).map((named) => named.imported)
     const whole = Boolean(record.namespace) || record.named.length === 0
-    const refused =
-      /\.service\.ts$/.test(record.resolved) || path.posix.basename(record.resolved) === 'routes.ts'
-        ? whole || values.length > 0
-        : record.resolved === AUTHORITY_FILE
-          ? whole || values.length > 0
-          : record.resolved === DATABASE_FILE
-            ? whole || values.includes('transaction')
-            : false
+    const forbiddenFile = (target) =>
+      /\.service\.ts$/.test(target) ||
+      path.posix.basename(target) === 'routes.ts' ||
+      target === AUTHORITY_FILE
+    // A name re-exported from elsewhere, such as an alias of `transaction`, counts as its origin.
+    const forbiddenName = (name) => {
+      const origin = resolveExport(tree.parsed, record.resolved, name)
+      if (!origin) return false
+      return (
+        forbiddenFile(origin.file) ||
+        (origin.file === DATABASE_FILE && origin.name === 'transaction')
+      )
+    }
+    const refused = forbiddenFile(record.resolved)
+      ? whole || values.length > 0
+      : record.resolved === DATABASE_FILE
+        ? whole || values.includes('transaction')
+        : values.some(forbiddenName)
     if (refused) {
       fail('repository-import', {
         file,
