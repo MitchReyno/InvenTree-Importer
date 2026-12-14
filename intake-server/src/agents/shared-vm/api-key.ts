@@ -1,3 +1,4 @@
+import { ResearchReapPendingError } from '#/research/errors.ts'
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -359,6 +360,39 @@ async function builtins(key: string, signal: AbortSignal) {
   }
 }
 
+/** Key-bearing CLI diagnostics never become guest log context, even on an RPC failure. */
+async function keyCliPages(read: typeof builtins, key: string, signal: AbortSignal) {
+  try {
+    return await read(key, signal)
+  } catch (error) {
+    if (error instanceof ResearchReapPendingError) {
+      throw new ResearchReapPendingError()
+    }
+    throw new CatalogReadError(error instanceof CatalogReadError ? error.code : 'unavailable', {
+      context: { operation: 'key_catalogue_cli' },
+    })
+  }
+}
+
+/** Only the fields codexModels consumes cross the paired catalogue boundary. */
+function compactCodexPages(models: ReturnType<typeof codexModels>) {
+  if (!models.length) {
+    return []
+  }
+  return [
+    {
+      data: models.map((model) => ({
+        model: model.id,
+        displayName: model.name,
+        hidden: false,
+        isDefault: model.default,
+        supportedReasoningEfforts: model.efforts.map((reasoningEffort) => ({ reasoningEffort })),
+        defaultReasoningEffort: model.default_effort,
+      })),
+    },
+  ]
+}
+
 export function keyCatalogReader(
   provider: StatusProvider,
   store: VersionStore,
@@ -379,15 +413,16 @@ export function keyCatalogReader(
       if (!key) {
         throw new CatalogReadError('signed_out')
       }
-      const { pages, cliVersion } = await codex(key, signal)
+      const listed = await keyCliPages(codex, key, signal)
+      const models = codexModels(listed.pages)
+      const pages = compactCodexPages(models)
+      const cliVersion = listed.cliVersion
       if (!safeGuestOutput({ pages, cliVersion }, key)) {
         throw new CatalogReadError('malformed')
       }
       // Only visible built-ins need availability marks in the bounded guest frame.
       const available = new Set(answer.ids)
-      const ids = codexModels(pages)
-        .filter((model) => available.has(model.id))
-        .map((model) => model.id)
+      const ids = models.filter((model) => available.has(model.id)).map((model) => model.id)
       return { versionId, source: 'cli', cliVersion, raw: { pages, ids } }
     },
   }

@@ -1488,3 +1488,11 @@ Review of c6ae8a81c found that a credential split into model names shorter than 
 The impact pass checks all callers: catalogue pages, session metadata and MCP replies. The walk is iterative and creates linear-size views; the existing known-credential matcher still controls refusal. No new stored state or network authority is introduced.
 
 Open item: #869 tracks the pre-existing Claude subscription catalogue token-reflection defect, High priority and Backlog. It predates this PR on main and is outside the agreed API-key task 3 scope; the owning reader has its TODO. It is not fixed by this PR.
+
+### PR-B review 30 and impact before review 31
+
+Review of 1c25acb13 found two Codex catalogue boundary defects. RPC error diagnostics could reach guest logs with key fragments, and unused CLI descriptions could overflow the paired frame despite a valid, small normalized list. Both reproduced through the real credential process and paired catalogue socket with the fixture CLI.
+
+API-key CLI failures now retain a fixed code and operation marker without arbitrary CLI text, causes or context; unconfirmed reap remains an unconfirmed reap with no borrowed diagnostic content. Successful Codex lists are normalized and projected to the fields the receiver consumes before the output guard and paired-frame check. The regression compares model/effort/default/availability data with the ordinary control after adding a 70 KB unused description, and checks the emitted guest log after a fragmented-key RPC error.
+
+The impact pass checks the shared CLI reader's host/subscription callers, key-only error sanitization, cleanup and reap semantics, catalogue normalization and availability marks, and unchanged fixture defaults. No key reaches a host environment and no diagnostic text is retained to explain a key-based CLI failure.

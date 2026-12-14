@@ -1,3 +1,4 @@
+import { ResearchReapPendingError } from '#/research/errors.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -508,6 +509,17 @@ describe('shared-vm-api-key', () => {
       assert.equal(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)
       assert.ok(!JSON.stringify(read).includes(key))
       if (provider === 'codex') assert.deepEqual(read.raw, { pages: [], ids: [] })
+      if (provider === 'codex') {
+        const unconfirmed = keyCatalogReader(provider, store, fetcher, async () => {
+          throw new ResearchReapPendingError({ cause: new Error(key) })
+        })
+        await assert.rejects(
+          unconfirmed.read(AbortSignal.timeout(3000), old.version_id, 'api_key'),
+          (error: unknown) =>
+            error instanceof ResearchReapPendingError && error.cause === undefined,
+        )
+      }
+
       if (provider === 'claude') {
         const echo = keyCatalogReader(provider, store, async () =>
           Response.json({

@@ -1,3 +1,4 @@
+import { recordingLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer as httpServer, setGlobalProxyFromEnv } from 'node:http'
@@ -6,7 +7,7 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { FIXTURES } from '#test/support/paths.ts'
 import { guestReader } from '#/agents/model-catalog/readers.ts'
 import { startManagementProxy } from './provider-proxy.ts'
-import { symlink, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
@@ -165,7 +166,20 @@ describe('shared-vm-credential-process', () => {
       return original('https://bench-guest/v1/models', options)
     })
     const path = process.env.PATH
-    await symlink(join(FIXTURES, 'model-catalog-cli.cjs'), join(root, 'codex'))
+    const executable = join(root, 'codex')
+    const cliMode = async (mode: string) =>
+      writeFile(
+        executable,
+        '#!/usr/bin/env node\nprocess.env.MODEL_CATALOG_MODE = ' +
+          JSON.stringify(mode) +
+          '; require(' +
+          JSON.stringify(join(FIXTURES, 'model-catalog-cli.cjs')) +
+          ')\n',
+        { mode: 0o700 },
+      )
+    await cliMode('answer')
+    const log = recordingLog()
+
     process.env.PATH = root + ':' + path
     t.after(() => {
       process.env.PATH = path
@@ -175,6 +189,8 @@ describe('shared-vm-credential-process', () => {
       where,
       () => startManagementProxy(env, root),
       idleKeeper,
+      undefined,
+      log,
     )
     t.after(() => {
       for (const server of servers) server.close()
@@ -196,6 +212,24 @@ describe('shared-vm-credential-process', () => {
     assert.equal(list.generation, check.version_id)
     assert.equal(list.models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
     assert.equal(list.models.find((model) => model.id === 'gpt-6.1-terra')?.usable, false)
+    await t.test('unused CLI descriptions do not overflow the paired frame', async () => {
+      await cliMode('large-unused-fields')
+      const large = await guestReader(bridge, 'codex', 'api_key').read(AbortSignal.timeout(10000))
+      assert.deepEqual(large.models, list.models)
+    })
+    await t.test('CLI error fragments never enter guest diagnostics', async () => {
+      await cliMode('key-error')
+      assert.deepEqual(await bridge.modelCatalog('codex', check.version_id, undefined, 'api_key'), {
+        kind: 'failure',
+        failure: 'unavailable',
+      })
+      const output = log.lines.join('\n')
+      assert.ok(log.records.some((record) => record.event === 'guest_catalog_read_retrying'))
+      assert.ok(!output.includes('fixture catalogue error'))
+      assert.ok(!output.includes(key.slice(9, 18)))
+      assert.ok(!output.includes('cli_error'))
+      assert.ok(output.includes('key_catalogue_cli'))
+    })
   })
 
   test('a fresh Claude credential process answers a paired status read from the store it creates', async (t) => {
