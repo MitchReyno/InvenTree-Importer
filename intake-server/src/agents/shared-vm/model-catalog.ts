@@ -9,7 +9,9 @@ import { connect, type ConnectionOptions } from 'node:tls'
 import { CATALOG_FAILURES, type AgentCatalogFailure } from '@invimport/contracts'
 import { settled } from '#/events/settled.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
+import { CatalogReadError, isProviderAnswer } from '#/agents/model-catalog/normalise.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { Frames } from './frames.ts'
 import type { StatusProvider } from './provider-status.ts'
 import { VERSION_ID_PATTERN } from './credential-versions.ts'
@@ -134,6 +136,8 @@ export interface CatalogServiceOptions {
   pairing: ConnectionOptions
   socketPath: string
   reader: GuestCatalogReader
+  /** Where an unexpected read failure is recorded before it is answered `unavailable`. */
+  log?: EventLog
 }
 
 /**
@@ -142,6 +146,10 @@ export interface CatalogServiceOptions {
  */
 export async function serveModelCatalog(options: CatalogServiceOptions): Promise<Server> {
   const { provider, socketPath } = options
+  const reads = failureRun(options.log ?? discardLog(), {
+    failed: 'guest_catalog_read_retrying',
+    recovered: 'guest_catalog_read_recovered',
+  })
   await mkdir(dirname(socketPath), { recursive: true, mode: 0o700 })
   await rm(socketPath, { force: true })
   const server = createServer(
@@ -164,7 +172,7 @@ export async function serveModelCatalog(options: CatalogServiceOptions): Promise
         await frames.send({ ready: CATALOG_PROTOCOL, provider })
         for (;;) {
           const request = catalogRequest(await frames.read(CATALOG_FRAME_BYTES))
-          const answer = await answerRequest(options.reader, request, closed.signal)
+          const answer = await answerRequest(options.reader, request, closed.signal, reads)
           await sendAnswer(frames, answer)
         }
       },
@@ -180,6 +188,7 @@ export async function serveModelCatalog(options: CatalogServiceOptions): Promise
 }
 
 /** An answer too large for the frame is sent as `malformed`, never cut. */
+// TODO(#844): an oversized reply is answered `malformed` after its read logged recovery.
 async function sendAnswer(frames: Frames, answer: Record<string, unknown>) {
   const bytes = Buffer.byteLength(JSON.stringify(answer))
   if (bytes > CATALOG_FRAME_BYTES - 4) {
@@ -193,8 +202,9 @@ async function answerRequest(
   reader: GuestCatalogReader,
   request: CatalogRequest,
   closed: AbortSignal,
+  reads: CatalogReadRun,
 ): Promise<Record<string, unknown>> {
-  const outcome = await readWithin(reader, request, closed)
+  const outcome = await readWithin(reader, request, closed, reads)
   if ('failure' in outcome) {
     return { model_catalog_failure: outcome.failure }
   }
@@ -207,6 +217,7 @@ async function answerRequest(
 }
 
 type ReadOutcome = { read: GuestCatalogRead } | { failure: AgentCatalogFailure }
+type CatalogReadRun = FailureRun<'guest_catalog_read_retrying', 'guest_catalog_read_recovered'>
 
 /**
  * Answers `timeout` only once the abandoned reader is confirmed reaped; a budget with no room for
@@ -216,6 +227,7 @@ async function readWithin(
   reader: GuestCatalogReader,
   request: CatalogRequest,
   closed: AbortSignal,
+  reads: CatalogReadRun,
 ): Promise<ReadOutcome> {
   const withinMs = request.withinMs
   if (withinMs <= CATALOG_CLEANUP_MS) {
@@ -224,18 +236,22 @@ async function readWithin(
   const deadline = AbortSignal.timeout(withinMs - CATALOG_CLEANUP_MS)
   const signal = AbortSignal.any([closed, deadline])
   try {
-    return { read: await reader.read(signal, request.versionId, request.method) }
+    const read = await reader.read(signal, request.versionId, request.method)
+    reads.succeeded()
+    return { read }
   } catch (error) {
     if (error instanceof ResearchReapPendingError) {
       throw new Error('catalog_reap_unconfirmed', { cause: error })
     }
     closed.throwIfAborted()
+    // TODO(#841): a read past the deadline, or an unconfirmed reap above, loses its cause here.
     if (deadline.aborted) {
       return { failure: 'timeout' }
     }
-    if (error instanceof CatalogReadError) {
-      return { failure: error.code }
+    // A provider's own answer is its code; anything unexpected is kept before it becomes one.
+    if (!isProviderAnswer(error)) {
+      reads.failed({ error })
     }
-    return { failure: 'unavailable' }
+    return { failure: error instanceof CatalogReadError ? error.code : 'unavailable' }
   }
 }

@@ -23,6 +23,7 @@ import {
 } from './credential-versions.ts'
 import type { TokenCheck } from './claude-token-check.ts'
 import { finishRecordedChange } from './credential-intent.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 
 export const COMMAND_PROTOCOL = 'bench-credential-command/2'
 /** A version 1 guest's greeting, recognised so a version 2 worker can answer it as outdated. */
@@ -624,6 +625,8 @@ export interface RetireClient {
 }
 
 export interface ClaudeVersionRunnerOptions {
+  /** Where the runner's records go; none are kept by default. */
+  log?: EventLog
   store: VersionStore
   /** The models-endpoint check, through the Anthropic-only egress. */
   check: (token: string) => Promise<TokenCheck>
@@ -709,8 +712,9 @@ async function legacyChange(
   const after = await options.store.replaceDefault(replacement)
   // The change is made: a removal the keeper can't answer stays recorded for the next change or
   // start, and the answer still reports the save.
-  await resumeChange(options).catch(() => {
-    process.stderr.write('claude_replaced_removal_unfinished\n')
+  const log = options.log ?? discardLog()
+  await resumeChange(options).catch((error: unknown) => {
+    log.write('claude_replaced_removal_unfinished', { error })
   })
   return {
     provider: 'claude',
@@ -959,12 +963,13 @@ export async function startCommandService(
   run: CommandRunner,
   pairDirectory: string,
   socketPath: string,
+  log: EventLog = discardLog(),
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {
     identity = await pairing(pairDirectory)
-  } catch {
-    process.stderr.write('credential_commands_unavailable\n')
+  } catch (error) {
+    log.write('credential_commands_unavailable', { error })
     return undefined
   }
   return serveCredentialCommands({ provider, pairing: identity, socketPath, run })

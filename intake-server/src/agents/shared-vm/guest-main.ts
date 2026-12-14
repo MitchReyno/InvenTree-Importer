@@ -10,11 +10,16 @@ import { startGuestProvider } from './provider-proxy.ts'
 import { TURN_POLICY_PATH } from './turn-policy.ts'
 import { TURN_CLAIMED_MARKER } from './turn-claimed.ts'
 import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import type { EventLog } from '#/events/log.ts'
 
 /** Where the keeper binds its removal records into a probe's guest (`container-specs.mjs`). */
 const REMOVAL_RECORDS = '/run/keeper-runs'
 
-async function main() {
+async function main(log: EventLog) {
+  rawOutputEvents.attach(log)
   const socket = connect({
     ...(await pairing('/run/bench-pair')),
     servername: 'bench-coordinator',
@@ -44,10 +49,11 @@ async function main() {
       reapPath: '/run/reap/turn',
       policyPath: TURN_POLICY_PATH,
       // The relay reads this line to tell a connection the coordinator used from one it didn't.
-      onClaimed: () => process.stderr.write(TURN_CLAIMED_MARKER + '\n'),
+      onClaimed: () => writeMarker('stderr', TURN_CLAIMED_MARKER),
       memoryBytes: await guestMemoryBytes(),
       lane,
       ...(lane.selector === 'probe' ? { removalRecords: REMOVAL_RECORDS } : {}),
+      log,
     })
   } catch (error) {
     socket.destroy()
@@ -55,8 +61,4 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  // TODO(#443): the error is discarded; neither the relay log nor the coordinator learns its code.
-  process.stderr.write('guest_turn_refused\n')
-  process.exitCode = 1
-})
+runEntrypoint('vm-guest', main, undefined, 'guest_turn_refused')

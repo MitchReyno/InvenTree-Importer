@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkClaudeToken } from '#/agents/shared-vm/claude-token-check.ts'
 import { describe } from 'node:test'
+import { recordingLog } from '#/events/log.ts'
 
 describe('claude-token-check', () => {
   const token = 'sk-ant-oat01-token-check-sentinel_value'
@@ -69,6 +70,7 @@ describe('claude-token-check', () => {
   })
 
   test('a revoked, malformed or forbidden token is refused', async () => {
+    const log = recordingLog()
     for (const answer of [
       json(401, refusal('OAuth access token has been revoked.')),
       json(401, refusal('Invalid bearer token')),
@@ -76,12 +78,14 @@ describe('claude-token-check', () => {
     ]) {
       const { fetcher } = scriptedFetch([answer])
       assert.deepEqual(
-        await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) }),
+        await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000), log }),
         {
           outcome: 'refused',
         },
       )
     }
+    // A refusal is the answer, not a failure.
+    assert.equal(log.records.length, 0)
   })
 
   test('with no OAuth refusal recorded, an OAuth-shaped 401 is a refusal too, never a shape-only hold', async () => {
@@ -105,15 +109,35 @@ describe('claude-token-check', () => {
       json(529, { type: 'error', error: { type: 'overloaded_error', message: 'busy' } }),
       () => new Response('not json', { status: 200 }),
     ]
+    const log = recordingLog()
     for (const answer of answers) {
       const { fetcher } = scriptedFetch([answer])
       assert.deepEqual(
-        await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) }),
+        await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000), log }),
         {
           outcome: 'unavailable',
         },
       )
     }
+    // Each failure is kept with what caused it.
+    assert.partialDeepStrictEqual(log.records, [
+      { event: 'claude_token_check_unavailable', error: { cause: { message: 'fetch failed' } } },
+      { event: 'claude_token_check_unavailable', error: { context: { http_status: 429 } } },
+      { event: 'claude_token_check_unavailable', error: { context: { http_status: 500 } } },
+      { event: 'claude_token_check_unavailable', error: { context: { http_status: 529 } } },
+      { event: 'claude_token_check_unavailable', error: { code: 'malformed' } },
+    ])
+    assert.equal(log.records.length, 5)
+    // A JSON page that isn't a models list is kept too.
+    const { fetcher } = scriptedFetch([json(200, {})])
+    assert.deepEqual(
+      await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000), log }),
+      { outcome: 'unavailable' },
+    )
+    assert.partialDeepStrictEqual(log.records[5], {
+      event: 'claude_token_check_unavailable',
+      error: { code: 'malformed', context: { models_page: 'no_data_list' } },
+    })
   })
 
   test('a check past its deadline reads as unavailable', async () => {

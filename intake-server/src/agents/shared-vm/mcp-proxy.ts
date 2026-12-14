@@ -14,6 +14,7 @@ import { strictJson } from '@invimport/contracts/json'
 import { frameLimit, readBounded } from './frames.ts'
 import { settled } from '#/events/settled.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { registerSecret } from '#/redaction/secrets.ts'
 
 function safeToolRequest(body: string, key: string) {
   try {
@@ -30,7 +31,7 @@ export async function startMcpProxy(
   delivery: EvidenceDelivery,
   guestKey?: string,
 ) {
-  const capability = randomBytes(32).toString('hex')
+  const capability = registerSecret(randomBytes(32).toString('hex'), 'session capability')
   let evidenceDir: Promise<string> | undefined
   let closing = false
   let staging: Promise<string> | undefined

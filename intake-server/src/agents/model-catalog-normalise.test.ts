@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   CatalogReadError,
+  isProviderAnswer,
   checkedCatalog,
   claudeApiModels,
   claudeCliModels,
@@ -68,6 +69,14 @@ describe('model-catalog-normalise', () => {
   test("the CLI's offline alias list is refused, so the last good list stays", () => {
     // With the network refused, 2.1.319 answers only its built-in aliases, none by exact ID.
     refusedAs(() => claudeCliModels(claudeOffline.models), 'unavailable')
+    // Not the provider's own answer, so the worker keeps a record of it.
+    assert.throws(
+      () => claudeCliModels(claudeOffline.models),
+      (error) =>
+        !isProviderAnswer(error) &&
+        error instanceof CatalogReadError &&
+        error.context?.claude_cli_models === 'aliases_only',
+    )
   })
 
   const VERSION_A = 'a1'.repeat(16)

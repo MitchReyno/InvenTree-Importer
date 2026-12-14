@@ -29,6 +29,7 @@ import { startProcessing } from '#/processing/commands.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { describe } from 'node:test'
+import { recordingLog } from '#/events/log.ts'
 
 describe('supervisor-fence', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -502,6 +503,7 @@ describe('supervisor-fence', () => {
     const running = new Promise<void>((resolve) => (reached = resolve))
     let proceed!: () => void
     const ended = new Promise<void>((resolve) => (proceed = resolve))
+    const log = recordingLog()
     const deps = {
       ...(await sessionDeps(fixture, old, async (_turn, context) => {
         // A host child the old worker confirmed gone; no start can confirm it from the record.
@@ -509,17 +511,9 @@ describe('supervisor-fence', () => {
         reached()
         await ended
       })),
+      log,
     }
     defer(() => rm(deps.host.stateRoot, { recursive: true, force: true }))
-    const lines: string[] = []
-    const write = process.stderr.write.bind(process.stderr)
-    process.stderr.write = ((chunk: string | Uint8Array) => {
-      lines.push(chunk.toString())
-      return true
-    }) as typeof process.stderr.write
-    defer(() => {
-      process.stderr.write = write
-    })
     const turn = runSessionTurn(deps, session.attempt, new AbortController().signal)
     await running
     // Another of the old worker's writes is still in flight, so the replacement's barrier queues.
@@ -538,7 +532,7 @@ describe('supervisor-fence', () => {
     assert.ok(await waitFor(() => barrierQueued(fixture)), 'the barrier never queued')
     proceed()
     const refusedEvent = await waitFor(() =>
-      lines.some((line) => line.includes('"settlement_fence_refused"')),
+      log.records.some((record) => record.event === 'settlement_fence_refused'),
     )
     // Longer than the old pool's 5 s statement timeout, inside the barrier's bound.
     await delay(7000)

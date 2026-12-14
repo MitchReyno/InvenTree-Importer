@@ -52,7 +52,7 @@ import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/i
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import {
-  heldCapacityChecked,
+  writeHeldCapacityChecked,
   recheckSettledCapacity,
   requireFreeCapacity,
   SETTLED_REAP_RECHECK_MS,
@@ -87,7 +87,10 @@ import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
 import { modelCatalogWorker, type ModelCatalogWorker } from '#/agents/model-catalog/worker.ts'
-import { processLogFromEnvironment } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
 
 /** The channel a refresh request notifies; the worker also checks for requests every pass. */
 const MODEL_CATALOG_CHANNEL = 'bench_model_catalog'
@@ -160,24 +163,26 @@ async function drainPass(
   pool: Pool,
   config: ProcessingConfig,
   report: ReturnType<typeof drainProgressReporter>,
+  run: FailureRun<'vm_agent_drain_pass_retrying', 'vm_agent_drain_pass_recovered'>,
 ) {
   try {
     if (await drainFenceSet(pool, config.actorId)) {
       await parkStrandedAttempts(pool, config)
       await report()
     }
-  } catch {
-    process.stderr.write(`${JSON.stringify({ event: 'vm_agent_drain_pass_retrying' })}\n`)
+    run.succeeded()
+  } catch (error) {
+    run.failed({ error })
   }
 }
 
 /** Explicit supervised process for the session profiles. The web process never launches it. */
-async function main() {
+async function main(log: EventLog) {
+  rawOutputEvents.attach(log)
   // First: the drain setting on a build without the drain refuses before anything opens.
   const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
   // Recover-only mode (`pnpm agents:reap`) only checks held capacity: it never sets a fence.
   const recoverOnly = process.env.INTAKE_AGENT_RECOVER_ONLY === '1'
-  const log = processLogFromEnvironment('session-worker', process.env)
   const config = processingConfig(devConfig(process.env), process.env)
   if (!config.profileId || !isSessionProfile(config.profileId) || !config.channelSecret) {
     throw new Error('session_agent_configuration_required')
@@ -237,6 +242,7 @@ async function main() {
   const identityWork = identityWorkRuns(log)
   const turns = drivingTurns()
   let ownerLost = false
+  let ownerError: unknown
   // Declared here so shutdown can wait for it: a `let` inside `try` is not visible to `finally`.
   let settledRecheck: Promise<void> | undefined
   let rawOutputSweep: { close: () => Promise<void> } | undefined
@@ -251,8 +257,9 @@ async function main() {
     const lock = await lockAgentSupervisor(db.pool, config)
     // Owned first, so a failed fence write below still releases the lock's connection.
     owner = lock.owner
-    owner.on('error', () => {
+    owner.on('error', (error) => {
       ownerLost = true
+      ownerError = error
       shutdown.abort()
     })
     if (phase === 'drain' && !recoverOnly) {
@@ -261,6 +268,7 @@ async function main() {
     // Pairing files and the listener are checked before recovery changes any retained session.
     if (vmBridge) {
       bridge = await startSessionBridge(vmBridge.pair, vmBridge.port, {
+        log,
         evidenceImage,
         protectedHosts: vmBridge.protectedHosts,
         confirmEvidence: (job, version, delivered) => {
@@ -276,14 +284,16 @@ async function main() {
       confirmVmReaped: bridge?.confirmReaped,
       // Losing the lock ends the checks; the releases run on its connection and fail with it.
       signal: shutdown.signal,
+      log,
     }
     const recovered = await requireFreeCapacity(owner, config, capacityChecks)
     // Recover-only mode (`pnpm agents:reap`) stops here, its released sessions already interrupted.
     if (recoverOnly) {
-      process.stdout.write(heldCapacityChecked(recovered.length))
+      writeHeldCapacityChecked(recovered.length)
       return
     }
     catalog = modelCatalogWorker({
+      log,
       pool: db.pool,
       scope: config,
       reader: profileCatalogReaders({
@@ -302,10 +312,16 @@ async function main() {
       },
     })
 
+    const catalogRuns = failureRun(log, {
+      failed: 'model_catalog_pass_retrying',
+      recovered: 'model_catalog_pass_recovered',
+    })
+
     const catalogPass = () => {
-      void catalog?.pass().catch(() => {
-        process.stderr.write(`${JSON.stringify({ event: 'model_catalog_pass_retrying' })}\n`)
-      })
+      void catalog?.pass().then(
+        () => catalogRuns.succeeded(),
+        (error: unknown) => catalogRuns.failed({ error }),
+      )
     }
 
     // From the worker's own pool: its role's connection limit leaves no room for another, so the
@@ -319,7 +335,7 @@ async function main() {
     // The scheduler takes over recovered work, so it must accept a connection first.
     await schedulerReachable(schedulerUrl)
     // This process now owns the actor, so no other worker can be running these turns.
-    await interruptRunningSessions(db.pool, config, lock.fence)
+    await interruptRunningSessions(db.pool, config, lock.fence, log)
     // A switched start admits only once no `/3` work is left; crash-left turns are settled above.
     if (phase === 'switched') {
       await admitSwitchedChild(db.pool, config.actorId, 'worker')
@@ -331,6 +347,7 @@ async function main() {
         )
       : undefined
     tools = await startSessionToolServer({
+      log,
       evidenceImage,
       evidenceDelivery: evidenceDeliveryMode,
       pool: db.pool,
@@ -375,7 +392,7 @@ async function main() {
     // The last check of the budget, after the last startup probe: a pool that lost a client
     // meanwhile could need the slot raw output holds, so raw output gives it back.
     if (rawOutputConnection?.available && !poolsFull(budgetedPools)) {
-      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      rawOutputEvents.emit('raw_output_connection_unavailable')
       await rawOutputConnection.close()
     }
     // Raw output stayed off, or lost its connection during the check: the pools go back to
@@ -409,6 +426,7 @@ async function main() {
       },
     )
     const deps: SessionRunnerDeps = {
+      log,
       pool: db.pool,
       config,
       host,
@@ -497,8 +515,9 @@ async function main() {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.on(signal, () => shutdown.abort())
     }
-    process.stdout.write(
-      'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
+    writeMarker(
+      'stdout',
+      'Bench Intake session supervisor ready. No session starts until a queued command is claimed.',
     )
     let recheckNotBefore = 0
     // Turns are admitted to capture only now: one DBOS recovered during launch keeps no record.
@@ -506,6 +525,11 @@ async function main() {
     if (rawOutputConnection?.available) {
       rawOutputSweep = startRawOutputSweep(rawOutputConnection, shutdown.signal)
     }
+
+    const recheckRuns = failureRun(log, {
+      failed: 'agent_reap_recheck_retrying',
+      recovered: 'agent_reap_recheck_recovered',
+    })
 
     const startSettledRecheck = () => {
       if (settledRecheck || shutdown.signal.aborted || Date.now() < recheckNotBefore || !owner) {
@@ -519,19 +543,29 @@ async function main() {
         capacityChecks,
         turns.drivingAttemptIds(),
       )
-        .then(() => undefined)
-        .catch(() => {
-          if (!shutdown.signal.aborted) {
-            process.stderr.write(`${JSON.stringify({ event: 'agent_reap_recheck_retrying' })}\n`)
-          }
-        })
+        .then(
+          () => recheckRuns.succeeded(),
+          (error: unknown) => {
+            if (!shutdown.signal.aborted) {
+              recheckRuns.failed({ error })
+            }
+          },
+        )
         .finally(() => {
           settledRecheck = undefined
           recheckNotBefore = Date.now() + SETTLED_REAP_RECHECK_MS
         })
     }
 
-    const reportDrain = drainProgressReporter(db.pool, config.actorId)
+    const reportDrain = drainProgressReporter(db.pool, config.actorId, log)
+    const drainRuns = failureRun(log, {
+      failed: 'vm_agent_drain_pass_retrying',
+      recovered: 'vm_agent_drain_pass_recovered',
+    })
+    const relayRuns = failureRun(log, {
+      failed: 'instruction_relay_retrying',
+      recovered: 'instruction_relay_recovered',
+    })
     while (!shutdown.signal.aborted) {
       if (writer) {
         // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
@@ -548,11 +582,12 @@ async function main() {
       }
       await dispatchProcessingCommands(db.pool, scheduler, config)
       // A failed relay pass is retried next pass; it must not stop dispatch or wake-ups.
-      await deliverMissingInstructions(db.pool, config).catch(() => {
-        process.stderr.write(`${JSON.stringify({ event: 'instruction_relay_retrying' })}\n`)
-      })
+      await deliverMissingInstructions(db.pool, config).then(
+        () => relayRuns.succeeded(),
+        (error: unknown) => relayRuns.failed({ error }),
+      )
       if (config.profileId === DRAINED_PROFILE) {
-        await drainPass(db.pool, config, reportDrain)
+        await drainPass(db.pool, config, reportDrain, drainRuns)
       }
       await wakePendingSessions(db.pool, config, scheduler)
       // Starts any read that is due and returns; reads run beside the pass, one per provider.
@@ -562,7 +597,7 @@ async function main() {
       await delay(500, undefined, { signal: shutdown.signal }).catch(() => undefined)
     }
     if (ownerLost) {
-      throw new Error('agent_supervisor_lock_lost')
+      throw new Error('agent_supervisor_lock_lost', { cause: ownerError })
     }
   } finally {
     shutdown.abort()
@@ -648,8 +683,8 @@ async function prewarmPools(pools: readonly BudgetedPool[]) {
       await prewarm(pool, count)
     }
     return true
-  } catch {
-    rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+  } catch (error) {
+    rawOutputEvents.emit('raw_output_connection_unavailable', { error })
     return false
   }
 }
@@ -667,7 +702,7 @@ async function openRawOutputConnection(
 ) {
   try {
     if (!stillFull()) {
-      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      rawOutputEvents.emit('raw_output_connection_unavailable')
       return undefined
     }
     if (!(await rawOutputConnectionAvailable(checkPool, signal))) {
@@ -675,7 +710,7 @@ async function openRawOutputConnection(
     }
     // Checked again right before the dial: a pool may have lost a client during the probe.
     if (!stillFull()) {
-      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      rawOutputEvents.emit('raw_output_connection_unavailable')
       return undefined
     }
     const connection = await RawOutputConnection.open(
@@ -686,17 +721,18 @@ async function openRawOutputConnection(
     // A pool that lost a connection while raw output dialed could need the slot it took.
     if (!stillFull()) {
       await connection.close()
-      rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+      rawOutputEvents.emit('raw_output_connection_unavailable')
       return undefined
     }
     return connection
-  } catch {
-    rawOutputEvents.emit({ event: 'raw_output_connection_unavailable' })
+  } catch (error) {
+    rawOutputEvents.emit('raw_output_connection_unavailable', { error })
     return undefined
   }
 }
 
-main().catch((error: unknown) => {
+/** The stop code operators and tests read: a fixed refusal, or the generic one. */
+function sessionStopCode(error: unknown) {
   const safeCodes = [
     'agent_supervisor_already_running',
     'agent_reap_confirmation_required',
@@ -721,6 +757,10 @@ main().catch((error: unknown) => {
   if (error && typeof error === 'object' && 'code' in error && error.code === '42501') {
     code = 'agent_database_permission_denied'
   }
-  process.stderr.write(JSON.stringify({ event: 'session_agent_stopped', code }) + '\n')
-  process.exitCode = 1
+  return code
+}
+
+runEntrypoint('session-worker', main, undefined, {
+  event: 'session_agent_stopped',
+  code: sessionStopCode,
 })

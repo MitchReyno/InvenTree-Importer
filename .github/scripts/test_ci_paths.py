@@ -466,6 +466,15 @@ class SelectionTests(unittest.TestCase):
             ["intake-server/migrations/0065_add_index.md"], "intake", "markdown"
         )
 
+    def test_the_table_ownership_analyser_selects_intake(self) -> None:
+        for path in (
+            "tooling/data-layer/ownership.cjs",
+            "tooling/data-layer/ownership.d.cts",
+            "intake-server/table-ownership.json",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake")
+
     def test_empty_unrelated_mixed_and_unavailable(self):
         self.assert_checks([])
         self.assert_formatting([], False)

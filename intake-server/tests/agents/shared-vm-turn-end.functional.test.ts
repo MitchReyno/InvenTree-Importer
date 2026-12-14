@@ -20,6 +20,7 @@ import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
+import { discardLog, recordingLog, type EventLog, type RecordingLog } from '#/events/log.ts'
 import {
   closes,
   frameBytes,
@@ -459,6 +460,7 @@ describe('shared-vm-turn-end', () => {
     t: TestContext,
     frame: Record<string, unknown>,
     provider: Provider = 'claude',
+    log: EventLog = discardLog(),
   ) {
     const root = await mkdtemp(join(tmpdir(), 'turn-end-worker-'))
     t.after(() => rm(root, { recursive: true, force: true }))
@@ -481,7 +483,7 @@ describe('shared-vm-turn-end', () => {
       signal: AbortSignal.timeout(5000),
       identity: { attemptId: 'a', turn: '1', lineage: 'l' },
     } satisfies SessionDriverContext
-    const settled = await isolatedToolTurnAt(socketPath)(
+    const settled = await isolatedToolTurnAt(socketPath, log)(
       context,
       { text: 'Opening', instructions: 'Rules', tools: [] },
       async () => ({}),
@@ -947,24 +949,14 @@ describe('shared-vm-turn-end', () => {
     })
   })
 
-  /** The `turn_end_field_dropped` events written to stderr while `run` settles. */
-  async function dropEvents(run: () => Promise<unknown>) {
-    const events: unknown[] = []
-    const write = process.stderr.write.bind(process.stderr)
-    process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
-      const line = chunk.toString()
-      if (line.includes('"turn_end_field_dropped"')) {
-        events.push(JSON.parse(line))
-        return true
-      }
-      return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
-    }) as typeof process.stderr.write
-    try {
-      await run()
-    } finally {
-      process.stderr.write = write
-    }
-    return events
+  /** The `turn_end_field_dropped` records `log` gains while `run` settles, without the envelope. */
+  async function dropEvents(log: RecordingLog, run: () => Promise<unknown>) {
+    const before = log.records.length
+    await run()
+    return log.records
+      .slice(before)
+      .filter((record) => record.event === 'turn_end_field_dropped')
+      .map(({ time: _time, level: _level, role: _role, ...fields }) => fields)
   }
 
   const dropped = (hop: string, field: string, reason: string) => ({
@@ -976,9 +968,15 @@ describe('shared-vm-turn-end', () => {
 
   test('each receiving hop logs a field it drops, and nothing for an ordinary frame', async (t) => {
     // Injected: a cause on a refusal, which no worker sends.
+    const workerLog = recordingLog()
     assert.deepEqual(
-      await dropEvents(() =>
-        supervisorReads(t, { outcome: 'agent_tool_refused', cause: 'agent_timeout' }),
+      await dropEvents(workerLog, () =>
+        supervisorReads(
+          t,
+          { outcome: 'agent_tool_refused', cause: 'agent_timeout' },
+          'claude',
+          workerLog,
+        ),
       ),
       [dropped('worker', 'cause', 'not_accepted')],
     )
@@ -988,13 +986,17 @@ describe('shared-vm-turn-end', () => {
       { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
       { outcome: 'agent_turn_failed', provider_error: listed },
     ]) {
-      assert.deepEqual(await dropEvents(() => supervisorReads(t, frame)), [], JSON.stringify(frame))
+      assert.deepEqual(
+        await dropEvents(workerLog, () => supervisorReads(t, frame, 'claude', workerLog)),
+        [],
+        JSON.stringify(frame),
+      )
     }
 
     const fixture = await bridgeFixture(t)
     // Injected: a newer guest's cause.
     assert.deepEqual(
-      await dropEvents(() =>
+      await dropEvents(fixture.log, () =>
         coordinatorReadsFinal(fixture, {
           failure: 'agent_turn_failed',
           cause: 'agent_invented_code',
@@ -1008,7 +1010,7 @@ describe('shared-vm-turn-end', () => {
       { failure: 'agent_turn_failed', provider_error: listed },
     ]) {
       assert.deepEqual(
-        await dropEvents(() => coordinatorReadsFinal(fixture, frame)),
+        await dropEvents(fixture.log, () => coordinatorReadsFinal(fixture, frame)),
         [],
         JSON.stringify(frame),
       )
@@ -1016,7 +1018,7 @@ describe('shared-vm-turn-end', () => {
 
     // Injected: a newer guest's probe detail, dropped until the probe accepts it.
     assert.deepEqual(
-      await dropEvents(() =>
+      await dropEvents(fixture.log, () =>
         coordinatorReadsProbe(fixture, {
           terminalOutcome: 'agent_turn_failed',
           cause: 'agent_memory_exhausted',
@@ -1026,7 +1028,7 @@ describe('shared-vm-turn-end', () => {
     )
     // Produced: the guest's probe answer (guest-turn.ts, probeAnswer).
     assert.deepEqual(
-      await dropEvents(() =>
+      await dropEvents(fixture.log, () =>
         coordinatorReadsProbe(fixture, { terminalOutcome: 'agent_turn_failed' }),
       ),
       [],

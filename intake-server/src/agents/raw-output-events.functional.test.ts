@@ -6,7 +6,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { RAW_OUTPUT_EVENT_CAPACITY, RawOutputEvents } from '#/agents/raw-output-events.ts'
+import {
+  RAW_OUTPUT_EVENT_CAPACITY,
+  RawOutputEvents,
+  type EventWriter,
+} from '#/agents/raw-output-events.ts'
+import { MAX_STRING_CHARS, recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 
 describe('raw-output-events', () => {
@@ -38,14 +43,51 @@ describe('raw-output-events', () => {
     }
   }
 
+  /** A sink whose records are formatted as a process's logger formats them. */
+  const sinkOf = (writer: EventWriter) => new RawOutputEvents(writer, recordingLog())
+
+  /** Emits a record standing for one event, labelled by its hop; `detail` is not compared. */
+  const emit = (sink: RawOutputEvents, label: string, detail: string | number = '') =>
+    sink.emit('raw_output_dropped', { hop: label, reason: String(detail) })
+
+  /** Each written record: its label, or the dropped count for a report. */
   const events = (lines: string[]) =>
-    lines.map((line) => JSON.parse(line) as Record<string, unknown>)
+    lines.map((line) => {
+      const record = JSON.parse(line) as Record<string, unknown>
+      return record.event === 'raw_output_events_dropped'
+        ? { event: record.event, dropped: record.dropped }
+        : { event: record.hop }
+    })
+
+  test('each event is written as a record of the logger the process attached', async () => {
+    const held = heldWriter()
+    const sink = new RawOutputEvents(held.writer)
+    sink.attach(recordingLog({ role: 'vm-guest' }))
+    sink.emit('raw_output_queue_full', { dropped: 3 })
+    const [record] = held.lines.map((line) => JSON.parse(line) as Record<string, unknown>)
+    assert.equal(typeof record.time, 'string')
+    assert.partialDeepStrictEqual(record, {
+      level: 'warn',
+      role: 'vm-guest',
+      event: 'raw_output_queue_full',
+      dropped: 3,
+    })
+    assert.ok(held.lines[0].endsWith('\n'))
+  })
+
+  test('an event below the logger level is never queued', async () => {
+    const held = heldWriter()
+    const sink = new RawOutputEvents(held.writer, recordingLog({ level: 'warn' }))
+    sink.emit('raw_output_disabled', { sqlstate: null })
+    emit(sink, 'kept')
+    assert.deepEqual(events(held.lines), [{ event: 'kept' }])
+  })
 
   test('events are written one at a time, in order', async () => {
     const held = heldWriter()
-    const sink = new RawOutputEvents(held.writer)
-    sink.emit({ event: 'first' })
-    sink.emit({ event: 'second' })
+    const sink = sinkOf(held.writer)
+    emit(sink, 'first')
+    emit(sink, 'second')
     assert.equal(held.inFlight, 1)
     assert.deepEqual(events(held.lines), [{ event: 'first' }])
     await held.drain()
@@ -54,10 +96,10 @@ describe('raw-output-events', () => {
 
   test('past its capacity the sink drops events and reports how many once it has room', async () => {
     const held = heldWriter()
-    const sink = new RawOutputEvents(held.writer)
+    const sink = sinkOf(held.writer)
     const emitted = RAW_OUTPUT_EVENT_CAPACITY + 40
     for (let index = 0; index < emitted; index += 1) {
-      sink.emit({ event: 'e', index })
+      emit(sink, 'e', index)
     }
     // The capacity held, the one in flight included, and the rest counted.
     const dropped = emitted - RAW_OUTPUT_EVENT_CAPACITY
@@ -72,11 +114,11 @@ describe('raw-output-events', () => {
 
   test('closing drops what is still queued and writes nothing more', async () => {
     const held = heldWriter()
-    const sink = new RawOutputEvents(held.writer)
-    sink.emit({ event: 'in flight' })
-    sink.emit({ event: 'queued' })
+    const sink = sinkOf(held.writer)
+    emit(sink, 'in flight')
+    emit(sink, 'queued')
     sink.close()
-    sink.emit({ event: 'after close' })
+    emit(sink, 'after close')
     await held.drain()
     assert.deepEqual(events(held.lines), [{ event: 'in flight' }])
   })
@@ -89,10 +131,18 @@ describe('raw-output-events', () => {
     // Read and write ends, so the write end opens; nothing reads until the test drains it.
     const reader = openSync(fifo, 'r+')
     const writerFd = openSync(fifo, 'w')
-    const sink = new RawOutputEvents((line, done) => write(writerFd, line, () => done(true)))
-    const big = 'x'.repeat(64 * 1024)
-    for (let index = 0; index < 8; index += 1) {
-      sink.emit({ event: 'big', text: big })
+    let inFlight = 0
+    const sink = sinkOf((line, done) => {
+      inFlight += 1
+      write(writerFd, line, () => {
+        inFlight -= 1
+        done(true)
+      })
+    })
+    // Each record holds a field at the logger's string limit; together they overfill the pipe.
+    const big = 'x'.repeat(MAX_STRING_CHARS)
+    for (let index = 0; index < 40; index += 1) {
+      emit(sink, 'big', big)
     }
     await sleep(100)
     // The pipe is full and a write is blocked in the thread pool; other work goes on.
@@ -113,18 +163,15 @@ describe('raw-output-events', () => {
       setImmediate(tick)
     })
     assert.ok(performance.now() - started < 1000)
+    assert.equal(inFlight, 1, 'a write is blocked')
     sink.close()
     // Drain the pipe so the blocked write can finish before the descriptors close.
     const buffer = Buffer.alloc(256 * 1024)
-    let drained = 0
-    for (let round = 0; round < 40; round += 1) {
-      drained += await new Promise<number>((resolve) =>
+    while (inFlight > 0) {
+      await new Promise<number>((resolve) =>
         read(reader, buffer, 0, buffer.length, null, (_error, bytes) => resolve(bytes ?? 0)),
       )
-      if (drained >= big.length) {
-        await sleep(20)
-        break
-      }
+      await sleep(20)
     }
     closeSync(writerFd)
     closeSync(reader)
@@ -132,13 +179,13 @@ describe('raw-output-events', () => {
 
   test('a write that fails, as a full nonblocking pipe does, is counted as dropped', async () => {
     const lines: string[] = []
-    const sink = new RawOutputEvents((line, done) => {
+    const sink = sinkOf((line, done) => {
       lines.push(line)
       done(!line.includes('"lost'))
     })
-    sink.emit({ event: 'lost one' })
-    sink.emit({ event: 'lost two' })
-    sink.emit({ event: 'kept' })
+    emit(sink, 'lost one')
+    emit(sink, 'lost two')
+    emit(sink, 'kept')
     await Promise.resolve()
     const written = events(lines)
     const reported = written
@@ -153,14 +200,14 @@ describe('raw-output-events', () => {
 
   test('a refused write is not retried on its own; its count waits for the next event', async () => {
     let attempts = 0
-    const sink = new RawOutputEvents((_line, done) => {
+    const sink = sinkOf((_line, done) => {
       attempts += 1
       done(false)
     })
-    sink.emit({ event: 'refused' })
+    emit(sink, 'refused')
     await sleep(50)
     assert.equal(attempts, 1)
-    sink.emit({ event: 'next' })
+    emit(sink, 'next')
     await sleep(50)
     // The new event is tried once; the report of both waits for a write that succeeds.
     assert.equal(attempts, 2)
@@ -169,13 +216,13 @@ describe('raw-output-events', () => {
   test('once a write succeeds again, the dropped count follows it', async () => {
     const lines: string[] = []
     let failing = true
-    const sink = new RawOutputEvents((line, done) => {
+    const sink = sinkOf((line, done) => {
       lines.push(line)
       done(!failing)
     })
-    sink.emit({ event: 'refused' })
+    emit(sink, 'refused')
     failing = false
-    sink.emit({ event: 'kept' })
+    emit(sink, 'kept')
     await sleep(10)
     assert.deepEqual(events(lines).slice(-2), [
       { event: 'kept' },
@@ -185,10 +232,10 @@ describe('raw-output-events', () => {
 
   test('after an overflow, a busy but healthy stderr still gets the dropped count promptly', async () => {
     const held = heldWriter()
-    const sink = new RawOutputEvents(held.writer)
+    const sink = sinkOf(held.writer)
     const emitted = RAW_OUTPUT_EVENT_CAPACITY + 10
     for (let index = 0; index < emitted; index += 1) {
-      sink.emit({ event: 'e', index })
+      emit(sink, 'e', index)
     }
     // The first write succeeds while the queue is still full: the count goes next.
     await held.drainOne()
@@ -200,13 +247,13 @@ describe('raw-output-events', () => {
 
   test('drop reports never come twice in a row, so accepted events keep moving', async () => {
     const held = heldWriter()
-    const sink = new RawOutputEvents(held.writer)
+    const sink = sinkOf(held.writer)
     for (let index = 0; index < RAW_OUTPUT_EVENT_CAPACITY + 10; index += 1) {
-      sink.emit({ event: 'e', index })
+      emit(sink, 'e', index)
     }
     // One new event arrives (and is dropped) during every write, while stderr keeps up.
     for (let round = 0; round < 40; round += 1) {
-      sink.emit({ event: 'arriving', round })
+      emit(sink, 'arriving', round)
       await held.drainOne()
     }
     const kinds = events(held.lines).map((event) => event.event)

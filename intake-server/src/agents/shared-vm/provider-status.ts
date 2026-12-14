@@ -7,6 +7,8 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { connect, type ConnectionOptions } from 'node:tls'
 import { Frames } from './frames.ts'
 import { settled } from '#/events/settled.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { decodeDefaultFact, VERSION_ID_PATTERN, type DefaultFact } from './credential-versions.ts'
 
@@ -204,6 +206,8 @@ export type StatusReader = (
   versionId?: string,
 ) => Promise<GuestProviderStatus>
 
+type StatusReadRun = FailureRun<'provider_status_read_retrying', 'provider_status_read_recovered'>
+
 export interface StatusServiceOptions {
   provider: StatusProvider
   /** The guest pairing identity: the coordinator is the TLS server on this connection. */
@@ -211,6 +215,8 @@ export interface StatusServiceOptions {
   socketPath: string
   read: StatusReader
   deadlineMs?: number
+  /** Where an unexpected read failure is recorded before it is answered `unavailable`. */
+  log?: EventLog
 }
 
 /**
@@ -220,6 +226,10 @@ export interface StatusServiceOptions {
 export async function serveProviderStatus(options: StatusServiceOptions): Promise<Server> {
   const { provider, socketPath } = options
   const deadlineMs = options.deadlineMs ?? GUEST_STATUS_DEADLINE_MS
+  const reads = failureRun(options.log ?? discardLog(), {
+    failed: 'provider_status_read_retrying',
+    recovered: 'provider_status_read_recovered',
+  })
   await mkdir(dirname(socketPath), { recursive: true, mode: 0o700 })
   await rm(socketPath, { force: true })
   const server = createServer(
@@ -246,6 +256,7 @@ export async function serveProviderStatus(options: StatusServiceOptions): Promis
             options,
             { ...request, withinMs: Math.min(deadlineMs, request.withinMs) },
             closed.signal,
+            reads,
           )
           await frames.send({ provider_status: status }, STATUS_FRAME_LIMIT)
         }
@@ -269,6 +280,7 @@ async function readWithin(
   options: StatusServiceOptions,
   request: StatusRequest,
   closed: AbortSignal,
+  reads: StatusReadRun,
 ): Promise<GuestProviderStatus> {
   const withinMs = request.withinMs
   if (withinMs < MIN_STATUS_WITHIN_MS) {
@@ -277,11 +289,19 @@ async function readWithin(
   const deadline = AbortSignal.timeout(withinMs - STATUS_CLEANUP_MS)
   const signal = AbortSignal.any([closed, deadline])
   const reading = options.read(signal, request.refresh, request.versionId).then(
-    (status) => ({ status, reaped: true }),
-    (error: unknown) => ({
-      status: undefined,
-      reaped: !(error instanceof ResearchReapPendingError),
-    }),
+    (status) => {
+      reads.succeeded()
+      return { status, reaped: true }
+    },
+    (error: unknown) => {
+      const reaped = !(error instanceof ResearchReapPendingError)
+      // TODO(#841): a read past the deadline, or an unconfirmed reap, loses its cause here.
+      // An abandoned read's error is its abort; any other is kept before it becomes a code.
+      if (!signal.aborted) {
+        reads.failed({ error })
+      }
+      return { status: undefined, reaped }
+    },
   )
   const abandoned = new Promise<undefined>((resolve) => {
     signal.addEventListener('abort', () => resolve(undefined), { once: true })

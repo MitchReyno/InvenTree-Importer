@@ -22,6 +22,16 @@ Each service and forwarded command log is one line: the local time, a level (`de
 
 On a terminal the time and fields are dim, and the level and service are coloured. Set `NO_COLOR` to turn colour off, or `FORCE_COLOR` to turn it on. Docker Compose and image-build progress stay in Docker's own format. Lima's messages use this line, under the name `limactl`.
 
+Before a line is printed, auth tokens and keys are replaced by markers such as `[redacted: api key]`: every credential the launcher reads from the env file or passes to a service, and token shapes such as `Bearer …`. A JSON record keeps its keys and its `event`, `level`, `role` and `time`, and stays valid JSON. Ready lines pass unchanged. A single line over 1 MiB is replaced by `[dev] line over 1 MiB discarded (N bytes)`.
+
+### Saved runs
+
+Each run also saves every service's lines, redacted the same way but not reformatted, to `<state>/dev-logs/run-<UTC start>-<suffix>/<service>.log`, such as `agents.log` or `api.log`. `<state>` is `INTAKE_DEV_STATE`, or `~/.local/state/bench-intake` by default. The files are readable only by you, and a service restarted by a reload appends to its file. A file stops at 20 MiB with one `{"event":"dev_log_truncated"}` line. Setup, migration and image-build output goes only to the terminal.
+
+Each run directory holds an `owner` record with the launcher's PID and start time, and its end time after a clean stop. At start and at a clean stop, the launcher removes all but the ten newest finished runs: those that stopped, or whose launcher is gone. A running launcher's run is never removed. A run directory without a valid `owner` record, and anything that is not a run directory, is left alone; a run without a record is named in a warning, for you to remove by hand.
+
+If the log folder resolves inside the checkout, including through a symlink, or cannot be written, the launcher prints one warning and starts without saving.
+
 ## Tailnet access
 
 `pnpm dev --tailscale`, or `INTAKE_DEV_TAILSCALE=1` in the environment file, also serves the app at `https://<this machine's MagicDNS name>/` so a phone or another computer on your tailnet can use it. The ready message prints the address. The local `http://127.0.0.1:4330` address keeps working.

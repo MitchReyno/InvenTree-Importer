@@ -27,7 +27,7 @@ Product behaviour does not change. The SQL text of every statement is kept, so t
 
 Measured on `main` at `6257fce3` (2026-12-11) with a script that reads every migration and every non-test file under `intake-server/src`. It counts raw SQL by uppercase keywords followed by a known table name, and Drizzle use by imports of table constants from a `schema.ts`. Counts are approximate: SQL built from fragments, or a table named in a variable, is not seen.
 
-- **Tables and owners.** The migrations create 170 tables that still exist. 133 are declared as Drizzle tables in a module's `schema.ts`, which gives their owner; 34 more are owned by name prefix (`capture_`, `processing_`, `media_`, `agent_`, `executor_`, `manual_`, `research_`). Of the last three, `history_identity` belongs to `operations`, and `operator` and `target_context` to the shared `db` module.
+- **Tables and owners.** The migrations create 175 tables that still exist, and one view. 135 of the tables, and the view, are declared with Drizzle in a module's `schema.ts`, which gives their owner; 40 more are owned by name prefix (`capture_`, `processing_`, `media_`, `agent_`, `executor_`, `manual_`, `research_`). Of the last three, `history_identity` belongs to `operations`, and `operator` and `target_context` to the shared `db` module.
 
   | Owner | Tables | Files touching any table | Table references | Files reading or writing another owner's tables |
   | --- | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ Measured on `main` at `6257fce3` (2026-12-11) with a script that reads every mig
   | operations | 1 | 6 | 20 | 6 |
   | header, records, live, operator-review, workers, dev | 0 | 10 | 35 | 10 |
 
-  The `processing` row includes `processing/match`, which has its own `schema.ts`; the design treats it as a separate owner. 180 of the server's 466 source files touch a table.
+  The `processing` row includes `processing/match`, which has its own `schema.ts`; the design treats it as a separate owner. 186 of the server's 505 source files touch a table (counted on 2026-12-14; first counted on 2026-12-11 as 180 of 466, with 170 tables).
 - **Access across owners.** The largest flows:
   - `agents` reads 20 `processing` tables from 24 files, 7 `capture` tables from 15 files and 7 `media` tables from 7 files.
   - `processing` reads 12 `capture` tables from 16 files, 10 `agents` tables from 16 files and 9 `media` tables from 8 files.
@@ -104,11 +104,11 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 
 ## Impact and dependencies
 
-- `intake-server/src`: every module that touches a table. About 180 files change, and `capture/repository.ts`, `review/repository.ts`, `operator-review/repository.ts`, `media/repository.ts`, `processing/repository.ts`, `media/commands.ts`, `processing/commands.ts`, `review/commands.ts` and `processing/match/commands.ts` are replaced.
-- Intake-server tests: import paths change; unit tests named after a moved module move with it, under the [test-kinds layout](../archive/2026-12-12-test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area). One new policy test with fixtures.
+- `intake-server/src`: every module that touches a table. About 186 files change, and `capture/repository.ts`, `review/repository.ts`, `operator-review/repository.ts`, `media/repository.ts`, `processing/repository.ts`, `media/commands.ts`, `processing/commands.ts`, `review/commands.ts` and `processing/match/commands.ts` are replaced.
+- Intake-server tests: import paths change; tests named after a moved module move with it, under the [intake tests-by-name layout](../archive/2026-12-13-intake-tests-by-name/design.md#location-rules). One new policy test with fixtures.
 - Root `eslint.config.mjs`, a new ownership map in `intake-server`, and `intake-server/package.json`'s `test:policy`.
 - Documentation: `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, the module architecture files (`processing`, `agents`, `execution`, `research`), `docs/agent-sessions.md`, and the active plans that cite moved paths.
-- **Prerequisites.** BI-041 (`test-kinds-and-test-kit`):
+- **Prerequisites** (satisfied: BI-041 is Done, and BI-060, `intake-tests-by-name`, then moved every intake test next to its code). BI-041 (`test-kinds-and-test-kit`):
   - PR-B (intake tests moved by kind) and PR-D (shared test kit) merge before any delivery PR here, so tests move once, into their final layout, and the kit's helper moves do not collide with these PRs' import edits.
   - PR-F (the `synthetic-lead.test.ts` and `pg/stage-outputs.test.ts` splits) merges before this change's PR-C and every later PR, because those tests exercise and import the code those PRs move, including `operator-review/repository.ts`.
 - **Coordination.** Most active changes touch `processing` or `agents`. Each owner PR is a mechanical move that should merge on the day it is green, and its body maps old functions to new files. From PR-A on, the check refuses new SQL outside the owner's repositories, so in-flight branches put new statements in a `*.repository.ts` file of the owner even before that owner's PR, as the guidelines will say. BI-033's grant code is not exempted by location: its privilege and ownership commands are exempt command by command, like any others.
@@ -117,4 +117,4 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 
 - **Decided: other modules call only the owner's services.** This is the convention's usual rule, and it can be enforced by import path. The cost is some thin service functions that only pass a read through. The alternative, letting other modules call an owner's read-only repository functions, avoids those but cannot be checked by import path, because a repository file holds reads and writes. The design and tasks are written for the strict rule. The exceptions are the design's joined statements, fragment edges, carry-overs and the shared `db` repositories. Mitch left the decision to the plan's author on 2026-12-11, and the strict rule was kept: the check and ESLint can enforce it by import path, and a read-only repository exception could not be checked that way.
 - **Assumed:** files stay flat at module level with their suffix; existing subfolders (`processing/match`, `agents/session`, `agents/tools`, `agents/model-catalog`, `execution/effects`, `execution/attachments`) stay. A module may add an aggregate subfolder in its own PR if its file count makes the flat folder hard to read, and records it in `notes.md`.
-- **Assumed:** implementation starts only after BI-041's PR-B and PR-D have merged, as recommended on 2026-12-11.
+- **Assumed:** implementation starts only after BI-041's PR-B and PR-D have merged, as recommended on 2026-12-11. Satisfied: BI-041 and BI-060 had both merged when PR-A started on 2026-12-14.

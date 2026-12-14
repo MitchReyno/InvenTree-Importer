@@ -6,6 +6,7 @@ import type { VersionStore } from './credential-versions.ts'
 import { pairing } from './pair.ts'
 import { serveModelCatalog, type GuestCatalogReader } from './model-catalog.ts'
 import type { StatusProvider } from './provider-status.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 
 /**
  * Claude's list from Anthropic's models endpoint, read with the named token version through the
@@ -22,8 +23,8 @@ export function claudeCatalogReader(
       let token: string | undefined
       try {
         token = await tokens.readSecret(versionId)
-      } catch {
-        throw new CatalogReadError('unavailable')
+      } catch (error) {
+        throw new CatalogReadError('unavailable', { cause: error })
       }
       if (!token) {
         throw new CatalogReadError('signed_out')
@@ -76,13 +77,14 @@ export async function startCatalogService(
   reader: GuestCatalogReader,
   pairDirectory: string,
   socketPath: string,
+  log: EventLog = discardLog(),
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {
     identity = await pairing(pairDirectory)
-  } catch {
-    process.stderr.write('model_catalog_unavailable\n')
+  } catch (error) {
+    log.write('model_catalog_unavailable', { error })
     return undefined
   }
-  return serveModelCatalog({ provider, pairing: identity, socketPath, reader })
+  return serveModelCatalog({ provider, pairing: identity, socketPath, reader, log })
 }

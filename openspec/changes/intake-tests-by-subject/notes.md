@@ -1,0 +1,117 @@
+# Implementation notes
+
+## Open items
+
+None yet. This change fixes no known issue. Related: #634, #635 and #643.
+
+## Plan review
+
+### Scope and bar
+
+- **Scope:** the plan in `proposal.md`, `design.md` and `tasks.md` for placing intake tests by subject, listing what stays under `tests/`, and making app-assembling tests integration tests.
+- **Non-goals:** other packages, the meaning of the other kinds, assertions and speed.
+- **Blocking bar:** a step that cannot be carried out as written, a case that would be lost or run twice, a reader left on an old path that the plan's gates would miss, or a claim about the current tree that is false and changes a decision. This is test tooling, so wording and speed findings do not block.
+
+### Adversarial pass before round 1 (2026-12-14, on the first draft)
+
+What the plan does, and what I tried against each part:
+
+- **Subject rules.** Tried the shapes the 202 files take: one module called with built inputs; route tests through the server; a functional test of one area through the running app; a journey; a test with no `src` import. Each has a row in the design's shapes table. Found that a test of a support module or a recording had no rule, and added the outside-`src` reason.
+- **The register.** Tried to pass a single-area test as `cross-area` by naming a second area that does not exist, and to pass a `src` subject as `outside-src`. Both are `invalid-placement-entry`. A true-looking but wrong reason still passes; the design says so.
+- **VM smoke files.** Tried moving one through the table. The consistency test and the move script both refuse it, and `unmounted-vm-entry` stops the reason being used for other files.
+- **App assembly.** Counted the files by run-time import instead of by a text search for `createServer(`, because the text search also matched Node's own HTTP server in fakes. Eight files, not the seventeen first estimated. Tried a helper that builds the server on the test's behalf; that is why the rule follows a named support list.
+- **Kind change and the case comparison.** A file that leaves `test:unit` for `test:pg` would fail a per-script comparison, so the comparison is over all scripts together with files mapped through the table. The existing `wrong-tier-script` finding covers the script each file runs in.
+- **Integration without a database.** Checked that `test:pg`'s global setup needs the admin URL, so these files cannot run without the test server. Recorded as a cost, not hidden.
+- **Readers.** Searched non-archived files for `tests/<area>/<name>.test.ts`. Matches: `run-media-pg.cjs`, `deep.yml`, `test_ci_paths.py`, `allow.json`, `smoke.sh`, `live-tools.sh`, five tooling tests (fixture paths only), the intake testing guide, the native-session qualification README and fourteen active changes. `host-decoder-contention.ts` finds files by stem. Each is in the design's reader table.
+- **Open work.** #813 is BI-052's first PR and moves no code. #576, #822 and #828 touch files under `tests/`.
+
+### Round 1 (2026-12-14, GPT-6.2 Sol, reviewed `8b076df9`)
+
+Five blocking findings and two minor, all accepted. Round 1 confirmed the file counts, the eight app-assembling files, the readers and the global setup.
+
+1. **`pg-without-db` would fail an integration file with no database.** Fixed: the finding passes a file that reaches database support or assembles the app, and still fails one that does neither (task 1.6).
+2. **A ninth file imports a route module**, `src/media/media-renditions.test.ts`, for a pure helper. Fixed: assembling the app means importing the server or a `register` function from a route module. The helper import stays unit and is a control case.
+3. **The move script refused rows that stay put.** Fixed: the destination and old-path checks apply only to rows whose path changes.
+4. **A sixth Deep entry fails `intake-runners.test.mjs`.** Fixed: task 3.5 updates that test.
+5. **A split could leave `run-media-pg.cjs` and its test copy on a retired path.** Fixed: files a reader names are pinned, a split row names the part each reader takes, and the split PR rewrites the readers and repeats the old-path search.
+6. **Minor:** the comparison dispatches with `fast` set, checks eight manifests and compares `case` rows.
+7. **Minor:** the two contention stems are pinned.
+
+Findings 4, 5 and 7 are one class: a reader of test paths that the first reader search missed or described too thinly. Pinning is the rule that covers it. The consistency test finds the named paths itself, so a reader edit cannot be forgotten for a file the table moves or splits.
+
+### Impact check before round 2 (on the round 1 fixes)
+
+- **Readers of the app test:** the check's `unit-assembles-app`, the check's `pg-without-db`, ESLint and the table's kind column. All four use the server import or a `register` name. ESLint cannot follow support modules. The check does, and the design calls ESLint editor feedback.
+- **Search for other tooling tests with fixed lists:** searched `tooling/tests` for `deepEqual` over workflow entries and file lists. `intake-runners.test.mjs` (Deep entries, the runner list) and `test-scripts.test.mjs` (`formerPg`) are the two. Both are now in the reader table.
+- **Search for dynamic route-module imports in tests:** `src/media/media-renditions.test.ts` imports a pure helper. `tests/media/media-renditions.functional.test.ts` imports `register` names, and is functional already.
+- **Rows that stay put and the register:** a kept row still gets its register entry, so `unlisted-tests-file` holds for files that never move.
+
+### Round 2 (2026-12-14, GPT-6.2 Sol, reviewed `d3e30dc6`)
+
+Two blocking findings and one minor, all accepted. Round 2 confirmed round 1's other fixes.
+
+1. **`request-recorder-sequence` reports no tuples, so the Deep evidence could not be produced.** It reads its own seed count, not the run profile. Fixed: it does not join Deep. No file that changes kind reads the run profile, and task 2.4 records that for each.
+2. **A split pinned file could leave a named suite running only some of its cases.** This is the reader class again, two rounds in a row, so I changed the rule instead of adding another check: a pinned file is never split. The class cannot occur for splits now.
+3. **Minor:** `pg-without-db` keeps the check's `db` capability, which counts a direct import, and adds app assembly.
+
+### Impact check before round 3 (on the round 2 fixes)
+
+- **What still reads a moved pinned file:** the move script rewrites every reader in the table for a file whose path changes, and the old-path search in task 3.7 checks it. That path is unchanged since round 1.
+- **Search for readers of the run profile among the files changing kind:** searched the eight files for the profile's names (`TEST_PROFILE`, the profile import, harness counts). No match.
+- **What the never-split rule costs:** a pinned file with several subjects stays whole in the closest shared directory or under `tests/`. About 45 files are pinned: the `run-media-pg.cjs` lists, two Deep entries, the required audits, the nine smoke files and the two contention stems.
+- **Files marked to split:** the draft kept them in place with a register entry that fitted none of the three reasons. They are now placed whole by rule 2 or 3 in the move PR, so every register entry is valid at each merge.
+
+### Round 3 (2026-12-14, GPT-6.2 Sol, reviewed `540f61f9`)
+
+Two blocking findings and two minor, all accepted. Round 3 confirmed round 2's fixes and found no further path reader.
+
+1. **The table left out tests already under `src/`.** Some are in the wrong directory by the new rules, such as `session-resume-ended.test.ts`. Fixed: the table has a row for all 363 files.
+2. **The consistency test would fail on the moved tree.** Fixed: it has a before mode and an after mode, read from the tree, and a half-moved tree fails.
+3. **Minor:** each split part has its own kind.
+4. **Minor:** the database wrapper runs the whole tier. The intake guide gains the command for one integration file.
+
+### Impact check before round 4 (on the round 3 fixes)
+
+- **Readers of the table:** the consistency test, the move script, the case comparison in tasks 3.6 and 4.2, and the old-path search in 3.7. Each already skips or accepts a row with `from` equal to `to` since round 1, so the 161 new rows need nothing more from them.
+- **The register and `src/` rows:** the register lists only rule 3 rows. A `src/` test that the review sends to `tests/` gets an entry like any other.
+- **When the consistency test runs:** in PR-A (before mode), in the rehearsal and PR-B (after mode), and in PR-C until the table is deleted. In PR-C a split file's `to` no longer exists, which the after mode as first written would fail. The after mode now accepts a `split` row as the whole file or all of its parts, so the test and the table stay until the comparison in task 4.2 has used them.
+
+### Round 4 (2026-12-14, GPT-6.2 Sol, reviewed `88aad513`)
+
+One blocking finding and two minor, all accepted. Round 4 confirmed round 3's fixes.
+
+1. **The consistency test rejected a subject reached through a re-export**, which the design's own example uses. Fixed: a re-export chain counts as importing the subject, with a fixture in both modes.
+2. **Minor:** Deep's matrix names five files, not two. All five are pinned, and the runner test asserts each exists (task 1.7).
+3. **Minor:** the index entry sizes the table at 363 files.
+
+### Impact check before round 5 (on the round 4 fixes)
+
+- **Other indirect ways a test reaches its subject:** a re-export, a support helper, a worker program, a script, HTTP and a child process. The first is now import evidence. The rest are `drives`, which is free text a reviewer checks.
+- **Search for the count of Deep entries in the plan:** searched the plan for "two" near `deep.yml`. The proposal and the reader table said two; both now say five.
+
+### Round 5 (2026-12-14, GPT-6.2 Sol, reviewed `297f8684`)
+
+One blocking finding and two minor, all accepted. Round 5 confirmed round 4's fixes.
+
+1. **The register could not describe `tests/app/cutover-phase.test.ts`**, whose subjects are `src/config.ts` and `src/agents/drain-build.ts`. Fixed: the modules directly under `src` are an area, written `.`.
+2. **Minor:** the runner test finds the 60 s entry by base name. The reader table names that assertion.
+3. **Minor:** the split PR's comparison ran before its last commit. The split map is saved first, the tooling deleted, and the comparison run on the final head.
+
+Rounds 4 and 5 each found a validity rule that rejected one real file. That is one class: the rules were written from the files read so far, and 363 files will hold more shapes. Patching one shape per round does not converge, so the plan now says how the class is handled: the consistency test runs on the real table in PR-A, and a rule that rejects a correctly read row is changed there, with a fixture and a note. The rules are tooling in PR-A's own diff, so this needs no new plan round.
+
+### Impact check before round 6 (on the round 5 fixes)
+
+- **Readers of "area":** the subject rules, the register's `areas` field, the `invalid-placement-entry` finding and rule 3's `tests/<area>/` directory. For the root area the directory is `tests/app/`, which exists today and holds `cutover-phase` and `startup`.
+- **Order in PR-C:** the consistency test is deleted with the table in task 4.2, before the final comparison, so no check reads a table that has gone.
+
+### Round 6 (2026-12-14, GPT-6.2 Sol, reviewed `1307c77f`)
+
+No blocking findings. Round 6 confirmed round 5's fixes and every claim about the tree.
+
+- **Minor, fixed:** rule 3 itself says a test whose entry point is directly under `src` goes in `tests/app/`.
+- **Minor, fixed:** only task 4.3 records the split comparison.
+
+The loop stops here. Two classes came back in consecutive rounds and were closed by a rule, not by more cases:
+
+- **Readers of test paths** (rounds 1 and 2): a file a reader names is pinned. It keeps its name or its row names the reader edit, and it is never split.
+- **Validity rules that reject a real file** (rounds 4 and 5): the consistency test runs on the real table in PR-A, and a rule that rejects a correctly read row is changed there.

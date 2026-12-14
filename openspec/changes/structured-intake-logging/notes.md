@@ -1689,3 +1689,294 @@ Rounds 4 to 7 each found one more backfill case of the same class: a failure rec
 - **Docs, fixed:** the design now says the settle-first helper covers read failures, render failures and skips. A failed publication transaction rolls back, records once, and leaves the claim for expiry.
 
 The follow-up commit changes only a TODO comment, the design wording and these notes. Its pre-review check: none of them is read by code. The adversarial pass is not applicable, since no behaviour changed.
+
+## 2026-12-14 — PR-C (task 5): agents, the VM and the session tool server
+
+### 5.1 Catch and credential-source searches
+
+- Catch search: `rg -n "catch|settled\(|'error'" intake-server/src/agents -g '!*.test.ts'`, each hit read and classed (read-only subagent sweep, checked by hand at the sites this change touches). 252 sites: absorbed work 56, propagated 39, converted to a public refusal 43, deliberately silent 38, deliberate refusal 49, cleanup 27. 78 of them drop a foreign error with no record and no cause.
+  - Fixed here: `coordinator.ts`'s release-commit `.catch` (#507, now `vm_view_release_failed` with the error), `guest-main.ts`'s refusal (#443's guest half, now `guest_turn_refused` with the error), the tool server's capability lookup and `server.connect` (now `tool_request_failed`), `session_tool_failed` (now the error record, not a message-as-code), the five pairing failures and two replaced-removal catches in the VM credential services (now records with the error), the session diagnostic and settlement-fence catches (`session_diagnostic_unavailable`, `settlement_fence_refused`), the raw-output stores' catches (now `{error}` or `{sqlstate}` records) and the eight retry lines (failure runs with causes).
+  - `coordinator.ts`'s `ResearchReapPendingError` now keeps the caught error as its cause, as task 5.3 asks while `name-agent-failure-causes` is unmerged, and the runner logs it once as `session_reap_pending` with the attempt ID. #441's other half (the session's failure names the cause and known transport errors map to codes) stays open; its TODO now says so.
+  - Left for follow-up: the other unbound handlers. `rg -n "catch \{|\.catch\(\(\) =>" intake-server/src/agents -g '!*.test.ts'` finds 111, most of them cleanup or a deliberate refusal. Filed as #829 (Low), listing the files.
+  - Raw-code decisions: `ENOENT` at many file reads, `ESRCH` in `child.ts`'s `groupAlive`, `EEXIST` (`journal.ts`), `EXDEV` (`credential-import.ts`), `42501` in both supervisor mains' stop codes, `55P03` in `supervisor-fence.ts` and `session-runner.ts`'s match-row lock. Message matching: both mains' `safeCodes`, `runner.ts`, `session-adapters.ts`, `guest-turn.ts`, `coordinator.ts` and `cli-readers.ts`.
+- `ESRCH` decision: `groupAlive` reads `process.kill`'s own error where it is thrown and returns a boolean; nothing leaves the module, so it stays as it is and `child.ts`'s tests run unchanged.
+- `requireTurnOwned` callers: `session-runner.ts` only. It now throws `SlotLockBusy` with the `55P03` error as its cause, and the runner checks the type. `requireSupervisorFence` handles its own lock errors, so the slot query was the only `55P03` the runner saw there. `lockMatchRows`' own `55P03` check stays: it rolls back to a savepoint and reports busy, and nothing else reads the error.
+- Credential sources and where each is registered:
+  - The session capability: when `issueSessionCapability` mints it, and when the tool server parses a `Bearer` header shaped like one, before its lookup; any other value is refused unregistered.
+  - The guest MCP proxy's per-turn capability: when `startMcpProxy` makes it.
+  - Provider keys, tokens and sign-ins: registered where the host reads them (PR-A, `redaction/credential-sources`). The VM's `VersionStore.readSecret` is not: the Claude catalogue reader sends a mounted token unregistered, left to the context matcher (#838, Low, found in round 3).
+  - Registration keeps every capability for the process's life (`LogRedactor` has no removal), so a long-running worker's list grows by one per turn. Context redaction already catches a `Bearer` value, so this only widens coverage; the growth is #830 (Low).
+- `name-agent-failure-causes` has not merged, so it adopts the layer; nothing of its is declared here.
+
+### Departures from the plan
+
+- Raw-output events are formatted by the attached process log (`EventLog.redirect`), so they carry the envelope and a line below the level is never queued. `rawOutputEvents.emit` takes a catalogue event and its fields.
+- Drain progress (`vm_agent_drain_waiting`, `vm_agent_drain_complete`) is a record on standard error, not a stdout line; `held_capacity_checked` and the ready markers stay stdout interface lines (`writeResult`, `writeMarker`).
+- `requireDrainComplete` throws `DrainIncomplete` with the counts and the setting as its context, instead of writing them to stderr first.
+- The relay holds every line starting with `{` whole up to 65,536 characters, the intake log's record limit.
+- The PR-B open item (log `LocalDecoderOwnerFailed`'s cause from the agents' image tools) needs no new site: the rejection reaches the tool server's tool-call catch, which writes `session_tool_failed` with the whole error record.
+- 5.2.2 is two tests: a process test that writes `bench-turn-claimed` between two records and checks it is its own exact line (`log-writing.functional`), and a guest process test for the refusal record (`guest-main.functional`). The relay tests check the marker is consumed once.
+- 5.4 ran the bundled guest on its own, not under the relay test: the relay test drives a fake lane that writes the marker and records, and the bundled guest needs a coordinator to get past its refusal. Its refusal record and the claimed-marker line are covered by the process tests above.
+- 5.2.3 (retry lines recover once) is `failureRun`'s behaviour, tested with PR-B; this change only wires the session worker's loops to it.
+
+### Verification at the PR-C working tree
+
+- `npx tsc --noEmit -p .` (intake-server): clean.
+- New or changed unit and process files: `raw-output-events.functional` (11 passed), `shared-vm-turn-end-codec`, `shared-vm-worker-outcome`, `tools/server` (2 passed), `shared-vm/guest-main.functional` (1 passed).
+- `node --test tooling/tests/relay-turns.test.cjs`: 22 passed, the new long-record case failing first.
+- Bundled guest (`scripts/build-guest.cjs`): `guest-main.mjs` and `rollback-main.mjs` write enveloped refusal records with their causes.
+- Deployed-VM qualification: not run; unverified.
+- PostgreSQL and process files for the change, run file by file, not the full tiers. The first runs found tests that still read records from stderr which now go through an injected log: raw-output events (no log attached, so nothing was queued), `settlement_fence_refused` and `turn_end_field_dropped`. Fixed in the tests: `rawOutputEvents.attach` now returns a restore function, and those tests attach or pass a recording log. The new busy-slot test hung its file's teardown by disposing the fixture while it still held two connections; it releases them first now. Every one of those files then passed.
+
+### Open items from PR-C
+
+- #829 (Low): agent catch handlers that bind no error keep no record of an unexpected failure.
+- #830 (Low): per-turn session capabilities registered for redaction are never removed.
+- #441: the session's failure still has no causes for an unconfirmed reap; the log now keeps the cause (`Related: #441`).
+- #443: the guest half is fixed here; the coordinator half remains.
+- #631: Hono's own output at the tool server's transport boundary, left by the plan.
+
+### Adversarial pass before review round 1 (by hand, on the PR-C working tree)
+
+What the change does: moves `agents/` onto the record layer (entrypoints, the VM services, the coordinator, the session runner and worker, raw-output events), gives the tool server the PR-A adapter, request recorder and a failure boundary before `handleRequest`, registers session capabilities for redaction, types the slot lock's `55P03` as `SlotLockBusy`, gives `ResearchReapPendingError` its cause, and holds the relay's `{` lines whole up to 65,536 characters.
+
+What was tried, and what was found:
+
+- A client sending its own `Bearer` value. **Found:** the tool server registered every parsed value before the lookup, so `Bearer error` would have masked the word `error` in every later record of that worker, and the list grew by one per request. Fixed: only a value shaped like a minted capability (43 base64url characters) is registered or looked up; anything else is refused 401 at once. New unit test: `Bearer request_failed` is refused, the failing lookup is not called, and the text is not redacted afterwards.
+- A capability lookup that rejects quoting the token, and a fault inside the transport after a good lookup, on a kept-alive connection: one `tool_request_failed` for the first, one `tool_request_completed` with the client's status for both; the token is redacted (unit and integration tests).
+- A slot row another transaction holds: `requireTurnOwned` throws `SlotLockBusy` with the `55P03` error as its cause, and the runner takes the capacity path by type; no other caller checked the raw code (new integration test).
+- A reap left pending by a frame over its limit: the error keeps the frame error as its cause, and the runner writes one `session_reap_pending` with the attempt ID. Every other `instanceof ResearchReapPendingError` reader (`runner.ts`, `worker-turn.ts`, `native-outcome.ts`, `provider-status.ts`, `model-catalog.ts`, `model-catalog/worker.ts`, `codex-login.ts`, `delivery.ts`) branches on the type only; none serializes the cause. `child.ts`'s own throw has no foreign error and keeps none.
+- A prose line starting with `{` on the relay: held whole up to 65,536 characters instead of 4,096, then cut as before; the marker line is unaffected.
+- The claimed marker between two records: its own exact line (new process test).
+- Raw-output records below the level: never queued (unit test); a stalled reader with 40 records in flight: one write at a time.
+
+### PR-C review round 1 (GPT-6.2 Sol, on `75ea4b3f2`)
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | A credential, catalogue or tool-worker start that fails after its provider proxy listens stays alive: `runEntrypoint` only set the exit code, so Docker never restarts it (a keeper unavailable past the start's retries after an interrupted change). | Blocking, fixed. `runEntrypoint` makes a stopped process exit after `STOP_EXIT_GRACE_MS` (2 s, unref'd), so every entrypoint, not only these three, ends when something still holds it open. New process test: a `main` that fails after its listener opened exits with 1 and its stop record. |
+| 2 | `pnpm apply:activate-effects` refused with `vm_agent_drain_incomplete` but dropped the counts and the setting `DrainIncomplete` carries. | Blocking, fixed. The refusal line carries the error's context (running, queued, held slots and lanes, `INTAKE_VM_AGENT_DRAIN`); the command's process test checks them. |
+| 3 | A catalogue read that failed was stored as a code and returned, so `model_catalog_read_retrying` never had the error; recovery was written for any pass that returned, keyed by provider only. | Blocking, fixed. The run is keyed by provider and sign-in method, starts where the read or its publication fails (with the error), and ends only on a published read. Test: one warn with the error, none on the idle pass, one recovery after the next read. |
+| 4 | A start's Codex sign-out whose logout failed was given up with no error, and `credential_removal_recovered` was written first when an earlier attempt had failed. | Blocking, fixed. The Codex account's removal effects write `codex_logout_failed` with the error; `finishAtStart` ends its retry run only for a finished change, and a held or given-up one is written as itself. Tests on both start paths. |
+| 5 | No test drives the bundled guest's real claimed marker through the relay. | Weak test, not a defect now: #833 (Low, Testing). |
+
+### Pre-review impact check of the round 1 fixes
+
+- Readers of the grace exit: the 19 `runEntrypoint` callers (search `runEntrypoint(` over `src`). Every `onStop` writes synchronously; the session and native supervisors' `main` settle their turns and close pools in `finally` before rejecting, so the 2 s grace only ends a process that is already stuck. `effects-activation-main.ts` and `execution/worker-main.ts` have their own exits and are unchanged.
+- Siblings of the activation refusal: `CutoverBlockedError` keeps its blockers; no other error the command can throw carries context.
+- Catalogue runs: the outer catch in `pass` now records only failures outside `readKey` (clearing a request, a failed poll promise); `readKey`'s own failures are recorded once by the keyed run. The poll's silent catch stays deliberate (the next read sees an unreachable guest).
+- Codex logout: `removalEffects` serves the start, `resumeChange` and `signOut`; each writes one record per failed logout. `remove` calls `logOut` directly and its error reaches the command as before.
+
+### Adversarial pass before review round 2 (by hand, on the round 1 fixes)
+
+- A stopped process whose stderr pipe is slow: the stop record is written before the timer, and the held-open test reads it after the forced exit.
+- A provider never signed in: each read fails with `CatalogReadError`; one warn per key until a published read, not one per pass.
+- Switching sign-in method while a key is failing: the new key starts its own run; the old one stays open until it publishes again.
+- A keeper that fails, then answers `in_use`: no recovery is written; `credential_removal_in_use` ends the start.
+
+### PR-C review round 2 (GPT-6.2 Sol, on `efa62ada0`)
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | A credential or catalogue container whose pairing identity is unreadable logs the error and keeps running with only its proxy. | Predates this change (the starters returned `undefined` on `main`), and provisioning's ready wait shows it: #834 (Low), `TODO(#834)` in `credential-process.ts`. |
+| 2 | A catalogue read failure followed by a failed store sends the database error into the read's run, which writes nothing. | Needs two failures together, and the next pass's `model_catalog_pass_retrying` records a real outage: #835 (Low), `TODO(#835)`. Same rule as round 1's finding 3 (a run tracks only the work it names); the outer catch is the one remaining case. |
+| 3 | The guest's status and catalogue endpoints turned an unexpected reader failure into `unavailable` with no record. | Blocking, fixed. Each endpoint takes the service's log and keeps a failure run (`provider_status_read_retrying`/`_recovered`, `guest_catalog_read_retrying`/`_recovered`): an unexpected error starts it, a good read ends it; an aborted read and a provider's own code (`CatalogReadError`) write nothing. Tests through the paired endpoints. |
+| 4 | A long raw-output record partly written under stderr backpressure can corrupt the next line. | Needs a long record and a backed-up pipe: #836 (Low), `TODO(#836)`. |
+| 5 | The `session_reap_pending` sentence sat in the native runner's supervision section. | Fixed: moved to the session supervision list. |
+
+### Pre-review impact check of the round 2 fixes
+
+- Readers of the new `log` options: `startStatusService` and `startCatalogService` pass theirs (`credential-process.ts`, `catalog-main.ts`); the test starters omit it and keep `discardLog`.
+- Siblings: the command endpoint (`credential-command.ts`) answers each failure with its own outcome codes and already logs the replaced-removal failures; the coordinator's own status catch maps a lost peer to `service_unavailable`, which is the transport, not a reader error.
+- Order: the run is per endpoint, shared by its connections; a failure on one connection and a good read on another end the run, which is the intended "the reads work again" evidence.
+
+### Adversarial pass before review round 3 (by hand, on the round 2 fixes)
+
+- A Codex status read abandoned at its deadline: the reader rejects with the abort, `signal.aborted` is set, nothing is written.
+- An unconfirmed reap (`ResearchReapPendingError`) on the status endpoint: recorded once as an unexpected failure, then the connection closes as before; on the catalogue endpoint it is rethrown before the record, as before.
+- A signed-out catalogue answer between two failures: not recorded and does not end the run.
+
+### PR-C review round 3 (GPT-6.2 Sol, on `06ca6d6e2`): the reader class was not converging
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | `vm_agent_drain_waiting` and `vm_agent_drain_complete` were `info` records that a `warn` or `error` minimum dropped, though the cutover waits on `vm_agent_drain_complete` and the spec keeps drain records at any minimum. | Blocking, fixed: both are `always`. Unit test at `error`. |
+| 2 | The Codex account's background check turned an app-server failure into a cached or `unavailable` status, with no record. | Blocking; fixed under the rule below. |
+| 3 | The Claude catalogue reader turned a body-read failure into `CatalogReadError('unavailable')` without its cause, which the guest endpoint then treated as a provider's answer. | Blocking; fixed under the rule below. |
+| 4 | The VM Claude catalogue sends a mounted token without registering it; the notes said VM stores were registered. | Redaction edge case (the context matcher covers the token's shape): #838 (Low), `TODO(#838)`; the notes' claim is corrected. |
+| 5 | A full raw-output queue counts below-minimum events as dropped. | #839 (Low), `TODO(#839)`. |
+
+Rounds 2 and 3 found the same class twice: a reader turns an unexpected failure into a code or status and keeps no record. Patching one site per round was not converging, so this round applies one rule to every reader on the VM credential, status and catalogue paths, and tests it at each boundary:
+
+- **The rule.** A reader that turns a caught error or an unexpected answer into a code keeps it: `CatalogReadError` takes the error as its `cause`, or an unexpected HTTP status or CLI refusal as `context`, and `unexpected` is true when either is set. A provider's own answer (`signed_out`, `not_listed`, a shape refusal, a busy account) carries neither. The boundary that answers the code logs every unexpected failure with its error, once per run where the work repeats, and recovers on the next success of the same work.
+- **Search.** `rg -n "catch \((\w+)\)|\(\s*(error|e|err|reason)(: unknown)?\s*\) =>" src/agents/shared-vm src/agents/model-catalog` (47 sites), plus `rg -n "new CatalogReadError\(" src` (49) for unbound conversions. Converting sites now keep the cause: `readers.ts` (fetch, body, non-200, Codex customisation check), `cli-readers.ts` (`unavailableCli`, both CLIs' own error replies), `codex-login.ts` (`initialize` and `model/list`), `credential-catalog.ts` (the token read). Not changed, as a provider's own answer or a deliberate refusal: the `signed_out`, `not_listed`, `malformed`-from-shape and busy codes, and `readers.ts`'s guest relay mapping (the coordinator's codes, which the host worker logs). The other bound sites propagate, clean up or already log.
+- **Boundaries.** The guest catalogue endpoint logs `guest_catalog_read_retrying` for an unexpected `CatalogReadError` as for any other error; the host worker already logs every failed read (round 1). `checkClaudeToken` logs `claude_token_check_unavailable` with the error for an unexpected failure; refusals stay silent. The Codex account's background check keeps its own run (`codex_account_check_retrying`/`_recovered`); a check stopped by a sign-in change is not a failure, and a timed-out or unreaped one is.
+- **Tests.** The token check (four failures kept with cause or HTTP status, refusals silent), the paired catalogue endpoint with the real Claude reader (a body reset kept with `ECONNRESET`, a 401 silent), and the Codex status check through `codexStatusReader`'s account (one record while failing, a recovery after a good check).
+
+### Pre-review impact check of the round 3 fixes
+
+- Readers of `CatalogReadError`: `failureCode` and every `instanceof` branch read `code` only; the error's message is unchanged, so existing `assert.rejects` checks hold. The host worker's record now carries the cause.
+- Order: the account check's run is written from its settle handlers; `lastFailure` and the cached result are unchanged.
+- Run on the fix commit's tree: 13 reader test files, 290 tests, 0 failures.
+
+### Adversarial pass before review round 4 (by hand, on the round 3 fixes)
+
+- A sign-in change stopping a running check: `stop.abort()` with no reason, so no record; the next check starts a fresh run state only if it fails.
+- A token check past its deadline: the abort becomes `CatalogReadError('timeout', { cause })` and is kept, which is the intended record of a check with no answer.
+- A Codex catalogue read refused while the account is busy: `unavailable` without a cause, so not logged, as a deliberate refusal.
+- A Claude CLI refusal reply of any size: kept in context, cut to 2,000 characters.
+
+### PR-C review round 4 (GPT-6.2 Sol, on `6fff373eb`): the bar is narrowed for the reader class
+
+Round 4 found three more cases of the reader class, so the loop was still not converging. I asked Mitch, who chose to put the rule in one helper and narrow the bar: a failure that is logged but loses detail is a Low known issue; only an ordinary failure with no record at all blocks.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The host catalogue worker opened its failure run on an expected `signed_out`, so the first real failure after sign-in wrote nothing. | Blocking (no record), fixed by the helper below. Regression in `model-catalog.functional`: `signed_out`, an `ECONNRESET` failure, then a published list, which writes one warning with the cause and one recovery. |
+| 2 | Guest catalogue and status reads that hit the endpoint's deadline, or an unconfirmed reap, lose their cause. | The host still logs the code, so this is lost detail under the new bar: #841 (Low), `TODO(#841)` at both endpoints. |
+| 3 | The VM Codex RPC client replaced the app-server's error reply with a generic error. | Fixed: the reply is kept as a `CodexRpcError` cause, with the method and the reply. A test runs the real RPC client against a fake `codex` that refuses `account/read`. |
+| 4 | CLI reply text was clipped before redaction; a `success` reply with no body was given refusal context. | Fixed: the reader no longer clips, so the logger redacts and then caps. A body-less `success` is `malformed`. |
+| 5 | The tool-server architecture left out `tool_request_aborted` and the level. | Fixed. |
+| 6 | More unbound sites of the rule (the credential `list` store read, the worker's generation poll, the coordinator's relay I/O). | Inside #829's exclusion; the sites are added to #829. |
+
+**The helper.** `isProviderAnswer(error)` in `model-catalog/normalise.ts` holds the one rule. A failed read is the provider's own answer only when it is a `CatalogReadError` with no cause and no context, and its code is `signed_out`, `not_listed` or `unavailable` (a busy account, or no usable models). Every other failure is logged, `timeout` and `malformed` included. Four places ask it: the host worker, the guest catalogue endpoint, the token check and, through the error's shape, the host's relay mapping. The relay mapping gives every guest-reported failure except `signed_out`, and every coordinator outcome of the credential `list`, a context, so the host logs them.
+
+### Pre-review impact check of the round 4 fixes
+
+- Readers of `isProviderAnswer`: `worker.ts`, `shared-vm/model-catalog.ts` and `claude-token-check.ts`. Search: `rg -n "error.unexpected|isProviderAnswer" src`, which now matches only the helper and those three sites.
+- What changed for readers of `CatalogReadError`: guest failures now carry context, and `fetchJson`'s JSON failure carries its cause. The codes are unchanged. The one wire change is a body-less Claude CLI `success`, now `malformed` instead of `unavailable`. `model-catalog-cli.functional` passes.
+- The worker's run: an expected answer neither opens nor closes it, and a published read still closes it.
+- Codex: the `codex_account_unavailable` message is unchanged, so its readers still match it.
+- Run: the 13 reader test files (293 tests) and the new tests; all pass.
+
+### Adversarial pass before review round 5 (by hand)
+
+- `signed_out` after an open run: the run stays open until a list is published, which is correct, since nothing has worked yet.
+- A guest that answers `unavailable` because it is busy: the host now logs it, as `guest_failure` context. That is a warning while a sign-in change runs, which is acceptable, because the guest's busy refusal is rare and short.
+- A relay `timeout` on the credential `list`: now logged with `credential_list`. Before this fix it was a context-free `timeout` that the round 3 rule would also have logged.
+- A JSON parse failure: the cause is kept.
+- An empty `msg.error` object: still truthy, so it is kept as `{}`.
+
+### PR-C review round 5 (GPT-6.2 Sol, on `371d996b9`)
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The host Claude CLI's offline alias-only list became a context-free `unavailable`, which `isProviderAnswer` treated as expected, so an outage left no record. | Blocking (no record), fixed: the normaliser's `unavailable` carries `claude_cli_models` (`aliases_only` or `none`). The VM setup token's `not_listed` is unchanged. Test in `model-catalog-normalise`. |
+| 2 | A token check whose 200 page has no `data` list answered `unavailable` with no record. | Blocking (no record), fixed: it writes `claude_token_check_unavailable` with a `malformed` error. Test beside the invalid-JSON case. |
+| 3 | A `busy` credential `list` gained context and opened the worker's failure run. | Low, fixed: `busy` is the guest's own deferral, with no context. |
+| 4 | A host CLI deadline dropped the child's `agent_cancelled`. | Low, fixed: kept as the cause. |
+
+Impact check: `isProviderAnswer`'s callers are unchanged. The only code-free `unavailable` errors left are the Codex busy refusals and the `busy` list. Search: `rg -n "new CatalogReadError\('unavailable'\)" src`. The 13 reader files pass (292 tests). Adversarial pass (by hand): a host CLI with no entries at all reads as `none` and is logged; a page list where one page lacks `data` makes `countModels` undefined, so it is logged; a `busy` answer followed by a failure gets a warning from the failure.
+
+### PR-C review round 6 (GPT-6.2 Sol, on `1f1bfadc8`): no blocking finding
+
+The loop stops here. Four Low findings are filed with `TODO`s at their sites:
+
+- #843: a busy Codex guest answer opens the host's failure run.
+- #844: the guest catalogue logs recovery before an oversized reply is answered `malformed`.
+- #845: tool-call failure records don't carry the request ID.
+- #846: the keep-alive test tears down the fixture before its server and agent.
+
+The commit after this round adds only these comments and the notes, so the code reviewed is unchanged. Task 5.4: the bundle is built and checked; the deployed-VM qualification is recorded on the PR as unverified.
+
+## 2026-12-14 — PR-D (task 6): saved dev logs
+
+### 6.1 Baseline
+
+`pnpm test:dev` on `901435c2d` passed 476 of 476.
+
+### Credential-source search
+
+`rg -n -i "password|secret|token|randomBytes" tooling/dev.cjs tooling/dev/*.cjs` matched 44 lines. Each source and where the launcher now registers it:
+
+| Source | Registered |
+| --- | --- |
+| Env-file and shell values (`INTAKE_INVENTREE_TOKEN`, `INTAKE_DEV_API_KEY`, provider keys, `*_URL` passwords), `settings.cjs` and `environment.cjs` | `registerEnvironmentSecrets(loaded)` straight after `developmentEnvironment` |
+| The local InvenTree read token (`stack.cjs:20`, `prepared.key`) | `registerSecret` when supervision returns it, and again from the child environment |
+| `app.json` (`channelSecret`, database URLs, the fake's `credential`) | `registerConfigSecrets(state)` straight after it is parsed |
+| Every value passed in a child's environment (`INTAKE_PROCESSING_CHANNEL_SECRET`, the writer URL, `INTAKE_DEV_API_KEY`) | `launch` registers `environmentSecrets(env)` before it spawns |
+
+The other matches are names, paths or comments: `INTAKE_SECRETS_DIR` and `secretsDir`, the allowlists in `environment.cjs`, `settings.cjs`'s refusal tables, the relay flags in `vm.cjs`, and `vm-provision.cjs`'s `randomBytes` image tag.
+
+### Departures from the plan
+
+- **Child environments are registered at `launch`.** Rather than one registration per source, `launch` adds the credentials in each child's environment to its redactor before the child starts. Anything the launcher passes to a child is then known by construction. The env file, `app.json` and the read token are also registered where they enter.
+- **`pnpm dev:intake` redacts too.** It uses the same `launch`, so its API child's lines pass the process redactor. It saves nothing.
+- **Interface lines.** The exact list is the ready markers and both supervisors' ready prose. Two anchored patterns add the runner's ready line, for each profile kind, and the `web_ready` marker with its two `web` values. Tests check each against the source that writes it.
+- **Unchanged JSON stays byte for byte.** A JSON line is reserialized only when a value was redacted.
+- **The log root is checked before it is created.** The real path of its deepest existing ancestor is compared with the checkout first, so a refused root leaves nothing in the checkout. It is checked again after `mkdir`.
+- **Runs and files.** Run directories are `run-<UTC start>-<6 characters>`. The `owner` record is rewritten through `owner.next` and a rename. A service restarted by a reload appends to its file, and the 20 MiB cap is per file per run.
+- **The discard marker** is fixed text, so it is printed and saved without passing the redactor.
+- **Runs without an owner record** are named in a warning at launcher start only, not again at stop.
+- **A seeded sequence test** covers retention: clean stops, crashes, live and ending launchers, ownerless directories and symlinked entries, with invariants checked after every step. A low-bits generator first hid a mutation that kept every run's PID alive; it now uses the high bits, and both mutations below fail it.
+- **The formatter's stop-record fixture** now uses the envelope shape, as PR-B's note left for this PR.
+
+### Limits
+
+- Setup, migration and image-build output runs with inherited stdio. It is neither saved nor redacted by the launcher.
+- Lines a child writes after the run's `finish()` are dropped.
+- A launcher killed outright leaves no `ended_at`; its run counts as finished once its PID is gone.
+- A raw JSON line's keys, and its top-level `event`, `level`, `role` and `time` strings, are not redacted, as Rule 1 sets out for the envelope.
+- 6.4, the manual `pnpm dev` start and stop, waits: a `pnpm dev` is already running in the shared development namespace, and a second launcher with its own state directory would claim the same development PostgreSQL with different credentials.
+
+### Adversarial pass before review round 1 (by hand, on the PR-D working tree)
+
+What the change does: `launch` registers each child's environment credentials and redacts every line under the fixed-versus-dynamic policy before printing or saving it. The line writer holds a line up to 1 MiB and replaces a longer one with a fixed marker. Saved runs verify the root, write an `owner` record, cap each file, and prune finished runs at start and stop.
+
+Tried:
+
+- **Redaction**
+  - A credential across the old 8,192-character cut: redacted whole.
+  - A 1 MiB + 5 byte line: replaced by the marker, and no part of it reaches the terminal.
+  - A multi-byte line within the character count but over the byte cap: discarded.
+  - A JSON line with `\u0001` beside a token: stays valid JSON.
+  - A `__proto__` key: kept as a plain key, since the record is rebuilt with `Object.fromEntries`.
+  - A registered key `ready`: the interface lines are unchanged and dynamic values are redacted.
+  - A spoofed interface line: it can only be one of the fixed texts, so it carries no dynamic value.
+- **Saved runs**
+  - Writes after `finish()`: ignored.
+  - A relaunch: appends, sharing the cap.
+  - A service name with `..`: saves nothing.
+  - A symlinked root ancestor into the checkout: refused before anything is created.
+  - An unwritable root or state directory: one warning, and the child still runs.
+  - A symlinked run entry, and a symlinked `owner`: never followed.
+  - Two launchers pruning at once: `rm` with `force`, and a vanished entry is skipped.
+- **Ordering**
+  - The run is opened before the session is bound, so a failure there cannot skip `session.close()`.
+  - A settings refusal exits before any run exists.
+  - `finish()` runs after the children and the VM have stopped.
+- **Credentials:** the default mock key `owned-fake-token` is long and distinctive. The `INTAKE_CREDENTIAL_REF` value `owned_development` is redacted wherever it appears, as the server's own environment scan already does.
+
+Found and fixed:
+
+- The ownerless warning was printed again at stop.
+- The sequence generator's low bits.
+- Symlink targets with no owner record, which made a link-following mutation undetectable.
+- The session-binding order.
+
+Left as limits above: the raw JSON envelope values. Left as non-blocking: redaction cost on a 1 MiB line with many registered values; a local process swapping the root for a symlink between the check and `mkdtemp`.
+
+Mutations:
+
+| Mutation | Result |
+| --- | --- |
+| Every run's launcher treated as finished | The retention scenario and the sequence test fail |
+| `stat` in place of `lstat` for run entries | The retention scenario and the sequence test fail |
+
+Both were restored from a copy made beforehand.
+
+### Review round 1 (Codex GPT-6.2 Sol, on `54ee3d4c3`)
+
+No blocking findings. The seven Low findings sit outside the bar and are filed as known issues, each with a `TODO(#n)` at its site:
+
+| Issue | Finding |
+| --- | --- |
+| #852 | JSON values are redacted without their field name, so an unregistered token in a `token` field is kept |
+| #853 | A deeply nested JSON line overflows the recursive walk and crashes the launcher |
+| #854 | Managed Lima diagnostics through `commandLogger` skip redaction and saving |
+| #855 | Any string `ended_at` counts as finished, even an empty one |
+| #856 | A log root under `<checkout>/..logs` passes the checkout check |
+| #857 | The truncation line takes a file past its cap |
+| #858 | The saved-log tests leave temporary directories behind |
+
+Pre-round-2 impact check: the follow-up commit adds only comments, so it has no readers, siblings, ordering or state to check.

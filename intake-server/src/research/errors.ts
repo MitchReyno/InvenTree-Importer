@@ -30,8 +30,8 @@ export class ResearchError extends IntakeError {
 }
 
 export class ResearchReapPendingError extends ResearchError {
-  constructor() {
-    super('research_reap_unconfirmed')
+  constructor(options?: ErrorOptions) {
+    super('research_reap_unconfirmed', options)
   }
 }
 

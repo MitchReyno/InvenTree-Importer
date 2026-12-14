@@ -1342,3 +1342,9 @@ All 24 selected credential, proxy and thread cases passed, including both provid
 The independent review of 9b386331a found two blockers and no unrelated findings. The guest used the storage limit to judge a Claude key and awaited response cleanup before classifying an HTTP refusal. Both reproduced. The provider check now counts model IDs across pages. The catalogue still applies its own row limits after recording the provider result. A received status determines the outcome even if cancelling the body fails.
 
 Checked the host and guest models readers, Claude token path, version checks and catalogue normalisation. A list of 201 models now holds and rechecks the key, fails catalogue validation and leaves its check accepted. Both providers refuse 401 and 403 responses with an errored body on initial check and recheck. The earlier revision passed the normal fast suite. The focused catalogue run needed the isolated test database for the functional cases.
+
+### PR-B impact before review 10
+
+All 96 selected catalogue and credential cases passed at 68e67b475 with the test database configured. Merged main at abeae536c after its logging changes reached the same entry points. Kept the log bindings and recovery messages, the guest's route and version checks, the worker's provider proxy and the separate management socket. Checked the HTTP error context against response cancellation and the paired method against both reader branches. The catalogue reports recovery only after the named read succeeds.
+
+Traced the keeper offer through guest startup, the paired tool supervisor, the worker socket and provider admission. Checked wrong-method reads, loss of a key, proxy shutdown and a failed guest startup. The two sides still agree on the claim marker and the relay preserves complete records across concurrent launches. The architecture now describes both key and token reads.

@@ -15,6 +15,7 @@ import {
   sweepRawOutput,
 } from '#/agents/raw-output-storage.ts'
 import { describe } from 'node:test'
+import { recordingLog } from '#/events/log.ts'
 
 describe('raw-output-connection', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -43,6 +44,7 @@ describe('raw-output-connection', () => {
       return true
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
+    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)
@@ -51,6 +53,7 @@ describe('raw-output-connection', () => {
       await work()
     } finally {
       restoreWriter()
+      restoreLog()
       process.stderr.write = write
     }
     return written.flatMap((text) => text.split('\n').filter(Boolean))
