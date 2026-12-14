@@ -32,6 +32,7 @@ None. This change fixes no known issue. Related: #634, #635 and #643.
 - Each part holds exactly the cases the split map gives it, by name: 46 cases, nine files, each with its kind's suffix.
 - `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm format:check`, `pnpm lint:markdown`, `pnpm test:openspec`, `pnpm test:tooling` (794) and `pnpm test:intake:unit` (1,182) pass. The placement check passes.
 - The three integration parts pass through `pnpm db:intake test:files` (11 cases).
+- The case comparison (task 4.3): `tier-baseline.yml` ran twice at the base `591ed052b` and once at `87385ceb5`, after the deletion, each with eight shard reports naming its commit. A base case in a split file is keyed by the part the split map gives it and by its name without the outer suite. Both sides have 3,393 cases, with none missing and none extra, and 46 of them are in the nine part files. One name differs between the two base runs and is left out: the provider-status case of #659, which failed in one base run. The commits after `87385ceb5` change plan files only; CI runs the tiers at the final head.
 
 ### Adversarial pass before round 1
 
