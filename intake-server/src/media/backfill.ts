@@ -272,9 +272,10 @@ async function run(
   } catch (error) {
     // Corrupt bytes are permanent; any other read failure may be an outage and is retried.
     if (error instanceof BlobCorruptError) {
+      // Settled first, so a failed settlement is an interruption, not a skip.
+      await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
       runs.log.write('rendition_backfill_skipped', { ...preview, error })
       runs.previews.gone(held.id)
-      await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
       return 'skipped_mismatch'
     }
     interrupted(error)
@@ -296,8 +297,8 @@ async function run(
     return 'interrupted'
   }
   if (rendered.state !== 'ready') {
-    runs.previews.gone(held.id)
     await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
+    runs.previews.gone(held.id)
     return 'skipped_mismatch'
   }
   const renditions = rendered.renditions

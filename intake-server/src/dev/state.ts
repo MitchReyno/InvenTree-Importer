@@ -179,6 +179,7 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
   if (Buffer.byteLength(text) > DEV_STATE_MAX_BYTES) {
     throw new Error('private_dev_state_required')
   }
+  // TODO(#815): a parse error's message can quote credential text before it is registered.
   const value: unknown = JSON.parse(text)
   registerConfigSecrets(value)
   if (

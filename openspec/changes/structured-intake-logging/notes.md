@@ -1610,3 +1610,25 @@ The reviewer found nothing lost or doubled in the moves from the merge.
 - **Dispatchers:**
   - A caller connecting between `listening` and `chmod` is cut off by `closeAllConnections`, so `close` resolves.
   - If `rm` then fails, the `chmod` error still reaches the boundary, and the lock closes in the outer `finally` after the listener is closed.
+
+### PR-B review round 5 (GPT-6.2 Sol, on `1826d16a0`)
+
+- **Blocking, fixed:** a corrupt or mismatched preview wrote `rendition_backfill_skipped` and cleared its key before its settlement committed. When the settlement failed, the log showed a skip and then an interruption on a cleared key. Both skip branches now settle first, then log and forget the key. New functional test, where the corrupt read arms a refusing pool. It fails on `1826d16a0`.
+- **Non-blocking, filed #814 (Low, needs overlapping sweeps):** identity work recovers a proposal that another sweep settled first. `TODO(#814)` at the site.
+- **Out of scope, filed #815 (Low, redaction edge case):** a malformed `app.json` parse error can quote credential text. `TODO(#815)` at the site.
+- **Docs, fixed:** the design's per-item runs paragraph now covers identity work's proposal and `pending` keys, and the backfill's narrowed pass run.
+
+### Pre-review impact check of the round 5 fixes
+
+- **Moved:** in both skip branches, `settleAlone` now runs before the log record and `gone`.
+  - If it throws, the error reaches `backfillRenditions`' catch, which writes `previews.failed` and returns `interrupted`; no skip is recorded.
+  - If it succeeds, the records are unchanged; the existing corrupt-page test still passes.
+- **Siblings, every `settleAlone(` call in `backfill.ts`:**
+  - The two interruption branches already record the failure before settling. A settlement failure there is a second `failed` on the same key and writes nothing.
+  - The completed path records success after its transaction.
+- No other state changed.
+
+### Adversarial pass before review round 6 (by hand, on the round 5 fixes)
+
+- **A settlement whose owner lost the claim:** `settleAlone` writes nothing and does not throw, so the skip is still logged. That is not a wrong record: the page is corrupt, and the next owner skips it again.
+- **A failed skip settlement, then a retry after the lease expires:** recovery reclaims the page, the read is corrupt again, the settlement succeeds, and `gone` forgets the failing key without a recovery record. The page ended for good, which matches the per-item rule.

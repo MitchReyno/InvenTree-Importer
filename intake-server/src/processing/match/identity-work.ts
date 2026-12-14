@@ -807,6 +807,7 @@ export async function applyPendingIdentityWork(
       if (outcome) {
         outcomes.push(outcome)
       }
+      // TODO(#814): a proposal another sweep settled first still counts as recovered.
       runs?.succeeded(work.proposal_id, { proposal_id: work.proposal_id })
     } catch (error) {
       const failure = new IdentityWorkFailed('identity_work_failed', {
