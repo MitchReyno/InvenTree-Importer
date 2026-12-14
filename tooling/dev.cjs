@@ -42,6 +42,7 @@ const {
 const { claimSupervisorLock, processStartedAt } = require('./dev/supervisor-lock.cjs')
 const { bindSessionEnd, finishOwnedRun } = require('./dev/session.cjs')
 const { checkPairing, finishVm, guardVmStop, VM_CHILD_NAMES } = require('./dev/vm.cjs')
+const { openSavedLogs } = require('./dev/saved-logs.cjs')
 
 const repository = resolve(__dirname, '..')
 const intake = join(repository, 'intake-server')
@@ -54,6 +55,9 @@ const {
   isDockerNotRunning,
   requireDockerDaemon,
 } = intakeRequire('#/dev/docker-cli.ts')
+// The launcher's redactor is this process's, which `launch` uses for every child line.
+const { registerConfigSecrets, registerEnvironmentSecrets, registerSecret } =
+  intakeRequire('#/redaction/secrets.ts')
 const baseEnv = Object.fromEntries(
   ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG']
     .filter((key) => process.env[key] !== undefined)
@@ -97,6 +101,7 @@ async function freePort(requested = 0) {
   return port
 }
 
+// TODO(#860): setup output is inherited, so it skips redaction and the saved run.
 async function run(command, args, env, cwd = repository, signal, options = {}) {
   signal?.throwIfAborted()
   const child = spawn(command, args, { cwd, env, stdio: 'inherit', shell: false, detached: true })
@@ -204,6 +209,7 @@ async function main() {
   }
   const reapAgents = process.argv.includes('--reap-agents')
   const loaded = await developmentEnvironment(repository)
+  registerEnvironmentSecrets(loaded)
   // Dropped before the settings are resolved, so its checks can't refuse the recover-only launch.
   const settings = reapAgents ? withoutDrain(loaded) : loaded
   // The same state directory rule as the database identity; it holds the default VM pairing.
@@ -305,6 +311,18 @@ async function main() {
     }
   }
 
+  // Opened only now, so a run that refuses its settings leaves no saved run behind.
+  const savedLogs = await openSavedLogs({
+    stateDirectory: developmentState,
+    repository,
+    warn: (line) => process.stderr.write(`${line}\n`),
+  })
+
+  /** `launch`, saving the child's redacted lines under its service name. */
+  function launchSaved(name, command, args, options, ready) {
+    return launch(name, command, args, { ...options, log: savedLogs.sink(name) }, ready)
+  }
+
   // SIGHUP is what a closed terminal delivers. The parent watch covers a launcher that exits first.
   const session = bindSessionEnd(shutdown)
   try {
@@ -342,6 +360,10 @@ async function main() {
       await freePort(port)
     }
     const { serviceEnv, prepared } = started
+    // The local InvenTree's read token, read during supervision setup.
+    if (prepared.key) {
+      registerSecret(prepared.key, 'inventory token')
+    }
     const root = prepared.root
     const publicOrigin = `http://127.0.0.1:${port}`
     if (resolved.vm) {
@@ -350,7 +372,7 @@ async function main() {
         signal: startup.signal,
         env: vmEnv,
         repository,
-        launch,
+        launch: launchSaved,
         execPath: process.execPath,
         onBoot: () => {
           vmBooted = true
@@ -398,6 +420,7 @@ async function main() {
       startup.signal,
     )
     const state = JSON.parse(await readFile(join(root, 'app.json'), 'utf8'))
+    registerConfigSecrets(state)
     const sourceRoots = [
       join(intake, 'src'),
       join(repository, 'contracts/src'),
@@ -460,7 +483,7 @@ async function main() {
         tailnet,
         targetEnv: apiTargetEnv(target, state, readKey, { readOnly: resolved.readOnly }),
       })
-      const checker = launch(
+      const checker = launchSaved(
         'agents',
         process.execPath,
         applicationArgs(worker.entry),
@@ -496,7 +519,7 @@ async function main() {
         if (closing) {
           throw new Error('development_stopping')
         }
-        const owned = launch(
+        const owned = launchSaved(
           name,
           process.execPath,
           entry.endsWith('.cjs') ? [entry] : applicationArgs(entry),
@@ -580,7 +603,7 @@ async function main() {
     }
     await start()
     startup.signal.throwIfAborted()
-    const ui = launch(
+    const ui = launchSaved(
       'ui',
       process.execPath,
       [join(repository, 'tooling/dev/ui.cjs')],
@@ -604,7 +627,7 @@ async function main() {
     })
     if (tailnet) {
       const gatewayPort = await freePort()
-      const gateway = launch(
+      const gateway = launchSaved(
         'tailnet',
         process.execPath,
         [join(repository, 'tooling/dev/tailnet.cjs')],
@@ -623,7 +646,7 @@ async function main() {
       children.push(gateway)
       await gateway.ready(10000, startup.signal)
       // Foreground serve: tailscaled drops the config when this process exits.
-      const serve = launch(
+      const serve = launchSaved(
         'tailscale-serve',
         'tailscale',
         ['serve', `--https=${tailscale.port}`, `http://127.0.0.1:${gatewayPort}`],
@@ -730,6 +753,7 @@ async function main() {
         } finally {
           releaseVmGuard()
         }
+        await savedLogs.finish()
         if (reportStop) {
           process.stdout.write('Development app stopped; retained data and PostgreSQL preserved.\n')
         }

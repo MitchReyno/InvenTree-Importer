@@ -864,7 +864,7 @@ describe('records-proposed', () => {
     // The binding counts as the same: nothing is searched or requeued, and Research's work stays
     // current.
     assert.equal((await matchBinding(fixture, reel.id)).drifted, false)
-    assert.deepEqual(await requestDriftedSearches(fixture.api.pool, fixture.config), [])
+    assert.deepEqual((await requestDriftedSearches(fixture.api.pool, fixture.config)).searched, [])
     assert.deepEqual(await lotWork(fixture, reel.id), before)
     assert.deepEqual(
       await stale(),

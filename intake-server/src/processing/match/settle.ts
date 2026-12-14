@@ -48,6 +48,8 @@ import {
   type MatchRow,
 } from './state.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
+import { earliestRetryInMs } from './match.repository.ts'
+import { contextBatchIds } from '#/capture/batch.service.ts'
 
 /** Runs a request's reads, outside any transaction. */
 export type MatchSearch = (request: MatchRequest) => Promise<MatchResult>
@@ -731,6 +733,16 @@ async function pendingRequests(pool: Pool, config: ProcessingConfig, limit: numb
     [config.actorId, config.targetId, config.targetContextId, limit],
   )
   return rows.rows
+}
+
+/**
+ * Milliseconds until the earliest unsettled request of this actor, target and context is due: 0
+ * when one is due now (or has no backoff), and undefined when none is unsettled.
+ */
+export async function nextRetryInMs(pool: Pool, config: ProcessingConfig) {
+  const batchIds = await contextBatchIds(pool, config)
+  const dueInMs = batchIds.length ? await earliestRetryInMs(pool, batchIds) : null
+  return dueInMs === null ? undefined : Math.max(0, dueInMs)
 }
 
 /** The longest a failed request waits before it is tried again. */

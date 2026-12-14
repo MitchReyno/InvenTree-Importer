@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readDevState } from '#/dev/state.ts'
@@ -22,7 +23,7 @@ export async function provisionLegacyDevApi(root: string, adminAddress: string) 
     const name = `intake_${randomUUID().replaceAll('-', '')}`
     const password = randomUUID()
     await setup.pool.query(
-      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6`,
+      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${WEB_CONNECTION_LIMIT}`,
     )
     await grantFoundation(setup.pool, name)
     await grantManual(setup.pool, name, 'api')

@@ -1878,3 +1878,149 @@ The loop stops here. Four Low findings are filed with `TODO`s at their sites:
 - #846: the keep-alive test tears down the fixture before its server and agent.
 
 The commit after this round adds only these comments and the notes, so the code reviewed is unchanged. Task 5.4: the bundle is built and checked; the deployed-VM qualification is recorded on the PR as unverified.
+
+## 2026-12-14 — PR-D (task 6): saved dev logs
+
+### 6.1 Baseline
+
+`pnpm test:dev` on `901435c2d` passed 476 of 476.
+
+### Credential-source search
+
+`rg -n -i "password|secret|token|randomBytes" tooling/dev.cjs tooling/dev/*.cjs` matched 44 lines. Each source and where the launcher now registers it:
+
+| Source | Registered |
+| --- | --- |
+| Env-file and shell values (`INTAKE_INVENTREE_TOKEN`, `INTAKE_DEV_API_KEY`, provider keys, `*_URL` passwords), `settings.cjs` and `environment.cjs` | `registerEnvironmentSecrets(loaded)` straight after `developmentEnvironment` |
+| The local InvenTree read token (`stack.cjs:20`, `prepared.key`) | `registerSecret` when supervision returns it, and again from the child environment |
+| `app.json` (`channelSecret`, database URLs, the fake's `credential`) | `registerConfigSecrets(state)` straight after it is parsed |
+| Every value passed in a child's environment (`INTAKE_PROCESSING_CHANNEL_SECRET`, the writer URL, `INTAKE_DEV_API_KEY`) | `launch` registers `environmentSecrets(env)` before it spawns |
+
+The other matches are names, paths or comments: `INTAKE_SECRETS_DIR` and `secretsDir`, the allowlists in `environment.cjs`, `settings.cjs`'s refusal tables, the relay flags in `vm.cjs`, and `vm-provision.cjs`'s `randomBytes` image tag.
+
+### Departures from the plan
+
+- **Child environments are registered at `launch`.** Rather than one registration per source, `launch` adds the credentials in each child's environment to its redactor before the child starts. Anything the launcher passes to a child is then known by construction. The env file, `app.json` and the read token are also registered where they enter.
+- **`pnpm dev:intake` redacts too.** It uses the same `launch`, so its API child's lines pass the process redactor. It saves nothing.
+- **Interface lines.** The exact list is the ready markers and both supervisors' ready prose. Two anchored patterns add the runner's ready line, for each profile kind, and the `web_ready` marker with its two `web` values. Tests check each against the source that writes it.
+- **Unchanged JSON stays byte for byte.** A JSON line is reserialized only when a value was redacted.
+- **The log root is checked before it is created.** The real path of its deepest existing ancestor is compared with the checkout first, so a refused root leaves nothing in the checkout. It is checked again after `mkdir`.
+- **Runs and files.** Run directories are `run-<UTC start>-<6 characters>`. The `owner` record is rewritten through `owner.next` and a rename. A service restarted by a reload appends to its file, and the 20 MiB cap is per file per run.
+- **The discard marker** is fixed text, so it is printed and saved without passing the redactor.
+- **Runs without an owner record** are named in a warning at launcher start only, not again at stop.
+- **A seeded sequence test** covers retention: clean stops, crashes, live and ending launchers, ownerless directories and symlinked entries, with invariants checked after every step. A low-bits generator first hid a mutation that kept every run's PID alive; it now uses the high bits, and both mutations below fail it.
+- **The formatter's stop-record fixture** now uses the envelope shape, as PR-B's note left for this PR.
+
+### Limits
+
+- Setup, migration and image-build output runs with inherited stdio. It is neither saved nor redacted by the launcher.
+- Lines a child writes after the run's `finish()` are dropped.
+- A launcher killed outright leaves no `ended_at`; its run counts as finished once its PID is gone.
+- A raw JSON line's keys, and its top-level `event`, `level`, `role` and `time` strings, are not redacted, as Rule 1 sets out for the envelope.
+- 6.4, the manual `pnpm dev` start and stop, waits: a `pnpm dev` is already running in the shared development namespace, and a second launcher with its own state directory would claim the same development PostgreSQL with different credentials.
+
+### Adversarial pass before review round 1 (by hand, on the PR-D working tree)
+
+What the change does: `launch` registers each child's environment credentials and redacts every line under the fixed-versus-dynamic policy before printing or saving it. The line writer holds a line up to 1 MiB and replaces a longer one with a fixed marker. Saved runs verify the root, write an `owner` record, cap each file, and prune finished runs at start and stop.
+
+Tried:
+
+- **Redaction**
+  - A credential across the old 8,192-character cut: redacted whole.
+  - A 1 MiB + 5 byte line: replaced by the marker, and no part of it reaches the terminal.
+  - A multi-byte line within the character count but over the byte cap: discarded.
+  - A JSON line with `\u0001` beside a token: stays valid JSON.
+  - A `__proto__` key: kept as a plain key, since the record is rebuilt with `Object.fromEntries`.
+  - A registered key `ready`: the interface lines are unchanged and dynamic values are redacted.
+  - A spoofed interface line: it can only be one of the fixed texts, so it carries no dynamic value.
+- **Saved runs**
+  - Writes after `finish()`: ignored.
+  - A relaunch: appends, sharing the cap.
+  - A service name with `..`: saves nothing.
+  - A symlinked root ancestor into the checkout: refused before anything is created.
+  - An unwritable root or state directory: one warning, and the child still runs.
+  - A symlinked run entry, and a symlinked `owner`: never followed.
+  - Two launchers pruning at once: `rm` with `force`, and a vanished entry is skipped.
+- **Ordering**
+  - The run is opened before the session is bound, so a failure there cannot skip `session.close()`.
+  - A settings refusal exits before any run exists.
+  - `finish()` runs after the children and the VM have stopped.
+- **Credentials:** the default mock key `owned-fake-token` is long and distinctive. The `INTAKE_CREDENTIAL_REF` value `owned_development` is redacted wherever it appears, as the server's own environment scan already does.
+
+Found and fixed:
+
+- The ownerless warning was printed again at stop.
+- The sequence generator's low bits.
+- Symlink targets with no owner record, which made a link-following mutation undetectable.
+- The session-binding order.
+
+Left as limits above: the raw JSON envelope values. Left as non-blocking: redaction cost on a 1 MiB line with many registered values; a local process swapping the root for a symlink between the check and `mkdtemp`.
+
+Mutations:
+
+| Mutation | Result |
+| --- | --- |
+| Every run's launcher treated as finished | The retention scenario and the sequence test fail |
+| `stat` in place of `lstat` for run entries | The retention scenario and the sequence test fail |
+
+Both were restored from a copy made beforehand.
+
+### Review round 1 (Codex GPT-6.2 Sol, on `54ee3d4c3`)
+
+No blocking findings. The seven findings sit outside the bar and are filed as known issues, each with a `TODO(#n)` at its site. After PR-Z's review, #854, #857 and #858 were raised to Medium, as `docs/KNOWN_ISSUES.md` ranks development-only defects reachable in ordinary use; the rest stay Low.
+
+| Issue | Finding |
+| --- | --- |
+| #852 | JSON values are redacted without their field name, so an unregistered token in a `token` field is kept |
+| #853 | A deeply nested JSON line overflows the recursive walk and crashes the launcher |
+| #854 | Managed Lima diagnostics through `commandLogger` skip redaction and saving |
+| #855 | Any string `ended_at` counts as finished, even an empty one |
+| #856 | A log root under `<checkout>/..logs` passes the checkout check |
+| #857 | The truncation line takes a file past its cap |
+| #858 | The saved-log tests leave temporary directories behind |
+
+Pre-round-2 impact check: the follow-up commit adds only comments, so it has no readers, siblings, ordering or state to check.
+
+## 2026-12-14 — PR-Z (task 7): reconcile, sync and archive
+
+### 7.1 Reconciling `tasks.md`
+
+Two boxes outside task 7 were open:
+
+- **3.1, the web baseline.** PR-A never ran it before its changes (see its notes), so it was run here on `3241b2985`, the commit before PR-A merged, in a throwaway worktree. `npx tsx --test tests/functional/local/api/api.test.ts tests/functional/local/app/startup.test.ts` passed 11 of 11. The command ran from `intake-server/`.
+- **6.4, the manual `pnpm dev` run.** It was run on `abeae536c`, after PR-D merged, while another `pnpm dev` kept running. The second launcher used its own `INTAKE_APP_STATE` and port, the disposable test PostgreSQL through `INTAKE_DEV_ADMIN_URL`, and the default mock agents, so it managed no VM. It was ready in 27 seconds and stopped on `SIGTERM` with exit 0.
+  - The run directory was `0700`, with seven `0600` service files (`agents`, `api`, `apply`, `apply-verify`, `inventory`, `media`, `ui`) and an owner record carrying `ended_at`.
+  - `DEV_UI_READY`, `DEV_MEDIA_READY` and the `web_ready` marker were saved unchanged, and the database password appeared in no output or file.
+  - The saved runs live under `INTAKE_DEV_STATE`, which defaulted to the shared state directory. The run was removed from there afterwards. The listing is on the PR.
+
+### 7.2 Spec sync
+
+`pnpm openspec:overlap --change structured-intake-logging` reported no sync conflicts. It found one delta operation already applied: the `operations-backup-restore` web drain modification that PR-A synced (task 3.7). The main spec's requirement matched the delta word for word, so `openspec archive` rewrote it with identical text, and `operations-backup-restore/spec.md` is unchanged. The archive created `openspec/specs/server-logging/spec.md` with the 12 added requirements. Neither delta is left pending.
+
+### 7.3 Final open items
+
+- **Delivered:** PR-A [#737](https://github.com/MitchReyno/InvenTree-Importer/pull/737), PR-B [#811](https://github.com/MitchReyno/InvenTree-Importer/pull/811), PR-C [#832](https://github.com/MitchReyno/InvenTree-Importer/pull/832) (which fixed #507) and PR-D [#850](https://github.com/MitchReyno/InvenTree-Importer/pull/850), then this archive PR.
+- **Related issues still open**, outside this change's fix: #441, #443 and #631.
+- **Open known issues** found by this change's audits and reviews, each with its priority on the issue and a `TODO(#n)` where it sits at one site: #631, #692, #693, #694, #695, #696, #697, #702, #703, #705, #706, #707, #719, #724, #725, #739, #741, #743, #744, #745, #746, #747, #748, #780, #781, #808, #809, #810, #812, #814, #815, #819, #829, #830, #833, #834, #835, #836, #838, #839, #841, #843, #844, #845, #846, #852, #853, #854, #855, #856, #857, #858.
+- **Plan limit left unbuilt:** setup, migration and image-build output in `pnpm dev` still runs with inherited stdio, unsaved and unredacted by the launcher. Medium known issue #860 owns it, with `TODO(#860)` at `run()`; #854 covers the Lima part.
+
+### PR-Z review round 1 (Codex GPT-6.2 Sol, on `44d05540c`)
+
+The synced spec matched the delta byte for byte, and the drain requirement stayed single. Four blocking record problems were found and fixed:
+
+- Six relative links broke when the change moved into `archive/`. They now reach the repository root and the active `name-agent-failure-causes` change.
+- The index called every follow-up Low, but #692, #705 and #707 are Medium. The priority claim is dropped.
+- The 3.1 record said PR-A's other test files were all new. The claim is removed, and the task names the startup test's path and where it ran.
+- The setup-output limit had no owner. It is now known issue #860, with `TODO(#860)` at `run()`.
+
+Pre-round-2 impact check:
+
+- The link fixes touch only the archived plan files. A search found no other broken relative link in the archive.
+- `run()` gains a comment only.
+- The index entry is the only reader of the priority wording.
+
+### PR-Z review round 2 (Codex GPT-6.2 Sol, on `02cf1189d`)
+
+There were no blocking findings in the diff. The PR body did not name #860, and it now does.
+
+The non-blocking finding said the known issues should use `docs/KNOWN_ISSUES.md`'s heading format and its priorities. All eight issues filed here (#852–#858 and #860) were rewritten with the template headings. #854, #857, #858 and #860, which ordinary development use reaches, were set to Medium.

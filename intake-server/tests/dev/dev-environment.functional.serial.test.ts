@@ -188,7 +188,8 @@ describe('dev-environment', () => {
         assert.equal(stateBytes.includes(key), false)
         assert.equal(stateBytes.includes('synthetic-provider'), false)
         assert.equal(output.includes(key), false)
-        const db = database(state.apiUrl)
+        // One connection: the dev API child holds the rest of the web role's budget.
+        const db = database(state.apiUrl, 1)
         try {
           assert.equal(
             (await db.pool.query('SELECT count(*)::text AS count FROM executor_deployment')).rows[0]

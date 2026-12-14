@@ -1,4 +1,5 @@
 import type { EventLog } from '#/events/log.ts'
+import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
@@ -117,8 +118,14 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     async function createRole(purpose: 'api' | 'runner' | 'scheduler' | 'agent_writer') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = randomUUID()
-      // The runner role, as dev setup makes it, also has the worker's raw output connection.
-      const limit = purpose === 'runner' ? PROCESSING_CONNECTION_LIMIT : DEFAULT_POOL_CONNECTIONS
+      // The runner role, as dev setup makes it, also has the worker's raw output connection. The
+      // api role carries this fixture's pool and either its app's Match sweep or a `main.ts` child.
+      const limit =
+        purpose === 'runner'
+          ? PROCESSING_CONNECTION_LIMIT
+          : purpose === 'api'
+            ? DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT
+            : DEFAULT_POOL_CONNECTIONS
       await db.pool.query(
         `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,
       )
@@ -198,7 +205,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
       registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
-        registerMatchSweep(app, api.pool, config, web.matchSweep.reader, web.matchSweep.log)
+        registerMatchSweep(app, api.url, config, web.matchSweep.reader, web.matchSweep.log)
       }
       registerAgents(app, api.pool, config)
       if (web.live) {

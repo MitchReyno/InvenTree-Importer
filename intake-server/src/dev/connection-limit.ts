@@ -1,6 +1,10 @@
 import { DEFAULT_POOL_CONNECTIONS } from '#/db/database.ts'
+import { MATCH_SWEEP_CONNECTIONS } from '#/processing/match/sweep.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { escapeIdentifier, type Pool } from 'pg'
+
+/** `main.ts` holds six web connections (HTTP 2, projection, health, command replies and locks) plus the Match sweep's pool. */
+export const WEB_CONNECTION_LIMIT = 6 + MATCH_SWEEP_CONNECTIONS
 
 /** Raises a role's connection limit to `minimum`; one already higher, or unlimited, is kept. */
 export async function raiseConnectionLimit(pool: Pool, role: string, minimum: number) {

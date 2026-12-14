@@ -35,7 +35,7 @@ The goals are the [`server-logging` requirements](specs/server-logging/spec.md):
 
 Constraints:
 
-- **Shared [code guidelines](../../../CODE_GUIDELINES.md):** pass dependencies explicitly, avoid hidden globals, use typed errors and never classify by message, and name the units of every limit.
+- **Shared [code guidelines](../../../../CODE_GUIDELINES.md):** pass dependencies explicitly, avoid hidden globals, use typed errors and never classify by message, and name the units of every limit.
 - **Intake guidelines:** wrap listener-ignoring callbacks with `settled`.
 - **Existing rules:**
   - `access-identity`: no credential in logs.

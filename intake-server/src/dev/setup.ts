@@ -9,7 +9,11 @@ import { manualFixture } from '../../tests/support/manual.ts'
 import type { Pool } from 'pg'
 import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
-import { provisionStageRunnerConnections, raiseConnectionLimit } from './connection-limit.ts'
+import {
+  provisionStageRunnerConnections,
+  raiseConnectionLimit,
+  WEB_CONNECTION_LIMIT,
+} from './connection-limit.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -238,6 +242,7 @@ async function main(log: EventLog) {
     await grantRetainedRunner(db.pool, state)
     await grantMedia(db.pool, apiRole, 'api')
     await grantProcessing(db.pool, apiRole)
+    await raiseConnectionLimit(db.pool, apiRole, WEB_CONNECTION_LIMIT)
     reportProcessingGrant(
       log,
       processingRole,

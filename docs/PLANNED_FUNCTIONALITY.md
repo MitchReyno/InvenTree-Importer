@@ -374,10 +374,10 @@ Checkouts on one machine that target the same VM and runner tag, as they all do 
 When an intake-server process fails, its logs often can't say why: unexpected request errors answer `internal_error` with a correlation ID that matches no log line, retry loops log a bare event without the error, and about 69 hand-written writes mix JSON, bare words and prose with no time, level or process. Every process instead writes one JSON record shape (time, level, role, event) through a small typed facade, with each error's full detail (message, Postgres detail, stack and causes) and auth tokens and keys redacted. Every request gets a random ID and a completion record, every unexpected failure is logged under the ID the client receives, and absorbed failures keep their cause. `pnpm dev` keeps the last ten runs' logs per service; ready markers, the VM guest's protocol line and command results keep their exact text.
 
 - Change: `structured-intake-logging`
-- Status: Planned — plan in review; planned fix for #507, related to #441, #443 and #631.
+- Status: Done — PR-A to PR-D merged in #737, #811, #832 and #850, and the change archived. #832 fixed #507; #441, #443 and #631 stay open, and the follow-ups are known issues listed in the change's notes.
 - Size: L — a logging layer, the web API's request records, and a migration across every intake-server process and the dev launcher, in four PRs after the plan.
 - Prerequisites: None. Coordinates with `name-agent-failure-causes` (BI-032) on the agent and VM events it adds.
-- OpenSpec: [structured-intake-logging](../openspec/changes/structured-intake-logging/)
+- OpenSpec: [structured-intake-logging](../openspec/changes/archive/2026-12-14-structured-intake-logging/)
 
 ### Unassessed
 
@@ -623,7 +623,7 @@ Intake server tests use filename suffixes to select unit, policy, integration an
 BI-060 left 202 of the intake server's 363 test files under `tests/`, because it placed each test by every module it imports. This item places a test by its subject, the module whose behaviour its cases assert on, so most of those files move beside their code. A register lists each test that stays under `tests/` with its reason, and the placement check refuses an unlisted one. A test that assembles the HTTP app becomes an integration test, and files that cover several subjects are split.
 
 - Change: `intake-tests-by-subject`
-- Status: Planned
+- Status: In progress
 - Size: M — a reviewed table of all 363 files, a rename-only move, a few hand splits and two placement rules.
 - Prerequisites: BI-060 (`intake-tests-by-name`) is Done (satisfied). Coordinates with BI-052 (`intake-services-and-repositories`), whose owner moves carry colocated tests: whichever has a PR open when the other merges takes a merge of `main`.
 - OpenSpec: [intake-tests-by-subject](../openspec/changes/intake-tests-by-subject/)
@@ -672,7 +672,7 @@ Fifteen intake-server files read `process.env` although they are neither `config
 
 #### BI-055 — Inject the clock
 
-Thirty-seven intake-server files, 21 of them in `agents`, read the time directly with `Date.now()` or `new Date()` (92 calls), while at least 13 already take an injected `now` or clock. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. The goal is for services and domain code to take a clock, with only entry points creating the real one, and for an ESLint rule with a shrinking legacy list to flag direct calls elsewhere. Code that must measure real elapsed time, such as deadlines, keeps a documented exception.
+Thirty-seven intake-server files, 21 of them in `agents`, read the time directly with `Date.now()` or `new Date()` (92 calls), while at least 13 already take an injected `now` or clock. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. The goal is for services and domain code to take a clock, with only entry points creating the real one, and for an ESLint rule with a shrinking legacy list to flag direct calls elsewhere. Code that must measure real elapsed time, such as deadlines, keeps a documented exception. The Match sweep's scheduler and drift memory already take a `Clock` from `intake-server/src/time/clock.ts`, added by `isolate-match-sweep`; this change adopts or reshapes it.
 
 - Change: `inject-the-clock`
 - Status: Proposed

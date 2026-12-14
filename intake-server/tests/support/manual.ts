@@ -1,4 +1,5 @@
 import type { EventLog } from '#/events/log.ts'
+import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import { registerAttention } from '#/attention/routes.ts'
@@ -42,7 +43,7 @@ import { migrateBefore, isolatedDatabase, seedAuthority } from './database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-fake.ts'
-import { database } from '#/db/database.ts'
+import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -216,6 +217,7 @@ export async function manualFixture(
       capability,
     }),
   )
+  // The api role carries this fixture's pool and a `main.ts` web child at once.
   async function role(
     purpose: 'api' | 'runner' | 'apply' | 'scheduler' | 'processing' | 'agent_writer',
   ) {
@@ -223,7 +225,7 @@ export async function manualFixture(
     const password = randomUUID()
     roles.push(name)
     await db.pool.query(
-      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6`,
+      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${purpose === 'api' ? DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT : 6}`,
     )
     own?.(() => dropRole(name))
     if (purpose === 'api') {

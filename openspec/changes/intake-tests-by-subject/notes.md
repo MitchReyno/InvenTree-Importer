@@ -2,7 +2,105 @@
 
 ## Open items
 
-None yet. This change fixes no known issue. Related: #634, #635 and #643.
+None. This change fixes no known issue. Related: #634, #635 and #643.
+
+## PR-A: rules, table and move tooling
+
+### Departures from the plan
+
+- **App assembly is a capability, not a support list.** The plan had the check keep a list of support modules that build the server. `scanModule` now marks a module `app` when it imports the server or a route module's `register` name, and the existing walk through support modules carries it to each test. No list can go stale. A unit test that reaches the server through a `src` module other than the server is not seen. That limit is in the plan's wording too ("directly or through support").
+- **One switch.** `tooling/test-placement/intake-rules.cjs` holds `subjectPlacement`, read by the check's package entry and by the ESLint rule, so both turn on together. The move script sets it and writes the register, which covers task 3.3.
+- **366 files, not 363.** `main` gained three test files after the plan was written, two of them while this PR was in review. The table has a row for each.
+- **A file goes with the area nearly all its cases assert.** The first reading marked 78 files cross-area. Many had one case, or one assertion, about a second area. I placed those with their main area and said so in each row's `why`: 15 files, and two more in round 1. A file stays cross-area when a real share of its cases assert each area: 61 files.
+- **One file may take the path another leaves.** `tests/agents/shared-vm-raw-output.functional.test.ts` moves to the path `src/agents/shared-vm-raw-output.functional.test.ts` leaves. The rehearsal found this. The move script now renames in two steps, and the table check allows it; both have a test.
+- **An unreadable register is a finding.** A register that is not a JSON list of entries reports `invalid-placement-entry` on the register file instead of stopping the check.
+- **Four splits the first reading proposed are not marked.** `tests/events/event-log.policy.test.ts` and `tests/inventory/transport-fourth.test.ts` share a helper that would have to move first. `src/capture/catalogue.test.ts` and `src/execution/attachments/part-attachment-wire.test.ts` have one or two stray cases each and stay with their main subject (round 1).
+
+### How the table was reviewed
+
+`intake-subjects.cjs propose` gave each file's use counts and a first guess. Eight readers each took about 46 files, read the cases against the design's rules and wrote one decision per file with the reason. I then read every rule 3 row, every split, every name collision and every row a reader marked doubtful, and changed 30 rows. The table check then passed on every row. 87 rows give `drives` because the file reaches its subject over HTTP, through a worker or through support; the check cannot confirm those, and review of PR-B's diff is the second look.
+
+### Table summary
+
+- Beside the code: 163 files now, 270 after the move. Under `tests/`: 203 now, 96 after.
+- 152 rows change path: 115 leave `tests/` for `src/`, 8 leave `src/` for `tests/`, and 29 move or are renamed inside `src/` or `tests/`.
+- Rule 1: 160 rows. Rule 2: 110. Rule 3: 96, of which 61 are cross-area, 26 test a script, fixture or support module, and 9 are mounted by the VM smoke scripts.
+- Eight unit files become integration, the eight the plan named. None reads the run profile (searched each for the profile's names), so none joins Deep.
+- Four files are marked to split, into nine parts.
+
+### Rehearsal (task 2.7)
+
+On a copy of the tree with its own git repository, the move script renamed 153 files (152 after round 1's table changes, rehearsed again) and listed nothing to fix by hand. The table check and the placement check passed with the rules on. On the moved copy `pnpm typecheck`, `pnpm lint`, `pnpm test:openspec`, `pnpm test:deployment` and `pnpm test` passed (1,219 Node tests and 1,955 Python tests).
+
+Two checks failed, each for a reason PR-B handles by hand:
+
+- `pnpm test:tooling`: 806 of 807 passed. The one failure is this PR's own test that the rules are off for the real package. PR-B turns them on and changes that test to expect it.
+- The `.github/scripts` tests: 102 of 103 passed. `test_a_policy_script_missing_an_audit_is_caught` writes the glob `tests/live/*.policy.test.ts` by hand. `event-kinds.policy.test.ts` moves to `src/live/`, and the move script rewrites file paths, not globs. PR-B changes that glob to `src/live/*.policy.test.ts`.
+
+Both are listed under task 3.2.
+
+### Adversarial pass before round 1
+
+- **Route module pattern.** Listed every `*routes.ts` under `src`: 13 files, all matched. A re-export of a `register` name under another name still counts, because the original name is read. `export *` from a route module counts as unread names.
+- **Import forms.** Tried namespace, default-with-named, destructured and undestructured `import()`, `require`, a relative specifier and a support module. A namespace or undestructured form counts; a pure helper by name passes.
+- **Register.** Tried one area, a repeated area, a file named as an area, an area that is not a directory, a subject under `src`, a subject outside the repository, an empty `why`, two entries for one file and a register that is not a list. Found the last stopped the check; fixed.
+- **`pg-without-db`.** With the rules off the old condition holds, so the real tree is unchanged. Ran the check with the rules on: the eight files, and nothing through shared support.
+- **Table check.** Tried a half-moved tree, a copy that leaves its source, a half-split row, a pinned file renamed or split, a mounted file moved or given another reason, a suffix that disagrees with the kind, and a kind change on a file that assembles nothing. Each is refused.
+- **Move script.** Tried a duplicate source and destination, a path leaving the package, a taken destination, a chained move, another package's path with the same tail, and a bare file name in a guide. It checks every row before it renames anything.
+- **Mutations.** Changed 17 conditions across the check, the lint rule, the table check and the move script, one at a time. Sixteen failed a test. The one that passed (a copy that leaves its source) got a test, and now fails too.
+
+### Round 1 (2026-12-14, GPT-6.2 Sol, reviewed `426629ab9`)
+
+One blocking finding and four minor. The reviewer opened 33 test files across the three rules, including all eight moves out of `src/`, the eight kind changes and the split rows, and traced the readers through the rewrite.
+
+1. **Blocking: four split rows placed the whole file by its main part only.** The design places a file awaiting its split by all its subjects. Fixed: `tests/api/api.test.ts` and `tests/events/event-log.test.ts` are rule 3, cross-area, until PR-C splits them. `src/capture/catalogue.test.ts` and `src/execution/attachments/part-attachment-wire.test.ts` are no longer split; each has one or two stray cases and stays with its main subject. The table check has a new finding, `split-outside-row`, for a part whose subject is in an area the whole row does not name. The "part keeps the file's path" allowance had no use left and is removed.
+2. **Minor: the table check accepted a rule 3 destination in a directory named for a kind or tier**, which the placement check refuses. No row had one. Fixed: the table check refuses it, using the package's own lists.
+3. **Minor: ESLint misses a relative import of the server and a dynamic import of a `register` name.** Not fixed: a pattern for `./server.ts` would also match the session tool server, and `no-restricted-imports` does not read `import()`. The check catches both forms, and `pnpm lint:tests` runs the check first. Recorded in the PR body as a limit of the editor hint.
+4. **Minor: `pg-without-db` passed an app-only integration file with the switch off.** Fixed: the exemption is behind the switch, and the switch-off control expects the finding.
+5. **Minor, PR-B: one path is both left and taken**, so a search for every old path would report it. Fixed in task 3.7's wording: search for the paths no row takes, and check the readers of the reused path by hand.
+
+### Impact check before round 2 (on the round 1 fixes)
+
+- **Readers of the four changed rows:** the move script, the register and PR-C's split map. Rehearsed the move again on a fresh copy: 152 renames, nothing to fix by hand, table check and placement check pass with the rules on, and `pnpm typecheck`, `pnpm lint` and `pnpm test:openspec` pass.
+- **Siblings of the split rule:** searched the table for every row with `split` (four). Each part's subject area is named by its row. The 17 rows placed by their main area have no split, so the new finding does not apply to them.
+- **Siblings of the reserved-directory rule:** the placement check's `legacy-location` is the only other place the kind and tier names are refused; the table check now reads the same lists from the package entry.
+- **The switch:** searched `check.cjs` for every use of the `app` capability (two: `unit-assembles-app` and the `pg-without-db` exemption). Both are now behind `subjectPlacement`.
+- **Removed allowance:** searched for `keeps` and `newParts`; no use remains in code, tests or the table.
+
+### Adversarial pass before round 2
+
+- **`split-outside-row`.** Tried a part in the root area (`src/config.ts`, area `.`) under a row that registers `.`: passes. Tried a row with an `outside-src` reason and a part under `src`: refused unless the row names the subject. Tried a part in the row's own area: passes.
+- **Reserved directory.** Tried `tests/pg/x`, `tests/unit/x` and a nested `tests/a/b/x`: all refused. An ordinary area name passes.
+- **The switch.** With it off, an app-only integration file is `pg-without-db` again, as on `main`. With it on, it passes, and one that also reaches process support is still refused.
+- **Rehearsal again**, because four rows changed: the move, both checks, `pnpm typecheck`, `pnpm lint`, `pnpm test:openspec`, `pnpm test` and `pnpm test:deployment` pass on the moved copy.
+
+### Round 2 (2026-12-14, GPT-6.2 Sol, reviewed `3657e197f`)
+
+No blocking finding, two minor, both fixed. The reviewer sampled 46 files across the rules and traced imports, fixtures and the named readers through the rewrite.
+
+1. **Minor: a rule 2 row with one subject skipped rule 1's name.** Eleven rows had one subject under rule 2, ten of them left by placing a file with its main area. Fixed: ten are rule 1 and named for their subject, and `agent-hints` lists the seven agents modules its cases call. The table check now refuses rule 2 with fewer than two subjects.
+2. **Minor: the table check accepted a destination in `tests/support/`.** No row had one. Fixed: `support`, `fixtures` and `qualification` are refused with the kind and tier names. This is the second finding of one class (a destination the placement check refuses but the table check accepts), so I compared the two checks' path rules instead of adding one more case: the placement check refuses a `tests/` path that is nested, named for a kind or tier, or under a support directory. The table check now refuses all three, and the rehearsal runs the placement check itself on the moved tree, which is the gate for anything else.
+
+### Impact check before round 3 (on the round 2 fixes)
+
+- **Readers of the five renamed destinations:** the move script and the register. None of the five is pinned, so no reader names them. Rehearsed again on a fresh copy: the move, the table check, the placement check, `pnpm typecheck` and `pnpm lint` pass.
+- **Siblings:** searched the table for rule 2 rows with fewer than two subjects (none left) and for split parts under rule 2 (one, with four subjects).
+- **Adversarial pass:** tried rule 2 with one subject, with one subject listed twice, and with two subjects in one directory; the first two are refused. Tried rule 3 destinations in `tests/support/`, `tests/fixtures/` and `tests/qualification/`; all refused.
+
+### Round 3 (2026-12-14, GPT-6.2 Sol, reviewed `86b531dcc`)
+
+No blocking finding. Both round 2 fixes hold. The reviewer opened 42 files and replayed the rewrite in memory. Two minor findings, both of the test-path reader class:
+
+1. **A fixture path in `test-budgets.test.mjs` matched a moving row**, so the move would have rewritten it and the assertion would no longer cover a path under `tests/`. Fixed here: the fixture uses a made-up path no row can match.
+2. **Two code comments name a renamed test by bare file name.** The move rewrites bare names only in the guides. Added to task 3.2 as hand edits for PR-B.
+
+These landed after round 3 and were not reviewed again: one fixture string in a test, and one sentence in `tasks.md`. `pnpm test:tooling`'s budget test file, `pnpm format:check` and `pnpm lint` were run on them.
+
+### CI on the ready PR (2026-12-14)
+
+- **The table test failed on the merge with `main`.** `main` had gained two intake test files, so the table lacked two rows. Fixed: merged `main` and added the rows (both are rule 1 and already beside their subject). The test on the real tree would have failed every later PR that added an intake test before the move lands, so it now leaves out a file with no row and a row whose file is gone; task 3.1 brings the table up to date in the move PR. Every other rule still applies to the real table. Checked with a probe file that the test passes with an unlisted file present.
+- **The tooling step hung once before that**, for 25 minutes until cancelled: a `relay-turns` case failed and left a child running. That is known issue #673, in a file this PR does not touch; noted there.
+- Rehearsed the move again on the merged tree: the move, both checks, `pnpm typecheck` and `pnpm lint` pass.
 
 ## Plan review
 

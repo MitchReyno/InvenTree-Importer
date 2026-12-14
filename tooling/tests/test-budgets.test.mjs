@@ -65,10 +65,7 @@ test('budget classification keeps package kinds separate from retired intake dir
   assert.equal(nodeTestKind('contracts/tests/contract/local/schemas.test.ts'), 'contract')
   assert.equal(nodeTestKind('intake-server/tests/pg/capture.test.ts'), 'unclassified')
   assert.equal(nodeTestKind('intake-server/tests/unit/local/capture.test.ts'), 'unclassified')
-  assert.equal(
-    nodeTestKind('intake-server/tests/capture/capture.integration.test.ts'),
-    'integration',
-  )
+  assert.equal(nodeTestKind('intake-server/tests/area/example.integration.test.ts'), 'integration')
 })
 
 test('Vitest files take their kind from their project', () => {
