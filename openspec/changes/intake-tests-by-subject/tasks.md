@@ -109,7 +109,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Risks and decisions: A file that turns out not to split cleanly stays whole, and the PR body says why.
 
 - [ ] 4.1 Split each marked file, giving each part the kind its row names, move shared helpers to `tests/support/`, and update the register: remove the entry of a file whose parts all left `tests/`, and list any part that stays. No pinned file is among them; the consistency test enforces that.
-- [ ] 4.2 Save the split map from the table in the PR body, then delete `intake-subjects.json`, `intake-subjects.cjs`, `intake-move.cjs` and their tests, and confirm nothing else reads them. Record the comparison in the PR body.
+- [ ] 4.2 Save the split map from the table in the PR body, then delete `intake-subjects.json`, `intake-subjects.cjs`, `intake-move.cjs` and their tests, and confirm nothing else reads them.
 - [ ] 4.3 On the PR's final head, after the deletion, compare the rows of type `case` with the exact base through `tier-baseline.yml` with `fast` set. The saved split map gives each part's original file, and the key leaves out only the outer suite name. Record the comparison in the PR body.
 
 ## 5. Sync and archive

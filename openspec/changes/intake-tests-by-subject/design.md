@@ -40,7 +40,7 @@ Rules, applied in order:
 
 1. **One subject module.** The test sits beside it, named for it: `sessions.test.ts` beside `sessions.ts`. When several test files cover one module, each adds a behaviour after the stem: `sessions.supported.test.ts`. The kind suffix follows, as today.
 2. **Several subject modules in one area.** The test sits in the closest directory that holds all of them and keeps its name.
-3. **Subjects in several areas, or outside `src`.** The test sits in `tests/<area>/`, in the area of its entry point, and is listed in the register.
+3. **Subjects in several areas, or outside `src`.** The test sits in `tests/<area>/`, in the area of its entry point, and is listed in the register. A test whose entry point is a module directly under `src` goes in `tests/app/`, as `cutover-phase` does.
 
 How the subject is read for the common shapes:
 

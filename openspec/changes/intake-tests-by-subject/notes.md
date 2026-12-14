@@ -103,3 +103,15 @@ Rounds 4 and 5 each found a validity rule that rejected one real file. That is o
 
 - **Readers of "area":** the subject rules, the register's `areas` field, the `invalid-placement-entry` finding and rule 3's `tests/<area>/` directory. For the root area the directory is `tests/app/`, which exists today and holds `cutover-phase` and `startup`.
 - **Order in PR-C:** the consistency test is deleted with the table in task 4.2, before the final comparison, so no check reads a table that has gone.
+
+### Round 6 (2026-12-14, GPT-6.2 Sol, reviewed `1307c77f`)
+
+No blocking findings. Round 6 confirmed round 5's fixes and every claim about the tree.
+
+- **Minor, fixed:** rule 3 itself says a test whose entry point is directly under `src` goes in `tests/app/`.
+- **Minor, fixed:** only task 4.3 records the split comparison.
+
+The loop stops here. Two classes came back in consecutive rounds and were closed by a rule, not by more cases:
+
+- **Readers of test paths** (rounds 1 and 2): a file a reader names is pinned. It keeps its name or its row names the reader edit, and it is never split.
+- **Validity rules that reject a real file** (rounds 4 and 5): the consistency test runs on the real table in PR-A, and a rule that rejects a correctly read row is changed there.
