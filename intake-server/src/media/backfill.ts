@@ -176,10 +176,10 @@ async function settleAlone(
   outcome: BackfillOutcome,
   now: Date,
 ) {
-  await transaction(pool, async (client) => {
+  return transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
     await lockPreview(client, held.id)
-    await settle(client, held, ownerId, outcome, now)
+    return settle(client, held, ownerId, outcome, now)
   })
 }
 
@@ -272,8 +272,16 @@ async function run(
   } catch (error) {
     // Corrupt bytes are permanent; any other read failure may be an outage and is retried.
     if (error instanceof BlobCorruptError) {
-      // Settled first, so a failed settlement is an interruption, not a skip.
-      await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
+      // Settled first: a skip is logged only once committed, and a failed settlement keeps both causes.
+      const settled = await settleAlone(pool, held, ownerId, 'skipped_mismatch', now()).catch(
+        (settleError: unknown) => {
+          interrupted(new AggregateError([error, settleError], 'rendition_backfill_interrupted'))
+          return undefined
+        },
+      )
+      if (!settled) {
+        return 'interrupted'
+      }
       runs.log.write('rendition_backfill_skipped', { ...preview, error })
       runs.previews.gone(held.id)
       return 'skipped_mismatch'
@@ -297,7 +305,10 @@ async function run(
     return 'interrupted'
   }
   if (rendered.state !== 'ready') {
-    await settleAlone(pool, held, ownerId, 'skipped_mismatch', now())
+    // A claim lost meanwhile settles nothing; its new owner decides.
+    if (!(await settleAlone(pool, held, ownerId, 'skipped_mismatch', now()))) {
+      return 'interrupted'
+    }
     runs.previews.gone(held.id)
     return 'skipped_mismatch'
   }

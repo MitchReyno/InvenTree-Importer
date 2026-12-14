@@ -650,6 +650,15 @@ describe('media-backfill', () => {
           log.records.map((record) => record.event),
           ['rendition_backfill_interrupted'],
         )
+        // Both the corrupt read and the refused settlement are kept.
+        const error = log.records[0].error as {
+          cause: { type: string; errors: { type: string }[] }
+        }
+        assert.equal(error.cause.type, 'AggregateError')
+        assert.deepEqual(
+          error.cause.errors.map((failure) => failure.type),
+          ['BlobCorruptError', 'Error'],
+        )
       } finally {
         await fixture.dispose()
       }

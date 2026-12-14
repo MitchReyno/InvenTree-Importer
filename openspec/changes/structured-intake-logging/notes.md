@@ -1613,7 +1613,7 @@ The reviewer found nothing lost or doubled in the moves from the merge.
 
 ### PR-B review round 5 (GPT-6.2 Sol, on `1826d16a0`)
 
-- **Blocking, fixed:** a corrupt or mismatched preview wrote `rendition_backfill_skipped` and cleared its key before its settlement committed. When the settlement failed, the log showed a skip and then an interruption on a cleared key. Both skip branches now settle first, then log and forget the key. New functional test, where the corrupt read arms a refusing pool. It fails on `1826d16a0`.
+- **Blocking, fixed:** a corrupt preview wrote `rendition_backfill_skipped`, and a preview the decoder rejected as malformed (the drain's `renditions_skipped_mismatch`) cleared its key, both before the settlement committed. When the settlement failed, the log showed a skip and then an interruption on a cleared key. Both skip branches now settle first, then log and forget the key. New functional test, where the corrupt read arms a refusing pool. It fails on `1826d16a0`.
 - **Non-blocking, filed #814 (Low, needs overlapping sweeps):** identity work recovers a proposal that another sweep settled first. `TODO(#814)` at the site.
 - **Out of scope, filed #815 (Low, redaction edge case):** a malformed `app.json` parse error can quote credential text. `TODO(#815)` at the site.
 - **Docs, fixed:** the design's per-item runs paragraph now covers identity work's proposal and `pending` keys, and the backfill's narrowed pass run.
@@ -1632,3 +1632,22 @@ The reviewer found nothing lost or doubled in the moves from the merge.
 
 - **A settlement whose owner lost the claim:** `settleAlone` writes nothing and does not throw, so the skip is still logged. That is not a wrong record: the page is corrupt, and the next owner skips it again.
 - **A failed skip settlement, then a retry after the lease expires:** recovery reclaims the page, the read is corrupt again, the settlement succeeds, and `gone` forgets the failing key without a recovery record. The page ended for good, which matches the per-item rule.
+
+### PR-B review round 6 (GPT-6.2 Sol, on `1ca563b74`)
+
+- **Blocking, fixed:** when the corrupt read's skip settlement failed, the interruption kept only the database error. That branch now records an `AggregateError` with both the `BlobCorruptError` and the settlement failure. The regression asserts both causes; on `1ca563b74` it fails.
+- **Non-blocking, fixed (it fell out of the same change):** a skip whose claim was lost was still logged. `settleAlone` now returns whether it settled. In both skip branches, a lost claim returns `interrupted` with no record and leaves the key as it was, the same as the completion path's lost claim.
+- **Docs, fixed:** the round 5 entry now tells the corrupt-read record (`rendition_backfill_skipped`) apart from the malformed-decode path (the drain's `renditions_skipped_mismatch`).
+
+### Pre-review impact check of the round 6 fixes
+
+- **`settleAlone` now returns `settle`'s boolean.** Search `settleAlone(` gives four calls:
+  - the two skip branches, which now read it;
+  - the two interruption branches, which ignore it. They have already recorded the failure, and a lost claim there changes no record.
+- **Readers of `interrupted` from a skip branch:** `pauseAfter` waits 500 ms as for any interruption. The drain writes no `renditions_skipped_mismatch` for it.
+
+### Adversarial pass before review round 7 (by hand, on the round 6 fixes)
+
+- **Settlement fails, then a lease-expiry retry:** the key stays failing with the aggregate cause. The retry's clean skip forgets it with no recovery (the work ended for good).
+- **Claim lost in the malformed branch:** no record, so the preview's earlier failure, if any, stays failing until the new owner's worker settles it. In a separate worker that is a different run, so no wrong record is written.
+- **Error records:** an `AggregateError` inside the interruption's error record renders each member through `errorRecord`, which the round-3 aggregate test in `sweep-failures` already covers.
