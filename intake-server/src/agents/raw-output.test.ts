@@ -262,7 +262,7 @@ describe('raw-output', () => {
     const escaped = [...key]
       .map((char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
       .join('')
-    err(rec, 'ordinary diagnostic\n' + JSON.stringify(JSON.stringify(escaped)) + '\n')
+    err(rec, 'ordinary diagnostic\n' + key + '\n' + JSON.stringify(JSON.stringify(escaped)) + '\n')
     const record = await finish(rec)
     assert.ok(record.stderr.text.includes('ordinary diagnostic'))
     assert.ok(!quotingUndone(JSON.stringify(record))?.text.includes(key))

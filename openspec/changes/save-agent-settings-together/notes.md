@@ -1442,3 +1442,7 @@ Review of 9f7f57bd1 identified nested quoting in retained stderr. The reproducti
 Redaction now checks the original quoting before that information is lost. When it reveals a known credential or pattern, replacement uses that mapped view. The recorder regression preserves an ordinary diagnostic and replaces the complete nested key. The controlled provider fixture emits the same form through raw capture, with a stored-record assertion after the guest boundary.
 
 The first capture rerun exposed a formatting regression and then a mixed-block case where an ordinary credential masked a nested one. Kept the existing view for ordinary redaction and checked each known secret against the original quoting. The regression now runs through the guest’s stored capture as well as the recorder. The shared fixture uses a separate nested-output mode.
+
+### PR-B review 23
+
+Review of 3b6cd11e3 found that a literal copy of the same key masked its nested copy. Added the literal copy to both regressions. Selection now uses the quoting view whenever it differs and reveals a secret, without treating another occurrence as evidence that the whole block is safe.

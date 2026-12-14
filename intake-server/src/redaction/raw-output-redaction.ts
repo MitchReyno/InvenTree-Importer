@@ -482,13 +482,7 @@ export class Redactor {
     // Inspect quoting before the Unicode-only view loses its original escapes.
     // Use that mapped view when it reveals a credential, so replacement removes
     // the whole value while preserving surrounding diagnostics.
-    const originalText = kept.text
-    if (
-      (!this.leaks(originalText) && this.leaks(unquoted.text)) ||
-      this.secrets.some(
-        ({ value }) => unquoted.text.includes(value) && !originalText.includes(value),
-      )
-    ) {
+    if (unquoted.text !== kept.text && this.leaks(unquoted.text)) {
       kept = unquoted
     }
     return this.withoutHome(this.replaced(kept.text, this.spans(text, kept)))

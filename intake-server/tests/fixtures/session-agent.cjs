@@ -297,7 +297,7 @@ function nestedStderr() {
   const encoded = [...key]
     .map(char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
     .join('')
-  process.stderr.write('ordinary stderr diagnostic\n' + JSON.stringify(JSON.stringify(encoded)) + '\n')
+  process.stderr.write('ordinary stderr diagnostic\n' + key + '\n' + JSON.stringify(JSON.stringify(encoded)) + '\n')
 }
 
 async function work(waitForDelivery, opening) {
