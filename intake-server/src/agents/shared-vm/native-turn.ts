@@ -52,6 +52,7 @@ export async function nativeTurn(
   guestTools = false,
   delivery: EvidenceDelivery = 'file',
   guestRoot = '/',
+  proxyPort?: number,
 ) {
   const delivered = new AcceptedDeliveries()
   let version: string | undefined
@@ -90,6 +91,7 @@ export async function nativeTurn(
     })
     host.guest = true
     host.guestRoot = guestRoot
+    host.guestProxyPort = proxyPort
     if (
       selection.authentication === 'api_key' &&
       selection.provider === process.env.INTAKE_VM_API_KEY_PROVIDER

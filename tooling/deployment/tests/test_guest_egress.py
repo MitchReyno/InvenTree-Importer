@@ -130,6 +130,13 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
                 written, upstream = await self.connect(target, {"api.openai.com": [OTHER_PUBLIC]})
                 self.assert_refused(written, upstream, "protected_destination")
 
+    async def test_subscription_public_pages_block_openai_api_addresses(self):
+        with patch.object(egress, "ROUTE", "codex"):
+            self.write_policy(route="codex")
+            table = {"api.openai.com": [OTHER_PUBLIC], "page.example": [OTHER_PUBLIC]}
+            written, upstream = await self.connect("page.example:443", table)
+            self.assert_refused(written, upstream, "protected_destination")
+
     async def test_openai_api_needs_both_key_lane_and_policy_or_management_socket(self):
         table = {"api.openai.com": [OTHER_PUBLIC]}
         for lane in ("codex", "codex-key", "claude-key", "codex-management"):

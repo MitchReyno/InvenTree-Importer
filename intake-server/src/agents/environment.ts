@@ -11,6 +11,7 @@ export interface NativeAgentHost {
   /** A VM child can only receive a key from the version mounted by its keeper. */
   guest?: boolean
   guestRoot?: string
+  guestProxyPort?: number
   guestKey?: { provider: 'claude' | 'codex'; key: string }
   guestTools?: boolean
   guestCodexSubscription?: boolean
@@ -96,7 +97,7 @@ export function agentEnvironment(
         : undefined
       : host.env[keyName]
     if (host.guest) {
-      env.HTTPS_PROXY = 'http://127.0.0.1:14316'
+      env.HTTPS_PROXY = 'http://127.0.0.1:' + (host.guestProxyPort ?? 14316)
       env.NO_PROXY = 'localhost,127.0.0.1,::1'
       if (selection.provider === 'codex') {
         env.CODEX_HOME = join(host.guestRoot ?? '/', 'run/codex-api')

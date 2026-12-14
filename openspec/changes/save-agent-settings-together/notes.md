@@ -1262,3 +1262,21 @@ Reproduced the first three failures. Both controlled providers now go through na
 Traced guest paths through the provider environment, both launchers, the fixture guest and the session driver. Kept the production root fixed at the container root. Checked overlapping catalogue and recheck calls in both provider stores by holding an older refusal until the next success was visible. A marker ordered before the HTTP request keeps the latest status even if delivery or file publication is delayed. The marker itself carries the result so concurrent pruning cannot remove data a status reader still needs. The state table records the new format.
 
 All 37 selected tests passed after the fixes, along with the guest build, typecheck, formatting, strict validation and readability, test and tooling lint.
+
+### PR-B review 2
+
+Read-only review of 739c2dbfe blocked on reflected model metadata, a public DNS alias of the API host on subscription lanes, ordering across clock changes and a missing test of requests from the provider child through its configured proxy. No unrelated findings.
+
+A controlled model echo reached the guest callback on both providers. Reject reflected keys before storing the admission or forwarding the model and session ID. A simulated public alias reached the API address. Subscription public requests now include the API host in the protected set. The 107 deployment and four thread tests passed after the fixes.
+
+Two classes recurred. Check order must survive concurrency, restarts and wall-clock changes. Provider tests must observe the actual child using its supplied environment and persistent state. Asked Mitch about an atomic per-version sequence and child requests through the configured proxy on both profiles.
+
+### PR-B impact before review 3
+
+Mitch approved the two rules above and authorised recommended fixes for recurring findings. Replaced wall-clock ordering with exclusive per-version sequence reservations. Traced the management writer and separate catalogue process through concurrent reservations, a stopped writer, publication, pruning and deletion. A stale writer retries after pruning. Exhausting retries cannot report an earlier success as the new result. The state table records the sequence and completed markers.
+
+Reproduced stale acceptance after clock rollback for both providers. Tested concurrent requests and delayed refusals. Exercised the real adapter and controlled child on plain and tool profiles for both providers. The child checks the configured proxy against the test listener before sending a request over the real proxy and controlled Unix socket. All four combinations failed with the wrong port and passed with the configured listener. Production still defaults to port 14316.
+
+Checked the shared adapter, metadata readers, admission records, environment allowlist and public and provider egress branches. The child cannot echo its key into a model or session ID. The protected API address applies to subscription public pages without blocking an explicit provider on a shared address.
+
+All 83 selected intake tests passed. The guest build, intake typecheck, strict validation, formatting, test, tooling, unused and Markdown checks passed. Corrected the missing braces caught by readability lint.

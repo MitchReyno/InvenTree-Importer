@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
@@ -53,17 +52,41 @@ function checks(store: VersionStore, id: string) {
   return join(store.directory, 'checks', id)
 }
 
-// Management and the catalogue can run in different containers. Give each request an
-// order before its HTTP call so a slower response cannot overwrite a newer check.
-function checkOrder() {
-  return (
-    String(Math.floor((performance.timeOrigin + performance.now()) * 1000)).padStart(18, '0') +
-    '-' +
-    randomUUID()
-  )
+// Management and catalogue processes share the version's directory. Exclusive
+// creation reserves a sequence before HTTP, even if the VM clock moves backwards.
+// Keep the highest reservation across restarts. A crashed request leaves a gap.
+async function reservations(directory: string) {
+  return (await readdir(directory)).filter((name) => /^\d{18}\.seq$/.test(name)).sort()
 }
 
-const marker = /^\d{18}-[a-f0-9-]{36}\.(accepted|refused|unavailable)\.(\d{13})$/
+async function checkOrder(directory: string) {
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const names = await reservations(directory)
+    const highest = names.at(-1)?.split('.')[0] ?? '0'
+    const order = String(BigInt(highest) + 1n).padStart(18, '0')
+    try {
+      await writeFile(join(directory, order + '.seq'), '', { flag: 'wx', mode: 0o600 })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        continue
+      }
+      throw error
+    }
+    // A paused process may have read a reservation that has since been pruned.
+    const current = await reservations(directory)
+    if (current.at(-1) !== order + '.seq') {
+      continue
+    }
+    for (const old of names) {
+      await rm(join(directory, old), { force: true })
+    }
+    return order
+  }
+  // No check ran. Do not return an earlier success as the result of this recheck.
+  throw new Error('key_check_busy')
+}
+
+const marker = /^\d{18}\.(accepted|refused|unavailable)\.(\d{13})$/
 
 async function results(directory: string) {
   return (await readdir(directory)).filter((name) => marker.test(name)).sort()
@@ -98,7 +121,7 @@ async function checkedModels(
   if (!key) {
     throw new CatalogReadError('signed_out')
   }
-  const order = checkOrder()
+  const order = await checkOrder(checks(store, id))
   const answer = await models(provider, key, fetcher, signal).catch(async (error: unknown) => {
     await record(store, id, failure(error), order)
     throw error
@@ -156,7 +179,6 @@ export function keyRunner(
     if (command.action === 'check') {
       try {
         const { count } = await models(provider, command.key, fetcher, signal)
-        const order = checkOrder()
         let checked_at = ''
         const version_id = await store.createSecret({
           secret: command.key,
@@ -164,7 +186,7 @@ export function keyRunner(
           modelCount: count,
           prepareCheck: async (id) => {
             await mkdir(checks(store, id), { recursive: true, mode: 0o700 })
-            checked_at = await record(store, id, 'accepted', order)
+            checked_at = await record(store, id, 'accepted', await checkOrder(checks(store, id)))
           },
         })
         return {

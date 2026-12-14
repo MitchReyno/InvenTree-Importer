@@ -89,6 +89,12 @@ describe('shared-vm-api-key', () => {
         pages: [],
         cliVersion: '1',
       }))
+      const concurrent = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          reader.read(AbortSignal.timeout(3000), old.version_id, 'api_key'),
+        ),
+      )
+      assert.ok(concurrent.every((answer) => answer.versionId === old.version_id))
       const waiting = deferred<Response>()
       const started = deferred<void>()
       const older = keyCatalogReader(provider, store, async () => {
@@ -107,9 +113,21 @@ describe('shared-vm-api-key', () => {
       assert.ok(!JSON.stringify(read).includes(key))
       if (provider === 'codex') assert.deepEqual(read.raw, { pages: [], ids: ['model-one'] })
       status = 403
-      const result = await command({ action: 'recheck', version_id: old.version_id })
+      // A restarted reader after clock rollback must still supersede the prior success.
+      const earlier = Date.now() - 60_000
+      t.mock.method(Date, 'now', () => earlier)
+      t.mock.method(performance, 'now', () => 0)
+      const restarted = keyRunner(provider, new VersionStore(join(root, 'key')), keeper, fetcher)
+      const result = await restarted({
+        provider,
+        kind: 'key',
+        action: 'recheck',
+        version_id: old.version_id,
+      })
       assert.ok(result.outcome === 'checked')
       assert.equal(result.result, 'refused')
+      assert.equal(result.checked_at, new Date(earlier).toISOString())
+      t.mock.restoreAll()
       assert.equal(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)
       const current = await command({ action: 'status', version_id: fresh.version_id })
       assert.ok(current.outcome === 'checked')

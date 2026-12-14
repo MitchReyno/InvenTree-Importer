@@ -595,6 +595,10 @@ async def handle(reader, client, management=False):
             counted_provider = True
             addresses = await provider_addresses(host, protected)
         else:
+            # Apply the usual public DNS and address checks to API aliases too.
+            # Explicit provider hosts keep their own rules even on shared CDNs.
+            if ROUTE == "codex":
+                protected = protected | {"api.openai.com"}
             check_public_request(host, port, policy, protected)
             PROTECTION.check_latches(True)
             # Counted before any DNS work, so idle or slow public tunnels can't crowd out the

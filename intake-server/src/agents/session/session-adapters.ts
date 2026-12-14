@@ -109,6 +109,14 @@ export function deliveryLoop(
   }
 }
 
+// Reject reflected guest credentials before storing admission or sending start metadata.
+function checkGuestMetadata(host: NativeAgentHost, id: string, model: string) {
+  const key = host.guestKey?.key
+  if (key && (id.includes(key) || model.includes(key))) {
+    throw new NativeSessionError('agent_protocol_invalid')
+  }
+}
+
 /** A guest tool session's built-in Claude tools; host sessions get none. */
 const GUEST_CLAUDE_TOOLS = [
   'Bash',
@@ -324,6 +332,7 @@ export async function runClaudeSession(
         if (typeof message.claude_code_version === 'string') {
           turn.onCliVersion?.(message.claude_code_version)
         }
+        checkGuestMetadata(host, sessionId, model)
         initialized = true
         await rememberAdmission(cwd, selection, sessionId)
         await turn.onStarted({ providerSessionId: sessionId, actualModel: model })
@@ -632,6 +641,7 @@ export async function runCodexSession(
     if (turn.resume && threadId !== turn.resume) {
       throw new SessionResumeUnavailable()
     }
+    checkGuestMetadata(host, threadId, thread.model)
     await rememberAdmission(cwd, selection, threadId)
     await turn.onStarted({ providerSessionId: threadId, actualModel: thread.model })
     // Sent on every turn, a resumed thread's included: the CLI otherwise keeps the thread's last

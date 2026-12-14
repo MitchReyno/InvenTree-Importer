@@ -151,7 +151,7 @@ const canary = mode === 'raw-output-canary' || settings.canary === true
  * started with laid over the file's, as the real app-server's `config/read` reports them.
  */
 const withOverrides = (config) => {
-  if (mode !== 'guest-tools') {
+  if (mode !== 'guest-tools' && !settings.toolProfile) {
     return config
   }
   args.forEach((arg, index) => {
@@ -284,7 +284,21 @@ function steppedQuestion(subjectId) {
 }
 
 async function work(waitForDelivery, opening) {
-  if (mode === 'resume-only') return
+  if (mode === 'resume-only') {
+    // Exercise the child environment and real loopback relay. Only our fixture port is safe.
+    const proxy = new URL(process.env.HTTPS_PROXY)
+    if (proxy.origin !== 'http://127.0.0.1:' + settings.proxyPort) throw new Error('wrong proxy')
+    const socket = require('node:net').connect(Number(proxy.port), proxy.hostname)
+    try {
+      socket.setTimeout(3000, () => socket.destroy(new Error('proxy timeout')))
+      socket.write('ping')
+      const [reply] = await require('node:events').once(socket, 'data')
+      if (String(reply) !== 'pong') throw new Error('proxy reply')
+    } finally {
+      socket.destroy()
+    }
+    return
+  }
   log({ event: 'capability', value: toolTarget().token })
   await callTool('status', { text: 'Reading the evidence' })
   if (mode === 'crash') {
@@ -422,7 +436,7 @@ function threadReply(id) {
   return {
     thread: { id },
     // `invalid-model` names a model the session record refuses, so recording the start fails.
-    model: mode === 'invalid-model' ? 'not a model' : 'fake-codex-model',
+    model: settings.reflectModel ? process.env.OPENAI_API_KEY : mode === 'invalid-model' ? 'not a model' : 'fake-codex-model',
     approvalPolicy: 'never',
     // The sandbox it was started with, as the real app-server reports it.
     sandbox: {
@@ -878,7 +892,7 @@ if (args[0] === 'app-server') {
     // which silently drops names it doesn't have.
     const toolsFlag = args.indexOf('--tools')
     const builtins =
-      mode === 'guest-tools' || mode === 'guest-extra-tool' || mode === 'guest-image-echo'
+      settings.toolProfile || mode === 'guest-tools' || mode === 'guest-extra-tool' || mode === 'guest-image-echo'
         ? (args[toolsFlag + 1] || '').split(',').filter((name) => CLAUDE_BUILTINS.has(name))
         : []
     log({ event: 'builtins', tools: builtins })
@@ -906,7 +920,7 @@ if (args[0] === 'app-server') {
         (name) => ({ name, path: 'builtin', source: `${name}@builtin` }),
       ),
       session_id: sessionId,
-      model: 'fake-claude-model',
+      model: settings.reflectModel ? process.env.ANTHROPIC_API_KEY : 'fake-claude-model',
       tools,
       mcp_servers: [{ name: 'intake', status: 'connected' }],
     })
