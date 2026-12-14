@@ -1967,7 +1967,7 @@ Both were restored from a copy made beforehand.
 
 ### Review round 1 (Codex GPT-6.2 Sol, on `54ee3d4c3`)
 
-No blocking findings. The seven Low findings sit outside the bar and are filed as known issues, each with a `TODO(#n)` at its site:
+No blocking findings. The seven findings sit outside the bar and are filed as known issues, each with a `TODO(#n)` at its site. After PR-Z's review, #854, #857 and #858 were raised to Medium, as `docs/KNOWN_ISSUES.md` ranks development-only defects reachable in ordinary use; the rest stay Low.
 
 | Issue | Finding |
 | --- | --- |
@@ -2002,7 +2002,7 @@ Two boxes outside task 7 were open:
 - **Delivered:** PR-A [#737](https://github.com/MitchReyno/InvenTree-Importer/pull/737), PR-B [#811](https://github.com/MitchReyno/InvenTree-Importer/pull/811), PR-C [#832](https://github.com/MitchReyno/InvenTree-Importer/pull/832) (which fixed #507) and PR-D [#850](https://github.com/MitchReyno/InvenTree-Importer/pull/850), then this archive PR.
 - **Related issues still open**, outside this change's fix: #441, #443 and #631.
 - **Open known issues** found by this change's audits and reviews, each with its priority on the issue and a `TODO(#n)` where it sits at one site: #631, #692, #693, #694, #695, #696, #697, #702, #703, #705, #706, #707, #719, #724, #725, #739, #741, #743, #744, #745, #746, #747, #748, #780, #781, #808, #809, #810, #812, #814, #815, #819, #829, #830, #833, #834, #835, #836, #838, #839, #841, #843, #844, #845, #846, #852, #853, #854, #855, #856, #857, #858.
-- **Plan limit left unbuilt:** setup, migration and image-build output in `pnpm dev` still runs with inherited stdio, unsaved and unredacted by the launcher. Low known issue #860 owns it, with `TODO(#860)` at `run()`; #854 covers the Lima part.
+- **Plan limit left unbuilt:** setup, migration and image-build output in `pnpm dev` still runs with inherited stdio, unsaved and unredacted by the launcher. Medium known issue #860 owns it, with `TODO(#860)` at `run()`; #854 covers the Lima part.
 
 ### PR-Z review round 1 (Codex GPT-6.2 Sol, on `44d05540c`)
 
@@ -2011,10 +2011,16 @@ The synced spec matched the delta byte for byte, and the drain requirement staye
 - Six relative links broke when the change moved into `archive/`. They now reach the repository root and the active `name-agent-failure-causes` change.
 - The index called every follow-up Low, but #692, #705 and #707 are Medium. The priority claim is dropped.
 - The 3.1 record said PR-A's other test files were all new. The claim is removed, and the task names the startup test's path and where it ran.
-- The setup-output limit had no owner. It is now Low known issue #860, with `TODO(#860)` at `run()`.
+- The setup-output limit had no owner. It is now known issue #860, with `TODO(#860)` at `run()`.
 
 Pre-round-2 impact check:
 
 - The link fixes touch only the archived plan files. A search found no other broken relative link in the archive.
 - `run()` gains a comment only.
 - The index entry is the only reader of the priority wording.
+
+### PR-Z review round 2 (Codex GPT-6.2 Sol, on `02cf1189d`)
+
+There were no blocking findings in the diff. The PR body did not name #860, and it now does.
+
+The non-blocking finding said the known issues should use `docs/KNOWN_ISSUES.md`'s heading format and its priorities. All eight issues filed here (#852–#858 and #860) were rewritten with the template headings. #854, #857, #858 and #860, which ordinary development use reaches, were set to Medium.
