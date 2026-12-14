@@ -317,6 +317,39 @@ describe('match drift scan', () => {
     assert.equal(counting.transactions(), locked)
   })
 
+  test('unsearchable lots whose skip expires before the next scan still let the lot behind them through', async (t) => {
+    const { batch, lotIds } = await settledLots(t, [
+      '16 MHz crystal',
+      'LED 0603 red',
+      '100nF capacitor 0402',
+    ])
+    const [first, second, searchable] = lotIds
+    await staleIdentity(batch, first)
+    await staleIdentity(batch, second)
+    await moveQuietly(batch, lotIds, 'Moved')
+    await pinWritten(batch, [first, second, searchable])
+    const time = manualClock()
+    const memory = driftMemory(time.clock)
+    const page = 2
+
+    const one = await requestDriftedSearches(
+      batch.fixture.api.pool,
+      batch.fixture.config,
+      memory,
+      page,
+    )
+    assert.deepEqual([one.searched, one.pageFilled], [[], true])
+    // A pass slower than the skip: the two are eligible again, but behind the lot that waited.
+    time.advance(DRIFT_SKIP_MS)
+    const two = await requestDriftedSearches(
+      batch.fixture.api.pool,
+      batch.fixture.config,
+      memory,
+      page,
+    )
+    assert.deepEqual(two.searched, [searchable])
+  })
+
   test('a running sweep whose drift page fills with unsearchable lots reaches the lot behind them at the gap', async (t) => {
     // Released before the batch's fixture, which registered its own cleanup first.
     const own = ownedResources(t)

@@ -1,4 +1,5 @@
 import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
+import { deferred } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -618,15 +619,29 @@ describe('match', () => {
     )
   })
 
-  test('with every HTTP connection held, the sweep settles on its own two connections', async (t) => {
+  test('with every HTTP connection held, the API’s registered sweep settles on its own two connections', async (t) => {
     const own = ownedResources(t)
     const { fixture, reader } = await matchFixture({ after: own })
     await operatorLots(fixture, '1N4148W-7-F')
+    // The sweep's searches wait for the gate, so none settles before the HTTP pool is held.
+    const gate = deferred<void>()
+    const gated: MatchReader = {
+      targetContextId: reader.targetContextId,
+      list: async (operation, timeoutMs) => {
+        await gate.promise
+        return reader.list(operation, timeoutMs)
+      },
+      category: (pk) => reader.category(pk),
+      part: (pk) => reader.part(pk),
+      stock: (pk) => reader.stock(pk),
+    }
+    await fixture.stop()
+    await fixture.start({ matchSweep: { reader: gated, log: failOnWarnings() } })
     const held = await Promise.all(
       Array.from({ length: fixture.api.pool.options.max }, () => fixture.api.pool.connect()),
     )
     own(async () => held.forEach((client) => client.release()))
-    ownSweep(own, fixture, reader, failOnWarnings())
+    gate.resolve()
     await until(
       'the sweep settles while the HTTP pool is exhausted',
       () => unsettled(fixture),

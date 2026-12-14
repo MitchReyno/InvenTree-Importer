@@ -72,6 +72,11 @@ export function startMatchSweep(
 export function subscribeToCommits(pool: Pool, clock: Clock): SubscribeToCommits {
   return async ({ notified, lost, signal }) => {
     const client = await pool.connect()
+    if (signal.aborted) {
+      // Stopped during checkout: the client never listened, so it goes back unused.
+      client.release()
+      throw signal.reason
+    }
     let listening = false
     let released = false
     let failure: unknown
@@ -129,6 +134,8 @@ function answeredWithin(query: Promise<unknown>, clock: Clock, signal: AbortSign
   let refuse = () => {}
 
   return new Promise<void>((resolve, reject) => {
+    // Handled first: a refused query still rejects once its connection is discarded.
+    void query.then(() => resolve(), reject)
     refuse = () => reject(signal.reason)
     if (signal.aborted) {
       refuse()
@@ -136,7 +143,6 @@ function answeredWithin(query: Promise<unknown>, clock: Clock, signal: AbortSign
     }
     cancel = clock.after(MATCH_LISTEN_TIMEOUT_MS, () => reject(new Error('match_listen_timeout')))
     signal.addEventListener('abort', refuse, { once: true })
-    void query.then(() => resolve(), reject)
   }).finally(() => {
     cancel()
     signal.removeEventListener('abort', refuse)

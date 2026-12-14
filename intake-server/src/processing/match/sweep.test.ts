@@ -1,32 +1,32 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import type { Pool } from 'pg'
 import { deferred } from '@invimport/test-kit'
+import { fakePool } from '@invimport/test-kit/fake-pool'
 import { manualClock } from '#test/support/clocks.ts'
 import { MATCH_LISTEN_TIMEOUT_MS, subscribeToCommits, UI_EVENT_CHANNEL } from './sweep.ts'
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 /**
- * A pool handing out one client whose LISTEN answers only when the test says. Like pg's, a client
- * released with `true` is discarded rather than returned (pg-pool `_release`).
+ * The shared fake pool, answering LISTEN only when the test says. pg-pool discards a client
+ * released with `true` rather than returning it (`_release`); the fake records which.
  */
-function stalledPool() {
-  const client = Object.assign(new EventEmitter(), {
-    queries: [] as string[],
-    releases: [] as unknown[],
-    answer: deferred<void>(),
-    query(text: string) {
-      client.queries.push(text)
-      return client.answer.promise
+function stalledPool(checkout = Promise.resolve()) {
+  const answer = deferred<readonly unknown[]>()
+  const fake = fakePool([{ match: `LISTEN ${UI_EVENT_CHANNEL}`, reply: () => answer.promise }])
+  const pool = {
+    connect: async () => {
+      await checkout
+      return fake.pool.connect()
     },
-    release(destroy?: unknown) {
-      client.releases.push(destroy)
-    },
-  })
-  const pool = { connect: async () => client } as unknown as Pool
-  return { pool, client }
+  } as unknown as Pool
+  return {
+    pool,
+    answer,
+    queries: () => fake.queries.map((query) => query.text),
+    releases: () => fake.releases.map((release) => release.discarded),
+  }
 }
 
 const handlers = (signal = new AbortController().signal) => ({
@@ -39,7 +39,7 @@ const handlers = (signal = new AbortController().signal) => ({
 describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
   test('a LISTEN with no answer by its deadline is refused and its connection discarded', async () => {
     const time = manualClock()
-    const { pool, client } = stalledPool()
+    const { pool, queries, releases } = stalledPool()
     const outcome = subscribeToCommits(
       pool,
       time.clock,
@@ -48,18 +48,18 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
       (error: Error) => error.message,
     )
     await flush()
-    assert.deepEqual(client.queries, [`LISTEN ${UI_EVENT_CHANNEL}`])
+    assert.deepEqual(queries(), [`LISTEN ${UI_EVENT_CHANNEL}`])
     time.advance(MATCH_LISTEN_TIMEOUT_MS - 1)
     await flush()
-    assert.deepEqual(client.releases, [])
+    assert.deepEqual(releases(), [])
     time.advance(1)
     assert.equal(await outcome, 'match_listen_timeout')
-    assert.deepEqual(client.releases, [true])
+    assert.deepEqual(releases(), [true])
   })
 
   test('stopping refuses a pending LISTEN at once and discards its connection', async () => {
     const time = manualClock()
-    const { pool, client } = stalledPool()
+    const { pool, releases } = stalledPool()
     const stopping = new AbortController()
     const outcome = subscribeToCommits(
       pool,
@@ -71,20 +71,58 @@ describe('Match sweep commit subscription', { timeout: 5_000 }, () => {
     await flush()
     stopping.abort()
     assert.equal(await outcome, 'refused')
-    assert.deepEqual(client.releases, [true])
+    assert.deepEqual(releases(), [true])
     assert.equal(time.nextAt(), undefined, 'no deadline timer is left')
+  })
+
+  test('stopping during checkout sends no LISTEN and returns the unused connection', async () => {
+    const time = manualClock()
+    const checkout = deferred<void>()
+    const { pool, queries, releases } = stalledPool(checkout.promise)
+    const stopping = new AbortController()
+    const outcome = subscribeToCommits(
+      pool,
+      time.clock,
+    )(handlers(stopping.signal)).then(
+      () => 'listening',
+      () => 'refused',
+    )
+    stopping.abort()
+    checkout.resolve()
+    assert.equal(await outcome, 'refused')
+    assert.deepEqual(queries(), [])
+    assert.deepEqual(releases(), [undefined])
+  })
+
+  test('a LISTEN that fails after it was refused is handled', async () => {
+    const time = manualClock()
+    const { pool, answer } = stalledPool()
+    const stopping = new AbortController()
+    const outcome = subscribeToCommits(
+      pool,
+      time.clock,
+    )(handlers(stopping.signal)).then(
+      () => 'listening',
+      () => 'refused',
+    )
+    await flush()
+    stopping.abort()
+    assert.equal(await outcome, 'refused')
+    // As pg fails a discarded client's pending query; an unhandled rejection fails the run.
+    answer.reject(new Error('Connection terminated'))
+    await flush()
   })
 
   test('an answered LISTEN cancels its deadline, and closing discards the connection', async () => {
     const time = manualClock()
-    const { pool, client } = stalledPool()
+    const { pool, answer, releases } = stalledPool()
     const subscribing = subscribeToCommits(pool, time.clock)(handlers())
     await flush()
-    client.answer.resolve()
+    answer.resolve([])
     const subscription = await subscribing
     assert.equal(time.nextAt(), undefined)
-    assert.deepEqual(client.releases, [])
+    assert.deepEqual(releases(), [])
     await subscription.close()
-    assert.deepEqual(client.releases, [true])
+    assert.deepEqual(releases(), [true])
   })
 })

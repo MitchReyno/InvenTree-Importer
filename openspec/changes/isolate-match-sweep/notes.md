@@ -152,6 +152,21 @@ Impact check of the fixes:
 - Order: `scan.succeeded()` now runs after the retry read, so a failure there reports `match_scan_failed` and runs the next pass at the gap; `settle.endOfPass()` still runs last. `stop()` aborts before awaiting the attempt, so a stalled attempt ends at once.
 - Set and clear: the deadline timer and abort listener are cleared when the attempt settles either way; a rearmed early timer goes through `wakeAt`, which does nothing once stopped.
 
+### Code round 2 (GPT-6.2 Sol, 8daf8180e): 3 blocking, 1 non-blocking, all fixed
+
+1. Blocking: stopping while the listener's checkout was pending sent LISTEN anyway, and once the client was discarded its query rejected with no handler, which ends the process. Fixed: the subscription checks the signal straight after checkout and returns the unused client, and `answeredWithin` attaches the query's handlers before anything can refuse. This is round 1's cancellation rule applied to the checkout as well. Unit tests on the shared `fakePool`: abort during checkout (no SQL, plain release), and a LISTEN that fails after being refused.
+2. Blocking: when a pass ran longer than 60 s between two scans, expiry dropped both the skip and its ordering, so the same full page of unsearchable lots went back ahead of a searchable lot. Fixed: the skip and the ordering now expire separately. A look skips for 60 s and orders the page for `DRIFT_ORDER_MS` (10 minutes), sending no head once the skip has expired. A PostgreSQL test crosses 60 s between two scans of a full page.
+3. Blocking: the HTTP-exhausted test built its own pool rather than going through `registerMatchSweep`. Fixed: it restarts the fixture with the registered sweep, holds a gated reader until every HTTP connection is held, and checks sessions under `intake-match-sweep`.
+4. The design said no due request waits past `retry_after` plus 1 s. It now says a due request waits only for the running pass and the gap.
+
+Mutations: no signal check after checkout (unit test fails), forgetting looks at 60 s (the new drift test fails), and the fixture wiring a sweep onto the HTTP pool (the registered test does not settle).
+
+Impact check of the fixes:
+- Readers of the drift memory's rows: `driftedLots` only. With a null head, `l.head IS DISTINCT FROM s.head` holds, so the lot is eligible, and `GREATEST(l.looked_at, …)` still orders it. Searched `driftMemory|DriftMemory|current()`: the sweep, `requestDriftedSearches` and the tests. The seeded sequence test's model compares heads too, and a null head never equals a row's head, so its model matches. Its ticks (up to 40 s each) cross both lifetimes.
+- Siblings (same rule: a cancelled attempt sends nothing, and every started query is handled): the scheduler's other awaited call is the pass, which `stop()` awaits rather than refuses. The #840 sites are separate merged code.
+- Order: in `answeredWithin` the query's handlers are now attached first, so a reply that arrives before refusal still resolves, and a refused promise ignores a later outcome.
+- Set and clear: a memory entry is set on record and cleared only at `DRIFT_ORDER_MS`, read on each scan. The bound is the lots looked at in 10 minutes, fine for an in-process map.
+
 ## Open items
 
 - #840: three other listeners send LISTEN with no client-side deadline (Medium).

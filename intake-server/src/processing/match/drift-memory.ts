@@ -6,6 +6,12 @@ import type { Clock } from '#/time/clock.ts'
  */
 export const DRIFT_SKIP_MS = 60_000
 
+/**
+ * How long a look still orders the page after its skip expires, so lots looked at again go back
+ * behind the lots that have waited longer rather than ahead on their old writes.
+ */
+export const DRIFT_ORDER_MS = 10 * 60_000
+
 /** One drifted lot the drift scan locked and decided, searched or not. */
 export type DriftLook = {
   lotId: string
@@ -17,32 +23,35 @@ export type DriftLook = {
 
 /**
  * What one sweep's drift scans remember of the lots they looked at. The drift query leaves a lot
- * out while its look is unexpired and its batch's stream head is unchanged, and orders the page by
- * when each lot was last looked at, so lots that have waited longer come first.
+ * out while its look is under `DRIFT_SKIP_MS` old and its batch's stream head is unchanged, and
+ * orders the page by when each lot was last looked at, for `DRIFT_ORDER_MS`, so lots that have
+ * waited longer come first.
  */
 export function driftMemory(clock: Pick<Clock, 'now'>) {
-  const looks = new Map<string, DriftLook & { until: number }>()
+  const looks = new Map<string, DriftLook & { at: number }>()
 
   return {
-    /** The unexpired looks as the drift query's jsonb array, dropping the expired ones. */
+    /** The looks as the drift query's jsonb array: no head once a skip expires, none past ordering. */
     current() {
-      const at = clock.now()
-      const rows: Array<{ lot_id: string; head: string; looked_at: string }> = []
+      const now = clock.now()
+      const rows: Array<{ lot_id: string; head: string | null; looked_at: string }> = []
       for (const [lotId, look] of looks) {
-        if (look.until <= at) {
+        const age = now - look.at
+        if (age >= DRIFT_ORDER_MS) {
           looks.delete(lotId)
           continue
         }
-        rows.push({ lot_id: lotId, head: look.head, looked_at: look.lookedAt })
+        const head = age < DRIFT_SKIP_MS ? look.head : null
+        rows.push({ lot_id: lotId, head, looked_at: look.lookedAt })
       }
       return JSON.stringify(rows)
     },
 
     /** Records the looks a committed drift transaction took. */
     record(taken: readonly DriftLook[]) {
-      const until = clock.now() + DRIFT_SKIP_MS
+      const at = clock.now()
       for (const look of taken) {
-        looks.set(look.lotId, { ...look, until })
+        looks.set(look.lotId, { ...look, at })
       }
     },
   }
