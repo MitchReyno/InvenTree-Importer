@@ -148,7 +148,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [x] 3.3 Replace `operator-review/repository.ts` with services that call review services, moving its single-owner statements into review repositories.
 - [x] 3.4 Switch `header`'s and `processing`'s single-owner reads of review tables to review services.
 - [x] 3.5 Update tests, including the files BI-041's PR-F split out of `pg/stage-outputs.test.ts` (now `tests/processing/stage-outputs-*.integration.test.ts`) or their shared helper (`tests/support/stage-outputs.ts`), the map's `migratedModules` and cited paths. `capture-boundaries.policy.test.ts` needs no change here: its operator-review cases match the module name, whatever the file suffix.
-- [ ] 3.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 3.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 4. `capture`
 

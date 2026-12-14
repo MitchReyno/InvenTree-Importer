@@ -795,3 +795,7 @@ Round 5 reviewed `d8602f81e` and found no blocking problem. Two Low documentatio
 - The design's carry-over example named `run-commands.service.ts` as holding the `command` and `outbox` inserts; it now names `dispatches.repository.ts` for the statements and the service for their order.
 
 The review loop stops here.
+
+### PR-C: gates
+
+On `f99e2c8bb`, CI passed, including the full PostgreSQL and process tiers. The tier-baseline comparison of `main` (`53d71950b`, run 49296969722) with the head (run 49306823608) gives 2131 cases each, across 7 shards. PostgreSQL has 1011 cases and process parallel 1111 (19 skipped on both sides). Process serial has 9. No test failed on either side, and no case was added or lost.
