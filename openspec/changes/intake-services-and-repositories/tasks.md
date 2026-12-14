@@ -6,7 +6,7 @@
 - Specs: the change declares `skip_specs: true`. It is a behaviour-preserving refactor; there is no behavioural delta.
 - Change name: `intake-services-and-repositories`. Every delivering branch and every commit and PR subject includes it.
 - Linked item: BI-052 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
-- Prerequisites outside this change: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A; BI-041 PR-F before PR-C to PR-I.
+- Prerequisites outside this change: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A; BI-041 PR-F before PR-C to PR-I. All satisfied: BI-041 is Done, and BI-060 (`intake-tests-by-name`) has since moved every intake test next to its code.
 
 ## Completion and commit ordering
 
@@ -77,11 +77,11 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Outcome: The rules are written down; every table has a recorded owner; a policy test enforces ownership with a legacy list that can only shrink; and the shrink check keeps the lists from growing. Behaviour evidence stays with the owner PR gates.
 - Scope and approach:
   - `intake-server/table-ownership.json` with `owners`, `migratedModules` (empty), `exempt`, `joined` (empty), `fragments`, `functions` and `legacy`.
-  - `intake-server/tests/policy/local/db/table-ownership.test.ts` and its fixtures, built on the TypeScript compiler API as [the check](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) describes.
+  - `intake-server/tests/db/table-ownership.policy.test.ts` with in-memory fixture trees, built on the TypeScript compiler API as [the check](design.md#the-check-a-policy-test-with-statement-fingerprints-plus-eslint) describes.
   - The ESLint layer rules in root `eslint.config.mjs`, with an empty `migratedModules` list.
   - `tooling/data-layer/entries-shrink.cjs` with its tooling tests, in the lint workflow for pull requests.
   - A "Services and repositories" section in `intake-server/CODE_GUIDELINES.md`, and a "Data ownership" section in `intake-server/ARCHITECTURE.md` that replaces the old "do not query sibling SQL" sentences with a pointer to the rules and the map.
-- Prerequisites: BI-041 PR-B and PR-D merged, so the policy test lands at its final path and the test kit exists.
+- Prerequisites: BI-041 PR-B and PR-D merged, so the policy test lands at its final path and the test kit exists (satisfied).
 - Acceptance: design sections on the three kinds of file, owners, services, joined statements, fragments, carry-overs, the check and behaviour neutrality; verification rows 1–4.
 - TDD approach: the check is new behaviour. Each failure case gets a fixture that fails first (RED), then the implementation makes it pass (GREEN). Each failing case is then mutated away to show the test notices.
 - Verification:
@@ -91,25 +91,25 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Risks and decisions:
   - The ownership calls in the design's candidates table are decided here, each with a reason in the map.
 
-- [ ] 1.1 Confirm BI-041 PR-B and PR-D have merged. Rerun the table inventory on the current `main` and update the proposal's counts in this PR if they moved by more than a few percent.
-- [ ] 1.2 Write `table-ownership.json` `owners` for every live table. The map's keys are `owners`, `migratedModules`, `legacy`, `joined`, `fragments`, `functions` and `exempt`.
-  - [ ] 1.2.1 Decide each candidate in the design's ownership table and record the reason.
-  - [ ] 1.2.2 List the exempt statements (archive's dynamic relation lock and any other DDL-only statement on a mapped relation outside its owner; the runner's `CREATE TABLE IF NOT EXISTS schema_migration` is owner-scoped and needs none), each by file and fingerprint with a reason. Confirm that privilege, ownership and catalogue-reference commands, and command-line arguments, are recognised by rule and need no entries.
-  - [ ] 1.2.3 Inventory SQL fragment producers (exported functions, private functions and module-scope constants) and their consumers into `fragments`, starting from `media/removal.ts` `versionRemovedSql()`, `media/figure-renders.ts` `VIEW_REFERENCED` and `processing/match/held.ts` `attemptNotHeld()`.
-  - [ ] 1.2.4 Generate and review the `functions` entries: every stored SQL function the application calls, with the relations it reads and writes, from the migrations.
-- [ ] 1.3 RED: add fixtures and cases for each failure the design lists, plus the cases that must pass, and see each failing case fail against a stub.
-  - [ ] 1.3.1 An unmapped table, and a mapped table with no migration.
-  - [ ] 1.3.2 A foreign read, a foreign write and a foreign value import of a table constant.
-  - [ ] 1.3.3 A value import of another module's `*.repository.ts`.
-  - [ ] 1.3.4 Stale legacy, joined-read and exempt entries.
-  - [ ] 1.3.5 Passing cases: a type-only import, a grant in an exempt file, a listed joined read, and an owner's own repository.
-  - [ ] 1.3.6 Stored function calls: `SELECT f($1)` naming no table is classified by `f`'s entry; a function that writes makes an outer `SELECT` a write, owned by its write target's PR; a call to another owner's tables makes the statement joined; and a called function with no `functions` entry fails.
-- [ ] 1.4 GREEN: implement the check. Generate the `legacy` list from `main` and confirm the test passes on the real tree.
-- [ ] 1.5 Mutate each failing fixture's cause away and confirm the case notices. Record the results for the PR body.
-- [ ] 1.6 Add the ESLint layer rules and fixture-based tooling tests for them; confirm `pnpm lint:readability` passes on the real tree. ESLint now loads the ownership map, so add the map and any new config helper to BI-041's formatting fixture (`tooling/tests/formatting.test.mjs`), keep a missing map an error in the real checkout, and run `pnpm test:formatting`.
-- [ ] 1.7 Add `entries-shrink.cjs` with tooling tests for an added legacy or exempt fingerprint, a raised count, a second occurrence under an existing joined fingerprint, a new fragment consumer, an unreadable base (fails), a legacy statement moved to another file (allowed), a relocated fragment consumer (allowed), a fragment edge whose consuming statement moves to another function in the same module or to another module (allowed), a module-scope consumer (allowed), and a moved consumer that leaves a copy behind (fails) and a legacy-to-joined move (allowed); wire it into the lint workflow with the PR's base SHA.
-- [ ] 1.8 Write the guideline and architecture sections, including where new SQL goes before its owner's PR. Search for documents that state the old rule and update them.
-- [ ] 1.9 Run `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling` and `pnpm test:formatting`, and record the results in the PR body.
+- [x] 1.1 Confirm BI-041 PR-B and PR-D have merged. Rerun the table inventory on the current `main` and update the proposal's counts in this PR if they moved by more than a few percent.
+- [x] 1.2 Write `table-ownership.json` `owners` for every live table. The map's keys are `owners`, `migratedModules`, `legacy`, `joined`, `fragments`, `functions` and `exempt`.
+  - [x] 1.2.1 Decide each candidate in the design's ownership table and record the reason.
+  - [x] 1.2.2 List the exempt statements (archive's dynamic relation lock and any other DDL-only statement on a mapped relation outside its owner; the runner's `CREATE TABLE IF NOT EXISTS schema_migration` is owner-scoped and needs none), each by file and fingerprint with a reason. Confirm that privilege, ownership and catalogue-reference commands, and command-line arguments, are recognised by rule and need no entries.
+  - [x] 1.2.3 Inventory SQL fragment producers (exported functions, private functions and module-scope constants) and their consumers into `fragments`, starting from `media/removal.ts` `versionRemovedSql()`, `media/figure-renders.ts` `VIEW_REFERENCED` and `processing/match/held.ts` `attemptNotHeld()`.
+  - [x] 1.2.4 Generate and review the `functions` entries: every stored SQL function the application calls, with the relations it reads and writes, from the migrations.
+- [x] 1.3 RED: add fixtures and cases for each failure the design lists, plus the cases that must pass, and see each failing case fail against a stub.
+  - [x] 1.3.1 An unmapped table, and a mapped table with no migration.
+  - [x] 1.3.2 A foreign read, a foreign write and a foreign value import of a table constant.
+  - [x] 1.3.3 A value import of another module's `*.repository.ts`.
+  - [x] 1.3.4 Stale legacy, joined-read and exempt entries.
+  - [x] 1.3.5 Passing cases: a type-only import, a grant in an exempt file, a listed joined read, and an owner's own repository.
+  - [x] 1.3.6 Stored function calls: `SELECT f($1)` naming no table is classified by `f`'s entry; a function that writes makes an outer `SELECT` a write, owned by its write target's PR; a call to another owner's tables makes the statement joined; and a called function with no `functions` entry fails.
+- [x] 1.4 GREEN: implement the check. Generate the `legacy` list from `main` and confirm the test passes on the real tree.
+- [x] 1.5 Mutate each failing fixture's cause away and confirm the case notices. Record the results for the PR body.
+- [x] 1.6 Add the ESLint layer rules and fixture-based tooling tests for them; confirm `pnpm lint:readability` passes on the real tree. ESLint now loads the ownership map, so add the map and any new config helper to BI-041's formatting fixture (`tooling/tests/formatting.test.mjs`), keep a missing map an error in the real checkout, and run `pnpm test:formatting`.
+- [x] 1.7 Add `entries-shrink.cjs` with tooling tests for an added legacy or exempt fingerprint, a raised count, a second occurrence under an existing joined fingerprint, a new fragment consumer, an unreadable base (fails), a legacy statement moved to another file (allowed), a relocated fragment consumer (allowed), a fragment edge whose consuming statement moves to another function in the same module or to another module (allowed), a module-scope consumer (allowed), and a moved consumer that leaves a copy behind (fails) and a legacy-to-joined move (allowed); wire it into the lint workflow with the PR's base SHA.
+- [x] 1.8 Write the guideline and architecture sections, including where new SQL goes before its owner's PR. Search for documents that state the old rule and update them.
+- [x] 1.9 Run `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling` and `pnpm test:formatting`, and record the results in the PR body.
 
 ## 2. `execution` and `operations`
 
@@ -146,7 +146,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - [ ] 3.2 Move the statements into repositories and the use cases into services, replacing `review/repository.ts` and `review/commands.ts`.
 - [ ] 3.3 Replace `operator-review/repository.ts` with services that call review services, moving its single-owner statements into review repositories.
 - [ ] 3.4 Switch `header`'s and `processing`'s single-owner reads of review tables to review services.
-- [ ] 3.5 Update tests, including the files BI-041's PR-F split out of `pg/stage-outputs.test.ts` or their shared helper, the map's `migratedModules` and cited paths. `capture-boundaries.policy.test.ts` needs no change here: its operator-review cases match the module name, whatever the file suffix.
+- [ ] 3.5 Update tests, including the files BI-041's PR-F split out of `pg/stage-outputs.test.ts` (now `tests/processing/stage-outputs-*.integration.test.ts`) or their shared helper (`tests/support/stage-outputs.ts`), the map's `migratedModules` and cited paths. `capture-boundaries.policy.test.ts` needs no change here: its operator-review cases match the module name, whatever the file suffix.
 - [ ] 3.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 4. `capture`

@@ -1,14 +1,26 @@
 # Implementation notes
 
-Not started: the plan is under review.
+In progress: PR-A (task 1) started on 2026-12-14.
 
 ## Changes to the plan
 
-None yet.
+PR-A, 2026-12-14:
+
+- **Test layout.** BI-060 (`intake-tests-by-name`) merged after the plan and moved every intake test next to its code. The policy test is `intake-server/tests/db/table-ownership.policy.test.ts`, a cross-area test, not `tests/policy/local/db/table-ownership.test.ts`. Its fixtures are in-memory trees built in the test, not fixture directories. The design's example path and the BI-041 prerequisites now say so.
+- **Analyser location.** The check is `tooling/data-layer/ownership.cjs` with types in `ownership.d.cts`, shared by the policy test and a CLI (`check`, `generate`, `report <module>`). The ESLint config is `tooling/eslint/data-layer.mjs`.
+- **Map shape.** `owners` is grouped by module: `{ "<module>": { "tables": [...], "decisions": { "<table>": "<reason>" } } }`, which keeps each module's tables together for review.
+- **Runner tables.** Tables the runner creates are counted only from `operations` files, so the SQLite stores' `CREATE TABLE` statements create no mapped relations.
+- **Relation keywords.** `USING` names a relation, as in `DELETE … USING`, alongside `FROM`, `JOIN`, `INTO`, `UPDATE` and `TABLE`.
+- **Fragment edge identity.** An edge in the shrink check is the producer's owner and fingerprint plus the consumer's fingerprint. Files and function names are recorded but are not identity, so producers and consumers may move.
+- **Shrink check on push.** `entries-shrink.cjs` also runs on pushes, comparing with `github.event.before`, so a direct push cannot grow the lists.
+- **ESLint blocks per directory.** Relative import specifiers differ per directory, so the config emits one block per directory and file kind, not per module. Type-only imports are allowed in every pattern.
+- **CI path selection.** `.github/scripts/ci_paths.py` selects the intake jobs for changes under `tooling/data-layer/`.
+- **Counts.** On 2026-12-14 the migrations create 175 tables and one view; 186 of 505 source files touch one. The proposal and design counts are updated.
 
 ## Unexpected challenges
 
-None yet.
+- **Executors that looked like fragments.** Functions that return the result of an awaited query (`matchValidationDigest`, `ackedSeq`) were first counted as fragment producers. The analyser now ignores awaited calls when following splices, which took the producer list from 96 to 40; each remaining one was checked by hand.
+- **Formatting check in a fresh worktree.** `pnpm test:formatting` needs the backend's pre-commit, so a fresh worktree needs `uv sync --project backend` first.
 
 ## Decisions made during implementation
 
@@ -33,6 +45,12 @@ None yet.
 - **2026-12-11T14:05+11:00, behaviour neutrality (decision by Mitch):** option B. Behaviour neutrality rests on test preservation on the exact base and head, a moved-diff reading and a recorded adversarial pass, not a machine proof. The ownership check is a best-effort guard with documented gaps. A PostgreSQL-tier SQL trace is optional evidence, not a gate. Rejected: option A, a hardened runtime trace built as its own first PR, because it is a tooling project larger than the refactor's first PR, and rounds 2–3 showed it would need several more rounds to be trustworthy.
 
 - **2026-12-11, strict services rule (Mitch delegated the decision):** kept. Other modules call only the owner's services, with the design's listed exceptions. It is enforceable by import path, which the read-only-repository alternative is not, and the design and tasks were already written for it. The cost is some thin pass-through service functions.
+
+- **2026-12-14, ownership decisions (task 1.2.1):** recorded with reasons in the map. `manual_transfer_read_intent` and `manual_transfer_read_result` move to `review`; `processing_group_control_cursor` moves to `agents`, which alone writes and reads it as session bookkeeping; `agent_session_lineage` moves to `processing`, whose lot-group claim creates every group lineage; `processing_match_own_part` goes to `processing/match`. `processing_question_basis` and the other `processing_*` candidates stay with `processing`, and the deployment tables stay with `execution`. `history_identity` and `schema_migration` belong to `operations`.
+- **2026-12-14, PR-A review scope and bar.** Recorded before the first round.
+  - **Scope:** the ownership map is complete and its decisions follow the design's rule; the analyser finds each failure the design lists, and passes the real tree; the ESLint rules refuse the design's imports and allow the listed exceptions; `entries-shrink.cjs` refuses growth and allows moves; the docs state the rules and where new SQL goes.
+  - **Non-goals:** moving any SQL; the analyser's documented gaps (tests and scripts, dynamic SQL, triggers, table-free effects); performance of the check.
+  - **Blocking bar:** tooling bar. A finding blocks if a later owner PR (B to I) or ordinary new work on `main` would hit it: a false failure on code the plan allows, a missed failure the plan relies on the check to catch, a shrink check that lets the lists grow, or a doc that tells authors the wrong place for SQL. Edge cases outside that become Low known issues.
 
 ## Open items
 
@@ -315,3 +333,16 @@ An eighth round on `98a1326b` found two blockers: the verification table's faili
 A ninth round on `aa67a720` found one blocker: the ownership recommendation for `processing_*` tables did not say how the joined `processing_proposal_match` insert moves. It now does. A search for `through … services` claims found one more unqualified one, the PR-B map row, now limited to single-owner writes.
 
 A tenth round on `207916b2` found no blocking issue.
+
+### PR-A: adversarial pass before round 1 (2026-12-14)
+
+- **What the change does:** adds the ownership map, the analyser and its policy test, the ESLint layer rules, the shrink check in the lint workflow, CI path selection and the guideline and architecture sections.
+- **What was tried:**
+  - Mutated the analyser four ways (type-only imports ignored, owner repositories refused, function writes not merged, joined-file rule removed); each mutation failed its cases. A stub analyser failed 21 cases, with the 4 pass-only cases passing.
+  - Added a raw `capture_batch` read to `review/cutover.ts` on the real tree: refused as `unlisted-statement`. Restored from a backup.
+  - Loosened the ESLint descent pattern and dropped the fragment allowance: the tooling test caught both.
+  - Copied a fragment producer into another module at the same fingerprint: the shrink check passed it, because edges were keyed only by fingerprints. **Fixed:** an edge now includes the producer's owner, with a case for it.
+  - Checked the shrink step's base on every trigger: pull requests use the base SHA; pushes run only on `main`, where `github.event.before` is the previous tip; a missing commit fails closed.
+  - Changed an existing legacy statement: it fails, as intended, but the guidelines did not say so. **Fixed:** they now say a changed legacy statement moves to the owner's repository.
+- **Not covered:** the analyser's documented gaps (tests and scripts, SQL built at run time, triggers, table-free effects).
+

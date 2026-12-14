@@ -14,6 +14,23 @@ The shared [patterns to avoid](../CODE_GUIDELINES.md#patterns-to-avoid) are expl
 
 Leave blank lines between functions and methods. Split mixed responsibilities at named domain boundaries while preserving transaction, lock, intent/send/checkpoint and publication order.
 
+## Services and repositories
+
+Code that reaches the intake PostgreSQL database is one of three kinds of file. [Data ownership](ARCHITECTURE.md#data-ownership) says which module owns each table.
+
+- **`<aggregate>.repository.ts`** runs statements on its own module's tables. Each function takes the caller's pool or client and returns rows. A function that locks rows is named for the lock, such as `lockBatch`. A repository never opens or ends a transaction, calls `db/authority.ts`, validates input, makes domain decisions, builds contract DTOs or imports a service or route.
+- **`<aggregate or workflow>.service.ts`** runs a use case. It opens the transaction or takes the caller's, calls repository functions in a visible order, validates, decides, publishes events and returns DTOs. It holds no SQL apart from transaction control, and imports no Drizzle table values.
+- **A channel adapter** runs `LISTEN`, `UNLISTEN` and `NOTIFY` on a connection it owns or is given, and calls services for anything else.
+- Every other file is plain logic and does not touch the database.
+
+Reach another module's tables through its services, never its repositories or table constants. Type-only imports of its row types are fine. `db`'s repositories and `db/authority.ts` are shared by every module. A statement that names several owners' tables is a joined statement: a read goes in a repository of the module that runs it, and a write in a repository of the written table's owner. A function that returns SQL another module splices into its own statement stays in its owner's repository. The map lists each joined statement and fragment.
+
+Name a repository after the aggregate whose tables it holds, and keep tables that change together in one file of about 5–15 functions. Merge two statements into one function only when their text and parameters are identical.
+
+Modules move to this layout one owner at a time. Until a module is in the map's `migratedModules`, its existing SQL is listed under `legacy`. New SQL for a table goes in a `*.repository.ts` file of the table's owner, created if needed, even before that owner has moved. Changing a legacy statement counts as new SQL, because its entry no longer matches: move it to the owner's repository as you change it. Never add a `legacy` or `exempt` entry: CI refuses any growth in them.
+
+`tests/db/table-ownership.policy.test.ts` enforces the ownership rules, and `pnpm lint:readability` reports the layer import rules in the editor. `node tooling/data-layer/ownership.cjs check` lists the ownership failures, `report <module>` lists the legacy entries a module's move must clear, and `generate` rewrites the map's generated lists after a move.
+
 ## Read queries and formatted code
 
 Separate awaited query results from selection/projection when combining them obscures behavior. Use descriptive row/operation names across substantial scopes.

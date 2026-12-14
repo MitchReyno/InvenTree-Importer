@@ -29,7 +29,7 @@ PostgreSQL owns retained state. The browser requests exact server-bound approval
 
 Public-boundary PG/process tests qualify DBOS 5.4.0 for bounded scheduler delivery/recovery, not physical writer ownership. No root `.env` is read by these packages; T02 tests use controlled fake reads and send the protected real inventory no requests.
 
-Keep dependencies within these declared boundaries. Shared documentation/tooling and the explicit `contracts` runtime package are different responsibilities. Do not make the backend import frontend or test code, or add a second importer policy implementation to the UI. Capture is not an executable import preview or authorization boundary. Later consumers use reviewed public contracts and owning repositories rather than sibling SQL internals.
+Keep dependencies within these declared boundaries. Shared documentation/tooling and the explicit `contracts` runtime package are different responsibilities. Do not make the backend import frontend or test code, or add a second importer policy implementation to the UI. Capture is not an executable import preview or authorization boundary. Later consumers use reviewed public contracts. Within the intake server, a module reaches another module's tables only through that module's services, as its [data ownership](intake-server/ARCHITECTURE.md#data-ownership) section describes.
 
 ## Supervised stock execution
 

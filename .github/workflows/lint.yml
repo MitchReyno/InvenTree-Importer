@@ -57,6 +57,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check shared readability rules
         run: pnpm lint:readability
+      # Legacy, exempt, joined and fragment entries in intake-server/table-ownership.json, against
+      # the pull request's base or, on a push, the branch's previous tip.
+      - name: Check the ownership exceptions only shrink
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node tooling/data-layer/entries-shrink.cjs "$BASE_SHA"
       - name: Check tooling scripts for undefined names
         run: pnpm lint:tooling
       - name: Check test placement

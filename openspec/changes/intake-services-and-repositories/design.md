@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-The [proposal](proposal.md) gives the measurements. In short: 180 of the intake server's 466 source files touch some of its 170 tables. Five modules have a `repository.ts` that mixes use cases with SQL, and the rest keep SQL inside logic files. About a quarter of the raw SQL statements join tables of more than one owner. `agents` and `processing` read and write each other's tables in both directions.
+The [proposal](proposal.md) gives the measurements. In short: 186 of the intake server's 505 source files touch some of its 175 tables (2026-12-14). Five modules have a `repository.ts` that mixes use cases with SQL, and the rest keep SQL inside logic files. About a quarter of the raw SQL statements join tables of more than one owner. `agents` and `processing` read and write each other's tables in both directions.
 
 The relevant rules already exist, but nothing checks them:
 
@@ -20,7 +20,7 @@ This change adds no runtime behaviour. Its complexity is in the size of the move
 - Use cases live in `*.service.ts` files, and other modules reach an owner's data only through those services, apart from the listed exceptions.
 - **Behaviour neutrality.** Statement text, results, locks, transaction boundaries and statement order are unchanged. The [non-goals](proposal.md#scope-and-non-goals) list what is out.
 - The lock order and the "intent, send, checkpoint" sequence stay readable in the service that runs them.
-- Tests move once, into the [test-kinds layout](../archive/2026-12-12-test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area), and every tier keeps the same tests.
+- Tests move with their code under the [intake tests-by-name layout](../archive/2026-12-13-intake-tests-by-name/design.md#location-rules), and every tier keeps the same tests.
 - Each PR is reviewable as a mechanical move, and conflicts with in-flight work stay short.
 
 ## Decisions and alternatives
@@ -144,7 +144,7 @@ Rejected:
 
 ### The check: a policy test with statement fingerprints, plus ESLint
 
-The check is a best-effort guard against the common ways SQL ends up in the wrong module. It is not a completeness proof: its known gaps are listed below and reviewers cover them. It is a policy test, `tests/policy/local/db/table-ownership.test.ts`, which `test:policy` and the fast tier run. It reads the map and the migrations, and parses every non-test file in `intake-server/src` with the TypeScript compiler API, as `capture-boundaries.policy.test.ts` does.
+The check is a best-effort guard against the common ways SQL ends up in the wrong module. It is not a completeness proof: its known gaps are listed below and reviewers cover them. It is a policy test, `tests/db/table-ownership.policy.test.ts`, which `test:policy` and the fast tier run. It is a cross-area test, so it sits in `tests/<area>/` by BI-060's location rules, and its fixtures are in-memory trees built inside the test. It reads the map and the migrations, and parses every non-test file in `intake-server/src` with the TypeScript compiler API, as `capture-boundaries.policy.test.ts` does.
 
 **Statements.** The test works on statements, not files:
 
@@ -279,10 +279,10 @@ Each PR runs after its predecessors because consumers call services that earlier
 
 The change adds no product tests and changes no assertion.
 
-- A colocated test of any kind named after a module that is split or renamed moves to follow its source. For example, a test of `capture/repository.ts` validation that becomes `capture/lots.service.ts` goes to `tests/unit/local/capture/lots.service.test.ts`.
+- A colocated test of any kind named after a module that is split or renamed moves to follow its source. For example, a test of `capture/repository.ts` validation that becomes `capture/lots.service.ts` goes to `src/capture/lots.service.test.ts`, beside its source.
 - Integration and functional tests are named after a seam or feature, so they keep their names and change only imports.
 - A test that calls a function now split across a service and a repository calls the service, which does what the old function did.
-- The placement check from BI-041 rejects any test file placed under the wrong kind.
+- The placement checks from BI-041 and BI-060 reject a test whose suffix does not match what it needs to run.
 
 Each owner PR shows that the same tests ran with the same results, using the evidence BI-041's move PRs use:
 
@@ -337,7 +337,7 @@ There are no runtime effects, migrations or deployment steps.
 
 - **Rollout.** PRs merge in the order above. Each can be reverted on its own until a later PR builds on its services.
 - **In-flight work.** From PR-A on, new SQL goes in the owner's `*.repository.ts`. Each owner PR's body maps every old function to its new file and name, so other branches can follow on their next merge from `main`. Owner PRs should merge on the day they are green.
-- **BI-041.** No delivery PR starts before BI-041's PR-B and PR-D merge. PR-C to PR-I of this change wait for BI-041's PR-F. If BI-041's plan changes those PRs, this plan's prerequisites are updated to match.
+- **BI-041 and BI-060.** No delivery PR starts before BI-041's PR-B and PR-D merge. PR-C to PR-I of this change wait for BI-041's PR-F. All three merged, and BI-060 then moved every intake test next to its code, before PR-A started.
 - **BI-033.** No path is exempted for it. Its privilege and ownership commands, and its catalogue reads, fall under the command-level rules. It has two data reads. The first is the migration ledger, `schema_migration`, which it reads after taking the migration lock (`provision-grants-once` tasks), with the same query as `operations/compatibility.ts`'s `compatibleSchema()`. BI-033 runs it on its own client, which already holds the migration lock; existing callers such as startup keep their current connection and locking. `operations` owns that table, and BI-033's code sits in `operations` too, so no exemption is needed. The read goes through an `operations` ledger function on the caller's already-locked connection:
   - **BI-033 merges before PR-A.** The read is generated into the legacy list, and PR-B moves it into `operations/schema-migration.repository.ts`.
   - **BI-033 merges between PR-A and PR-B.** It puts the read in `operations/schema-migration.repository.ts` itself, as the rule for new SQL says, and PR-B builds on that file.
@@ -348,7 +348,7 @@ There are no runtime effects, migrations or deployment steps.
 ## Risks and open decisions
 
 - **Decided: the strict services rule.** Other modules use the owner's services; the exceptions are joined statements, fragment edges, carry-overs and `db`. Mitch left the choice to the plan's author on 2026-12-11, who kept the strict rule because it can be enforced by import path. The alternative and its cost are under [other modules use the owner's services](#other-modules-use-the-owners-services).
-- **Conflict load.** About 180 files move, and most active changes touch `processing` or `agents`. Mitigations:
+- **Conflict load.** About 186 files move, and most active changes touch `processing` or `agents`. Mitigations:
   - owner-sized PRs;
   - a merge on the day each is green;
   - an old-to-new map in each PR body;
