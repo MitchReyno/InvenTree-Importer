@@ -74,7 +74,7 @@ Rejected: in-process wake calls (they miss the processing worker) and a narrower
 
 ### Scheduling
 
-The scheduler is a small loop, separate from the database so it can be tested with injected timers. It runs a pass:
+The scheduler is a small loop in `sweep-schedule.ts`, separate from the database and driven by an injected `Clock` (`src/time/clock.ts`), so it can be tested with a manual clock. It runs a pass:
 
 - At start, immediately, in 1 s polling mode while the first LISTEN is pending. Once LISTEN succeeds the sweep switches to waking on notifications and runs a catch-up pass, so nothing committed before the subscription is missed and a slow LISTEN doesn't hold back restart catch-up.
 - When a notification arrives.
@@ -100,7 +100,7 @@ Listener loss: an `error` event on the held client, or a failed `LISTEN`. `pg-po
 4. Tries to LISTEN again on each 15 s fallback.
 5. Once a LISTEN succeeds, logs `match_listen_recovered` and runs a pass.
 
-`stop()` aborts the wait, awaits the running pass, `UNLISTEN`s and releases.
+`stop()` cancels the timer, awaits the running pass and any listen attempt, and releases the listening client as broken, so a subscribed session never returns to the pool.
 
 Values: 15 s for the fallback covers a lost notification. Losing a notification without losing the connection is not expected, so this is a backstop. 1 s for the gap is today's interval, and 60 s for the skip expiry is below.
 
@@ -121,11 +121,11 @@ The `updated_at` bump goes: its only reader was the drift query's order, and the
 
 Round 3 showed why the two jobs must stay apart. With exclusion as the only rotation, same-batch events re-qualified 50 unsearchable lots on every pass, and they kept a searchable 51st lot off the page.
 
-The memory keeps an entry for each lot looked at, searched or not, until the lot leaves the drifted set or has not been seen for 60 s. It is bounded by the number of drifted lots.
+The memory keeps an entry for each lot looked at, searched or not, until 60 s after its last look. It is bounded by the lots looked at in the last 60 s.
 
 Trade-off: while a batch is busy, for example with agent activity appending events, its unsearchable drifted lots are rechecked on each pass, at most once a second and at most 50 a pass. That is today's rate, confined to active batches; a quiet batch is not locked again.
 
-Expiry is a backstop for a write that changes a deciding input without appending an event; none is known. Such a lot is found within 75 s: the 60 s expiry plus a fallback of up to 15 s. The skip map is in memory, so a restart costs one recheck per such lot.
+Expiry is a backstop for a write that changes a deciding input without appending an event; none is known. Such a lot is found within 75 s: the 60 s expiry plus a fallback of up to 15 s. The memory is in the process, so a restart costs one recheck per such lot.
 
 Rejected: keying on the two bindings (round 2: misses draft and identity inputs), and a persisted column. Every `binding` writer (`requestSearch`, `adoptBinding` and others) would have to clear it, or a binding that returns to an earlier value is skipped wrongly. Also rejected: an unlocked identity pre-check, which still reads a full capture snapshot on every wake.
 
@@ -139,7 +139,7 @@ No persisted state is added. The sweep's in-memory state:
 | `dirty`      | A notification arrived since the current pass started                                                                                 | Notification handler                | Start of the next pass                                  | Scheduler after a pass                    | A commit notified during a pass is always followed by a pass                                                                                                                                                           |
 | `lastStart`  | When the last pass started                                                                                                            | Pass start                          | —                                                       | Scheduler                                 | Passes start at least 1 s apart                                                                                                                                                                                        |
 | `nextRetry`  | Earliest `retry_after` of unsettled requests in scope, with none or a past value counting as now                                      | End of each pass, from the database | Each pass's read                                        | Fallback timer                            | No due request waits past its `retry_after` plus 1 s while the sweep runs                                                                                                                                              |
-| `skip`       | Each drifted lot looked at under the lock: the batch stream head read before the deciding reads, an expiry, and when it was looked at | `requestDriftedSearches` result     | Expiry, or when the lot is no longer in the drifted set | The drift query: exclusion and page order | A lot is skipped only while its batch's stream head is unchanged since before the decision, and for at most 60 s. The page takes least-recently-looked-at lots first, so a drifted lot is reached within ⌈N/50⌉ passes |
+| `skip`       | Each drifted lot looked at under the lock: the batch stream head read before the deciding reads, an expiry, and when it was looked at | `requestDriftedSearches` result     | Expiry, 60 s after the last look | The drift query: exclusion and page order | A lot is skipped only while its batch's stream head is unchanged since before the decision, and for at most 60 s. The page takes least-recently-looked-at lots first, so a drifted lot is reached within ⌈N/50⌉ passes |
 | Failure runs | Today's scan and settle runs, plus the listen run                                                                                     | Pass outcomes; listener loss        | Recovery                                                | Logs                                      | One `failed` per run until its `recovered`                                                                                                                                                                             |
 
 The gaps between calls in a pass, and what can land in each:
@@ -154,7 +154,7 @@ Authority: the trigger runs as whichever role inserts the event, and `pg_notify`
 
 ## Verification strategy
 
-- **Scheduler unit tests** (`sweep.test.ts`, with injected timers and fake pass and listener adapters):
+- **Scheduler unit tests** (`sweep-schedule.test.ts`, with a manual clock and fake pass and listener adapters):
   - A pass at start after LISTEN.
   - A notification during a pass leads to one more pass.
   - A burst of notifications leads to passes 1 s apart.

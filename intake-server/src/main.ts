@@ -270,7 +270,7 @@ async function main(log: EventLog) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, db.pool, processing, reader, log)
+      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, log)
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {

@@ -29,12 +29,22 @@ import {
   type MatchOutcome,
   type MatchSearch,
 } from '#/processing/match/settle.ts'
-import { matchSweepRuns, startMatchSweep } from '#/processing/match/sweep.ts'
-import { recordingLog, type RecordingLog, discardLog } from '#/events/log.ts'
+import {
+  MATCH_SWEEP_APPLICATION,
+  MATCH_SWEEP_CONNECTIONS,
+  matchSweepRuns,
+  startMatchSweep,
+  UI_EVENT_CHANNEL,
+  type SweepOptions,
+} from '#/processing/match/sweep.ts'
+import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
+import { fastClock } from '#test/support/clocks.ts'
+import { until } from '@invimport/test-kit/io'
+import { recordingLog, type RecordingLog, discardLog, type EventLog } from '#/events/log.ts'
 import type { Pool, QueryResult } from 'pg'
 import { matchGate } from '#/processing/match/gate.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
-import { transaction } from '#/db/database.ts'
+import { database, transaction } from '#/db/database.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { processingFixture } from '#test/support/processing.ts'
@@ -495,32 +505,145 @@ describe('match', () => {
     assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
   })
 
+  /** The sweep as the API runs it, on a pool of its own, stopped before the fixture goes. */
+  function ownSweep(
+    own: Own,
+    fixture: Fixture,
+    reader: MatchReader,
+    log: EventLog,
+    options: SweepOptions = {},
+  ) {
+    const db = database(fixture.api.url, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
+    own(() => db.close())
+    const sweep = startMatchSweep(
+      db.pool,
+      fixture.config,
+      matchSearch(db.pool, fixture.config, reader),
+      log,
+      options,
+    )
+    own(() => sweep.stop())
+    return { db, sweep }
+  }
+
+  /** The backends listening for commits, as the sweep's listener does. */
+  async function listenerPids(fixture: Fixture) {
+    const rows = await fixture.db.pool.query<{ pid: number }>(
+      `SELECT pid FROM pg_stat_activity
+       WHERE datname=current_database() AND application_name=$1 AND query=$2`,
+      [MATCH_SWEEP_APPLICATION, `LISTEN ${UI_EVENT_CHANNEL}`],
+    )
+    return rows.rows.map((row) => row.pid)
+  }
+
+  async function unsettled(fixture: Fixture) {
+    const rows = await fixture.db.pool.query(
+      'SELECT 1 FROM processing_match_search WHERE settlement IS NULL',
+    )
+    return rows.rowCount ?? 0
+  }
+
   test('a committed request still settles after the API restarts, on the deployed roles', async (t) => {
-    const { fixture, reader } = await matchFixture(t)
+    const own = ownedResources(t)
+    const { fixture, reader } = await matchFixture({ after: own })
     const { a } = await operatorLots(fixture, '1N4148W-7-F')
     await fixture.stop()
     await fixture.start()
     // The API's own sweep finds the requests committed before the restart and settles them.
-    const sweep = startMatchSweep(
-      fixture.api.pool,
-      fixture.config,
-      matchSearch(fixture.api.pool, fixture.config, reader),
-      failOnWarnings(),
-      50,
+    ownSweep(own, fixture, reader, failOnWarnings())
+    await until(
+      'the sweep settles the requests committed before the restart',
+      () => stageJobs(fixture, a.id),
+      (jobs) => jobs.length >= 2,
+      { timeoutMs: 30_000, intervalMs: 100 },
     )
-    try {
-      const deadline = Date.now() + 30_000
-      while ((await stageJobs(fixture, a.id)).length < 2) {
-        assert.ok(Date.now() < deadline, 'the sweep settled nothing')
-        await new Promise((resolve) => setTimeout(resolve, 100))
-      }
-    } finally {
-      await sweep.stop()
-    }
-    const pending = await fixture.db.pool.query(
-      'SELECT 1 FROM processing_match_search WHERE settlement IS NULL',
+    assert.equal(await unsettled(fixture), 0)
+  })
+
+  test('a commit wakes the running sweep without its fallback', async (t) => {
+    const own = ownedResources(t)
+    const { fixture, reader } = await matchFixture({ after: own })
+    // Real time, but no timer further ahead than 5 s fires: not the 15 s fallback.
+    ownSweep(own, fixture, reader, failOnWarnings(), { clock: fastClock(1, 5_000) })
+    await until(
+      'the sweep listens',
+      () => listenerPids(fixture),
+      (pids) => pids.length === 1,
     )
-    assert.equal(pending.rowCount, 0)
+    // A gap past the catch-up pass, so only a notification can start the next.
+    await new Promise((resolve) => setTimeout(resolve, 2 * MATCH_SWEEP_GAP_MS))
+    const { a } = await operatorLots(fixture, '1N4148W-7-F')
+    await until(
+      'the notified sweep settles the new requests',
+      () => unsettled(fixture),
+      (count) => count === 0,
+      { timeoutMs: 10_000, intervalMs: 100 },
+    )
+    assert.ok((await stageJobs(fixture, a.id)).length >= 2)
+  })
+
+  test('with every HTTP connection held, the sweep settles on its own two connections', async (t) => {
+    const own = ownedResources(t)
+    const { fixture, reader } = await matchFixture({ after: own })
+    await operatorLots(fixture, '1N4148W-7-F')
+    const held = await Promise.all(
+      Array.from({ length: fixture.api.pool.options.max }, () => fixture.api.pool.connect()),
+    )
+    own(async () => held.forEach((client) => client.release()))
+    ownSweep(own, fixture, reader, failOnWarnings())
+    await until(
+      'the sweep settles while the HTTP pool is exhausted',
+      () => unsettled(fixture),
+      (count) => count === 0,
+      { timeoutMs: 15_000, intervalMs: 100 },
+    )
+    const sessions = await fixture.db.pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM pg_stat_activity
+       WHERE datname=current_database() AND usename=$1 AND application_name=$2`,
+      [fixture.api.name, MATCH_SWEEP_APPLICATION],
+    )
+    assert.ok(Number(sessions.rows[0].count) >= 1)
+    assert.ok(Number(sessions.rows[0].count) <= MATCH_SWEEP_CONNECTIONS)
+  })
+
+  test('a lost listener is logged once, the sweep keeps settling each second, and it listens again', async (t) => {
+    const own = ownedResources(t)
+    const { fixture, reader } = await matchFixture({ after: own })
+    const log = recordingLog()
+    // Ten times real time: the 15 s fallback takes 1.5 s.
+    ownSweep(own, fixture, reader, log, { clock: fastClock(10) })
+    const [pid] = await until(
+      'the sweep listens',
+      () => listenerPids(fixture),
+      (pids) => pids.length === 1,
+    )
+    await fixture.db.pool.query('SELECT pg_terminate_backend($1)', [pid])
+    await until(
+      'the loss is logged',
+      () => events(log),
+      (seen) => seen.includes('match_listen_failed'),
+    )
+    await operatorLots(fixture, '1N4148W-7-F')
+    await until(
+      'the sweep settles while it cannot listen',
+      () => unsettled(fixture),
+      (count) => count === 0,
+      { timeoutMs: 10_000, intervalMs: 50 },
+    )
+    await until(
+      'the sweep listens again',
+      () => listenerPids(fixture),
+      (pids) => pids.length === 1 && pids[0] !== pid,
+    )
+    await until(
+      'the recovery is logged',
+      () => events(log),
+      (seen) => seen.includes('match_listen_recovered'),
+    )
+    assert.deepEqual(
+      events(log).filter((event) => String(event).startsWith('match_listen')),
+      ['match_listen_failed', 'match_listen_recovered'],
+    )
   })
 
   test('another batch of the same actor with the same key is a competing lot, and add stock is not offered', async (t) => {

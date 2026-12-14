@@ -103,6 +103,8 @@ export const CATALOGUE = {
     fields: { lot_id: 'string', generation: 'string', error: 'error' },
   },
   match_settle_recovered: { level: 'info', fields: { settled: 'number', superseded: 'number' } },
+  match_listen_failed: { level: 'warn', fields: { error: 'error' } },
+  match_listen_recovered: { level: 'info', fields: {} },
 
   lot_claim_retrying: { level: 'warn', fields: { error: 'error' } },
   lot_claim_recovered: { level: 'info', fields: { batch_id: 'string', stage: 'string' } },

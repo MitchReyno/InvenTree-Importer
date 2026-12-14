@@ -6,6 +6,7 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import {
   departedRequests,
   MatchDeferFailed,
+  nextRetryInMs,
   settlePendingSearches,
   type MatchOutcome,
   type MatchRequestKey,
@@ -14,18 +15,32 @@ import {
 import { failureRun } from '#/events/failure-run.ts'
 import type { EventLog } from '#/events/log.ts'
 import { requestDriftedSearches } from './commands.ts'
+import { driftMemory } from './drift-memory.ts'
+import { systemClock, type Clock } from '#/time/clock.ts'
+import { database } from '#/db/database.ts'
+import { scheduleSweep, type SubscribeToCommits, type SweepPassResult } from './sweep-schedule.ts'
 
 /** Notified once by each committed transaction that appends events (migration 0076). */
 export const UI_EVENT_CHANNEL = 'bench_ui_event'
 
-/** How often the API looks for committed search requests to run. */
-export const MATCH_SWEEP_INTERVAL_MS = 1000
+export type SweepOptions = {
+  clock?: Clock
+  /** The drift scan's page; tests set a small one. */
+  driftLimit?: number
+}
+
+/** The sweep's own pool: one connection listens, the other does the work. */
+export const MATCH_SWEEP_CONNECTIONS = 2
+
+/** Labels the sweep's sessions in `pg_stat_activity`. */
+export const MATCH_SWEEP_APPLICATION = 'intake-match-sweep'
 
 /**
  * The API process's durable sweep: it requests a search for each lot Capture has rebound since
- * Match saw it, then settles committed, unsettled search requests. One sweep runs at a time, and
- * the next interval tries again after a failure, so a request committed before a restart or a
- * failure still settles.
+ * Match saw it, then settles committed, unsettled search requests. It passes when a commit that
+ * appended events is notified, when the earliest failed request comes due, and at a fallback, and
+ * polls each second while it cannot listen, so a request committed before a restart or a failure
+ * still settles. `pool` is the sweep's own: a held listener and one connection of work.
  *
  * Failures are reported as two runs. A scan failure (the drift scan, the departed-request read or
  * the pending-list query) recovers on the next pass whose reads all succeed, unless that pass
@@ -38,29 +53,68 @@ export function startMatchSweep(
   config: ProcessingConfig,
   search: MatchSearch,
   log: EventLog,
-  intervalMs = MATCH_SWEEP_INTERVAL_MS,
+  options: SweepOptions = {},
 ) {
-  let stopped = false
-  let running: Promise<void> | undefined
-  const { pass } = matchSweepRuns(pool, config, search, log)
+  const clock = options.clock ?? systemClock
+  const { pass } = matchSweepRuns(pool, config, search, log, options)
+  return scheduleSweep(pass, subscribeToCommits(pool), log, clock)
+}
 
-  const tick = () => {
-    if (stopped || running) {
-      return
+/**
+ * Listens for commit notifications on a client of its own. A failed connection is released as
+ * broken and reported once through `lost`; closing discards the connection rather than returning
+ * a listening session to the pool.
+ */
+export function subscribeToCommits(pool: Pool): SubscribeToCommits {
+  return async ({ notified, lost }) => {
+    const client = await pool.connect()
+    let listening = false
+    let released = false
+    let failure: unknown
+
+    const release = () => {
+      if (!released) {
+        released = true
+        client.release(true)
+      }
     }
-    running = pass().finally(() => {
-      running = undefined
-    })
-  }
 
-  const timer = setInterval(tick, intervalMs)
-  tick()
-  return {
-    async stop() {
-      stopped = true
-      clearInterval(timer)
-      await running
-    },
+    client.on('notification', (message) => {
+      if (listening && message.channel === UI_EVENT_CHANNEL) {
+        notified()
+      }
+    })
+    // pg-pool drops its idle error handler on checkout, so the client needs its own. Attached
+    // before LISTEN, and kept after release so a late error is never unhandled.
+    client.on('error', (error) => {
+      if (released) {
+        return
+      }
+      if (!listening) {
+        failure ??= error
+        return
+      }
+      listening = false
+      release()
+      lost(error)
+    })
+    try {
+      await client.query(`LISTEN ${UI_EVENT_CHANNEL}`)
+    } catch (error) {
+      release()
+      throw failure ?? error
+    }
+    if (failure !== undefined) {
+      release()
+      throw failure
+    }
+    listening = true
+    return {
+      async close() {
+        listening = false
+        release()
+      },
+    }
   }
 }
 
@@ -70,21 +124,27 @@ export function matchSweepRuns(
   config: ProcessingConfig,
   search: MatchSearch,
   log: EventLog,
+  { clock = systemClock, driftLimit }: SweepOptions = {},
 ) {
   const scan = failureRun(log, { failed: 'match_scan_failed', recovered: 'match_scan_recovered' })
   const settle = settleFailures(log)
+  const looked = driftMemory(clock)
 
-  const pass = async () => {
+  const pass = async (): Promise<SweepPassResult> => {
     let reachedSettlement = false
+    let hurry = true
+    let retryInMs: number | undefined
     try {
       // Enqueue searches for lots Capture has rebound since Match saw them; the pending query
-      // below applies its own order.
-      await requestDriftedSearches(pool, config)
+      // below applies its own order. A full page may have left searchable lots behind it.
+      const drift = await requestDriftedSearches(pool, config, looked, driftLimit)
       settle.departed(await departedRequests(pool, settle.keys()))
       await settlePendingSearches(pool, config, search, undefined, (outcome) => {
         reachedSettlement = true
         settle.outcome(outcome)
       })
+      retryInMs = await nextRetryInMs(pool, config)
+      hurry = drift.pageFilled
       scan.succeeded()
     } catch (error) {
       if (reachedSettlement && !(error instanceof MatchDeferFailed)) {
@@ -96,6 +156,7 @@ export function matchSweepRuns(
       }
     }
     settle.endOfPass()
+    return { hurry, retryInMs }
   }
 
   return { pass }
@@ -154,19 +215,25 @@ function settleFailures(log: EventLog) {
 }
 
 /**
- * Runs the sweep for the life of an API server: started once it is ready, stopped before it
- * closes. Without a reader every InvenTree read is unavailable; import references still settle.
+ * Runs the sweep for the life of an API server on a pool of its own, opened once the server is
+ * ready and closed after the sweep stops. Without a reader every InvenTree read is unavailable;
+ * import references still settle.
  */
 export function registerMatchSweep(
   server: FastifyInstance,
-  pool: Pool,
+  databaseUrl: string,
   config: ProcessingConfig,
   reader: MatchReader | undefined,
   log: EventLog,
 ) {
+  let own: ReturnType<typeof database> | undefined
   let sweep: ReturnType<typeof startMatchSweep> | undefined
   server.addHook('onReady', async () => {
-    sweep = startMatchSweep(pool, config, matchSearch(pool, config, reader), log)
+    own = database(databaseUrl, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
+    sweep = startMatchSweep(own.pool, config, matchSearch(own.pool, config, reader), log)
   })
-  server.addHook('preClose', async () => sweep?.stop())
+  server.addHook('preClose', async () => {
+    await sweep?.stop()
+    await own?.close()
+  })
 }

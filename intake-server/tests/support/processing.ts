@@ -15,7 +15,7 @@ import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { matchCaptureHooks } from '#/processing/match/commands.ts'
-import { registerMatchSweep } from '#/processing/match/sweep.ts'
+import { MATCH_SWEEP_CONNECTIONS, registerMatchSweep } from '#/processing/match/sweep.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { lockCaptureForEdit } from '#/capture/repository.ts'
 import { registerAgents } from '#/agents/routes.ts'
@@ -117,8 +117,14 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     async function createRole(purpose: 'api' | 'runner' | 'scheduler' | 'agent_writer') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = randomUUID()
-      // The runner role, as dev setup makes it, also has the worker's raw output connection.
-      const limit = purpose === 'runner' ? PROCESSING_CONNECTION_LIMIT : DEFAULT_POOL_CONNECTIONS
+      // The runner role, as dev setup makes it, also has the worker's raw output connection, and
+      // the API role the Match sweep's own pool.
+      const limit =
+        purpose === 'runner'
+          ? PROCESSING_CONNECTION_LIMIT
+          : purpose === 'api'
+            ? DEFAULT_POOL_CONNECTIONS + MATCH_SWEEP_CONNECTIONS
+            : DEFAULT_POOL_CONNECTIONS
       await db.pool.query(
         `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,
       )
@@ -198,7 +204,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
       registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
-        registerMatchSweep(app, api.pool, config, web.matchSweep.reader, web.matchSweep.log)
+        registerMatchSweep(app, api.url, config, web.matchSweep.reader, web.matchSweep.log)
       }
       registerAgents(app, api.pool, config)
       if (web.live) {

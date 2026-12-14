@@ -2,15 +2,33 @@
 
 ## Changes to the plan
 
-None yet.
+- **Drift tests in their own file.** Tasks 2.1–2.3b are in `tests/processing/match-drift.integration.test.ts`, not `match.integration.test.ts`, which already ran past 2,000 lines. They pass a page limit of 2 instead of building 50 lots. Task 3.5.7 does the same through `startMatchSweep`'s `driftLimit` option, with three lots.
+- **2.2's signature.** It is `requestDriftedSearches(pool, config, memory?, limit)` and returns `{ searched, pageFilled }`. The memory, not a skip map, is what callers keep (task 2.3a).
+- **2.3.4 has no fixture.** A lot whose bindings are `sameBinding`-equal but differ as jsonb can't be produced by the current writers: every binding is written from `processing_match_binding`, so equal bindings are equal jsonb.
+- **2.3.1a is covered in two parts.** A lead identity requests its own search (`onLeadIdentity`), so a re-identified lot leaves the drift set rather than being re-qualified by the scan; one test asserts that search is pending. Other re-qualification comes from the stream-head rule, which the event-on-this-batch test covers.
+- **2.3a's expectation was corrected.** Lots whose last Match write is older than the skipped lot's look still go first, as they do today. The property that holds is that lots Match wrote after the look don't overtake it, and that is what the test checks.
+- **Memory pruning.** Looks are dropped on expiry only, not when a lot leaves the drifted set, so the memory holds at most the lots looked at in the last 60 s. The design's state table said "or when the lot leaves the drifted set".
+- **Scheduler file.** The scheduler is `src/processing/match/sweep-schedule.ts` with its unit tests in `sweep-schedule.test.ts`, not `sweep.test.ts`, so it has no database dependency.
+- **An injected clock.** At Mitch's request the scheduler and the drift memory take a `Clock` (`src/time/clock.ts`: monotonic `now()` and `after(ms, fire)`, with `systemClock` for entry points). Tests use `manualClock` and `fastClock` from `tests/support/clocks.ts`. This is the first piece of [BI-055](../../../docs/PLANNED_FUNCTIONALITY.md); that change can adopt or reshape it.
+- **Closing the listener discards its connection.** `stop()` releases the listening client as broken instead of sending `UNLISTEN`, so a session still subscribed can never return to the pool.
+- **First pass.** The sweep runs its first pass directly when it starts, not on a zero-delay timer.
+- **API role budget moved into task 3.** `tests/support/processing.ts` gives the `api` role `DEFAULT_POOL_CONNECTIONS + MATCH_SWEEP_CONNECTIONS` now, because test 3.5.5 holds every HTTP connection and the sweep's LISTEN was refused at the old limit of 4. The rest of task 4.2 is unchanged.
 
 ## Unexpected challenges
 
-None yet.
+- A RED trigger test hung for 600 s after its assertion failed: the listener stayed connected while the fixture's database was dropped. Cleanup now ends the listener before disposing of the fixture.
+- The first version of test 3.5.7 passed with the full-page rule removed, because the catch-up pass after the first LISTEN reached the lot anyway. The test now waits until the sweep is listening and idle before making the quiet move.
 
 ## Decisions made during implementation
 
 - **2026-12-14, trigger privileges:** probed on the test server. A role without `EXECUTE` on a statement-level `AFTER INSERT` trigger function commits its insert, and two insert statements in one transaction sent one notification. Revoking `EXECUTE` from `PUBLIC` is therefore safe. Task 1.2 still asserts both points.
+
+- **2026-12-14, task 2.5 audit (writers of the drift decision's inputs).** Every production write that can turn an unsearchable drifted lot searchable, or change `sameBinding`, appends an event to the owning batch's stream in the same transaction:
+  - Capture edits (`repository.ts` publish), operator commands (`retainRevision`), agent writes (`locked.finish`), media edits, Examine publication (`handlers.ts` propose), message acceptance (`messages.ts`) and identity work (`identity-work.ts`).
+  - Every `requestSearch` caller appends one: `checkMatches`, `requestBatchSearches`, the Capture hooks (`afterEdit`, `recordOperatorChoice`, `recordIdentityCorrections`, `followCorrections`), `onLeadIdentity` and the three identity-work paths.
+  - The writes with no event change nothing the decision reads: `deferRequest` and the discard paths (`processing_match_search` settlement and backoff only), a stale message with no proposal, and job and attempt state.
+  - `processing_proposal_stale` is append-only and only removes candidates, so it can never make a lot searchable. `claimPinnedIdentity` (`stable-identity.ts`) has no production caller.
+  - `processing/answers.ts` and `session-answers.ts` apply Capture edits without Match's hooks, so they request no search, but they append events, and the drift scan catches their rebindings.
 
 ## Review rounds
 
