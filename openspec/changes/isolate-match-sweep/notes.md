@@ -194,8 +194,16 @@ Impact check of the fixes:
 
 Impact check of the fixes: `quietEvent`'s new optional argument keeps every existing caller as it was (searched `quietEvent(`: all in `match-drift.integration.test.ts`, none pass it). `moveQuietly` is still used by the other drift tests. The architecture line has no other copy (searched "six database connections").
 
+### Code round 5 (GPT-6.2 Sol, 92d4d91ec): no blocking findings under the agreed bar
+
+1. and 2. Reported as blocking, recorded under the weak-test bar: nothing tests that `main.ts` arms the drain deadline, or that dev setup raises a retained web role from 6 to 8. The code is correct today, and a missing test blocks only when the defect it would miss exists now. Filed as #851 (Testing, Medium).
+3. Non-blocking, fixed: `ARCHITECTURE.md`'s health-fence paragraph now names the separate one-connection pools for fences and projections, apart from the two-connection HTTP pool, and points to the ledger's eight.
+
+The fix commit after this round changes only Markdown (`ARCHITECTURE.md` and this file), shown by `git diff --stat 92d4d91ec`.
+
 ## Open items
 
 - #840: three other listeners send LISTEN with no client-side deadline (Medium).
 - #847: `pool.end()` can leave an idle socket whose peer stalls holding a worker's shutdown; the web process is bounded by its drain deadline (Medium).
 - #849: a sweep listener that goes silent without failing is never detected (Medium).
+- #851: no test covers the web drain deadline's wiring or the dev web role's raise to eight (Testing, Medium).
