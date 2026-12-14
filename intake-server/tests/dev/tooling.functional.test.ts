@@ -474,17 +474,24 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
     })
   }
 
-  test('test:files refuses anything but existing integration and functional files, before Docker', () => {
+  test('test:files refuses anything but existing integration and functional files, before Docker', (t) => {
     // A file with a matching name outside the package, which exists while the test runs.
     const outside = mkdtempSync(resolve(tmpdir(), 'intake-outside-'))
     writeFileSync(resolve(outside, 'x.integration.test.ts'), '')
+    // A directory in the package with a matching name; untracked files there are ignored.
+    const directory = `node_modules/.refused-${process.pid}.integration.test.ts`
+    mkdirSync(join(PACKAGE_ROOT, directory))
+    t.after(() => {
+      rmSync(outside, { recursive: true })
+      rmSync(join(PACKAGE_ROOT, directory), { recursive: true })
+    })
     for (const rest of [
       [],
       [resolve(outside, 'x.integration.test.ts')],
       [relative(PACKAGE_ROOT, resolve(outside, 'x.integration.test.ts'))],
       ['src/config.test.ts'],
       ['src/header/routes.integration.test.ts', 'src/missing.integration.test.ts'],
-      ['src/header'],
+      [directory],
       ['--test-only'],
     ]) {
       const h = harness()
@@ -502,7 +509,6 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
         rmSync(h.root, { recursive: true })
       }
     }
-    rmSync(outside, { recursive: true })
   })
 
   test('a test run retries once when another checkout creates the test server first', () => {

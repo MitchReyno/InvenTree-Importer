@@ -22,7 +22,7 @@ None. This change fixes no known issue. Related: #634, #635 and #643.
 ### What the move did
 
 - 153 files change path: 116 from `tests/` into `src/`, 8 from `src/` out to `tests/`, 29 within a root. After it, 276 test files are beside the code and 96 are under `tests/`, each listed in `tests/placement.json` (61 `cross-area`, 26 `outside-src`, 9 `vm-mounted`).
-- Eight files become integration tests, as planned. None reads the run profile, so `deep.yml` is unchanged (task 3.5).
+- Eight files become integration tests, as planned. None reads the run profile, so `deep.yml` gains no entry (task 3.5). Its one edit is the new path of the continuation test it already ran.
 - The script listed no non-literal path to fix. The hand edits were the four the rehearsal found: the glob in `test_ci_paths.py`, the test that pins the switch, and two comments naming a renamed test.
 - Readers rewritten by the script: `run-media-pg.cjs`, `deep.yml`, `test_ci_paths.py`, `allow.json`, `test-scripts.test.mjs`, two guides, an architecture note and 20 files of other active changes.
 - Old paths (task 3.7): each of the 152 old paths that no row takes was searched for outside archives, the table and this change. None remains. The one path a row leaves and another takes, `src/agents/shared-vm-raw-output.functional.test.ts`, has one reader, `capture-agent-raw-output/notes.md`, and it names the file its text describes.
@@ -57,6 +57,14 @@ Impact check before round 2:
 - Siblings: the tier actions take no file argument. `e2e` forwards its arguments to Playwright unchanged, which is its contract.
 - Newly accepted: `../intake-server/src/x` from the package now resolves to the file in the package and runs, which is correct. Newly refused: a directory whose name matches the pattern.
 - Search for the bare-name class: old file names from the table, as whole names not inside a longer path, outside archives, the table and this change. Matches: `explicit-agent-turn-state` design, proposal and tasks, `name-agent-failure-causes` design and notes, `prepared-vm-guests` draft design. All rewritten.
+
+### Round 2 (GPT-6.2 Sol, on `879dce893`)
+
+No blocking finding. Three minor ones, all fixed:
+
+- The refusal case for a directory failed on its name before the regular-file check. It now uses a directory in the package whose name matches. Removing the check makes the case fail.
+- The root guide's command table called the integration command PostgreSQL tests. It now says PostgreSQL or the assembled app.
+- These notes said `deep.yml` was unchanged. It gains no entry; its one edit is a path.
 
 ## PR-A: rules, table and move tooling
 

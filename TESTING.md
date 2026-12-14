@@ -110,7 +110,7 @@ Run from the repository root.
 | `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's unit and policy tests |
 | `pnpm test:intake:unit` | Intake server unit files only |
 | `pnpm test:intake:policy` | Intake server source and configuration audits |
-| `pnpm test:intake:integration` | Intake PostgreSQL tests (full run in CI only) |
+| `pnpm test:intake:integration` | Intake tests of PostgreSQL or the assembled app (full run in CI only) |
 | `pnpm test:intake:functional` | Intake process tests, parallel then serial (full run in CI only) |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
 | `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |
