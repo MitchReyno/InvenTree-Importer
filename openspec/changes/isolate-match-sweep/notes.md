@@ -222,6 +222,12 @@ Checks on the fix: `node tooling/data-layer/ownership.cjs check` (0 failures), `
 
 Adversarial pass: tried a stream whose row is gone (no head, so the look never skips, and the locked read throws `stream_missing` as before), a look whose skip expired (no head read for it), heads of several batches sharing a page, an empty memory (no head query), an archived batch's unsettled request (still counted, as before, since the batch-ID read keeps archived batches), and the counting test that a quiet scan opens no transaction (the head read runs on the pool, outside a transaction). Nothing found.
 
+### Code round 6 (GPT-6.2 Sol, 93f730d59): no blocking findings
+
+1. Non-blocking, fixed: the design said any batch event re-qualifies a skipped lot in the same pass; one committed after the head read does so in the pass its notification starts.
+2. Non-blocking, added to #851: no test commits between the scan's head read and the drift query. The follow-up pass handles it, so under the weak-test bar it is not a defect now.
+3. Non-blocking, fixed: the gaps list now says the retry read is two statements, and what a batch created between them does.
+
 ## Open items
 
 - #840: three other listeners send LISTEN with no client-side deadline (Medium).
