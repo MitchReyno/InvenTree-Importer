@@ -30,6 +30,16 @@
   - `processing_proposal_stale` is append-only and only removes candidates, so it can never make a lot searchable. `claimPinnedIdentity` (`stable-identity.ts`) has no production caller.
   - `processing/answers.ts` and `session-answers.ts` apply Capture edits without Match's hooks, so they request no search, but they append events, and the drift scan catches their rebindings.
 
+- **2026-12-14, task 4.2 role budgets.** A web `main.ts` child holds at most `WEB_CONNECTION_LIMIT` (8) on its role: HTTP 2, projection, health, command replies, command locks, and the sweep's 2. Searched `CONNECTION LIMIT` and every `main.ts` launch; each match and its decision:
+  - `tests/support/capture-process.ts`: child only, parent uses the admin pool. 4 → 8. The live-bounds test title no longer names four connections; it tests the projection pool's single connection, not the role.
+  - `tests/support/manual.ts` api: the fixture's pool (4) plus the `manual-process.ts` child or `pnpm dev` on the fake path. 6 → 12 (`DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT`). Its runner, apply, scheduler, processing and agent-writer roles host no web child.
+  - `tests/support/processing.ts` api: the fixture's pool plus either its app's sweep or the `vm-agent-drain-workers` child. 6 → 12. No test does both.
+  - `tests/support/dev-legacy.ts`: the dev-stack serial test starts a child on it before setup raises it. 6 → 8.
+  - `src/dev/readonly-setup.ts` api: created at 8; `src/dev/setup.ts` raises every existing api role to 8 on each start. `dev-environment.functional.serial` now opens its own pool on that role with one connection.
+  - The deployed `intake_api` role has no limit (`deployment-provision.ts`); the deployment README asks operators who set one to raise it to 8.
+  - No change, no web child: `question-figures`, `operations.functional`, `figure-renders`, the media tests, the capture integration tests, `designation.functional`, `database.integration`, `media-load`, `media-input-scopes`, the raw-output tests, `local-writer`, `agent-writer`. `startup`, `inventory-credential`, `media-startup` and `web-process-logging` start `main.ts` with no database; `media-startup-authority` uses the admin URL.
+  - `intake_dev_app` (`scripts/dev-services.cjs`, limit 8) only hosts a web process when a user points `INTAKE_DATABASE_URL` at it by hand; 8 is exactly one API.
+
 ## Review rounds
 
 ### Plan adversarial pass (2026-12-14, before the first plan review)

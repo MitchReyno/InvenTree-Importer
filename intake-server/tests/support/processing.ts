@@ -1,4 +1,5 @@
 import type { EventLog } from '#/events/log.ts'
+import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
@@ -15,7 +16,7 @@ import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { matchCaptureHooks } from '#/processing/match/commands.ts'
-import { MATCH_SWEEP_CONNECTIONS, registerMatchSweep } from '#/processing/match/sweep.ts'
+import { registerMatchSweep } from '#/processing/match/sweep.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { lockCaptureForEdit } from '#/capture/repository.ts'
 import { registerAgents } from '#/agents/routes.ts'
@@ -117,13 +118,13 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     async function createRole(purpose: 'api' | 'runner' | 'scheduler' | 'agent_writer') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = randomUUID()
-      // The runner role, as dev setup makes it, also has the worker's raw output connection, and
-      // the API role the Match sweep's own pool.
+      // The runner role, as dev setup makes it, also has the worker's raw output connection. The
+      // api role carries this fixture's pool and either its app's Match sweep or a `main.ts` child.
       const limit =
         purpose === 'runner'
           ? PROCESSING_CONNECTION_LIMIT
           : purpose === 'api'
-            ? DEFAULT_POOL_CONNECTIONS + MATCH_SWEEP_CONNECTIONS
+            ? DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT
             : DEFAULT_POOL_CONNECTIONS
       await db.pool.query(
         `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,

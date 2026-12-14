@@ -189,6 +189,8 @@ The session worker opens one connection more than builds before raw output was k
 
 Migration `0075` adds `agent_vm_drain_fence`, which every database-backed start of the API and the session worker reads before it serves or claims anything. Apply it, then refresh the coordinator and API roles' grants the way they were provisioned, before starting the new build's API and session worker: a role without the grant refuses to start with `permission denied for table agent_vm_drain_fence`, even when no fence is set.
 
+Migration `0076` adds a trigger on `ui_event` that notifies `bench_ui_event` once per committed transaction that appends events; it needs no grant refresh. The API's Match sweep listens on it from a pool of its own (`application_name` `intake-match-sweep`), so the API opens two more connections than before: eight in all. The provisioned `intake_api` role has no connection limit; if yours has one, raise it to at least 8 before starting this build (`ALTER ROLE … CONNECTION LIMIT 8`). Without room, the role refuses some of the API's connections: a refused listener logs `match_listen_failed` and the sweep polls each second, as earlier builds did, while a refused pass logs `match_scan_failed` and is retried a second later.
+
 Migration `0049` adds `agent_session.startup_timeouts`, which the coordinator's runner role updates in every turn's settlement. Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, every settlement is refused and its slot stays held. Deploy the relays, the coordinator and the runner image from the same build, since the relays' lane offers need this coordinator.
 
 ### Model lists from the guest
