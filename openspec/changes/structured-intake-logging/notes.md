@@ -54,7 +54,7 @@ One Critical and seven Important findings. All held against the code; none was r
 ### Impact check of the round 1 fixes
 
 - **Registered codes.** Readers: the summary, the catalogue's `code` kind, the tool server's `session_tool_failed`, and a new test tying the startup allowlists to `CODES`. Sibling sites that let a message through as a code were found by `rg -n "\^\[a-z_\]" intake-server/src`:
-  - `dev/retained-grants.ts:43`, `dev/setup.ts:210` and `operations/retained-apply-main.ts:23`: added to task 4, with codes registered so command output is unchanged.
+  - `dev/retained-grants.ts:40`, `dev/setup.ts:210` and `operations/retained-apply-main.ts:23`: added to task 4, with codes registered so command output is unchanged.
   - `agents/tools/server.ts:288`: in task 5.
   - `agents/provider-status-channel.ts:424`: validates channel names, not error codes, so it does not apply.
 - **The adapter.** `rg -n "request\.log|req\.log|reply\.log|\.log\.(info|warn|error|debug)" intake-server/src` finds no app code calling Fastify's logger, so only Fastify's own calls reach the adapter.
@@ -354,7 +354,7 @@ Departures and findings:
 - **The sweep gained `matchSweepRuns`**, a single-pass factory that `startMatchSweep` drives on its timer, so the run tests step one pass at a time. `settlePendingSearches` reports each request's outcome to `onOutcome` with its `{lotId, generation}`. A failed backoff save throws `MatchDeferFailed`, whose cause is an `AggregateError` of the settle failure and the save failure. The sweep also reads `departedRequests`, so a failed request another sweep settled clears the run.
 - **Target health's scope-read failure** is a failure run (`target_health_scope_failed` / `target_health_scope_recovered`), since the poll runs every few seconds. The poll's `report` callback gained the error as a third argument.
 - **Converted refusals have no request ID.** `catalogue_read_failed`, `inventory_read_failed`, `prepare_target_read_failed`, `credential_store_failed` and `credential_probe_failed` are written where the refusal is made, which has no request in hand. The design rejected `AsyncLocalStorage`, so these records join their request only by time. The request's own record carries the refusal's status.
-- **Foreign errors are wrapped where a module's routes rethrow them.** Each of this task's scoped route modules wraps an error that is not ours in its own error, after its own code decisions: `CaptureFailed`, `ReviewFailed`, `OperatorReviewFailed`, `RecordsReadFailed`, `AttentionReadFailed`, `HeaderReadFailed` and `CredentialChangeFailed`. Those with an `:id` route add its context, named for its entity by `routeIdContext` (round 8 and 9 fixes). `wrapForeign` passes our errors and any 4xx Fastify error through unchanged, so a validation error still answers 400. The inventory transport and the live projection stay raw. Their callers decide on the raw error (`header/connection.ts:79` checks for timeouts and aborts), and each failure is now recorded with its full error where it is converted or absorbed.
+- **Foreign errors are wrapped where a module's routes rethrow them.** Each of this task's scoped route modules wraps an error that is not ours in its own error, after its own code decisions: `CaptureFailed`, `ReviewFailed`, `OperatorReviewFailed`, `RecordsReadFailed`, `AttentionReadFailed`, `HeaderReadFailed` and `CredentialChangeFailed`. Those with an `:id` route add its context, named for its entity by `routeIdContext` (round 8 and 9 fixes). `wrapForeign` passes our errors and any 4xx Fastify error through unchanged, so a validation error still answers 400. The inventory transport and the live projection stay raw. Their callers decide on the raw error (`header/connection.ts:83` checks for timeouts and aborts), and each failure is now recorded with its full error where it is converted or absorbed.
 - **Fixture changes.** `manualFixture` takes a `log` option. The process fixture's `startWeb` takes extra environment and keeps all of stderr (`webStderr`). The inventory fake's `close()` can be called twice.
 
 ### Catch audit (3.4)
@@ -371,10 +371,10 @@ rg -n "\.catch\(|catch \(|catch \{|settled\(|on\('error'" src/main.ts src/config
 | --- | --- | --- |
 | Absorbed work | `live/routes.ts` projection catch, `header/binding.ts` scope read, `operator-review/routes.ts` delivery, `processing/match/sweep.ts` | Each writes a `warn` record with the error (the scope read and the sweep as failure runs). |
 | Converted to a public refusal | `inventory/credential-routes.ts` `storing`, probe throw and `answersPartList`; `capture/catalogue.ts` `bounded`; `capture/read.ts`; `review/prepare-selection.ts` | Each writes a `warn` record naming the refusal or issue code, with the error. |
-| Propagated | `main.ts` startup catch and last-resort handler; `config.ts:125`; `review/runner.ts:229`; `inventory/credential-store.ts` (13 sites); `inventory/transport.ts:443`, `:449`; `processing/match/settle.ts` loop and backoff; `processing/match/identity-work.ts:773` | The startup catch keeps its error as `WebStartupRefused`'s cause; `config.ts:125` and `runner.ts:229` now keep theirs. |
-| Converted to a typed result | `records/existing.ts:117`, `header/connection.ts:79`, `capture/catalogue.ts:265`, `inventory/match-reads.ts:398`, `:406`, `:454`, `:501`, `:525`, `review/part-attachments.ts:264`, `processing/match/search.ts:291`, `:669` | None. They run on every read, and their callers report the outcome. See the open item below. |
-| Deliberate refusal | `api/server.ts:63`, `:74`; `live/routes.ts:225`; `records/reader.ts:152`; `header/connection.ts:50`, `:121`; `inventory/credential-store.ts` (9 sites); `inventory/transport.ts:1029`; `capture/repository.ts:492`, `:1050`, `:1059`, `:1372`; `capture/stock-details.ts:94`; `capture/operator-commands.ts:302`; `review/part-attachments.ts:76`; `review/media-material.ts:142`; `review/model.ts:514`; `processing/match/settle.ts:397`, `:454` | None. |
-| Cleanup | `main.ts` teardown pair; `live/projection-gate.ts:125`; `live/routes.ts` socket error listener (cleanup only: `@fastify/websocket` logs the error as a `framework_error`); `header/connection.ts:65`; `inventory/credential-store.ts:634`, `:640`, `:664`; `inventory/credential-routes.ts` two body cancels; `inventory/match-reads.ts:376`; `records/existing.ts:60`; `review/match-gate.ts:241` | A one-line comment where one was missing. |
+| Propagated | `main.ts` startup catch and last-resort handler; `config.ts:125`; `review/runner.ts:232`; `inventory/credential-store.ts` (13 sites); `inventory/transport.ts:443`, `:449`; `processing/match/settle.ts` loop and backoff; `processing/match/identity-work.ts:773` | The startup catch keeps its error as `WebStartupRefused`'s cause; `config.ts:125` and `runner.ts:229` now keep theirs. |
+| Converted to a typed result | `records/existing.ts:117`, `header/connection.ts:83`, `capture/catalogue.ts:265`, `inventory/match-reads.ts:398`, `:406`, `:454`, `:501`, `:525`, `review/part-attachments.ts:264`, `processing/match/search.ts:291`, `:669` | None. They run on every read, and their callers report the outcome. See the open item below. |
+| Deliberate refusal | `api/server.ts:63`, `:74`; `live/routes.ts:225`; `records/reader.ts:152`; `header/connection.ts:53`, `:121`; `inventory/credential-store.ts` (9 sites); `inventory/transport.ts:1029`; `capture/repository.ts:492`, `:1050`, `:1059`, `:1372`; `capture/stock-details.ts:94`; `capture/operator-commands.ts:302`; `review/part-attachments.ts:76`; `review/media-material.ts:142`; `review/model.ts:514`; `processing/match/settle.ts:397`, `:454` | None. |
+| Cleanup | `main.ts` teardown pair; `live/projection-gate.ts:125`; `live/routes.ts` socket error listener (cleanup only: `@fastify/websocket` logs the error as a `framework_error`); `header/connection.ts:69`; `inventory/credential-store.ts:634`, `:640`, `:664`; `inventory/credential-routes.ts` two body cancels; `inventory/match-reads.ts:376`; `records/existing.ts:60`; `review/match-gate.ts:241` | A one-line comment where one was missing. |
 
 Open items from the audit, left for follow-up:
 
@@ -729,7 +729,7 @@ The catch search is `grep -rn "catch" intake-server/src` over task 4's directori
 
 - Absorbed work now writes a record with its error: media decode interruption (`media_decode_interrupted`), backfill read or render failure (`rendition_backfill_interrupted`, `rendition_backfill_failed`), figure render infrastructure failure (`figure_render_attempt_failed`), the lot claim, failed-group, Examine and identity-work sweeps (first PR-B commit, fixes #698), the apply child's run failure (`apply_run_failed`), the deployed dispatcher's drain failure at shutdown and the dev decoder's secondary close failure (`media_database_close_failed`).
 - Stop points move to `runEntrypoint`, which writes `process_stopped` (or `development_decoder_stopped`) with the error and then the process's own fixed stop line: dev setup, fake inventory, processing, media, media worker, figure render worker, deployed dispatcher, GC, runner and deployment provisioning.
-- Wrappers that dropped a foreign error now keep it as the cause: `dev/agent-writer.ts` (state read, login), `dev/target.ts`, `dev/pg-identity.ts` (non-`ENOENT` read), `dev/effects-migration.ts`, `dev/local-writer.ts` (`55P03`), `execution/ownership.service.ts` (`SELECT 1`), `execution/cutover.service.ts`, `execution/designation.service.ts`, `media/decoder-cleanup.ts`, `media/docker-decoder.ts`, `operations/pg-tools.ts` and `operations/effects-activation.service.ts:274`. The `ENOENT` decisions are unchanged.
+- Wrappers that dropped a foreign error now keep it as the cause: `dev/agent-writer.ts` (state read, login), `dev/target.ts`, `dev/pg-identity.ts` (non-`ENOENT` read), `dev/effects-migration.ts`, `dev/local-writer.ts` (`55P03`), `execution/ownership.service.ts` (`SELECT 1`), `execution/cutover.service.ts`, `execution/designation.service.ts`, `media/decoder-cleanup.ts`, `media/docker-decoder.ts`, `operations/pg-tools.ts` and `operations/effects-activation.service.ts:276`. The `ENOENT` decisions are unchanged.
 - Deliberately unchanged: JSON-parse wrappers of state files (`dev/agent-writer.ts:43`, `dev/pg-identity.ts:98`, `dev/local-inventree.ts:21,46`), because Node's `SyntaxError` quotes part of the unparsed text and those files hold credentials not yet registered; untrusted remote bodies (`execution/server-identity.ts:39`, `execution/effects/effects-sent-body.service.ts:37`); the operator commands' refusals (`operations/effects-activation.service.ts` gate checks, `operations/designate.service.ts`), whose output is one fixed code line by contract and whose tests pin it.
 - Left for follow-up as Low known issues: #743 (apply and verification outcomes drop the transport error), #744 (the local decoder owner's output is discarded), #745 (the drain drops the second lane's error), #746 (`.catch(() => null)` reads treat any failure as absence), #747 (refusals that drop their original), #748 (`reapDecoder` retries without recording). Single-site ones carry `TODO(#n)`.
 
@@ -847,7 +847,7 @@ Conventions used:
 ##### dev/retained-grants.ts
 | line | class | reason |
 | --- | --- | --- |
-| 41 | converted to public refusal | bind failure → returned refusal code string (message if snake_case, else `claim_location_bind_refused`) printed by setup; original error dropped |
+| 38 | converted to public refusal | bind failure → returned refusal code string (message if snake_case, else `claim_location_bind_refused`) printed by setup; original error dropped |
 
 ##### dev/processing-main.ts
 | line | class | reason |
@@ -858,13 +858,13 @@ Conventions used:
 ##### dev/effects-migration.ts
 | line | class | reason |
 | --- | --- | --- |
-| 39 | propagated (drops cause) | `access` W_OK failure → `development_state_unwritable` |
+| 41 | propagated (drops cause) | `access` W_OK failure → `development_state_unwritable` |
 
 ##### dev/local-writer.ts
 | line | class | reason |
 | --- | --- | --- |
-| 32 | deliberately silent | `exists()` — any `access` error → false (also maps EACCES etc. to "absent"; no ENOENT check) |
-| 51 | cleanup | `readdir` failure → no temporaries to remove |
+| 34 | deliberately silent | `exists()` — any `access` error → false (also maps EACCES etc. to "absent"; no ENOENT check) |
+| 53 | cleanup | `readdir` failure → no temporaries to remove |
 | 205 | propagated (drops cause) | `55P03` → `local_writer_setup_busy` without cause; else rethrow; **RAW** `code === '55P03'` |
 | 221 | cleanup | advisory-unlock failure kept only to destroy the client via `release(err)`; never reported |
 | 227 | cleanup | `RESET lock_timeout` failure ignored |
@@ -896,10 +896,10 @@ Conventions used:
 ##### execution/apply.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 235 | propagated (drops cause) | `health()` failure → checkpoint `proven_not_sent`, return null; the health error (lock/connection loss reason) is lost — warn candidate |
-| 255 | propagated (drops cause) | send/body failure → checkpoint `transport_loss`; transport error lost — warn candidate |
-| 278 | deliberately silent | create reply fails output contract → certainty stays `unknown`; reply bytes retained |
-| 382 | deliberately silent | precondition reply unparsable → preconditions false, stop; reply retained |
+| 182 | propagated (drops cause) | `health()` failure → checkpoint `proven_not_sent`, return null; the health error (lock/connection loss reason) is lost — warn candidate |
+| 195 | propagated (drops cause) | send/body failure → checkpoint `transport_loss`; transport error lost — warn candidate |
+| 218 | deliberately silent | create reply fails output contract → certainty stays `unknown`; reply bytes retained |
+| 305 | deliberately silent | precondition reply unparsable → preconditions false, stop; reply retained |
 
 ##### execution/server-identity.ts
 | line | class | reason |
@@ -916,17 +916,17 @@ Conventions used:
 ##### execution/cutover-bind.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 131 | propagated (drops cause) | any witness read error → null → `earlier_gate_witness_missing`; conflates EACCES/EIO with absence |
+| 100 | propagated (drops cause) | any witness read error → null → `earlier_gate_witness_missing`; conflates EACCES/EIO with absence |
 
 ##### execution/cutover.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 223 | propagated (drops cause) | `reconcileWitnesses` failure → `claim_location_witnesses_refused` |
+| 201 | propagated (drops cause) | `reconcileWitnesses` failure → `claim_location_witnesses_refused` |
 
 ##### execution/supervisor.ts
 | line | class | reason |
 | --- | --- | --- |
-| 48 | deliberately silent | early no-op handler so `completed` is never unhandled; the caller still awaits it |
+| 47 | deliberately silent | early no-op handler so `completed` is never unhandled; the caller still awaits it |
 
 ##### execution/worker-main.ts
 | line | class | reason |
@@ -937,33 +937,33 @@ Conventions used:
 ##### execution/cutover-policy.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 175 | deliberately silent | ENOENT → gate not visible (false); else rethrow; **RAW** ENOENT |
-| 187 | deliberately silent | ENOENT → no writer claim (false); else rethrow; **RAW** ENOENT |
+| 138 | deliberately silent | ENOENT → gate not visible (false); else rethrow; **RAW** ENOENT |
+| 150 | deliberately silent | ENOENT → no writer claim (false); else rethrow; **RAW** ENOENT |
 
 ##### execution/ownership.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 92 | propagated | unlink temp then rethrow; if `unlink` itself throws, it replaces the rename error (original lost) |
-| 303 | propagated (drops cause) | client `'error'` → `alive = false`; next `check()` throws `writer_connection_lost` without the error |
-| 329 | propagated (drops cause) | `SELECT 1` failure → `writer_connection_lost` |
-| 340 | cleanup | `client.end()` on close |
+| 94 | propagated | unlink temp then rethrow; if `unlink` itself throws, it replaces the rename error (original lost) |
+| 281 | propagated (drops cause) | client `'error'` → `alive = false`; next `check()` throws `writer_connection_lost` without the error |
+| 304 | propagated (drops cause) | `SELECT 1` failure → `writer_connection_lost` |
+| 315 | cleanup | `client.end()` on close |
 
 ##### execution/verification.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 138 | propagated (drops cause) | read/transport failure → recorded verification `unavailable`; transport error lost — warn candidate |
-| 161 | deliberately silent | malformed reply kept as evidence |
+| 92 | propagated (drops cause) | read/transport failure → recorded verification `unavailable`; transport error lost — warn candidate |
+| 115 | deliberately silent | malformed reply kept as evidence |
 
 ##### execution/designation.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 100 | propagated (drops cause) | `readCurrentUser` failure → `writer_identity_unreadable` |
+| 67 | propagated (drops cause) | `readCurrentUser` failure → `writer_identity_unreadable` |
 
 ##### execution/attachments/part-attachment-apply.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 76 | deliberately silent | metadata reply fails validation → `missing_or_changed`/`unavailable` outcome; reply retained |
-| 279 | deliberately silent | destination reply invalid → `'stop'` |
+| 75 | deliberately silent | metadata reply fails validation → `missing_or_changed`/`unavailable` outcome; reply retained |
+| 274 | deliberately silent | destination reply invalid → `'stop'` |
 
 ##### execution/attachments/stock-attachment-apply.service.ts
 | line | class | reason |
@@ -993,12 +993,12 @@ Conventions used:
 ##### execution/effects/effects-index.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 289 | unsure | `requirePriorRecord` → false on any throw: intended for `prior_record_unconfirmed` (domain), but it also turns database read failures into "reuse not usable" with no record — candidate absorbed work |
+| 199 | unsure | `requirePriorRecord` → false on any throw: intended for `prior_record_unconfirmed` (domain), but it also turns database read failures into "reuse not usable" with no record — candidate absorbed work |
 
 ##### execution/effects/effects-apply.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 286 | deliberately silent | reply invalid → assessment `unavailable`; reply retained |
+| 263 | deliberately silent | reply invalid → assessment `unavailable`; reply retained |
 
 ##### execution/effects/effects-preconditions.service.ts
 | line | class | reason |
@@ -1030,7 +1030,7 @@ Conventions used:
 ##### execution/effects/effects-sent-body.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 42 | propagated (drops cause) | stored request bytes unparsable → `verification_binding_unavailable` |
+| 37 | propagated (drops cause) | stored request bytes unparsable → `verification_binding_unavailable` |
 
 #### media/
 
@@ -1183,31 +1183,31 @@ Conventions used:
 ##### operations/readiness.ts
 | line | class | reason |
 | --- | --- | --- |
-| 35 | converted to public refusal | any DB/config error → 503 `readiness_unavailable`; error dropped (comment: never publishes DB errors) |
+| 33 | converted to public refusal | any DB/config error → 503 `readiness_unavailable`; error dropped (comment: never publishes DB errors) |
 
 ##### operations/effects-activation.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 155 | propagated | fence failure → unlink written configs, rethrow |
-| 158 | cleanup | unlink failure ignored |
-| 213 | propagated | destroy client, rethrow |
-| 226 | cleanup | unlock failure → end session |
-| 234 | propagated | release, rethrow |
-| 274 | propagated (drops cause) | non-refusal probe error → `effects_runner_database_unreachable` |
-| 281 | cleanup | `client.end()` ignored |
-| 386 | propagated (drops cause) | realpath failure → null → `effects_runner_configuration_directory_refused` |
-| 562 | propagated (drops cause) | → `effects_gate_volume_mismatch` |
-| 580 | propagated (drops cause) | → `effects_gate_activation_changed` |
-| 587 | propagated (drops cause) | → `effects_gate_volume_mismatch` |
-| 594 | propagated (drops cause) | → `effects_gate_not_writable` |
-| 607 | propagated (drops cause) | realpath failure → null → `effects_gate_volume_mismatch` |
-| 646 | propagated (drops cause) | → `effects_runner_configuration_invalid` |
-| 671 | propagated | EROFS/EACCES/EPERM → `effects_runner_configuration_unwritable` (drops cause); else rethrow; **RAW** codes |
-| 674 | cleanup | unlink of the other config ignored |
-| 768 | deliberately silent | ENOENT → absent; else rethrow; **RAW** ENOENT |
-| 830 | propagated | EEXIST → `changed` (drops cause); else restore and rethrow; **RAW** EEXIST |
-| 836 | cleanup | restore link ignored |
-| 875 | deliberately silent | unparsable activation → not the same |
+| 164 | propagated | fence failure → unlink written configs, rethrow |
+| 167 | cleanup | unlink failure ignored |
+| 220 | propagated | destroy client, rethrow |
+| 233 | cleanup | unlock failure → end session |
+| 239 | propagated | release, rethrow |
+| 276 | propagated (drops cause) | non-refusal probe error → `effects_runner_database_unreachable` |
+| 283 | cleanup | `client.end()` ignored |
+| 388 | propagated (drops cause) | realpath failure → null → `effects_runner_configuration_directory_refused` |
+| 551 | propagated (drops cause) | → `effects_gate_volume_mismatch` |
+| 569 | propagated (drops cause) | → `effects_gate_activation_changed` |
+| 576 | propagated (drops cause) | → `effects_gate_volume_mismatch` |
+| 583 | propagated (drops cause) | → `effects_gate_not_writable` |
+| 596 | propagated (drops cause) | realpath failure → null → `effects_gate_volume_mismatch` |
+| 635 | propagated (drops cause) | → `effects_runner_configuration_invalid` |
+| 660 | propagated | EROFS/EACCES/EPERM → `effects_runner_configuration_unwritable` (drops cause); else rethrow; **RAW** codes |
+| 663 | cleanup | unlink of the other config ignored |
+| 744 | deliberately silent | ENOENT → absent; else rethrow; **RAW** ENOENT |
+| 806 | propagated | EEXIST → `changed` (drops cause); else restore and rethrow; **RAW** EEXIST |
+| 812 | cleanup | restore link ignored |
+| 851 | deliberately silent | unparsable activation → not the same |
 
 ##### operations/quiescence.ts
 | line | class | reason |
@@ -1217,11 +1217,11 @@ Conventions used:
 ##### operations/archive.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 75 | propagated | ENOENT + referenced → `archive_blob_missing` with `{ cause }`; unreferenced → null; else rethrow; **RAW** ENOENT on `store.read` |
-| 206 | propagated | ROLLBACK, rethrow |
-| 207 | cleanup | ROLLBACK ignored |
-| 291 | propagated | ROLLBACK, rethrow |
-| 292 | cleanup | ROLLBACK ignored |
+| 77 | propagated | ENOENT + referenced → `archive_blob_missing` with `{ cause }`; unreferenced → null; else rethrow; **RAW** ENOENT on `store.read` |
+| 204 | propagated | ROLLBACK, rethrow |
+| 205 | cleanup | ROLLBACK ignored |
+| 289 | propagated | ROLLBACK, rethrow |
+| 290 | cleanup | ROLLBACK ignored |
 
 ##### operations/designate-input.ts
 | line | class | reason |
@@ -1231,7 +1231,7 @@ Conventions used:
 ##### operations/retained-apply-main.ts
 | line | class | reason |
 | --- | --- | --- |
-| 22 | logging point | stderr `retained_apply_upgrade_refused <code>` (code only) |
+| 23 | logging point | stderr `retained_apply_upgrade_refused <code>` (code only) |
 
 ##### operations/deployment-provision.service.ts
 | line | class | reason |
@@ -1241,30 +1241,30 @@ Conventions used:
 ##### operations/effects-activation-main.ts
 | line | class | reason |
 | --- | --- | --- |
-| 63 | logging point | stderr JSON `effects_activation_refused` with code / blockers |
+| 66 | logging point | stderr JSON `effects_activation_refused` with code / blockers |
 
 ##### operations/designate-main.ts
 | line | class | reason |
 | --- | --- | --- |
-| 61 | logging point | stderr `designationRefusalLine` (code only) |
+| 62 | logging point | stderr `designationRefusalLine` (code only) |
 
 ##### operations/main.ts
 | line | class | reason |
 | --- | --- | --- |
-| 39 | logging point | stderr JSON `operations_refused`; error dropped |
+| 40 | logging point | stderr JSON `operations_refused`; error dropped |
 
 ##### operations/designate.service.ts
 | line | class | reason |
 | --- | --- | --- |
-| 201 | converted to public refusal | ENOENT → false; else `DesignationRefusal('designation_gate_refused')` (drops cause); **RAW** ENOENT |
-| 249 | converted to public refusal | `TokenEchoError` → `designation_token_echoed`; else `designation_server_unreadable` (drops cause, deliberately) |
-| 279 | converted to public refusal | gateLocation failure → null → `designation_exists`; conflates I/O failure with mismatch |
-| 329 | converted to public refusal | DB trigger message (`deployment_origin_bound_to_another_target`, `claim_root_bound_to_another_target`, migration 0069) → `DesignationRefusal`; else rethrow; **RAW** decides on pg error `message` |
-| 433 | deliberately silent | ENOENT → null; **RAW** ENOENT |
-| 475 | converted to public refusal | any gate check failure → `designation_gate_refused` (drops cause) |
-| 484 | deliberately silent | EEXIST → existing dir checked next; **RAW** EEXIST |
-| 502 | converted to public refusal | → `designation_gate_refused` (drops cause) |
-| 538 | converted to public refusal | activation publish failure → `designation_gate_refused` (drops cause) |
+| 200 | converted to public refusal | ENOENT → false; else `DesignationRefusal('designation_gate_refused')` (drops cause); **RAW** ENOENT |
+| 248 | converted to public refusal | `TokenEchoError` → `designation_token_echoed`; else `designation_server_unreadable` (drops cause, deliberately) |
+| 278 | converted to public refusal | gateLocation failure → null → `designation_exists`; conflates I/O failure with mismatch |
+| 315 | converted to public refusal | DB trigger message (`deployment_origin_bound_to_another_target`, `claim_root_bound_to_another_target`, migration 0069) → `DesignationRefusal`; else rethrow; **RAW** decides on pg error `message` |
+| 380 | deliberately silent | ENOENT → null; **RAW** ENOENT |
+| 422 | converted to public refusal | any gate check failure → `designation_gate_refused` (drops cause) |
+| 431 | deliberately silent | EEXIST → existing dir checked next; **RAW** EEXIST |
+| 449 | converted to public refusal | → `designation_gate_refused` (drops cause) |
+| 482 | converted to public refusal | activation publish failure → `designation_gate_refused` (drops cause) |
 
 ##### operations/pg-tools.ts
 | line | class | reason |
@@ -1422,7 +1422,7 @@ Raw-code decisions flagged: 32 rows.
 - Not strictly absorbed but lose the error while recording an outcome (warn candidates): `execution/apply.service.ts:182`, `:195`; `execution/attachments/attachment-apply.service.ts:48`, `:79`; `execution/effects/effects-request.service.ts:72`, `:89`; `execution/verification.service.ts:92`; `execution/worker-main.ts:62` (child error never written — the supervisor only sees exit code 1).
 
 ##### Converted to public refusal (needs a `warn` naming the refusal code with the original)
-`dev/retained-grants.ts:41`, `media/decoder-dispatcher.ts:165`, `operations/readiness.ts:35`, `operations/designate.service.ts:200, 248, 278, 315, 422, 449, 482`, `processing/delivery.ts:114`, `processing/model.ts:332`.
+`dev/retained-grants.ts:38`, `media/decoder-dispatcher.ts:165`, `operations/readiness.ts:33`, `operations/designate.service.ts:200, 248, 278, 315, 422, 449, 482`, `processing/delivery.ts:114`, `processing/model.ts:332`.
 
 ##### Logging points (write the error somewhere today)
 | site | where |
@@ -1436,11 +1436,11 @@ Raw-code decisions flagged: 32 rows.
 | `media/render-worker-main.ts:67` | stderr, fixed line, error dropped |
 | `media/worker-main.ts:44` | stderr, fixed line, error dropped |
 | `media/gc-main.ts:34` | stderr, fixed line, error dropped |
-| `operations/retained-apply-main.ts:22` | stderr, `retained_apply_upgrade_refused <code>` |
+| `operations/retained-apply-main.ts:23` | stderr, `retained_apply_upgrade_refused <code>` |
 | `operations/deployment-provision.service.ts:35` | stderr, `deployment_provision_failed` |
-| `operations/effects-activation-main.ts:63` | stderr JSON `effects_activation_refused` |
-| `operations/designate-main.ts:61` | stderr JSON `designation_refused` |
-| `operations/main.ts:39` | stderr JSON `operations_refused` |
+| `operations/effects-activation-main.ts:66` | stderr JSON `effects_activation_refused` |
+| `operations/designate-main.ts:62` | stderr JSON `designation_refused` |
+| `operations/main.ts:40` | stderr JSON `operations_refused` |
 | `processing/examine-trigger.ts:220` | stderr JSON `examine_trigger_skipped/retrying` (code only) |
 | `processing/lot-claim.ts:109` | stderr JSON `lot_claim_retrying` (no error) |
 | `processing/lot-claim.ts:398` | stderr JSON `failed_group_retrying` (no error) |
@@ -1450,9 +1450,9 @@ Raw-code decisions flagged: 32 rows.
 Also: `media/dispatcher-main.ts:39` (drain failure at shutdown sets exitCode only) is classed cleanup but drops the error; consider a stop record.
 
 ##### Raw-code decisions
-- ENOENT: `dev/agent-writer.ts:24`, `dev/pg-identity.ts:58`, `dev/setup.ts:184`, `execution/cutover-policy.service.ts:138`, `:150`, `media/dispatcher-main.ts:20`, `media/blob-store.ts:174`, `:190`, `:300`, `media/local-dispatcher-main.ts:31`, `media/local-launcher.ts:27`, `:107` (+ECONNREFUSED, ECONNRESET), `media/region-crops.ts:36`, `operations/effects-activation.service.ts:743`, `operations/quiescence.ts:34`, `operations/archive.service.ts:77`, `operations/designate.service.ts:200`, `:433`.
-- EEXIST: `media/blob-store.ts:80`, `:162`, `media/store-binding.ts:52`, `operations/effects-activation.service.ts:805`, `operations/designate.service.ts:431`.
-- EROFS/EACCES/EPERM: `operations/effects-activation.service.ts:659`.
+- ENOENT: `dev/agent-writer.ts:24`, `dev/pg-identity.ts:58`, `dev/setup.ts:184`, `execution/cutover-policy.service.ts:138`, `:150`, `media/dispatcher-main.ts:20`, `media/blob-store.ts:174`, `:190`, `:300`, `media/local-dispatcher-main.ts:31`, `media/local-launcher.ts:27`, `:107` (+ECONNREFUSED, ECONNRESET), `media/region-crops.ts:36`, `operations/effects-activation.service.ts:744`, `operations/quiescence.ts:34`, `operations/archive.service.ts:77`, `operations/designate.service.ts:200`, `:433`.
+- EEXIST: `media/blob-store.ts:80`, `:162`, `media/store-binding.ts:52`, `operations/effects-activation.service.ts:806`, `operations/designate.service.ts:431`.
+- EROFS/EACCES/EPERM: `operations/effects-activation.service.ts:660`.
 - EAGAIN: `events/log.ts:338`.
 - PostgreSQL SQLSTATE: `55P03` `dev/local-writer.ts:205`; `23505` `processing/examine-trigger.ts:220`; `42501` `processing/grants.ts:135`.
 - PostgreSQL trigger message text: `operations/designate.service.ts:315`.
@@ -1463,7 +1463,7 @@ Also: `media/dispatcher-main.ts:39` (drain failure at shutdown sets exitCode onl
 Observations:
 - `execution/ownership.service.ts:94`: if the `unlink` in the catch throws, it replaces the rename error.
 - `dev/media-main.ts:36`: a close failure after a drain failure is dropped.
-- Several `.catch(() => null)` reads conflate I/O failure with absence (`execution/cutover-bind.service.ts:100`, `operations/effects-activation.service.ts:386, 597`, `operations/designate.service.ts:278`, `dev/local-writer.ts:32`).
+- Several `.catch(() => null)` reads conflate I/O failure with absence (`execution/cutover-bind.service.ts:100`, `operations/effects-activation.service.ts:388, 596`, `operations/designate.service.ts:278`, `dev/local-writer.ts:34`).
 
 ### PR-B review round 1 (GPT-6.2 Sol, on `77d3f3abb`)
 

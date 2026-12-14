@@ -639,3 +639,13 @@ Impact check of the round-4 fixes:
 - Order and state: type-only changes; no statement, binding or fingerprint moved. `ownership.cjs check` and `entries-shrink.cjs` against `901435c2d` pass.
 
 The fast tier on the round-4 fix failed one test, `shared-vm-codex-login`'s expiry test, which this PR does not change: its fixed 500 ms wait for a background cancel ran out under load. It passed 3 of 3 runs on its own. Filed as #861 (Testing, Medium).
+
+### PR-B: review round 5 (2026-12-14, GPT-6.2 Sol, `3f5a6e97c`)
+
+Bar as round 1. No blocking finding: no behaviour, placement, runtime-path or test-discovery regression. Three Low documentation findings, all fixed:
+
+1. **`structured-intake-logging/notes.md`'s catch inventory kept pre-refactor line numbers under renamed files.** Round 4's citation check read only `` `path:N` `` citations, not the inventory's tables, whose rows give a bare line under a `##### path` heading. A script now pairs every inventory row and inline citation in `main`'s notes with the branch's, finds the cited line in the head file by its surrounding code, and moves each row to the `catch` it names. `main`'s own rows were mostly one line before their handler, so each lands on the nearest `catch` within four lines. Two rows whose `.query` moved into a repository call were placed by hand. 72 table rows and 8 lines of inline citations changed, including readiness `:33` and retained-grants `:38`.
+2. **`write-to-real-inventree`'s task and notes named `cutover.ts` and `authority.ts` bare.** `review/cutover.ts` still exists, so the bare name now points at the wrong module. They name `execution/cutover.service.ts` and `execution/authority.service.ts`. A search for every renamed file whose basename another file still has (`authority.ts`, `cutover.ts`, `delivery.ts`) in active Markdown found only historical search lists and the agents' `delivery.ts`, which are correct as they are.
+3. **The PR body said every statement on execution's tables moved.** It now says single-owner statements and PR-B's joined statements, with other modules' joined reads left to their PRs.
+
+Impact check: documentation and the PR body only; no code, test or configuration changed.

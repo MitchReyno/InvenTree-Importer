@@ -206,11 +206,11 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - PR delivery: PR-E.
 - Outcome: A target moves from its earlier build to the next one under the existing fence, switch and verify-only rules. `pnpm dev`'s writable mock then runs `/4`.
 - Scope and approach:
-  - `execution/cutover-policy.service.ts` and `cutover.ts` take an ordered build list instead of the `/3` constant;
+  - `execution/cutover-policy.service.ts` and `execution/cutover.service.ts` take an ordered build list instead of the `/3` constant;
   - a migration generalises the `0065` partial indexes;
   - `src/dev/setup.ts` provisions the mock on `/4` with the cutover;
   - `review/cutover.ts` follows;
-  - **limit from task 5:** `cutover.ts`'s `earlierRunFinding` counts a write offer only as a `none` effect or an untouched attachment. A `/4` run whose only offer is `resend_link` (an unknown link, its read-back finding no owner) would not block the switch. No build follows `/4` yet, so this is unreachable until the build list goes past it; when it does, treat `resend_link` as a pending write.
+  - **limit from task 5:** `execution/cutover.service.ts`'s `earlierRunFinding` counts a write offer only as a `none` effect or an untouched attachment. A `/4` run whose only offer is `resend_link` (an unknown link, its read-back finding no owner) would not block the switch. No build follows `/4` yet, so this is unreachable until the build list goes past it; when it does, treat `resend_link` as a pending write.
 - Prerequisites: task 5; BI-022 PR-G2c merged (its `/3` activation and cutover run).
 - Acceptance: "Owned fake moves to the fourth version", and the existing `/2`→`/3` scenarios still pass.
 - TDD approach: RED by parameterising the existing cutover tests over `/3`→`/4`; they fail on the hard-coded build. GREEN once generalised.
