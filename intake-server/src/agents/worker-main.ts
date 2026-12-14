@@ -13,7 +13,10 @@ import { nativeAgentHost, privateDirectory } from './environment.ts'
 import { nativeProfileId, nativeHandlerVersion } from './policy.ts'
 import { nativeAgentRunner } from './runner.ts'
 import { lockAgentSupervisor } from './worker.ts'
-import { heldCapacityChecked, requireFreeCapacity } from './held-capacity.ts'
+import { requireFreeCapacity, writeHeldCapacityChecked } from './held-capacity.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import type { EventLog } from '#/events/log.ts'
 
 function localDatabaseUrl(value: string | undefined) {
   if (!value) {
@@ -30,7 +33,7 @@ function localDatabaseUrl(value: string | undefined) {
 }
 
 /** Explicit supervised process. The web process never imports or launches this entrypoint. */
-async function main() {
+async function main(log: EventLog) {
   const config = processingConfig(devConfig(process.env), process.env)
   if (config.profileId !== nativeProfileId || !config.channelSecret) {
     throw new Error('native_agent_configuration_required')
@@ -43,22 +46,25 @@ async function main() {
   let launched = false
   const shutdown = new AbortController()
   let ownerLost = false
+  let ownerError: unknown
   try {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
     }
     const lock = await lockAgentSupervisor(db.pool, config)
     owner = lock.owner
-    owner.on('error', () => {
+    owner.on('error', (error) => {
       ownerLost = true
+      ownerError = error
       shutdown.abort()
     })
     // This worker has no VM bridge, so only a turn that started nothing outside it is released.
     const recovered = await requireFreeCapacity(owner, config, {
       signal: shutdown.signal,
+      log,
     })
     if (process.env.INTAKE_AGENT_RECOVER_ONLY === '1') {
-      process.stdout.write(heldCapacityChecked(recovered.length))
+      writeHeldCapacityChecked(recovered.length)
       return
     }
     const store = process.env.INTAKE_BLOB_ROOT
@@ -108,15 +114,16 @@ async function main() {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.on(signal, () => shutdown.abort())
     }
-    process.stdout.write(
-      'Bench Intake native agent supervisor ready. No inference starts until a queued command is claimed.\n',
+    writeMarker(
+      'stdout',
+      'Bench Intake native agent supervisor ready. No inference starts until a queued command is claimed.',
     )
     while (!shutdown.signal.aborted) {
       await dispatchProcessingCommands(db.pool, scheduler, config)
       await delay(500, undefined, { signal: shutdown.signal }).catch(() => undefined)
     }
     if (ownerLost) {
-      throw new Error('agent_supervisor_lock_lost')
+      throw new Error('agent_supervisor_lock_lost', { cause: ownerError })
     }
   } finally {
     shutdown.abort()
@@ -129,7 +136,8 @@ async function main() {
   }
 }
 
-main().catch((error: unknown) => {
+/** The stop code operators and tests read: a fixed refusal, or the generic one. */
+function nativeStopCode(error: unknown) {
   const safeCodes = [
     'agent_supervisor_already_running',
     'agent_reap_confirmation_required',
@@ -148,9 +156,16 @@ main().catch((error: unknown) => {
   if (error && typeof error === 'object' && 'code' in error && error.code === '42501') {
     code = 'agent_database_permission_denied'
   }
-  process.stderr.write(JSON.stringify({ event: 'native_agent_stopped', code }) + '\n')
-  process.stderr.write(
-    'Native agent supervisor stopped. Inspect retained sessions and confirm child termination before recovering an occupied lane.\n',
-  )
-  process.exitCode = 1
-})
+  return code
+}
+
+runEntrypoint(
+  'native-agent',
+  main,
+  () =>
+    writeMarker(
+      'stderr',
+      'Native agent supervisor stopped. Inspect retained sessions and confirm child termination before recovering an occupied lane.',
+    ),
+  { event: 'native_agent_stopped', code: nativeStopCode },
+)

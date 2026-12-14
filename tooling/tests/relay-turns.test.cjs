@@ -83,6 +83,14 @@ process.stdin.on('data', (bytes) => {
     process.stderr.write(record.slice(0, 5000))
     setTimeout(() => process.stderr.write(record.slice(5000) + '\\n'), 1000)
   }
+  if (text.includes('logrec\\n') && !claimed) {
+    claimed = true
+    // A claim, then a long log record written in two parts, with a pause between.
+    process.stderr.write('${MARKER}\\n')
+    const record = JSON.stringify({ time: 't', level: 'error', role: 'vm-guest', event: 'guest_turn_refused', error: { stack: 'z'.repeat(6000) } })
+    process.stderr.write(record.slice(0, 5000))
+    setTimeout(() => process.stderr.write(record.slice(5000) + '\\n'), 1000)
+  }
   if (text.includes('diag\\n') && !claimed) {
     claimed = true
     // A claim, then an overlong diagnostic finished a second later.
@@ -430,6 +438,21 @@ test("a long launch record is forwarded whole while another lane's launch is log
   const runs = launches(relayed.stderr()).map((entry) => entry.run_id)
   assert.equal(runs.length, 3, relayed.stderr().slice(0, 300))
   assert.equal(runs[2], 'long')
+})
+
+test("a guest's long log record is forwarded whole while another lane's launch is logged", async (t) => {
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, { INTAKE_VM_RELAY_TURNS: '2' })
+  await until(() => server.open().length === 1, 'first connection')
+  await server.start(server.open()[0], 'logrec\n')
+  await until(() => server.open().length === 2, 'second connection')
+  await server.start(server.open()[1])
+  await until(() => relayed.stderr().includes('"guest_turn_refused"'), 'long record')
+  const record = relayed
+    .stderr()
+    .split('\n')
+    .find((line) => line.includes('"guest_turn_refused"'))
+  assert.equal(JSON.parse(record).error.stack, 'z'.repeat(6000))
 })
 
 test("another lane's launch logged during an overlong diagnostic starts its own line", async (t) => {

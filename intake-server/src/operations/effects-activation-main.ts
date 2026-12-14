@@ -1,6 +1,7 @@
 // Trusted operator command for the switch phase after the VM drain.
 import { cutoverPhase } from '#/config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
+import { DrainIncomplete } from '#/agents/vm-drain.ts'
 import { parseArgs } from 'node:util'
 import { database } from '#/db/database.ts'
 import { CutoverBlockedError } from '#/execution/cutover.service.ts'
@@ -64,6 +65,14 @@ function refusalLine(error: unknown) {
       event: 'effects_activation_refused',
       code: error.code,
       blockers: error.blockers,
+    })
+  }
+  if (error instanceof DrainIncomplete) {
+    // The retained work's counts and the drain setting, so the operator sees what remains.
+    return JSON.stringify({
+      event: 'effects_activation_refused',
+      code: error.code,
+      ...error.context,
     })
   }
   const message = error instanceof Error ? error.message : ''

@@ -618,6 +618,16 @@ Intake server tests use filename suffixes to select unit, policy, integration an
 - Prerequisites: BI-041 (`test-kinds-and-test-kit`) is Done. BI-052 follows this work.
 - OpenSpec: [intake-tests-by-name](../openspec/changes/archive/2026-12-13-intake-tests-by-name/)
 
+#### BI-061 — Intake tests placed by the code they test
+
+BI-060 left 202 of the intake server's 363 test files under `tests/`, because it placed each test by every module it imports. This item places a test by its subject, the module whose behaviour its cases assert on, so most of those files move beside their code. A register lists each test that stays under `tests/` with its reason, and the placement check refuses an unlisted one. A test that assembles the HTTP app becomes an integration test, and files that cover several subjects are split.
+
+- Change: `intake-tests-by-subject`
+- Status: Planned
+- Size: M — a reviewed table of all 363 files, a rename-only move, a few hand splits and two placement rules.
+- Prerequisites: BI-060 (`intake-tests-by-name`) is Done (satisfied). Coordinates with BI-052 (`intake-services-and-repositories`), whose owner moves carry colocated tests: whichever has a PR open when the other merges takes a merge of `main`.
+- OpenSpec: [intake-tests-by-subject](../openspec/changes/intake-tests-by-subject/)
+
 #### BI-052 — Intake services and repositories
 
 The intake server's SQL sits inside its logic files, and modules read and write each other's tables directly, although the architecture says they should not; `agents` alone writes eleven `processing` tables. Each module moves the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules reach its data only through its services. A policy test, with a legacy list that can only shrink, fails when SQL for a table appears outside its owner's repositories, and ESLint flags the import rules. Statements, locks and transactions are moved unchanged; each PR shows every test still runs with the same outcome, and review reads the diff as a move.

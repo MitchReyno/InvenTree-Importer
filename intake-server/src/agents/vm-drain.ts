@@ -3,6 +3,8 @@ import { sql, type SQL, type AnyColumn } from 'drizzle-orm'
 import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { successorsCurrent } from '#/processing/stable-identity.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import type { EventLog } from '#/events/log.ts'
 
 /**
  * The `shared-vm-agent/3` cutover's drain (design, "State for the cutover"): a persisted fence per
@@ -184,16 +186,20 @@ export function drainComplete(work: RetainedVmWork) {
   return work.running === 0 && work.queued === 0 && work.heldSlots === 0 && work.heldLanes === 0
 }
 
-/** One line naming the retained work and the setting that drains it; ids and counts only. */
-function drainLine(event: string, work: RetainedVmWork) {
-  return `${JSON.stringify({
-    event,
+/** The retained work and the setting that drains it; counts only. */
+function drainFields(work: RetainedVmWork) {
+  return {
     running: work.running,
     queued: work.queued,
     held_slots: work.heldSlots,
     held_lanes: work.heldLanes,
     setting: 'INTAKE_VM_AGENT_DRAIN',
-  })}\n`
+  }
+}
+
+/** A switched start or activation refused while the actor retains `/3` work, which it names. */
+export class DrainIncomplete extends IntakeError {
+  readonly code = 'vm_agent_drain_incomplete'
 }
 
 /**
@@ -208,8 +214,7 @@ export async function requireDrainComplete(
 ) {
   const work = await retainedVmWork(client, actorId, targetId)
   if (!drainComplete(work)) {
-    process.stderr.write(drainLine('vm_agent_drain_incomplete', work))
-    throw new Error('vm_agent_drain_incomplete')
+    throw new DrainIncomplete('vm_agent_drain_incomplete', { context: drainFields(work) })
   }
 }
 
@@ -356,7 +361,7 @@ async function strandedReason(
  * Logs the drain's progress for the operator, once per change: the retained work while it waits,
  * then `vm_agent_drain_complete` once there is none. Only while the fence is set.
  */
-export function drainProgressReporter(pool: Pool, actorId: string) {
+export function drainProgressReporter(pool: Pool, actorId: string, log: EventLog) {
   let last = ''
   return async () => {
     if (!(await drainFenceSet(pool, actorId))) {
@@ -364,10 +369,11 @@ export function drainProgressReporter(pool: Pool, actorId: string) {
     }
     const work = await retainedVmWork(pool, actorId)
     const event = drainComplete(work) ? 'vm_agent_drain_complete' : 'vm_agent_drain_waiting'
-    const line = drainLine(event, work)
-    if (line !== last) {
-      last = line
-      process.stdout.write(line)
+    const fields = drainFields(work)
+    const seen = JSON.stringify({ event, ...fields })
+    if (seen !== last) {
+      last = seen
+      log.write(event, fields)
     }
   }
 }

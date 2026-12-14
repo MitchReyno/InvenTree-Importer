@@ -189,20 +189,20 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `node --test tooling/tests/relay-turns.test.cjs`.
 - Risks and decisions: conflicts with active agent-area changes. Rebase last and resolve by keeping their event names.
 
-- [ ] 5.1 Record the catch search over `agents/` and every match's class, and the credential-source search with each source's registration point, in `notes.md`, and check `name-agent-failure-causes`'s merge state.
-- [ ] 5.2 RED:
-  - [ ] 5.2.1 The coordinator logs a failed release write with its error record, and the view stays uncitable (#507).
-  - [ ] 5.2.2 The guest writes the error's record before `guest_turn_refused`, and stderr still carries the exact claimed line.
-  - [ ] 5.2.3 Session-worker retry lines carry causes and recover once.
-  - [ ] 5.2.4 Two MCP requests on one still-open keep-alive connection, one ending in a transport-generated 500, each get their own `tool_request_completed` with the right status before the connection closes.
-  - [ ] 5.2.5 The relay: a guest error record longer than 4,096 characters, split across chunks, arrives as one valid JSON line, in a two-lane test that also checks `bench-turn-claimed` is consumed exactly once.
-  - [ ] 5.2.6 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
-  - [ ] 5.2.7 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500. The test names the fault it injects, and the record carries the status the client observed, not one inferred from the fault.
-- [ ] 5.3 GREEN: register each session capability when it is minted and when the tool server parses its `Bearer` header, and provider keys when they are read. Make `requireTurnOwned` (`agents/session/slots.ts:274–287`) throw a typed `SlotLockBusy` with the `55P03` error as its cause, and have `session-runner.ts:1476–1486` check that type; a held slot must still take the existing capacity path. Migrate the files above, keeping every event name. Wrap foreign errors where they leave these modules, after the `ESRCH` (`agents/child.ts`) decision, whose tests must pass unchanged. Before wrapping in any function, search its callers for raw-code or foreign-type checks and record them in `notes.md`. Where an existing wrapper drops its cause, as in #441's `ResearchReapPendingError`, add the cause only if `name-agent-failure-causes` has not already taken it. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
-- [ ] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
-- [ ] 5.5 Remove the `TODO(#507)` comment and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
-- [ ] 5.6 Extend the relay's whole-line holding (`tooling/deployment/bridge/relay.mjs:314–350`) to every line starting with `{`, up to `MAX_RECORD_CHARS`, keeping the 4,096 rule for prose.
-- [ ] 5.7 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
+- [x] 5.1 Record the catch search over `agents/` and every match's class, and the credential-source search with each source's registration point, in `notes.md`, and check `name-agent-failure-causes`'s merge state.
+- [x] 5.2 RED:
+  - [x] 5.2.1 The coordinator logs a failed release write with its error record, and the view stays uncitable (#507).
+  - [x] 5.2.2 The guest writes the error's record before `guest_turn_refused`, and stderr still carries the exact claimed line.
+  - [x] 5.2.3 Session-worker retry lines carry causes and recover once.
+  - [x] 5.2.4 Two MCP requests on one still-open keep-alive connection, one ending in a transport-generated 500, each get their own `tool_request_completed` with the right status before the connection closes.
+  - [x] 5.2.5 The relay: a guest error record longer than 4,096 characters, split across chunks, arrives as one valid JSON line, in a two-lane test that also checks `bench-turn-claimed` is consumed exactly once.
+  - [x] 5.2.6 Over a real connection, a rejected capability lookup writes `tool_request_failed` with the request ID and error record, and the client receives 500 `tool_request_failed`, not a hang.
+  - [x] 5.2.7 A fault injected inside the MCP transport after a successful lookup gives exactly one `tool_request_completed` with status 500. The test names the fault it injects, and the record carries the status the client observed, not one inferred from the fault.
+- [x] 5.3 GREEN: register each session capability when it is minted and when the tool server parses its `Bearer` header, and provider keys when they are read. Make `requireTurnOwned` (`agents/session/slots.ts:274–287`) throw a typed `SlotLockBusy` with the `55P03` error as its cause, and have `session-runner.ts:1476–1486` check that type; a held slot must still take the existing capacity path. Migrate the files above, keeping every event name. Wrap foreign errors where they leave these modules, after the `ESRCH` (`agents/child.ts`) decision, whose tests must pass unchanged. Before wrapping in any function, search its callers for raw-code or foreign-type checks and record them in `notes.md`. Where an existing wrapper drops its cause, as in #441's `ResearchReapPendingError`, add the cause only if `name-agent-failure-causes` has not already taken it. Give the tool server the PR-A adapter, `genReqId` and recorder, wrap everything before `transport.handleRequest` in the failure boundary, and give `session_tool_failed` the error record.
+- [x] 5.4 Guest bundle: build with `intake-server/scripts/build-guest.cjs`, run the bundled guest against the relay test, and check the exact `bench-turn-claimed` line and envelope records. Run the deployed-runner qualification in `tooling/deployment/README.md` when a VM is available (each VM run needs Mitch's OK), otherwise record it as unverified on the PR.
+- [x] 5.5 Remove the TODO comment for #507 and add `Fixes #507` to the PR body. Write `Related: #443` with a note that its coordinator half remains.
+- [x] 5.6 Extend the relay's whole-line holding (`tooling/deployment/bridge/relay.mjs:314–350`) to every line starting with `{`, up to `MAX_RECORD_CHARS`, keeping the 4,096 rule for prose.
+- [x] 5.7 Update `tooling/deployment/README.md` for the timing and capacity events' stream, and run the verification above.
 
 ## 6. Saved dev logs
 

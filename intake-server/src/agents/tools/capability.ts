@@ -7,14 +7,21 @@ import { processingAttempts, processingInputs, processingJobs } from '#/processi
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 import { lotGroupOf } from '#/processing/lot-groups.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 
 export const capabilityDigest = (token: string) => createHash('sha256').update(token).digest()
 
 const digest = capabilityDigest
 
+/** The shape `issueSessionCapability` mints: 32 random bytes in base64url. */
+const CAPABILITY_SHAPE = /^[A-Za-z0-9_-]{43}$/
+
+/** Whether a presented value could be a minted capability; nothing else is looked up or registered. */
+export const isCapabilityShaped = (value: string) => CAPABILITY_SHAPE.test(value)
+
 /** Issues a fresh capability for one provider run; only its SHA-256 is stored. */
 export async function issueSessionCapability(client: PoolClient, attemptId: string) {
-  const token = randomBytes(32).toString('base64url')
+  const token = registerSecret(randomBytes(32).toString('base64url'), 'session capability')
   const updated = await executeDatabaseQuery(
     queryDatabase(client)
       .update(agentSessions)

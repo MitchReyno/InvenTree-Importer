@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe } from 'node:test'
+import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
 
 describe('log-writing', () => {
   const CHILD = fileURLToPath(new URL('../fixtures/log-child.ts', import.meta.url))
@@ -73,6 +74,29 @@ describe('log-writing', () => {
       assert.ok(Buffer.byteLength(text) > 1_000_000)
     })
   }
+
+  test('a marker between records is written exactly as its own line', async (t) => {
+    const { code, text } = await run(t, 'marker')
+    assert.equal(code, 0)
+    const lines = text.split('\n')
+    assert.equal(lines.length, 4, text)
+    assert.equal(lines[1], TURN_CLAIMED_MARKER)
+    assert.equal(lines[3], '')
+    assert.deepEqual(
+      records(text).map((record) => record.event),
+      ['web_draining', 'web_draining'],
+    )
+  })
+
+  test('a service whose startup fails while a listener holds it open still exits', async (t) => {
+    const started = performance.now()
+    const { code, text } = await run(t, 'held-open')
+    assert.equal(code, 1)
+    assert.ok(performance.now() - started < 10_000, 'the process ended within its grace')
+    assert.partialDeepStrictEqual(records(text), [
+      { event: 'process_stopped', error: { message: 'startup failed after listening' } },
+    ])
+  })
 
   test('a record written just before process.exit arrives', async (t) => {
     const { code, text } = await run(t, 'exit')

@@ -121,6 +121,17 @@ describe('event-log', () => {
     )
   })
 
+  test('drain progress is written at the highest minimum, as the cutover waits on it', () => {
+    const log = recordingLog({ level: 'error' })
+    const counts = { running: 0, queued: 0, held_slots: 0, held_lanes: 0 }
+    log.write('vm_agent_drain_waiting', { ...counts, running: 1, setting: 'INTAKE_VM_AGENT_DRAIN' })
+    log.write('vm_agent_drain_complete', { ...counts, setting: 'INTAKE_VM_AGENT_DRAIN' })
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['vm_agent_drain_waiting', 'vm_agent_drain_complete'],
+    )
+  })
+
   test('a lower level for one record is filtered like any other', () => {
     const log = recordingLog({ level: 'info' })
     log.write('request_completed', { status: 200 }, { level: 'debug' })

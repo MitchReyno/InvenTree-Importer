@@ -52,7 +52,7 @@ function unavailableCli(error: unknown): never {
     throw error
   }
   if (error instanceof NativeSessionError && error.message === 'agent_cancelled') {
-    throw new CatalogReadError('timeout')
+    throw new CatalogReadError('timeout', { cause: error })
   }
   if (
     error instanceof NativeSessionError &&
@@ -60,9 +60,9 @@ function unavailableCli(error: unknown): never {
       error.message,
     )
   ) {
-    throw new CatalogReadError('malformed')
+    throw new CatalogReadError('malformed', { cause: error })
   }
-  throw new CatalogReadError('unavailable')
+  throw new CatalogReadError('unavailable', { cause: error })
 }
 
 /**
@@ -93,8 +93,14 @@ export async function readClaudeCliModels(
         continue
       }
       const reply = record(response.response)
-      if (response.subtype !== 'success' || !reply) {
-        throw new CatalogReadError('unavailable')
+      if (response.subtype !== 'success') {
+        // The CLI's own refusal, kept so the log says what it answered.
+        throw new CatalogReadError('unavailable', {
+          context: { cli_reply: JSON.stringify(response) },
+        })
+      }
+      if (!reply) {
+        throw new CatalogReadError('malformed')
       }
       child.endInput()
       return { cliVersion: version(reply.claude_code_version), raw: reply.models }
@@ -157,7 +163,9 @@ export function childRpc(child: AgentChild): CodexRpc {
           continue
         }
         if ('error' in message) {
-          throw new CatalogReadError('unavailable')
+          throw new CatalogReadError('unavailable', {
+            context: { cli_error: JSON.stringify(message.error) },
+          })
         }
         return record(message.result) ?? {}
       }

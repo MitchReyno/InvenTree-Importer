@@ -20,6 +20,7 @@ import {
   type RetireClient,
 } from '#/agents/shared-vm/credential-command.ts'
 import type { KeeperRetry } from '#/agents/shared-vm/credential-intent.ts'
+import { recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-credential-intent', () => {
@@ -582,11 +583,21 @@ describe('shared-vm-credential-intent', () => {
 
     // Back within the retries: the sign-out finishes before the start completes.
     keeper.state.failures = 2
-    const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
+    const log = recordingLog()
+    const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log })
     await startCodex(g, restarted, again, keeper)
     assert.equal((await restarted.list()).default, null)
     assert.ok(!existsSync(restarted.path(kept)))
     await assertNoChangeRecorded(restarted)
+    // One record when the retries start, with the keeper's error, and one when the removal finishes.
+    assert.partialDeepStrictEqual(log.records, [
+      {
+        event: 'credential_removal_retrying',
+        error: { cause: { message: 'keeper_retire_closed' } },
+      },
+      { event: 'credential_removal_recovered' },
+    ])
+    assert.equal(log.records.length, 2)
   })
 
   test('a recorded sign-out whose logout fails on the next start is given up, and the process still starts', async (t) => {
@@ -608,12 +619,21 @@ describe('shared-vm-credential-intent', () => {
 
     codex.state.logoutFails = true
     const restarted = g.store('signin')
+    const log = recordingLog()
     await startCodex(
       g,
       restarted,
-      new CodexAccount(restarted, codex.factory, { keeper: keeper.client }),
+      new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log }),
       keeper,
     )
+    // The logout's error is kept, and a given-up sign-out is not written as a recovery.
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['codex_logout_failed', 'credential_removal_given_up'],
+    )
+    assert.partialDeepStrictEqual(log.records[0], {
+      error: { cause: { message: 'codex_account_unavailable' } },
+    })
     // The default is usable again: still chosen, signed in and no longer retired.
     assert.equal((await restarted.list()).default, kept)
     assert.ok(!keeper.retired.has(kept))

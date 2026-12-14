@@ -34,6 +34,7 @@ export function processRedactor(): LogRedactor {
 }
 
 /** Registers a credential the process holds and returns it as a `Secret`. */
+// TODO(#830): per-turn capabilities are kept for the process's life; nothing removes them.
 export function registerSecret(value: string, kind = 'secret'): Secret {
   processSecrets.add({ value, kind })
   return value as Secret

@@ -1,4 +1,5 @@
 import { test, type TestContext } from 'node:test'
+import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -132,6 +133,7 @@ describe('shared-vm-provider-status', () => {
     provider: 'claude' | 'codex',
     read: StatusReader,
     deadlineMs?: number,
+    log?: EventLog,
   ) {
     const socketPath = join(root, provider + '-status', 'status.sock')
     const server = await serveProviderStatus({
@@ -140,6 +142,7 @@ describe('shared-vm-provider-status', () => {
       socketPath,
       read,
       deadlineMs,
+      ...(log ? { log } : {}),
     })
     t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
     return socketPath
@@ -451,6 +454,7 @@ describe('shared-vm-provider-status', () => {
     let starts = 0
     let failing = false
     let clock = 0
+    const log = recordingLog()
     const account = new CodexAccount(
       store,
       () => {
@@ -467,7 +471,7 @@ describe('shared-vm-provider-status', () => {
           request: async () => device,
         }
       },
-      { status: { freshMs: 0, minRefreshIntervalMs: 300, now: () => clock } },
+      { status: { freshMs: 0, minRefreshIntervalMs: 300, now: () => clock }, log },
     )
     assert.equal((await checked(account)).state, 'signed_in')
     failing = true
@@ -485,6 +489,17 @@ describe('shared-vm-provider-status', () => {
     clock = 600
     await account.readStatus()
     assert.equal(starts, 3)
+    // Failing checks are kept once, with the account's error, and a good check ends the run.
+    failing = false
+    clock = 900
+    assert.equal((await checked(account)).state, 'signed_in')
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['codex_account_check_retrying', 'codex_account_check_recovered'],
+    )
+    assert.partialDeepStrictEqual(log.records[0], {
+      error: { cause: { message: 'codex_account_unavailable' } },
+    })
   })
 
   test('Check again starts a fresh Codex check, at most once per interval, and answers at once', async (t) => {
@@ -762,6 +777,7 @@ const { appendFileSync, existsSync } = require('node:fs')
 // The account process gets a fixed environment: its log and hang switch sit beside its home.
 const log = (line) => appendFileSync(process.env.CODEX_HOME + '/../fake.log', line + '\\n')
 const hang = existsSync(process.env.CODEX_HOME + '/../hang')
+const refuse = existsSync(process.env.CODEX_HOME + '/../refuse')
 log('started ' + process.pid)
 let buffer = ''
 process.stdin.on('data', (chunk) => {
@@ -776,7 +792,10 @@ process.stdin.on('data', (chunk) => {
     if (message.method === 'initialize') {
       process.stdout.write(JSON.stringify({ id: message.id, result: { userAgent: 'bench_intake/0.166.0' } }) + '\\n')
     }
-    if (message.method === 'account/read' && !hang) {
+    if (message.method === 'account/read' && refuse) {
+      process.stdout.write(JSON.stringify({ id: message.id, error: { code: -32603, message: 'account store locked' } }) + '\\n')
+    }
+    if (message.method === 'account/read' && !hang && !refuse) {
       process.stdout.write(JSON.stringify({ id: message.id, result: { account: { type: 'chatgpt', email: 'operator@example.com', planType: 'plus' } } }) + '\\n')
     }
   }
@@ -845,6 +864,39 @@ process.stdin.on('data', (chunk) => {
     const kept = await checked(account)
     assert.ok(kept.state === 'signed_in' && status.state === 'signed_in')
     assert.ok(kept.ageMs > status.ageMs)
+  })
+
+  test("the real Codex account RPC keeps the app-server's error reply in the check's record", async (t) => {
+    const root = await scratch(t, 'codex-status-refused-')
+    await fakeCodexBin(t, root)
+    const store = signins(root)
+    await signIn(store)
+    await writeFile(join(store.directory, 'refuse'), '')
+    const log = recordingLog()
+    // A long interval, so the failed check isn't started again while the test waits.
+    const account = new CodexAccount(store, undefined, {
+      status: { refreshTimeoutMs: 3000, minRefreshIntervalMs: 60_000 },
+      log,
+    })
+    await account.readStatus()
+    await waitFor(() => log.records.length > 0, 'the failed check', 10_000)
+    assert.partialDeepStrictEqual(log.records, [
+      {
+        event: 'codex_account_check_retrying',
+        error: {
+          cause: {
+            message: 'codex_account_unavailable',
+            cause: {
+              code: 'codex_rpc_error',
+              context: {
+                method: 'account/read',
+                rpc_error: '{"code":-32603,"message":"account store locked"}',
+              },
+            },
+          },
+        },
+      },
+    ])
   })
 
   // The account process ignores SIGTERM, so stopping it needs the SIGKILL that follows.
@@ -1462,6 +1514,44 @@ process.stdin.on('data', (chunk) => {
     const ninth = await laneOffer(t, port, 'codex')
     await once(ninth, 'close')
     assert.ok(turns.every((socket) => !socket.destroyed))
+  })
+
+  test('a status read that fails unexpectedly answers unavailable and keeps its error', async (t) => {
+    const root = await scratch(t, 'status-read-failed-')
+    const { bridge, port } = await coordinator(t, root)
+    const log = recordingLog()
+    let fails = true
+    const socketPath = await statusService(
+      t,
+      root,
+      'claude',
+      async () => {
+        if (fails) {
+          throw new Error('store_read_failed')
+        }
+        return { provider: 'claude', state: 'not_saved', revision: randomUUID(), ...noVersion }
+      },
+      undefined,
+      log,
+    )
+    await relayStatus(t, socketPath, port)
+    // The coordinator shows a guest's `unavailable` as unknown.
+    assert.partialDeepStrictEqual((await bridge.providerStatus()).claude, {
+      state: 'unknown',
+      reason: 'service_unavailable',
+    })
+    assert.partialDeepStrictEqual(log.records, [
+      {
+        event: 'provider_status_read_retrying',
+        error: { cause: { message: 'store_read_failed' } },
+      },
+    ])
+    fails = false
+    assert.equal((await bridge.providerStatus()).claude.state, 'not_saved')
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['provider_status_read_retrying', 'provider_status_read_recovered'],
+    )
   })
 
   test("one provider's relays cannot take the other's status connections", async (t) => {
