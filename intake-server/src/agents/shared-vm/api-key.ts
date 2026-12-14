@@ -1,3 +1,4 @@
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -8,7 +9,7 @@ import {
   openAiModels,
   hostCodexPages,
 } from '#/agents/model-catalog/readers.ts'
-import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
+import { CatalogReadError, claudeApiModels, codexModels } from '#/agents/model-catalog/normalise.ts'
 import { trimModelsPage } from './credential-catalog.ts'
 import {
   deleteVersion,
@@ -127,7 +128,7 @@ async function checkedModels(
     throw error
   })
   // The catalogue frame leaves the guest. Refuse a provider response echoing the key.
-  if (JSON.stringify(answer).includes(key)) {
+  if (!safeGuestOutput(answer, key)) {
     await record(store, id, 'unavailable', order)
     throw new CatalogReadError('malformed')
   }
@@ -264,10 +265,15 @@ export function keyCatalogReader(
         throw new CatalogReadError('signed_out')
       }
       const { pages, cliVersion } = await codex(key, signal)
-      if (JSON.stringify({ pages, cliVersion }).includes(key)) {
+      if (!safeGuestOutput({ pages, cliVersion }, key)) {
         throw new CatalogReadError('malformed')
       }
-      return { versionId, source: 'cli', cliVersion, raw: { pages, ids: answer.ids } }
+      // Only visible built-ins need availability marks in the bounded guest frame.
+      const available = new Set(answer.ids)
+      const ids = codexModels(pages)
+        .filter((model) => available.has(model.id))
+        .map((model) => model.id)
+      return { versionId, source: 'cli', cliVersion, raw: { pages, ids } }
     },
   }
 }

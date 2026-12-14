@@ -1328,3 +1328,11 @@ Read-only review of 8a90b3873 found the keeper still selected a version when the
 Checked the selector before journal publication, the read-only mounts, guest greeting, dispatch gate and absence of an automatic fallback. The fixture holds a usable default and explicitly requests a different version whose file has disappeared. The keeper tests check the journal and mount arguments. The paired tests require the guest to see EOF without a command and the coordinator to have no child record.
 
 The raw test greeting initially omitted the key provider and reported the VM unavailable. Matched the production guest greeting. All 30 lane and 482 dev cases passed, with typecheck, test and tooling lint.
+
+### PR-B review 8 and impact before review 9
+
+Review of 0e3df5797 found that nested JSON escapes could carry a reflected key past the guest checks and that unrelated OpenAI IDs could fill the catalogue frame. Both reproduced in three failing cases. No unrelated findings.
+
+Checked the provider reply, CLI pages and version, admission metadata and tool request before forwarding. All use the same bounded JSON unquoting rule and refuse unresolved quoting. The tool proxy still checks the original body and rejects duplicate members. Tried literal, interior and chained escapes, a chain beyond the decoding bound and benign quoted text. Checked that the guest uses the same visible CLI models as the catalogue reader and returns only matching IDs. The paired fixture includes 1,500 unrelated IDs alongside a usable model and verifies both availability marks.
+
+All 24 selected credential, proxy and thread cases passed, including both providers and launch profiles. The guest build, typecheck, test lint and strict validation passed.

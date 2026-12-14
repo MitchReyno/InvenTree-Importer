@@ -125,7 +125,18 @@ describe('shared-vm-credential-process', () => {
         )
         res.setHeader('content-type', 'application/json')
         res.setHeader('connection', 'close')
-        res.end(JSON.stringify({ object: 'list', data: [{ id: 'gpt-6.2-sol', object: 'model' }] }))
+        // A valid endpoint reply larger than the paired catalogue frame. Unrelated IDs
+        // must not displace the CLI's usable marks.
+        const others = Array.from({ length: 1500 }, (_, i) => ({
+          id: 'other-' + String(i).padStart(54, '0'),
+          object: 'model',
+        }))
+        res.end(
+          JSON.stringify({
+            object: 'list',
+            data: [{ id: 'gpt-6.2-sol', object: 'model' }, ...others],
+          }),
+        )
       },
     )
     // Terminate CONNECT locally on the management Unix socket. No DNS or upstream dial.

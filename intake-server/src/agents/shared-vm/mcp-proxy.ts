@@ -1,3 +1,4 @@
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { evidenceRequest, type EvidenceRequestKind } from './evidence-request.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { finished } from 'node:stream/promises'
@@ -16,7 +17,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 
 function safeToolRequest(body: string, key: string) {
   try {
-    return !body.includes(key) && !JSON.stringify(strictJson(body, frameLimit / 2)).includes(key)
+    return !body.includes(key) && safeGuestOutput(strictJson(body, frameLimit / 2), key)
   } catch {
     return false
   }

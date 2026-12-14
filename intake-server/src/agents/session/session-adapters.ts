@@ -1,3 +1,4 @@
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
@@ -112,7 +113,7 @@ export function deliveryLoop(
 // Reject reflected guest credentials before storing admission or sending start metadata.
 function checkGuestMetadata(host: NativeAgentHost, id: string, model: string) {
   const key = host.guestKey?.key
-  if (key && (id.includes(key) || model.includes(key))) {
+  if (key && !safeGuestOutput([id, model], key)) {
     throw new NativeSessionError('agent_protocol_invalid')
   }
 }

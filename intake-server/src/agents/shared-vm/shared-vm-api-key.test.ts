@@ -111,7 +111,27 @@ describe('shared-vm-api-key', () => {
       assert.equal(read.versionId, old.version_id)
       assert.equal(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)
       assert.ok(!JSON.stringify(read).includes(key))
-      if (provider === 'codex') assert.deepEqual(read.raw, { pages: [], ids: ['model-one'] })
+      if (provider === 'codex') assert.deepEqual(read.raw, { pages: [], ids: [] })
+      if (provider === 'claude') {
+        const echo = keyCatalogReader(provider, store, async () =>
+          Response.json({
+            data: [
+              {
+                id: 'model-one',
+                display_name:
+                  key.slice(0, 1) +
+                  '\\u' +
+                  key.charCodeAt(1).toString(16).padStart(4, '0') +
+                  key.slice(2),
+              },
+            ],
+            has_more: false,
+          }),
+        )
+        await assert.rejects(echo.read(AbortSignal.timeout(3000), old.version_id, 'api_key'), {
+          code: 'malformed',
+        })
+      }
       status = 403
       // A restarted reader after clock rollback must still supersede the prior success.
       const earlier = 0
