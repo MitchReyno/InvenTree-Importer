@@ -54,7 +54,12 @@ function producers(fragments) {
     const found = total.get(key) ?? {
       name: `${entry.producer.owner}:${entry.producer.name}`,
       count: 0,
+      inRepository: true,
     }
+    // An extracted statement must sit in its owner's repository.
+    found.inRepository &&= new RegExp(
+      `^src/${entry.producer.owner}/(.+/)?[^/]+\\.repository\\.ts$`,
+    ).test(entry.producer.file ?? '')
     for (const consumer of entry.consumers ?? []) found.count += consumer.count
     total.set(key, found)
   }
@@ -86,9 +91,16 @@ function compare(base, head) {
   // A producer's consumers may change or move, but their total may not rise. A changed producer
   // replaces a removed one with the same owner and name. A legacy statement extracted unchanged
   // into its owner's repository as a producer moves too: each removed occurrence covers one consumer.
-  const ownerOf = new Map()
-  for (const [owner, { tables = [] }] of Object.entries(head.owners ?? {}))
-    for (const table of tables) ownerOf.set(table, owner)
+  // The owner must be the same in base and head, so a reassignment cannot fund a producer.
+  const ownersIn = (map) => {
+    const ownerOf = new Map()
+    for (const [owner, { tables = [] }] of Object.entries(map.owners ?? {}))
+      for (const table of tables) ownerOf.set(table, owner)
+    return ownerOf
+  }
+  const baseOwner = ownersIn(base)
+  const headOwner = ownersIn(head)
+  const ownerOf = new Map([...headOwner].filter(([table, owner]) => baseOwner.get(table) === owner))
   const legacyBehind = new Map()
   for (const entry of base.legacy ?? []) {
     if (!removed.has(entry.fingerprint)) continue
@@ -103,7 +115,7 @@ function compare(base, head) {
   const replaceable = new Map()
   for (const [key, { name, count }] of producersBase)
     if (!producersHead.has(key)) replaceable.set(name, (replaceable.get(name) ?? 0) + count)
-  for (const [key, { name, count }] of producersHead) {
+  for (const [key, { name, count, inRepository }] of producersHead) {
     let was = producersBase.get(key)?.count
     // Only a new producer can be an extracted statement; a listed one keeps its base cap.
     const fresh = was === undefined && !replaceable.has(name)
@@ -111,7 +123,7 @@ function compare(base, head) {
       was = replaceable.get(name) ?? 0
       replaceable.set(name, 0)
     }
-    const statement = fresh ? legacyBehind.get(key) : undefined
+    const statement = fresh && inRepository ? legacyBehind.get(key) : undefined
     if (count > was && statement !== undefined) {
       const moved = Math.min(removed.get(statement), count - was)
       removed.set(statement, removed.get(statement) - moved)
