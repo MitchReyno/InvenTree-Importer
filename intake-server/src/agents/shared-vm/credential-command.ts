@@ -365,6 +365,37 @@ export function guestCommandAnswer(provider: StatusProvider, value: unknown): Gu
   return parsed
 }
 
+/** Decode an answer for the operation sent, retaining uncertainty when its identity differs. */
+export function commandAnswer(command: CredentialCommand, value: unknown): GuestCommandAnswer {
+  const answer = guestCommandAnswer(command.provider, value)
+  const keyAnswer = 'kind' in answer && answer.kind === 'key'
+  if (answer.outcome !== 'busy' && answer.outcome !== 'unavailable') {
+    if (isKeyCommand(command) !== keyAnswer) {
+      throw new Error('invalid_credential_answer')
+    }
+    if (isKeyCommand(command)) {
+      const outcomes = {
+        check: ['held', 'refused', 'version_limit'],
+        list: ['versions'],
+        recheck: ['checked'],
+        status: ['checked'],
+        delete: ['deleted', 'in_use', 'is_default'],
+      }
+      if (!outcomes[command.action].includes(answer.outcome)) {
+        throw new Error('invalid_credential_answer')
+      }
+    }
+  }
+  if (
+    'version_id' in command &&
+    'version_id' in answer &&
+    command.version_id !== answer.version_id
+  ) {
+    throw new Error('invalid_credential_answer')
+  }
+  return answer
+}
+
 function refusal(
   answer: Record<string, unknown>,
   provider: StatusProvider,

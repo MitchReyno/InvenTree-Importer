@@ -91,6 +91,8 @@ class BoundedResolver:
 
 PROVIDER_DNS = BoundedResolver("provider-dns")
 PUBLIC_DNS = BoundedResolver("public-dns")
+# Key checks and catalogue reads cannot consume subscription DNS slots.
+MANAGEMENT_DNS = BoundedResolver("management-dns")
 # A provider CONNECT waits this long for protected-name refreshes; a name still refreshing
 # after it blocks the addresses it has already answered with.
 PROTECTED_LOOKUP_BUDGET_S = 2
@@ -324,7 +326,7 @@ def protecting_name(host, protected):
                key=len)
 
 
-async def provider_addresses(host, protected):
+async def provider_addresses(host, protected, management=False):
     """The provider host's checked addresses, or Refused.
 
     Its own lookup and the protected refreshes run at the same time. The provider waits at
@@ -338,7 +340,8 @@ async def provider_addresses(host, protected):
     budget = (asyncio.ensure_future(asyncio.wait(refreshes, timeout=PROTECTED_LOOKUP_BUDGET_S))
               if refreshes else None)
     try:
-        addresses = await PROVIDER_DNS.run(provider_answers, host)
+        resolver = MANAGEMENT_DNS if management else PROVIDER_DNS
+        addresses = await resolver.run(provider_answers, host)
         if budget is not None:
             await budget
     except Refused:
@@ -598,7 +601,7 @@ async def handle(reader, client, management=False):
                 raise Refused("too_many_connections")
             provider_tunnels += 1
             counted_provider = True
-            addresses = await provider_addresses(host, protected)
+            addresses = await provider_addresses(host, protected, management)
         else:
             # Apply the usual public DNS and address checks to API aliases too.
             # Explicit provider hosts keep their own rules even on shared CDNs.

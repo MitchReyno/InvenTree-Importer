@@ -58,7 +58,7 @@ import {
 import {
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
-  guestCommandAnswer,
+  commandAnswer,
   LEGACY_COMMAND_PROTOCOL,
   type CredentialCommand,
   type GuestCommandAnswer,
@@ -633,14 +633,7 @@ export async function startSessionBridge(
       if (!('credential_answer' in frame) || Object.keys(frame).length !== 1) {
         throw new Error('invalid_credential_answer')
       }
-      const answer = guestCommandAnswer(provider, frame.credential_answer)
-      if (
-        'version_id' in command &&
-        'version_id' in answer &&
-        command.version_id !== answer.version_id
-      ) {
-        throw new Error('invalid_credential_answer')
-      }
+      const answer = commandAnswer(command, frame.credential_answer)
       commandPeers[provider].set(socket, frames)
       return answer
     } catch {

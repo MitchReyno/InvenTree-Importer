@@ -1,3 +1,4 @@
+import type { KeyCommand, GuestCommandAnswer } from './credential-command.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -548,6 +549,58 @@ describe('shared-vm-credential-command', () => {
                 : { ...base, action }
             const actual = await bridge.credentialCommand(command, 5000)
             assert.deepEqual(actual, matching ? answer : { provider, outcome: 'lost' })
+          })
+        }
+      }
+    }
+  })
+
+  test('key commands reject replies for another kind or operation and retain service failures', async (t) => {
+    for (const provider of ['claude', 'codex'] as const) {
+      const version_id = '1'.repeat(32)
+      const base = { provider, kind: 'key' as const }
+      const commands: KeyCommand[] = [
+        {
+          ...base,
+          action: 'check',
+          key: provider === 'claude' ? 'sk-ant-api03-fixture-key' : 'sk-fixture-key',
+        },
+        { ...base, action: 'list' },
+        { ...base, action: 'recheck', version_id },
+        { ...base, action: 'status', version_id },
+        { ...base, action: 'delete', version_id, in_use_row_exists: false },
+      ]
+      for (const command of commands) {
+        for (const variant of ['kind', 'operation', 'busy', 'unavailable'] as const) {
+          await t.test(provider + ' ' + command.action + ' ' + variant, async (t) => {
+            const root = await scratch(t, 'cmd-operation-')
+            const { bridge, port } = await coordinator(t, root)
+            const answer: GuestCommandAnswer =
+              variant === 'busy' || variant === 'unavailable'
+                ? { provider, outcome: variant }
+                : variant === 'kind'
+                  ? provider === 'codex'
+                    ? { provider, outcome: 'deleted', version_id }
+                    : { provider, outcome: 'deleted', version_id }
+                  : command.action === 'delete'
+                    ? {
+                        ...base,
+                        outcome: 'checked',
+                        version_id,
+                        result: 'missing',
+                        checked_at: null,
+                        saved_at: null,
+                      }
+                    : { ...base, outcome: 'deleted', version_id }
+            const socketPath = await commandService(t, root, provider, async () => answer)
+            await relay(t, socketPath, port)
+            const actual = await bridge.credentialCommand(command, 5000)
+            assert.deepEqual(
+              actual,
+              variant === 'busy' || variant === 'unavailable'
+                ? answer
+                : { provider, outcome: 'lost' },
+            )
           })
         }
       }

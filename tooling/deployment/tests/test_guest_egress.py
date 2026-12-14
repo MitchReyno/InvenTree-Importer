@@ -71,7 +71,8 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         # in the next. Cleanups run last-in first-out: the tests' releases run before these.
         pools = {"PROTECTION": egress.TurnProtection(),
                  "PROVIDER_DNS": egress.BoundedResolver("test-provider-dns"),
-                 "PUBLIC_DNS": egress.BoundedResolver("test-public-dns")}
+                 "PUBLIC_DNS": egress.BoundedResolver("test-public-dns"),
+                 "MANAGEMENT_DNS": egress.BoundedResolver("test-management-dns")}
         for name, pool in pools.items():
             patches.append(patch.object(egress, name, pool))
             self.addCleanup(pool.pool.shutdown, wait=True)
@@ -107,12 +108,12 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
                 patch.object(egress.asyncio, "open_connection", opened) as upstream:
             yield upstream
 
-    async def handle(self, target):
+    async def handle(self, target, management=None):
         stream = asyncio.StreamReader()
         stream.feed_data(f"CONNECT {target} HTTP/1.1\r\n\r\n".encode())
         stream.feed_eof()
         client = stream_writer()
-        await egress.handle(stream, client, management=egress.ROUTE == "codex-management")
+        await egress.handle(stream, client, management=(egress.ROUTE == "codex-management" if management is None else management))
         client.close.assert_called_once()
         self.lookups = self.guest_dns.call_count
         return b"".join(call.args[0] for call in client.write.call_args_list)
@@ -366,6 +367,33 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(provider.startswith(b"HTTP/1.1 200"), provider)
         upstream.assert_any_call(OTHER_PUBLIC, 443)
         self.assertEqual(len(refused_or_connected), egress.DNS_SLOTS)
+
+    async def test_management_dns_cannot_consume_a_subscription_slot(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        table = {"api.openai.com": [PUBLIC], "slow.example.com": [PUBLIC],
+                 "chatgpt.com": [OTHER_PUBLIC]}
+        stalled = {"api.openai.com": release, "slow.example.com": release}
+        with patch.object(egress, "HOSTS", {"slow.example.com", "chatgpt.com"}), \
+                self.fake_network(table, stalled=stalled) as upstream:
+            management = asyncio.create_task(self.handle("api.openai.com:443", management=True))
+            subscriptions = [asyncio.create_task(self.handle("slow.example.com:443", management=False))
+                             for _slot in range(egress.DNS_SLOTS - 1)]
+            pending = [management, *subscriptions]
+            for task in pending:
+                self.addAsyncCleanup(self.cancelled, task)
+            deadline = time.monotonic() + 2
+            while self.guest_dns.call_count < egress.DNS_SLOTS:
+                self.assertLess(time.monotonic(), deadline, "lookups never stalled")
+                await asyncio.sleep(0.01)
+            try:
+                answer = await asyncio.wait_for(self.handle("chatgpt.com:443", management=False), 2)
+                self.assertTrue(answer.startswith(b"HTTP/1.1 200"), answer)
+                self.assertTrue(all(not task.done() for task in pending))
+                upstream.assert_any_call(OTHER_PUBLIC, 443)
+            finally:
+                release.set()
+                await asyncio.gather(*pending)
 
     async def test_stalled_protected_lookup_leaves_the_provider_reachable(self):
         release = threading.Event()
