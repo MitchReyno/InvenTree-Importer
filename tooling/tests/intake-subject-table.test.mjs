@@ -218,6 +218,16 @@ const misplaced = {
     { ...one, subjects: ['src/a/x.ts', 'src/a/deep/y.ts'], drives: 'd' },
     'rule-1-place',
   ],
+  'rule 2 with one subject': [{ ...one, rule: 2, to: 'src/a/one.test.ts' }, 'rule-2-place'],
+  'rule 3 in the support directory': [
+    {
+      ...one,
+      rule: 3,
+      to: 'tests/support/one.test.ts',
+      register: { reason: 'cross-area', areas: ['a', 'b'] },
+    },
+    'rule-3-place',
+  ],
   'rule 2 across areas': [
     { ...one, rule: 2, subjects: ['src/a/x.ts', 'src/b/z.ts'], drives: 'd', to: 'src/one.test.ts' },
     'rule-2-place',

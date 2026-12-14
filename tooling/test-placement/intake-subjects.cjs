@@ -36,7 +36,9 @@ const PINNED_STEMS = ['inbox', 'media-executor']
 const INCIDENTAL = [/^src\/config\.ts$/, /(?:^|\/)model\.ts$/, /^src\/errors\//, /schema\.ts$/]
 
 const intakePackage = PACKAGES.find((pkg) => pkg.name === 'intake-server')
-const RESERVED = [...intakePackage.kinds, ...intakePackage.tiers]
+// Directories under `tests/` that hold no placed test.
+const NOT_TESTS = ['support', 'fixtures', 'qualification']
+const RESERVED = [...intakePackage.kinds, ...intakePackage.tiers, ...NOT_TESTS]
 
 const KIND_SUFFIX = {
   unit: '',
@@ -65,7 +67,7 @@ function walk(directory, keep) {
 
 /** Every intake test file, relative to the package, in both roots. */
 function testFiles(intake = INTAKE) {
-  const support = ['support', 'fixtures', 'qualification'].map((name) => `tests/${name}/`)
+  const support = NOT_TESTS.map((name) => `tests/${name}/`)
   return ['src', 'tests']
     .flatMap((root) => walk(join(intake, root), (file) => file.endsWith('.test.ts')))
     .map((file) => posix(relative(intake, file)))
@@ -409,7 +411,8 @@ function checkTable(rows, { intake = INTAKE, root = ROOT } = {}) {
         problem('rule-1-place', label)
       }
     } else if (place.rule === 2) {
-      const oneArea = subjects.length > 0 && new Set(subjects.map(area)).size === 1
+      // One subject is rule 1, named for it.
+      const oneArea = new Set(subjects).size > 1 && new Set(subjects.map(area)).size === 1
       if (!oneArea || dirname(place.to) !== commonDirectory(subjects)) {
         problem('rule-2-place', label)
       }

@@ -18,13 +18,13 @@ None. This change fixes no known issue. Related: #634, #635 and #643.
 
 ### How the table was reviewed
 
-`intake-subjects.cjs propose` gave each file's use counts and a first guess. Eight readers each took about 46 files, read the cases against the design's rules and wrote one decision per file with the reason. I then read every rule 3 row, every split, every name collision and every row a reader marked doubtful, and changed 28 rows. The table check then passed on all 364 rows. 86 rows give `drives` because the file reaches its subject over HTTP, through a worker or through support; the check cannot confirm those, and review of PR-B's diff is the second look.
+`intake-subjects.cjs propose` gave each file's use counts and a first guess. Eight readers each took about 46 files, read the cases against the design's rules and wrote one decision per file with the reason. I then read every rule 3 row, every split, every name collision and every row a reader marked doubtful, and changed 30 rows. The table check then passed on all 364 rows. 86 rows give `drives` because the file reaches its subject over HTTP, through a worker or through support; the check cannot confirm those, and review of PR-B's diff is the second look.
 
 ### Table summary
 
 - Beside the code: 161 files now, 268 after the move. Under `tests/`: 203 now, 96 after.
 - 152 rows change path: 115 leave `tests/` for `src/`, 8 leave `src/` for `tests/`, and 29 move or are renamed inside `src/` or `tests/`.
-- Rule 1: 148 rows. Rule 2: 120. Rule 3: 96, of which 61 are cross-area, 26 test a script, fixture or support module, and 9 are mounted by the VM smoke scripts.
+- Rule 1: 158 rows. Rule 2: 110. Rule 3: 96, of which 61 are cross-area, 26 test a script, fixture or support module, and 9 are mounted by the VM smoke scripts.
 - Eight unit files become integration, the eight the plan named. None reads the run profile (searched each for the profile's names), so none joins Deep.
 - Four files are marked to split, into nine parts.
 
@@ -73,6 +73,19 @@ One blocking finding and four minor. The reviewer opened 33 test files across th
 - **Reserved directory.** Tried `tests/pg/x`, `tests/unit/x` and a nested `tests/a/b/x`: all refused. An ordinary area name passes.
 - **The switch.** With it off, an app-only integration file is `pg-without-db` again, as on `main`. With it on, it passes, and one that also reaches process support is still refused.
 - **Rehearsal again**, because four rows changed: the move, both checks, `pnpm typecheck`, `pnpm lint`, `pnpm test:openspec`, `pnpm test` and `pnpm test:deployment` pass on the moved copy.
+
+### Round 2 (2026-12-14, GPT-6.2 Sol, reviewed `3657e197f`)
+
+No blocking finding, two minor, both fixed. The reviewer sampled 46 files across the rules and traced imports, fixtures and the named readers through the rewrite.
+
+1. **Minor: a rule 2 row with one subject skipped rule 1's name.** Eleven rows had one subject under rule 2, ten of them left by placing a file with its main area. Fixed: ten are rule 1 and named for their subject, and `agent-hints` lists the seven agents modules its cases call. The table check now refuses rule 2 with fewer than two subjects.
+2. **Minor: the table check accepted a destination in `tests/support/`.** No row had one. Fixed: `support`, `fixtures` and `qualification` are refused with the kind and tier names. This is the second finding of one class (a destination the placement check refuses but the table check accepts), so I compared the two checks' path rules instead of adding one more case: the placement check refuses a `tests/` path that is nested, named for a kind or tier, or under a support directory. The table check now refuses all three, and the rehearsal runs the placement check itself on the moved tree, which is the gate for anything else.
+
+### Impact check before round 3 (on the round 2 fixes)
+
+- **Readers of the five renamed destinations:** the move script and the register. None of the five is pinned, so no reader names them. Rehearsed again on a fresh copy: the move, the table check, the placement check, `pnpm typecheck` and `pnpm lint` pass.
+- **Siblings:** searched the table for rule 2 rows with fewer than two subjects (none left) and for split parts under rule 2 (one, with four subjects).
+- **Adversarial pass:** tried rule 2 with one subject, with one subject listed twice, and with two subjects in one directory; the first two are refused. Tried rule 3 destinations in `tests/support/`, `tests/fixtures/` and `tests/qualification/`; all refused.
 
 ## Plan review
 

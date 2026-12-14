@@ -776,7 +776,7 @@
   },
   {
     "from": "src/capture/evidence-observations.integration.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/capture/evidence-observations.ts"],
     "why": "most cases call recordObservation/proposeLot/regroup and read the batch over HTTP; three start startSessionToolServer and assert tool listing, tool_not_allowed, tool_failed and ask results; two call operatorRepository restructure/bulkEdit and assert the result; one runs migrate() from before 0019. Not split: several cases have two subjects and most share the withLead fixture. Placed with capture, which nearly every case asserts.",
     "to": "src/capture/evidence-observations.integration.test.ts"
@@ -918,7 +918,7 @@
   },
   {
     "from": "src/execution/effects/effects-plan.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/execution/effects/effects-plan.ts"],
     "why": "most cases call decodeEffectsPlan/partEffects and effects-apply's supportedResponseEvidence/attributedPks; the mapped-observation and parameter-mapping cases assert validatePartSpec (capture) and the capacity case asserts only planCapacityIssue (review). Not split: the cases share one large plan fixture. Placed with execution, which nearly every case asserts.",
     "to": "src/execution/effects/effects-plan.test.ts"
@@ -1089,7 +1089,7 @@
   },
   {
     "from": "src/media/stop-report.functional.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/media/stop-report.ts"],
     "why": "most cases call stopReport, stopSummary, ownerFailure and ownerFailureMessage; the development decoder cases spawn src/dev/media-main.ts and assert the record and summary it prints; owner cases fork media/local-dispatcher-main.ts and call reserveLocalDecoder. Placed with media, which nearly every case asserts.",
     "drives": "spawns src/dev/media-main.ts and forks src/media/local-dispatcher-main.ts",
@@ -1320,7 +1320,15 @@
   {
     "from": "tests/agents/agent-hints.integration.test.ts",
     "rule": 2,
-    "subjects": ["src/agents/held-capacity.ts"],
+    "subjects": [
+      "src/agents/session/session-runner.ts",
+      "src/agents/session/sessions.ts",
+      "src/agents/pause.ts",
+      "src/agents/held-capacity.ts",
+      "src/agents/tools/inbox.ts",
+      "src/agents/instructions.ts",
+      "src/agents/worker.ts"
+    ],
     "why": "sixteen cases assert the stream hints agents code publishes (slot release, interruption, sent effort, pause, instructions, inbox, tools); one asserts recordsReader and the session-free Processing read touch no session table. Placed with agents, which nearly every case asserts.",
     "to": "src/agents/agent-hints.integration.test.ts"
   },
@@ -1530,7 +1538,7 @@
   },
   {
     "from": "tests/agents/session-continuation.integration.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/agents/session/continuation.ts"],
     "why": "seeded and regression cases compare each read's continuation with what the wake sweep, a claim, a send and Start fresh then do; two cases call headerWork and assert its work item and stage counts for an interrupted session. Pinned, so not split. Placed with agents, which nearly every case asserts.",
     "drives": "continuation.ts through the history, Agents and Processing reads over HTTP in support/continuation.ts",
@@ -2425,18 +2433,18 @@
   },
   {
     "from": "tests/execution/fourth-effects-plan.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/execution/effects/stage-effects-plan.ts"],
     "why": "four cases call buildFourthEffectsPlan, decodeEffectsPlan and effectsManifestDigestFor and assert plans and digests; the fifth asserts review's planCapacityIssue gives no issue for derived /4 steps. Placed with execution, which nearly every case asserts.",
-    "to": "src/execution/effects/fourth-effects-plan.test.ts"
+    "to": "src/execution/effects/stage-effects-plan.fourth.test.ts"
   },
   {
     "from": "tests/execution/fourth-effects-sequence.integration.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/execution/apply.ts"],
     "why": "the one seeded case applies and recovers /4 runs with faults and cancelRun between calls and asserts execution's invariants; each recovery it takes is one supportedEffectResultState offers, and it asserts a run needing recovery is offered one. Placed with execution, which nearly every case asserts.",
     "drives": "executeRun and selectSupportedRecovery through fourthEffectsFixture (tests/support/fourth-effects.ts)",
-    "to": "src/execution/fourth-effects-sequence.integration.test.ts"
+    "to": "src/execution/apply.fourth-effects-sequence.integration.test.ts"
   },
   {
     "from": "tests/execution/fourth-effects.integration.test.ts",
@@ -2613,7 +2621,7 @@
   },
   {
     "from": "tests/live/event-kinds.policy.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/live/topics.ts"],
     "why": "three cases scan every src file for appendEvent kinds and session-writer tables and check them against EVENT_KIND_TOPICS; the fourth calls db inStreamOrder and asserts the stream-ID order. Placed with live, which nearly every case asserts.",
     "to": "src/live/event-kinds.policy.test.ts"
@@ -2795,11 +2803,11 @@
   },
   {
     "from": "tests/media/media-removal-session.functional.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/agents/session/session-worker-main.ts"],
     "why": "the one case spawns the session worker and asserts its Examine lead observes no removed photo and examines it once restored; media only removes and restores the photo. Doubt: the behaviour could be read as media removal reaching agents, which would be cross-area",
     "drives": "child process src/agents/session/session-worker-main.ts",
-    "to": "src/agents/session/media-removal-session.functional.test.ts"
+    "to": "src/agents/session/session-worker-main.media-removal.functional.test.ts"
   },
   {
     "from": "tests/media/media-removal-upgrade.integration.test.ts",
@@ -3131,10 +3139,10 @@
   },
   {
     "from": "tests/processing/server-read-optimizations.integration.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/processing/read.ts"],
     "why": "both cases count the queries made by processingSummary, inboxProcessing, processingActivity and processingSnapshot and compare their counts; the first also runs processingHeaderWork under the same query capture and asserts its batchSteps. steps.ts helpers only compute the expected values. Placed with processing, which nearly every case asserts.",
-    "to": "src/processing/server-read-optimizations.integration.test.ts"
+    "to": "src/processing/read.query-counts.integration.test.ts"
   },
   {
     "from": "tests/processing/stage-briefs.integration.test.ts",
@@ -3511,11 +3519,11 @@
   },
   {
     "from": "tests/review/preparation-tree.integration.test.ts",
-    "rule": 2,
+    "rule": 1,
     "subjects": ["src/review/routes.ts"],
     "why": "both cases prepare over HTTP and assert the reply of GET /preparations/:id/tree",
     "drives": "review routes through manualFixture().http",
-    "to": "src/review/preparation-tree.integration.test.ts"
+    "to": "src/review/routes.preparation-tree.integration.test.ts"
   },
   {
     "from": "tests/review/review-vectors.test.ts",
