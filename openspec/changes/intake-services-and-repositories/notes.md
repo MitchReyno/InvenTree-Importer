@@ -743,3 +743,27 @@ Impact check:
 - Siblings: searched every Review and operator-review repository for `.limit(<n>)` and `LIMIT <n>`. Only two `.limit(1)` latest-row reads remain, the same shape PR-B kept. `operator-review/impact.service.ts` already passed `MAX_LISTED_PREPARATIONS`.
 - Order and state: the limits are constants, evaluated before each statement as the literals were. Nothing stored changes.
 - Tests: header routes and header-work, attention, operator-review, `manual.functional` and `effects-cutover-scheduler.functional` pass (39/39).
+
+### PR-C: review round 3
+
+Round 3 reviewed `50c40df1c`. It found two blocking problems and two Low ones.
+
+1. **Blocking: repositories still wrote workflow values.** These are the dispatch transitions' states and codes (`interrupted`/`verification_only_runner`, `running`, `finished`/`null`, `interrupted`/`original_run_inspection_required`) and the approval round's `count(*)+1`. This is the third round in a row to find a case of one class: round 1's evaluation order, round 2's limits, now these. So the loop stopped patching cases and wrote the rule down:
+   - **The rule:** every value a repository writes, or limits a read by, comes from a parameter or a storage mapping of one. Literals and arithmetic in written values are not allowed; literals in predicates are query shape. It is now in `intake-server/CODE_GUIDELINES.md`, so PR-D to PR-I are written and reviewed against it.
+   - **The sweep:** a script listed every literal in `values()` and `set()` objects, every quoted literal in raw `INSERT`/`UPDATE`/`SELECT` text, and every arithmetic, clock or `LIMIT n` in SQL, across Review's repositories and PR-B's. Results:
+     - The four dispatch transitions become `settleDispatch` (already there, the same statement shape as the verification-only one), `setDispatchState` and `settleRunningDispatch`. `runner.service.ts` passes the state and code at each point the base wrote them.
+     - `selectNextRound` becomes `selectApprovalCount`. `approve-preparation.service.ts` computes `BigInt(count) + 1n` right before the insert, which now takes a `bigint`.
+     - One sibling in PR-B's merged code: `insertStockReadIntent` wrote `kind: 'get_stock'`. `verification.service.ts`, its one caller, now passes it.
+     - Two literals remain, in the carry-over `commands` inserts on `db`'s table (`kind`, `queueName` in `insertApplyCommand` and `insertRecoveryCommand`). Their fingerprints are pinned until PR-I, as with their workflow IDs, so tasks.md's PR-I items now list them too.
+     - The raw-SQL hits are `'hex'` encodings (storage) and predicate literals, which the rule allows.
+   - **Making it a test:** tasks.md's PR-I adds this rule to the policy test, so CI runs the sweep.
+2. **Blocking: `match-validations.repository.ts` imported `ValidationPin` from Processing's `validation.ts`,** a use-case module not yet renamed `*.service.ts`, so ESLint's rule did not see it. The pin's four fields are now typed from the table's insert type. A sweep of every type import in Review, Execution and Operations repositories found only plain modules (plans, journal response, config, transport types).
+3. **Low, fixed:** three repository comments still named fixed limits; they now say `limit`.
+4. **Low, fixed:** the design's joined-statement example pointed at `cutover.service.ts`; it now names `selectLatestTargetDispatches` in `dispatches.repository.ts`.
+
+Impact check:
+
+- Readers: each changed function has one caller: `runner.service.ts`, `approve-preparation.service.ts`, `verification.service.ts` or `match-gate.service.ts`. Typecheck is clean.
+- Order: each passed value is a constant, or (for the round) is computed from the count read just before the insert, with no awaited statement between, as before. The guarded `running` updates keep their predicate and the `rowCount` check before publication.
+- Fingerprints: none of the changed statements is a joined, legacy or fragment entry. The ownership check reports 0 failures and entries-shrink did not grow.
+- Tests: `manual.functional`, `effects-cutover.functional`, `effects-cutover-scheduler.functional`, `match-validation.integration`, `executor.functional` and `routes.preparation-tree.integration` pass (97/97).

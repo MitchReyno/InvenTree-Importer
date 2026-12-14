@@ -183,6 +183,7 @@ export function insertStockReadIntent(
   intentId: string,
   input: { runId: string; operationKey: string },
   attempt: number,
+  kind: 'get_stock',
   bytes: Buffer,
 ) {
   return executeDatabaseQuery(
@@ -193,7 +194,7 @@ export function insertStockReadIntent(
         runId: input.runId,
         operationKey: input.operationKey,
         attempt,
-        kind: 'get_stock',
+        kind,
         requestBytes: bytes,
         requestDigest: sha256(bytes),
       }),

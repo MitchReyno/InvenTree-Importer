@@ -70,7 +70,7 @@ export async function verifyKnownStock(
     const bytes = Buffer.from(canonical({ kind: 'get_stock', pk: effect.remote_pk }))
     const counts = await selectNextStockReadAttempt(client, input)
     const attempt = counts[0].next
-    await insertStockReadIntent(client, intentId, input, attempt, bytes)
+    await insertStockReadIntent(client, intentId, input, attempt, 'get_stock', bytes)
     return {
       authority,
       operation,

@@ -2,7 +2,6 @@ import type { PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
-import type { ValidationPin } from '#/processing/match/validation.ts'
 import type { MatchReadReceipt } from './model.ts'
 import { manualListReadIntents, manualListReadResults, manualMatchValidations } from './schema.ts'
 
@@ -14,7 +13,12 @@ export function insertMatchValidation(
   lotId: string,
   validation: { search: { kind: ValidationRow['kind'] } },
   result: ValidationRow['result'],
-  pin: Pick<ValidationPin, 'generation' | 'identityRevision' | 'outcomeRevision' | 'keysDigest'>,
+  pin: {
+    generation: ValidationRow['searchGeneration']
+    identityRevision: ValidationRow['identityRevision']
+    outcomeRevision: ValidationRow['outcomeRevision']
+    keysDigest: ValidationRow['keysDigest']
+  },
   local: Buffer,
   findings: Buffer,
 ) {

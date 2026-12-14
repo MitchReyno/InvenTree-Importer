@@ -4,13 +4,11 @@ import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { database, transaction } from '#/db/database.ts'
 import {
-  finishRunningDispatch,
-  interruptRunningDispatch,
   lockWorkflowDispatch,
-  markDispatchRunning,
-  markDispatchVerificationOnly,
+  setDispatchState,
   selectUndeliveredDispatches,
   settleDispatch,
+  settleRunningDispatch,
 } from './dispatches.repository.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { loadRun, snapshot } from '#/execution/authority.service.ts'
@@ -128,7 +126,7 @@ export async function executeManualDispatch(
     }
     const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
     if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
-      await markDispatchVerificationOnly(client, row)
+      await settleDispatch(client, row, 'interrupted', 'verification_only_runner')
       await publishManualRun(client, row.run_id)
       return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
     }
@@ -148,7 +146,7 @@ export async function executeManualDispatch(
       }
       return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
     }
-    await markDispatchRunning(client, row)
+    await setDispatchState(client, row, 'running')
     await publishManualRun(client, row.run_id)
     return { launch: true as const, runId: row.run_id, dispatchId: row.id, recoveryIds, readOnly }
   })
@@ -160,7 +158,7 @@ export async function executeManualDispatch(
       ? await verifyInProcess(config, retained.runId, retained.recoveryIds)
       : await superviseApply(config, retained.runId, retained.recoveryIds)
     await transaction(pool, async (client) => {
-      const changed = await finishRunningDispatch(client, retained)
+      const changed = await settleRunningDispatch(client, retained, 'finished', null)
       if (changed.rowCount) {
         await publishManualRun(client, retained.runId)
       }
@@ -168,7 +166,12 @@ export async function executeManualDispatch(
     return result
   } catch (error) {
     await transaction(pool, async (client) => {
-      const changed = await interruptRunningDispatch(client, retained)
+      const changed = await settleRunningDispatch(
+        client,
+        retained,
+        'interrupted',
+        'original_run_inspection_required',
+      )
       if (changed.rowCount) {
         await publishManualRun(client, retained.runId)
       }

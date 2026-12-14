@@ -63,11 +63,11 @@ export function selectApprovalRun(client: PoolClient, approvalId: string) {
   )
 }
 
-/** The batch's next approval round number, as text. */
-export function selectNextRound(client: PoolClient, preview: Preview) {
+/** How many approvals the batch has, as text. */
+export function selectApprovalCount(client: PoolClient, preview: Preview) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ next: sql<string>`(count(*)+1)::text` })
+      .select({ count: sql<string>`count(*)::text` })
       .from(manualApprovals)
       .where(eq(manualApprovals.batchId, preview.batch_id)),
   )
@@ -78,18 +78,16 @@ export function insertManualApproval(
   approved: { approvalId: string },
   preview: Preview,
   config: Actor,
-  next: string,
+  roundNumber: bigint,
 ) {
   return executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(manualApprovals)
-      .values({
-        id: approved.approvalId,
-        batchId: preview.batch_id,
-        preparationId: preview.id,
-        actorId: config.actorId,
-        roundNumber: BigInt(next),
-      }),
+    queryDatabase(client).insert(manualApprovals).values({
+      id: approved.approvalId,
+      batchId: preview.batch_id,
+      preparationId: preview.id,
+      actorId: config.actorId,
+      roundNumber,
+    }),
   )
 }
 
@@ -119,7 +117,7 @@ export function selectRunStream(client: PoolClient, runId: string) {
   )
 }
 
-/** Up to 101 of the actor's runs in the configured target context. */
+/** Up to `limit` of the actor's runs in the configured target context. */
 export function selectActivityRuns(client: PoolClient, config: Scope, limit: number) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -143,7 +141,7 @@ export function selectActivityRuns(client: PoolClient, config: Scope, limit: num
   )
 }
 
-/** Up to 101 of the actor's runs in the configured target context, the given batch's first. */
+/** Up to `limit` of the actor's runs in the configured target context, the given batch's first. */
 export function selectHeaderRuns(
   client: PoolClient,
   config: Scope,

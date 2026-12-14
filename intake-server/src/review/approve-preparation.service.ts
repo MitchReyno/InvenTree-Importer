@@ -3,7 +3,7 @@ import {
   insertManualApproval,
   insertManualRun,
   selectApprovalRun,
-  selectNextRound,
+  selectApprovalCount,
   selectPreparationApproval,
 } from './runs.repository.ts'
 import { selectedPartTransfers } from './part-attachments.service.ts'
@@ -215,8 +215,9 @@ export async function approvePreparation(
           bytes: preparation.row.plan_bytes,
           digest: preparation.row.plan_digest,
         })
-        const roundResult = await selectNextRound(client, preview)
-        await insertManualApproval(client, approved, preview, config, roundResult[0].next)
+        const approvals = await selectApprovalCount(client, preview)
+        const roundNumber = BigInt(approvals[0].count) + 1n
+        await insertManualApproval(client, approved, preview, config, roundNumber)
         await insertManualRun(client, approved, preview, config, capture)
         await appendEvent(client, capture.streamId, 'manual_approved', {
           batch_id: preview.batch_id,

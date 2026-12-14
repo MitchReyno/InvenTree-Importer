@@ -108,7 +108,7 @@ Each joined statement is listed **one statement at a time** in the map's `joined
 
 - the repository file and the statement's fingerprint (see [the check](#the-check-a-policy-test-with-statement-fingerprints-plus-eslint));
 - its foreign tables and their owners, so a schema change to one of them finds every joined statement that uses it;
-- the foreign Drizzle table constants it imports, if any. The media worker's claim imports `captureBatches` for its join while it locks only `mediaDecodeCommands` (`media/worker.ts`), and Review's cutover joins `executorRuns` (`review/cutover.service.ts`);
+- the foreign Drizzle table constants it imports, if any. The media worker's claim imports `captureBatches` for its join while it locks only `mediaDecodeCommands` (`media/worker.ts`), and Review's cutover joins `executorRuns` (`selectLatestTargetDispatches` in `review/dispatches.repository.ts`);
 - its row locks: the `FOR UPDATE` or `FOR SHARE` clause and its `OF` targets, or the Drizzle `.for()` options such as `skipLocked`;
 - a one-line reason.
 

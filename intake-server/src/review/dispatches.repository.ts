@@ -127,7 +127,7 @@ export function selectLatestDispatchState(client: PoolClient, runId: string) {
   )
 }
 
-/** Joined: up to ten undelivered dispatches of the runner's deployment and target context. */
+/** Joined: up to `limit` undelivered dispatches of the runner's deployment and target context. */
 export function selectUndeliveredDispatches(
   pool: Pool,
   config: { deploymentId: string; profile: { targetId: string; contextId: string } },
@@ -182,16 +182,7 @@ export function lockWorkflowDispatch(client: PoolClient, workflowId: string) {
   )
 }
 
-export function markDispatchVerificationOnly(client: PoolClient, row: { id: string }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .update(manualDispatches)
-      .set({ state: 'interrupted', safeCode: 'verification_only_runner' })
-      .where(eq(manualDispatches.id, row.id)),
-  )
-}
-
-/** Settles a running dispatch the runner will not launch again. */
+/** Settles a dispatch the runner will not launch. */
 export function settleDispatch(
   client: PoolClient,
   row: { id: string },
@@ -209,31 +200,28 @@ export function settleDispatch(
   )
 }
 
-export function markDispatchRunning(client: PoolClient, row: { id: string }) {
+type DispatchState = (typeof manualDispatches.$inferSelect)['state']
+
+export function setDispatchState(client: PoolClient, row: { id: string }, state: DispatchState) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(manualDispatches)
-      .set({ state: 'running' })
+      .set({ state })
       .where(eq(manualDispatches.id, row.id)),
   )
 }
 
-export function finishRunningDispatch(client: PoolClient, retained: { dispatchId: string }) {
+/** Settles the dispatch only while it is still running. */
+export function settleRunningDispatch(
+  client: PoolClient,
+  retained: { dispatchId: string },
+  state: 'finished' | 'interrupted',
+  safeCode: string | null,
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(manualDispatches)
-      .set({ state: 'finished', safeCode: null })
-      .where(
-        and(eq(manualDispatches.id, retained.dispatchId), eq(manualDispatches.state, 'running')),
-      ),
-  )
-}
-
-export function interruptRunningDispatch(client: PoolClient, retained: { dispatchId: string }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .update(manualDispatches)
-      .set({ state: 'interrupted', safeCode: 'original_run_inspection_required' })
+      .set({ state, safeCode })
       .where(
         and(eq(manualDispatches.id, retained.dispatchId), eq(manualDispatches.state, 'running')),
       ),
