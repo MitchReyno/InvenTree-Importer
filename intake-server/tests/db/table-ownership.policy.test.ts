@@ -706,55 +706,56 @@ export async function f(client: any) {
     )
   })
 
-  test('each legacy entry first fails at the owner PR the plan assigns it to', () => {
-    // The owner PRs in their planned merge order (tasks.md); PR-I takes every remaining module.
-    const stages = [
-      ['execution', 'operations'],
-      ['review', 'operator-review'],
-      ['capture'],
-      ['media'],
-      ['processing'],
-      ['processing/match'],
-      ['agents'],
-    ]
-    const root = fileURLToPath(new URL('../..', import.meta.url))
-    const tree = ownership.loadTree(root)
-    const moduleOf = (file: string) => {
-      const parts = file.replace(/^src\//, '').split('/')
-      if (parts.length === 1) return '(root)'
-      return parts[0] === 'processing' && parts[1] === 'match' && parts.length > 2
-        ? 'processing/match'
-        : parts[0]!
-    }
-    const stageOf = (module: string) => {
-      const index = stages.findIndex((stage) => stage.includes(module))
-      return index === -1 ? stages.length : index
-    }
+  // The owner PRs in their planned merge order (tasks.md). PR-I takes every remaining module.
+  const ownerStages = [
+    ['execution', 'operations'],
+    ['review', 'operator-review'],
+    ['capture'],
+    ['media'],
+    ['processing'],
+    ['processing/match'],
+    ['agents'],
+  ]
+  const moduleOf = (file: string) => {
+    const parts = file.replace(/^src\//, '').split('/')
+    if (parts.length === 1) return '(root)'
+    return parts[0] === 'processing' && parts[1] === 'match' && parts.length > 2
+      ? 'processing/match'
+      : parts[0]!
+  }
+
+  /** Replays the owner PRs and lists each legacy entry that first fails at another PR than its own. */
+  const misplacedEntries = (tree: ownership.Input) => {
+    const planned = new Set(ownerStages.flat())
+    const rest = new Set([...tree.files.keys()].map(moduleOf))
+    Object.keys(tree.map.owners).forEach((owner) => rest.add(owner))
+    const stages = [...ownerStages, [...rest].filter((module) => !planned.has(module)).sort()]
+    const stageOf = (module: string) => stages.findIndex((stage) => stage.includes(module))
     const ownerOf = new Map<string, string>()
     for (const [owner, entry] of Object.entries(tree.map.owners))
       for (const table of entry.tables) ownerOf.set(table, owner)
     const producers = new Set(
       tree.map.fragments?.map((f) => `${f.producer.file}\0${f.producer.name}`),
     )
+    const key = (file: string | undefined, fingerprint: string | undefined) =>
+      `${file}\0${fingerprint}`
     const producerStatements = new Set(
       ownership
         .analyse(tree)
         .statements.filter((unit) => producers.has(`${unit.file}\0${unit.function}`))
-        .map((unit) => `${unit.file}\0${unit.fingerprint}`),
+        .map((unit) => key(unit.file, unit.fingerprint)),
     )
-    // The standard move's steps 4 and 5. Nothing sits in a repository yet, so a single-owner
-    // statement is due at its own module's PR (it moves into a repository) or its owner's.
+    // The standard move's steps 4 and 5. A single-owner statement outside a repository is due
+    // at its own module's PR or its owner's; once a carry-over is in a repository, at its owner's.
     const due = (entry: ownership.LegacyEntry) => {
       const home = stageOf(moduleOf(entry.file))
-      if (producerStatements.has(`${entry.file}\0${entry.fingerprint}`)) return home
+      if (producerStatements.has(key(entry.file, entry.fingerprint))) return home
       if (entry.joined && entry.access === 'write')
         return Math.min(...entry.writes.map((table) => stageOf(ownerOf.get(table)!)))
       if (entry.joined) return home
       const owners = [...entry.reads, ...entry.writes].map((table) => stageOf(ownerOf.get(table)!))
-      return Math.min(home, ...owners)
+      return entry.file.endsWith('.repository.ts') ? Math.min(...owners) : Math.min(home, ...owners)
     }
-    const key = (file: string | undefined, fingerprint: string | undefined) =>
-      `${file}\0${fingerprint}`
     const firstFailure = new Map<string, number>()
     const merged: string[] = []
     stages.forEach((stage, index) => {
@@ -771,13 +772,44 @@ export async function f(client: any) {
     const wrong: string[] = []
     for (const entry of tree.map.legacy ?? []) {
       const expected = due(entry)
-      const found = firstFailure.get(key(entry.file, entry.fingerprint)) ?? stages.length
+      const found = firstFailure.get(key(entry.file, entry.fingerprint))
       if (found !== expected)
         wrong.push(
-          `${entry.file} ${entry.fingerprint}: due at stage ${expected}, first fails at ${found}`,
+          `${entry.file} ${entry.fingerprint}: due at stage ${expected}, first fails at ${found ?? 'none'}`,
         )
     }
-    assert.deepEqual(wrong, [])
+    return wrong
+  }
+
+  test('each legacy entry first fails at the owner PR the plan assigns it to', () => {
+    const root = fileURLToPath(new URL('../..', import.meta.url))
+    assert.deepEqual(misplacedEntries(ownership.loadTree(root)), [])
+  })
+
+  test("a carry-over in a repository waits for its table owner's PR", () => {
+    // PR-B moves operations/designate.ts's statements into a repository; its `target` writes
+    // are db's, so they wait for PR-I.
+    const root = fileURLToPath(new URL('../..', import.meta.url))
+    const tree = ownership.loadTree(root)
+    const from = 'src/operations/designate.ts'
+    const to = 'src/operations/designate.repository.ts'
+    const files = new Map(tree.files)
+    files.set(to, files.get(from)!)
+    files.delete(from)
+    const legacy = tree.map.legacy!.map((entry) =>
+      entry.file === from ? { ...entry, file: to } : entry,
+    )
+    const moved = { ...tree, files, map: { ...tree.map, legacy } }
+    assert.deepEqual(misplacedEntries(moved), [])
+    const target = '48e393c6de69ae14'
+    const migratedB = {
+      ...moved,
+      map: { ...moved.map, migratedModules: ['execution', 'operations'] },
+    }
+    const failsAtB = ownership
+      .analyse(migratedB)
+      .failures.some((failure) => failure.file === to && failure.message.includes(target))
+    assert.equal(failsAtB, false, 'the target write waits in the repository through PR-B')
   })
 
   test('the intake server matches its ownership map', () => {

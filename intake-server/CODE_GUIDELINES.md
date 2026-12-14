@@ -33,7 +33,7 @@ Modules move to this layout one owner at a time. Until a module is in the map's 
 - A joined read goes in a repository of the module that runs it. A joined write goes in a repository of the written table's owner. List it under `joined`. CI accepts the entry only as a replacement for a removed legacy statement with the same access and tables, so a changed joined statement moves as you change it, and a new one is a design change.
 - A fragment producer moves to its owner's repository and keeps its `fragments` entry. Its legacy entry goes, and it needs no `joined` entry, even when it names other owners' tables. A statement that splices a fragment keeps its `fragments` edge. A changed consumer or producer replaces the old edge. A new consumer fails CI.
 
-`tests/db/table-ownership.policy.test.ts` enforces the ownership rules, and `pnpm lint:readability` reports the layer import rules in the editor. `node tooling/data-layer/ownership.cjs check` lists the ownership failures, `report <module>` lists the legacy entries a module's move must clear, and `generate` rewrites the map's generated lists after a move.
+`tests/db/table-ownership.policy.test.ts` enforces the ownership rules, and `pnpm lint:readability` reports the layer import rules in the editor. `node tooling/data-layer/ownership.cjs check` lists the ownership failures, `report <module>` lists the legacy entries in the module or naming its tables, including some that wait for later PRs: a joined read waits for its consumer's PR, a joined write for its written table's owner's, a fragment producer for its own module's, and a carry-over in a repository for its table owner's, and `generate` rewrites the map's generated lists after a move.
 
 ## Read queries and formatted code
 

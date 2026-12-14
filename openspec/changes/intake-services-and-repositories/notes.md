@@ -439,3 +439,20 @@ Three blocking findings, all fixed, and one non-blocking finding:
 - **What was tried:**
   - a module with no planned stage (PR-I's), which is due at the final stage, where nothing fails;
   - a joined write with several write owners, due at the earliest, matching the analyser.
+
+### PR-A round 5 (GPT-6.2 Sol, 15d6aa55d)
+
+One blocking finding, fixed, and two non-blocking findings:
+
+1. The stage replay expected a single-owner carry-over to fail at the earlier of its module's PR and its owner's PR. Once PR-B moves a carry-over into a repository, as the standard move requires, it waits for its owner's PR. The replay now expects that for an entry in a repository, and replays PR-I's modules as an explicit last stage, so an entry that never fails is reported too. A regression moves `operations/designate.ts` into a repository on the real tree and checks that its `target` write waits for PR-I.
+2. (Non-blocking, fixed) The guidelines described `report <module>` as the entries a module's move must clear. They now say which of them wait for later PRs.
+3. (Non-blocking) A same-module copy of a fragment producer passes as the original. Filed as #823 (Low), with a TODO.
+
+### PR-A: impact check and adversarial pass before round 6
+
+- **Readers:** the replay helper is read by two tests, and the analyser is unchanged apart from a TODO. The guideline sentence's rule matches the design's legacy conditions.
+- **RED:** with the old due rule, the regression fails at `48e393c6de69ae14` (due at stage 0, first fails at 7).
+- **What was tried:**
+  - a joined entry in a repository, which keeps its consumer's or write owner's stage, as the analyser does;
+  - a module with no files but an owner entry (`research`, `db`), which falls in the last stage;
+  - every real entry, which fails by the last stage.
