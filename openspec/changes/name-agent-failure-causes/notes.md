@@ -3115,3 +3115,95 @@ The merge was needed because `main` moved the intake tests next to their code, n
 | `typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `test:known-issues` and `openspec validate --strict` | all passing |
 
 Each of the six files in the middle rows ran under `timeout 900`. `git diff --check` flags only a blank line at the end of `openspec/changes/import-parity-with-cli/notes.md`, which came from `main` unchanged.
+
+## 2026-12-14 — PR-D review round 27 (on f6e9a352)
+
+### Findings and fixes
+
+1. **The probe's record read had its own deadline.** After the entry wait validated an entry, `endWithDetail` gave the record a fresh 200 ms read budget, capped only by the host's deadline less the answer's reserve. A read that started just before the probe's 12 s wait ended could run past it. This is Mitch's "one race for the whole wait" rule, applied to the read that follows validation.
+   - `endWithDetail` now computes one absolute deadline through the existing helper: `detailDeadline(start, DETAIL_READ_BUDGET_MS, readBy, waitBy)`. There is no second check. A replay passes no `waitBy`, so its deadline is unchanged.
+   - A read still running at `waitBy` is dropped as `late`, and the probe answers its outcome alone.
+   - The spec gains the scenario "The record is still being read when the probe's wait ends". The design, `src/agents/ARCHITECTURE.md` and the `awaitRecordedEnd` comment say the same.
+   - A new guest case in `shared-vm-detail-budget.functional.test.ts` drives this through `serveGuestTurn` on the shared clock. The probe's timeout signal is replaced by one that never fires, and the host's budget is 30 s. The entry is validated 100 ms before the wait ends, and the record's read is held. The clock then passes the wait's end and the read is released. The guest must answer `{ terminalOutcome: 'agent_turn_failed' }` alone and log one `late` drop. The read's timer must be armed for 100 ms.
+2. **Test placement.** The merge had made all of `journal.test.ts` functional because a few of its cases start processes. A per-case trace found the same mixing in three other moved files: it recorded which test was running whenever a child process or worker started. Each file is now split, and the unit half runs under the unit guard:
+
+   | File | Unit half (in-process cases) | Functional half |
+   | --- | --- | --- |
+   | `src/agents/shared-vm/journal` | `journal.test.ts`, 28 cases, including main's exact redelivery, concurrent delivery, disconnect during final progress and terminal-probe cases | `journal.functional.test.ts`: the plain-Node load and the three killed-writer cases |
+   | `src/agents/shared-vm-detail-budget` | `.test.ts`, the 10 held-read and late-read cases | `.functional.test.ts`, the 23 guest and coordinator cases |
+   | `src/agents/shared-vm-raw-output` | `.test.ts`, 20 cases | `.functional.test.ts`, 12 cases |
+   | `tests/agents/shared-vm-turn-end` | `.test.ts`, 4 cases | `.functional.test.ts`, 17 cases |
+
+   - The tool worker's held-request case starts no process, but it connects to the provider proxy. The unit guard refuses that connection, and integration files must reach a database. So that case stays functional.
+   - `shared-vm-terminal`, `shared-vm-lost-report` and `startup-timeouts.integration` aren't mixed. Every case in the first two starts a process, and `startup-timeouts` uses PostgreSQL in every case.
+   - Each pair's shared helpers moved to process-free support modules rather than being copied:
+     - `tests/support/journal-reads.ts`;
+     - `held-read.ts`;
+     - `raw-output-fixtures.ts`;
+     - `turn-end-fixtures.ts`, which holds the SENT and RECEIVED tables.
+
+     `probedUntilAbandoned` now takes the poll clock as an argument.
+   - `vm-hops.ts` reaches `vm-pairing.ts`, which starts processes, so a unit file can't import it. Its process-free helpers moved to `tests/support/vm-wire.ts`, and its callers import them from there: `frameBytes`, `closes`, `wire`, `guestManifest`, `viaProxy`, `toolWorkerListening`, `toolWorker` and `scopedDirectory`.
+   - A name comparison against the pre-split files shows every case kept.
+3. **Below bar, fixed: stale paths and tiers.** These now name the current files and kinds:
+   - in `tasks.md`, task 6's TDD and verification lines, 6.2.2's heading and task 4's file;
+   - in `design.md`, the PR-D test plan.
+
+   `shared-vm-lost-report` is named as functional. The baseline "ran on" records in tasks 1, 2 and 6.1 keep the paths they ran under, as history.
+
+### Sibling search: deadlines computed after an earlier wait
+
+I searched `src/agents/shared-vm/*.ts` and `session-runner.ts` for `detailDeadline(`, `readBy`, `waitBy`, `deadline_ms`, `endsAt` and `performance.now() +`.
+
+| Site | Earlier wait before it | Decision |
+| --- | --- | --- |
+| `journal.ts` `endWithDetail`, probe path | The entry wait | Fixed: capped by `waitBy` |
+| `journal.ts` `endWithDetail`, replay path (`journalTurnEnd`) | None. The replay reads at once. | Unchanged. `readBy` already bounds it. |
+| `guest-turn.ts` `readBy` | The wait for the command since the greeting | Already absolute. It counts from `greetedAt`, so time spent waiting for the command is already used. |
+| `guest-turn.ts` probe `waitBy` and its 12 s timeout signal | None | Both set together, once |
+| `guest-turn.ts` publication wait after the turn | The turn | Already absolute: `detailDeadline(now, DETAIL_WRITE_BUDGET_MS, hostDeadline - DETAIL_REPORT_RESERVE_MS, cutoff - reserve)` |
+| `guest-turn.ts` reap-receipt wait | None | One deadline before the loop |
+| `coordinator.ts` journal probe | Earlier candidates and the waits for a relay | Already absolute. `endsAt` is computed once, and each later peer is sent `remainingMs(endsAt)`, not a fresh 45 s. |
+| `coordinator.ts` status and catalog `endsAt`, `session-runner.ts` `deadlineAt` and `retryFenceRefusal` | Not probe or turn-end reads | Computed once, and out of scope |
+
+### Pre-review impact check
+
+- **Readers of `endWithDetail`'s deadline:**
+  - the probe, through `awaitRecordedEnd` from the guest and the tests;
+  - the replay, through `journalTurnEnd`, which passes no `waitBy`, so `detailDeadline` ignores the undefined limit.
+
+  The detail-budget allowance tests and the replay tests are unchanged and pass.
+- **Siblings:** see the search above.
+- **What moved.** No production code moved. The test moves changed only which runner and guard each case runs under. In the turn-end functional file, the held-request case now comes first.
+- **Set and cleared.** `waitBy` is set once by the guest. The read's timer and abort listener are cleared in `settledBy`'s `finally`, as before.
+
+### Adversarial pass
+
+I made this pass myself on the working tree:
+
+| Case | Result |
+| --- | --- |
+| `waitBy` already passed when the read would start | No read and no event, as for any read with no time left. Validation had to beat `waitBy`, so this is only a pause between the two. |
+| The 12 s timeout signal fires at about the same time as `waitBy` | Either one drops the read as `late`. |
+| No `waitBy`, as on a replay or from an older caller | `detailDeadline` treats it as unbounded, so the deadline is the same as before. |
+| `readBy` earlier than `waitBy` | `readBy` still decides. The existing allowance tests cover it. |
+| A unit half reaching a process, network or effectful support | `lint:tests` and the guard refused the held-request case, which moved back to functional. Every other unit half passed under the unit guard three times. |
+| A case lost in a split | A name comparison against the pre-split files found none missing. |
+
+### Mutations
+
+| Mutation | Result |
+| --- | --- |
+| `endWithDetail` without `waitBy` in its cap, before and after the split | The new guest case fails, alone in its file. It was applied to a backed-up file and restored with `cp`, then checked with `cmp`. |
+
+### Checks on the fixes
+
+| Check | Result |
+| --- | --- |
+| Three runs of the unit files: `shared-vm-detail-budget`, `shared-vm-raw-output`, `shared-vm-turn-end-codec`, `journal.detail-deadline`, `journal`, `tests/agents/shared-vm-turn-end` and `scoped-fixtures` | 84 of 84 each time |
+| Three runs of the functional files, each under `timeout 900`: `shared-vm-detail-budget`, `shared-vm-raw-output` (src), `shared-vm-terminal`, `journal`, `shared-vm-lost-report` and `shared-vm-turn-end` | 64 of 64 each time |
+| `shared-vm-guest-claim`, three runs | 1 of 1 each time |
+| `pnpm test:intake:unit` | 1261 of 1261 |
+| `typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `test:known-issues`, `openspec validate --strict` and `git diff --check` | all passing |
+| `pnpm openspec:overlap --change name-agent-failure-causes` | two errors about requirements this round didn't touch ("A turn without a free VM connection goes back to the queue" with `catch-version-skew-early`, "Memory exhaustion is its own failure" with `explicit-agent-turn-state`). The same two appear at f6e9a352. |
+| Full integration and functional tiers, and VM runs | left to CI. No VM run. |

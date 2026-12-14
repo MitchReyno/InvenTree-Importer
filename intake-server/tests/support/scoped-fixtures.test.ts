@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { JournalFiles } from '#/agents/shared-vm/journal.ts'
 import { testScope } from '#test/support/test-scope.ts'
-import { toolWorkerListening } from '#test/support/vm-hops.ts'
+import { toolWorkerListening } from '#test/support/vm-wire.ts'
 import { publicationBarrier, scopedFiles } from '#test/support/detail-clock.ts'
 import { describe } from 'node:test'
 

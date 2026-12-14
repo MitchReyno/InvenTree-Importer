@@ -388,6 +388,12 @@ Detail SHALL never drop or change a turn's recorded outcome: the guest SHALL com
 - **WHEN** the guest completes the entry before the probe's wait ends, but the probe's next read of it starts or returns only after the wait ends
 - **THEN** the probe answers nothing from that entry, settles when its wait ends even with the read still in flight, and the turn awaits reconciliation
 
+#### Scenario: The record is still being read when the probe's wait ends
+
+- **GIVEN** a probe that validated a failed turn's entry as complete before its wait ends, with its connection still open and time left before the host's deadline
+- **WHEN** the read of the entry's record is still in flight when the probe's wait ends
+- **THEN** the probe answers the recorded outcome alone when its wait ends, and logs the record as dropped `late`
+
 ## MODIFIED Requirements
 
 ### Requirement: Memory exhaustion is its own failure

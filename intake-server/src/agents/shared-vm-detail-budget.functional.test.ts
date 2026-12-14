@@ -1,30 +1,24 @@
 // The rule for a failed turn's detail record: its I/O is optional and bounded on both sides, by
 // what the host says it has left, so losing the detail never delays, drops or changes the outcome,
 // the report or the trailer.
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, before, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto, { randomUUID } from 'node:crypto'
 import { syncBuiltinESMExports } from 'node:module'
 import * as fs from 'node:fs/promises'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { deferred } from '@invimport/test-kit'
 import { protocol } from '#/agents/shared-vm/frames.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import {
-  awaitRecordedEnd,
   commandDigest,
   DETAIL_ANSWER_RESERVE_MS,
-  DETAIL_READ_BUDGET_MS,
   DETAIL_REPORT_RESERVE_MS,
   DETAIL_WRITE_BUDGET_MS,
-  journalTurn,
-  journalTurnEnd,
   type JournalFiles,
 } from '#/agents/shared-vm/journal.ts'
-import { journalEnvelope } from '#/agents/shared-vm/turn-end.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
@@ -32,7 +26,6 @@ import type { TLSSocket } from 'node:tls'
 import {
   bridgeFixture,
   coordinatorTurn,
-  guestManifest,
   guestOptions,
   guestRoot,
   HOST_BUDGET,
@@ -41,17 +34,21 @@ import {
   pairedGuestSocket,
   RUNNER_CUTOFF_RESERVE_MS,
 } from '#test/support/vm-hops.ts'
+import { guestManifest } from '#test/support/vm-wire.ts'
 import { detailClock, ioSettled } from '#test/support/detail-clock.ts'
 import { frameLimitFailure } from '#test/support/frame-limit.ts'
 import { testScope, type TestScope } from '#test/support/test-scope.ts'
-import { before, describe } from 'node:test'
+import { heldRead, drops, late } from '#test/support/held-read.ts'
 
 describe('shared-vm-detail-budget', () => {
   let produced: Awaited<ReturnType<typeof frameLimitFailure>>
+
   before(async () => {
     produced = await frameLimitFailure()
   })
+
   const finalFrame = { failure: 'agent_turn_failed', cause: 'agent_frame_capacity' }
+
   const withCause = { terminalOutcome: 'agent_turn_failed', cause: 'agent_frame_capacity' }
 
   /** The provider runner of a turn whose CLI failed that way, leaving that record. */
@@ -881,331 +878,6 @@ describe('shared-vm-detail-budget', () => {
     assert.equal(settled.cause, undefined)
   })
 
-  type ReadStep = 'open' | 'read' | 'close'
-
-  /**
-   * File operations that hold one step of reading a detail record until `release`. The gate and
-   * every read and close belong to the test's `scope`, so teardown lets the step go and joins them.
-   */
-  function heldRead(scope: TestScope, step: ReadStep) {
-    const gate = scope.gate()
-    const track = <T>(work: Promise<T>) => scope.start(work)
-    const closed = deferred()
-    const reached = deferred()
-    let opened = false
-    const files: JournalFiles = {
-      ...fs,
-      open: (file, flags, mode) => track(heldOpen(file, flags, mode)),
-    }
-    async function heldOpen(...[file, flags, mode]: Parameters<typeof fs.open>) {
-      const record = String(file).endsWith('.detail') && flags === 'r'
-      if (record) {
-        opened = true
-      }
-      if (record && step === 'open') {
-        reached.resolve()
-        await gate.held
-      }
-      const handle = await fs.open(file, flags, mode)
-      if (!record) {
-        return handle
-      }
-      return Object.assign(Object.create(handle), {
-        read: (...args: Parameters<typeof handle.read>) =>
-          track(
-            (async () => {
-              if (step === 'read') {
-                reached.resolve()
-                await gate.held
-              }
-              return handle.read(...args)
-            })(),
-          ),
-        close: () =>
-          track(
-            (async () => {
-              if (step === 'close') {
-                reached.resolve()
-                await gate.held
-              }
-              await handle.close()
-              closed.resolve()
-            })(),
-          ),
-      })
-    }
-    return {
-      files,
-      release: gate.release,
-      closed: closed.promise,
-      reached: reached.promise,
-      opened: () => opened,
-    }
-  }
-
-  const journalCommand = { turn: '1', lineage: 'lineage', text: 'opening' }
-  const claude = journalEnvelope('claude')
-
-  /** A complete failed entry with its valid record. */
-  async function recordedEntry(t: TestContext) {
-    const root = await mkdtemp(join(tmpdir(), 'detail-budget-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
-    const path = join(root, 'attempt-1')
-    await journalTurn(path, journalCommand, async () => 'agent_turn_failed')
-    await writeFile(
-      path + '.detail',
-      commandDigest(journalCommand) + '\n{"cause":"agent_frame_capacity"}\n',
-    )
-    return path
-  }
-
-  /** Logs `turn_end_field_dropped` events while `run` settles. */
-  async function drops<T>(run: () => Promise<T>) {
-    const events: unknown[] = []
-    const write = process.stderr.write.bind(process.stderr)
-    process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
-      if (String(chunk).includes('turn_end_field_dropped')) {
-        events.push(JSON.parse(String(chunk)))
-        return true
-      }
-      return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
-    }) as typeof process.stderr.write
-    try {
-      return { value: await run(), events }
-    } finally {
-      process.stderr.write = write
-    }
-  }
-
-  const late = { event: 'turn_end_field_dropped', hop: 'journal', field: 'detail', reason: 'late' }
-  const outcomeAlone = { outcome: 'agent_turn_failed' }
-
-  /** The probe's and the replay's reads of the entry at `path`, the way the guest makes them. */
-  function reads(path: string, signal = new AbortController().signal) {
-    return [
-      [
-        'probe',
-        (files: JournalFiles) =>
-          awaitRecordedEnd(path, journalCommand, { envelope: claude, files, signal }),
-      ],
-      [
-        'replay',
-        (files: JournalFiles) =>
-          journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
-            envelope: claude,
-            files,
-            signal,
-          }),
-      ],
-    ] as const
-  }
-
-  for (const step of ['open', 'read', 'close'] as const) {
-    test(`a record whose ${step} stalls gives the outcome alone at the read budget`, async (t) => {
-      const scope = testScope(t)
-      const path = await recordedEntry(t)
-      const clock = detailClock(t, scope)
-      for (const [name, read] of reads(path)) {
-        const held = heldRead(scope, step)
-        const armedBefore = clock.delays.length
-        let answered: unknown
-        const reading = drops(() => read(held.files)).then((value) => (answered = value))
-        scope.start(reading)
-        await held.reached
-        await clock.armed(armedBefore + 1)
-        clock.advance(DETAIL_READ_BUDGET_MS - 1)
-        await ioSettled()
-        assert.equal(answered, undefined, `${name} still reading before the budget`)
-        clock.advance(1)
-        await reading
-        assert.deepEqual(answered, { value: outcomeAlone, events: [late] }, name)
-        // The late read still closes its handle once its I/O returns.
-        held.release()
-        await held.closed
-      }
-      assert.deepEqual(clock.delays, [DETAIL_READ_BUDGET_MS, DETAIL_READ_BUDGET_MS])
-    })
-  }
-
-  test('a read with less than the budget left before its deadline gives up exactly then', async (t) => {
-    const scope = testScope(t)
-    const path = await recordedEntry(t)
-    const clock = detailClock(t, scope)
-    const allowance = 120
-    const held = heldRead(scope, 'read')
-    let answered: unknown
-    const reading = drops(() =>
-      journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
-        envelope: claude,
-        files: held.files,
-        readBy: clock.now + allowance,
-      }),
-    ).then((value) => (answered = value))
-    scope.start(reading)
-    await held.reached
-    await clock.armed()
-    clock.advance(allowance - 1)
-    await ioSettled()
-    assert.equal(answered, undefined, 'still reading a millisecond before its allowance')
-    clock.advance(1)
-    await reading
-    assert.deepEqual(answered, { value: outcomeAlone, events: [late] })
-    assert.deepEqual(clock.delays, [allowance])
-    held.release()
-    await held.closed
-  })
-
-  /** A probe and a replay, each with a read deadline `allowance` after `start`. */
-  function readsBy(path: string, readBy: number) {
-    return [
-      [
-        'probe',
-        (files: JournalFiles) =>
-          awaitRecordedEnd(path, journalCommand, {
-            envelope: claude,
-            files,
-            signal: new AbortController().signal,
-            readBy,
-          }),
-      ],
-      [
-        'replay',
-        (files: JournalFiles) =>
-          journalTurnEnd(path, journalCommand, async () => assert.fail('executed twice'), {
-            envelope: claude,
-            files,
-            readBy,
-          }),
-      ],
-    ] as const
-  }
-
-  test('a read that finishes after its deadline, before the overdue timer runs, is dropped as late', async (t) => {
-    const scope = testScope(t)
-    const path = await recordedEntry(t)
-    const clock = detailClock(t, scope)
-    const allowance = 120
-    for (const [name, read] of readsBy(path, clock.now + allowance)) {
-      const start = clock.now
-      const held = heldRead(scope, 'read')
-      const reading = drops(() => read(held.files))
-      scope.start(reading)
-      await held.reached
-      // The I/O wins the race against its timer, which never runs, but returns past the deadline.
-      clock.now = start + allowance + 1
-      held.release()
-      assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
-      await held.closed
-      clock.now = start
-    }
-  })
-
-  test('a pause between computing the read deadline and arming its timer only shortens the wait', async (t) => {
-    const scope = testScope(t)
-    const path = await recordedEntry(t)
-    const clock = detailClock(t, scope)
-    const allowance = 120
-    for (const [name, read] of readsBy(path, clock.now + allowance)) {
-      const start = clock.now
-      const armedBefore = clock.delays.length
-      const held = heldRead(scope, 'read')
-      // The clock moves 10 ms just after the read takes its deadline.
-      clock.stepAfterNextRead(10)
-      const reading = drops(() => read(held.files))
-      scope.start(reading)
-      await held.reached
-      await clock.armed(armedBefore + 1)
-      assert.equal(clock.delays.at(-1), allowance - 10, `${name}: the timer gets what is left`)
-      // Past the one deadline, though within an allowance counted again from the later reading.
-      clock.now = start + allowance + 5
-      held.release()
-      assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
-      await held.closed
-      clock.now = start
-    }
-  })
-
-  test('a pause after the read is checked, before its fields are used, drops it as late', async (t) => {
-    const scope = testScope(t)
-    const path = await recordedEntry(t)
-    const clock = detailClock(t, scope)
-    const allowance = 120
-    for (const [name, read] of readsBy(path, clock.now + allowance)) {
-      const start = clock.now
-      const held = heldRead(scope, 'read')
-      const reading = drops(() => read(held.files))
-      scope.start(reading)
-      await held.reached
-      // `settledBy` reads the clock a millisecond before the deadline and keeps the read; a pause
-      // then carries the clock past it before the reader uses the fields.
-      clock.now = start + allowance - 1
-      clock.stepAfterNextRead(6)
-      held.release()
-      assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
-      await held.closed
-      clock.now = start
-    }
-  })
-
-  test('a deadline crossed while the record is being decoded drops it as late', async (t) => {
-    const scope = testScope(t)
-    const path = await recordedEntry(t)
-    const clock = detailClock(t, scope)
-    const allowance = 120
-    for (const name of ['probe', 'replay']) {
-      const start = clock.now
-      const held = heldRead(scope, 'read')
-      // Decoding the fields takes the clock past the deadline the read itself still met.
-      const envelope = {
-        ...claude,
-        read: (...args: Parameters<typeof claude.read>) => {
-          clock.now = start + allowance + 1
-          return claude.read(...args)
-        },
-      }
-      const options = { envelope, files: held.files, readBy: start + allowance }
-      const reading = drops(() =>
-        name === 'probe'
-          ? awaitRecordedEnd(path, journalCommand, {
-              ...options,
-              signal: new AbortController().signal,
-            })
-          : journalTurnEnd(
-              path,
-              journalCommand,
-              async () => assert.fail('executed twice'),
-              options,
-            ),
-      )
-      scope.start(reading)
-      await held.reached
-      clock.now = start + allowance - 1
-      held.release()
-      assert.deepEqual(await reading, { value: outcomeAlone, events: [late] }, name)
-      await held.closed
-      clock.now = start
-    }
-  })
-
-  test('a probe aborted while its record read is held answers at once from the outcome', async (t) => {
-    const scope = testScope(t)
-    const path = await recordedEntry(t)
-    // No detail timer runs, so only the abort ends the read.
-    detailClock(t, scope)
-    for (const index of [0, 1]) {
-      const aborting = new AbortController()
-      const held = heldRead(scope, 'read')
-      const [name, read] = reads(path, aborting.signal)[index]
-      const answer = drops(() => read(held.files))
-      scope.start(answer)
-      await held.reached
-      aborting.abort()
-      assert.deepEqual(await answer, { value: outcomeAlone, events: [late] }, name)
-      held.release()
-      await held.closed
-    }
-  })
-
   test('a late replacement peer answers from the outcome without reading the record', async (t) => {
     const scope = testScope(t)
     const root = await guestRoot(scope)
@@ -1244,14 +916,68 @@ describe('shared-vm-detail-budget', () => {
     assert.deepEqual(clock.delays, [])
   })
 
-  test('a record read in time is recovered by the probe and the replay', async (t) => {
+  /** The guest's own entry wait (`PROBE_ENTRY_WAIT_MS` in `guest-turn.ts`). */
+  const PROBE_ENTRY_WAIT_MS = 12_000
+
+  test("a probe's record read held past the probe's own wait gives the outcome alone, as late", async (t) => {
     const scope = testScope(t)
-    const path = await recordedEntry(t)
-    // The read's timer never runs, so only the read's own I/O settles it.
-    detailClock(t, scope)
-    const recovered = { outcome: 'agent_turn_failed', cause: 'agent_frame_capacity' }
-    for (const [name, read] of reads(path)) {
-      assert.deepEqual(await read(fs), recovered, name)
+    const root = await guestRoot(scope)
+    const command = {
+      protocol,
+      attemptId: randomUUID(),
+      lineage: randomUUID(),
+      turn: '1',
+      manifest: guestManifest('shared-vm-agent/1', 'claude'),
+      text: 'Opening',
+      instructions: 'Rules',
+      tools: [],
     }
+    const directory = join(root, 'sessions', command.lineage)
+    await fs.mkdir(directory, { recursive: true })
+    const entry = join(directory, command.attemptId + '-1')
+    await writeFile(entry, commandDigest(command) + '\nagent_turn_failed\n')
+    await writeFile(
+      entry + '.detail',
+      commandDigest(command) + '\n{"cause":"agent_frame_capacity"}\n',
+    )
+    // The probe's own 12 s wait (PROBE_ENTRY_WAIT_MS in guest-turn.ts) ends only by the clock: its
+    // timeout signal never fires, and the connection stays open.
+    const live = scope.onAbort(new AbortController())
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    t.mock.method(AbortSignal, 'timeout', (ms: number) =>
+      new Error().stack?.includes('serveGuestTurn') ? live.signal : timeout(ms),
+    )
+    const clock = detailClock(t, scope)
+    const held = heldRead(scope, 'read')
+    // The entry is validated 100 ms before the wait ends, with the host's time left far beyond.
+    let advanced = false
+    const files: JournalFiles = {
+      ...held.files,
+      open: async (file, flags, mode) => {
+        if (String(file) === entry && !advanced) {
+          advanced = true
+          clock.advance(PROBE_ENTRY_WAIT_MS - 100)
+        }
+        return held.files.open(file, flags, mode)
+      },
+    }
+    const probe = await pairedGuestSocket(scope, root)
+    const answered = drops(async () => {
+      await serveGuestTurn(probe.socket, { ...guestOptions(scope, root), journalFiles: files })
+      return probe.coordinator.frame()
+    })
+    scope.start(answered)
+    await probe.coordinator.frame()
+    probe.coordinator.send({ inspectTerminal: command, ...HOST_BUDGET })
+    await held.reached
+    // The wait ends while the record read is held; the read returns only afterwards.
+    clock.advance(100)
+    held.release()
+    assert.deepEqual(await answered, {
+      value: { terminalOutcome: 'agent_turn_failed' },
+      events: [late],
+    })
+    await held.closed
+    assert.deepEqual(clock.delays, [100], "the record's read gets only the wait's time left")
   })
 })

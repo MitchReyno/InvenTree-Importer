@@ -221,8 +221,8 @@ export interface AwaitOptions extends Pick<JournalOptions, 'envelope' | 'files' 
  * read again until it completes. The whole wait, every poll and every open, read and close of the
  * entry, is one task raced against `waitBy` and `signal` (`settledBy`), so the probe settles by
  * its deadline whatever step stalls. It answers only an entry it validated as complete before
- * the wait ended; another command's entry, or none validated in time, requires reconciliation.
- * It never writes.
+ * the wait ended, and reads that entry's record only until then; another command's entry, or
+ * none validated in time, requires reconciliation. It never writes.
  */
 export async function awaitRecordedEnd(
   path: string,
@@ -282,23 +282,23 @@ async function entryWait(
 
 /**
  * A complete entry's end. The record is optional: it is read only while time is left before
- * `readBy`, for at most `DETAIL_READ_BUDGET_MS`, and until `signal` ends. A read with no time left
- * isn't started; one that runs out is dropped as `late`. Either way the answer is the outcome
- * alone, and a late read still closes its handle.
+ * `readBy` and a probe's `waitBy`, for at most `DETAIL_READ_BUDGET_MS`, and until `signal` ends,
+ * all as one deadline. A read with no time left isn't started; one that runs out is dropped as
+ * `late`. Either way the answer is the outcome alone, and a late read still closes its handle.
  */
 async function endWithDetail(
   path: string,
   digest: string,
   outcome: TurnOutcome,
   files: JournalFiles,
-  options: Pick<JournalOptions, 'envelope' | 'signal' | 'readBy'>,
+  options: Pick<JournalOptions, 'envelope' | 'signal' | 'readBy'> & Pick<AwaitOptions, 'waitBy'>,
 ): Promise<TurnEnd> {
   const envelope = options.envelope
   if (outcome === 'done' || !envelope) {
     return { outcome }
   }
   const start = performance.now()
-  const deadline = detailDeadline(start, DETAIL_READ_BUDGET_MS, options.readBy)
+  const deadline = detailDeadline(start, DETAIL_READ_BUDGET_MS, options.readBy, options.waitBy)
   // No time left starts no read, and logs nothing.
   if (deadline <= start || options.signal?.aborted) {
     return { outcome }
