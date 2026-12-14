@@ -12,7 +12,7 @@
 const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs')
 const { basename, dirname, join, relative, resolve, sep } = require('node:path')
 const ts = require('typescript')
-const { capabilityMap, validPlacementEntry } = require('./check.cjs')
+const { PACKAGES, capabilityMap, validPlacementEntry } = require('./check.cjs')
 const { intakeKind } = require('./intake-kind.cjs')
 
 const ROOT = resolve(__dirname, '../..')
@@ -34,6 +34,9 @@ const PINNED_STEMS = ['inbox', 'media-executor']
 
 // Modules a test imports to build inputs far more often than to test them.
 const INCIDENTAL = [/^src\/config\.ts$/, /(?:^|\/)model\.ts$/, /^src\/errors\//, /schema\.ts$/]
+
+const intakePackage = PACKAGES.find((pkg) => pkg.name === 'intake-server')
+const RESERVED = [...intakePackage.kinds, ...intakePackage.tiers]
 
 const KIND_SUFFIX = {
   unit: '',
@@ -295,13 +298,10 @@ function buildTable(decisions, intake = INTAKE, root = ROOT) {
         return { ...row, to }
       }
       const kind = decision.kind ?? intakeKind(decision.from)
-      // A part marked `keeps` is the cases left in the file once the other parts move out.
-      const split = decision.split.map(({ behaviour, testsArea, stem, keeps, ...part }) => ({
+      const split = decision.split.map(({ behaviour, testsArea, stem, ...part }) => ({
         kind,
         ...part,
-        to: keeps
-          ? to
-          : partDestination({ to }, { kind, ...part, behaviour, testsArea, stem }, pins),
+        to: partDestination({ to }, { kind, ...part, behaviour, testsArea, stem }, pins),
       }))
       return { ...row, to, split }
     })
@@ -346,12 +346,10 @@ function checkTable(rows, { intake = INTAKE, root = ROOT } = {}) {
   const problem = (rule, file) => problems.push(`${rule}: ${file}`)
   const moved = rows.filter((row) => row.from !== row.to)
   const partsOf = (row) => (row.split ?? []).map((part) => part.to)
-  // One part may keep the whole file's path: the cases left after the others move out.
-  const newParts = (row) => partsOf(row).filter((part) => part !== row.to)
   const splitDone = (row) => row.split && partsOf(row).every((part) => present(intake, part))
   const arrived = (row) => {
     const whole = present(intake, row.to)
-    const parts = newParts(row).some((part) => present(intake, part))
+    const parts = partsOf(row).some((part) => present(intake, part))
     return (whole && !parts) || Boolean(splitDone(row))
   }
   const before = rows.every((row) => present(intake, row.from))
@@ -377,7 +375,7 @@ function checkTable(rows, { intake = INTAKE, root = ROOT } = {}) {
   }
   for (const [name, list] of [
     ['duplicate-source', rows.map((row) => row.from)],
-    ['duplicate-destination', rows.flatMap((row) => [row.to, ...newParts(row)])],
+    ['duplicate-destination', rows.flatMap((row) => [row.to, ...partsOf(row)])],
   ]) {
     for (const file of list.filter((file, index) => list.indexOf(file) !== index)) {
       problem(name, file)
@@ -417,7 +415,10 @@ function checkTable(rows, { intake = INTAKE, root = ROOT } = {}) {
       }
     } else if (place.rule === 3) {
       const entry = { ...place.register, why: row.why }
-      const flat = /^tests\/[a-z-]+\/[^/]+$/.test(place.to)
+      const [, directory, ...rest] = place.to.split('/')
+      // The placement check refuses a directory named for a kind or a tier.
+      const flat =
+        place.to.startsWith('tests/') && rest.length === 1 && !RESERVED.includes(directory)
       if (!flat || !validPlacementEntry(entry, intake)) {
         problem('rule-3-place', label)
       }
@@ -473,6 +474,14 @@ function checkTable(rows, { intake = INTAKE, root = ROOT } = {}) {
     }
 
     if (row.split) {
+      // The whole file is placed by every subject its parts have.
+      const rowAreas = new Set([...(row.subjects ?? []).map(area), ...(row.register?.areas ?? [])])
+      const covered = row.split.every((part) =>
+        (part.subjects ?? []).every((subject) => rowAreas.has(area(subject))),
+      )
+      if (!covered) {
+        problem('split-outside-row', row.from)
+      }
       const source = mode === 'before' ? readFileSync(join(intake, row.from), 'utf8') : null
       for (const part of row.split) {
         checkPlace(row, part, `${row.from} -> ${part.to}`)

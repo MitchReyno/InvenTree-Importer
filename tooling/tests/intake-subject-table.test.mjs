@@ -246,6 +246,15 @@ const misplaced = {
     },
     'rule-3-place',
   ],
+  'rule 3 in a directory named for a tier': [
+    {
+      ...one,
+      rule: 3,
+      to: 'tests/pg/one.test.ts',
+      register: { reason: 'cross-area', areas: ['a', 'b'] },
+    },
+    'rule-3-place',
+  ],
   'a register reason beside the code': [
     { ...one, register: { reason: 'cross-area', areas: ['a', 'b'] } },
     'register-outside-tests',
@@ -372,24 +381,42 @@ const parts = [
 const both =
   "import { x } from '#/a/x.ts'\nimport { z } from '#/b/z.ts'\ntest('first', x)\ntest('second', z)\n"
 
+// A file awaiting its split is placed whole, by every subject its parts have.
+const whole = {
+  ...one,
+  rule: 3,
+  subjects: ['src/a/x.ts', 'src/b/z.ts'],
+  to: one.from,
+  register: { reason: 'cross-area', areas: ['a', 'b'] },
+  split: parts,
+}
+
 test('a split row matches the whole file or every part, never a mix', (t) => {
-  const row = { ...one, split: parts }
+  const row = whole
   const tree = repository(t, { 'intake-server/tests/a/one.test.ts': both })
   assert.deepEqual(tree.problems([row]), [])
   tree.move([row])
   assert.deepEqual(tree.problems([row]), [])
-  const whole = join(tree.intake, row.to)
+  const unsplit = join(tree.intake, row.to)
   writeFileSync(join(tree.intake, parts[0].to), "import { x } from '#/a/x.ts'\ntest('first', x)\n")
-  assert.match(tree.problems([row])[0], /^half-moved/)
-  rmSync(whole)
+  // The whole file is still there, so the part is a file with no row.
+  assert.deepEqual(tree.problems([row]), ['missing-row: ' + parts[0].to])
+  rmSync(unsplit)
   assert.match(tree.problems([row])[0], /^half-moved/)
   writeFileSync(join(tree.intake, parts[1].to), "import { z } from '#/b/z.ts'\ntest('second', z)\n")
+  assert.deepEqual(tree.problems([row]), ['register-differs: tests/placement.json'])
+  writeFileSync(join(tree.intake, 'tests/placement.json'), '[]\n')
   assert.deepEqual(tree.problems([row]), [])
+})
+
+test('a split row is placed by every subject its parts have', (t) => {
+  const row = { ...one, split: parts }
+  assert.deepEqual(rowProblems(t, row, both), ['split-outside-row: ' + one.from])
 })
 
 test('a split part needs known cases, a kind and a valid place', (t) => {
   const withParts = (changed) =>
-    rowProblems(t, { ...one, split: [{ ...parts[0], ...changed }, parts[1]] }, both)
+    rowProblems(t, { ...whole, split: [{ ...parts[0], ...changed }, parts[1]] }, both)
   const label = `${one.from} -> `
   assert.deepEqual(withParts({ cases: ['missing'] }), [`split-part: ${label}${parts[0].to}`])
   assert.deepEqual(withParts({ cases: [] }), [`split-part: ${label}${parts[0].to}`])

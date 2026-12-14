@@ -183,7 +183,7 @@ test('an integration file needs a database or the assembled app', (t) => {
   assert.deepEqual(rulesFor(SERVER + "\nimport '#test/support/process.ts'"), [
     'integration-reaches-process ' + integration,
   ])
-  assert.deepEqual(rulesFor(SERVER, { subjectPlacement: false }), [])
+  assert.deepEqual(rulesFor(SERVER, { subjectPlacement: false }), ['pg-without-db ' + integration])
 })
 
 async function lint(source, rule) {

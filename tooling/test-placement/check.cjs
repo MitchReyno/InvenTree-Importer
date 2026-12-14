@@ -698,7 +698,7 @@ function checkPackage(pkg, capabilitiesOf, report) {
       report.add('local-reaches-db', relativeFile)
     }
     // An intake integration test needs a real database or the assembled HTTP app.
-    const assembled = named && capabilities.has('app')
+    const assembled = pkg.subjectPlacement && capabilities.has('app')
     if (tier === 'pg' && !capabilities.has('db') && !assembled) {
       report.add('pg-without-db', relativeFile)
     }

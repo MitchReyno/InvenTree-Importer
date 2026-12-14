@@ -771,42 +771,7 @@
     "from": "src/capture/catalogue.test.ts",
     "rule": 1,
     "subjects": ["src/capture/catalogue.ts"],
-    "why": "nine cases call catalogueReader over stubbed list/read and assert its results; one calls inventoryTransport().list and asserts its URLs and refusals; one calls readBoundedBody. Split puts each beside its module",
-    "split": [
-      {
-        "kind": "unit",
-        "cases": [
-          "search sends one bounded strict query and keeps exact identity, path and coverage",
-          "numeric search adds an exact detail read without fuzzy substitution",
-          "candidate snapshot is independent of strict search and bounded with visible truncation",
-          "HTTP 200 bodies that do not match the admitted shape are unavailable, never results",
-          "query bounds and concurrency are enforced before any target traffic",
-          "valid pages up to the page limit parse; the snapshot budget covers every page read",
-          "a record whose name cannot be stored is unavailable, never found",
-          "a lookup answered with another company is unavailable; a company no longer a supplier is not found",
-          "a refused catalogue read logs its cause with the target’s status, never the body"
-        ],
-        "rule": 1,
-        "subjects": ["src/capture/catalogue.ts"],
-        "to": "src/capture/catalogue.test.ts"
-      },
-      {
-        "kind": "unit",
-        "cases": [
-          "transport list builds fixed paginated paths and refuses unbounded or foreign requests"
-        ],
-        "rule": 1,
-        "subjects": ["src/inventory/transport.ts"],
-        "to": "src/inventory/transport.list.test.ts"
-      },
-      {
-        "kind": "unit",
-        "cases": ["bounded body reader cancels a stalled or oversized target body"],
-        "rule": 1,
-        "subjects": ["src/capture/bounded-body.ts"],
-        "to": "src/capture/bounded-body.test.ts"
-      }
-    ],
+    "why": "nine cases call catalogueReader over stubbed list/read and assert its results; one calls inventoryTransport().list and asserts its URLs and refusals; one calls readBoundedBody. Placed with its main subject; the stray cases are too few to split out.",
     "to": "src/capture/catalogue.test.ts"
   },
   {
@@ -926,28 +891,7 @@
     "from": "src/execution/attachments/part-attachment-wire.test.ts",
     "rule": 1,
     "subjects": ["src/execution/attachments/part-attachment-wire.ts"],
-    "why": "two cases call the part-attachment-wire multipart and metadata functions; the third calls only qualifiedAttachmentPath from inventory/transport.ts and asserts which paths pass. Split puts each beside its module; the third shares no setup",
-    "split": [
-      {
-        "kind": "unit",
-        "cases": [
-          "generic multipart binds exact approved bytes, Part content type, destination and documentary marker",
-          "known metadata requires PK/model/Part/artifact/size and exact downloaded bytes"
-        ],
-        "rule": 1,
-        "subjects": ["src/execution/attachments/part-attachment-wire.ts"],
-        "to": "src/execution/attachments/part-attachment-wire.test.ts"
-      },
-      {
-        "kind": "unit",
-        "cases": [
-          "only normalized same-origin qualified media paths pass; redirects/external/token/traversal spellings cannot be requested"
-        ],
-        "rule": 1,
-        "subjects": ["src/inventory/transport.ts"],
-        "to": "src/inventory/transport.attachment-path.test.ts"
-      }
-    ],
+    "why": "two cases call the part-attachment-wire multipart and metadata functions; the third calls only qualifiedAttachmentPath from inventory/transport.ts and asserts which paths pass. Placed with its main subject; the stray cases are too few to split out.",
     "to": "src/execution/attachments/part-attachment-wire.test.ts"
   },
   {
@@ -1978,9 +1922,13 @@
   },
   {
     "from": "tests/api/api.test.ts",
-    "rule": 1,
-    "subjects": ["src/api/server.ts"],
+    "rule": 3,
+    "subjects": ["src/api/server.ts", "src/config.ts"],
     "why": "seven cases call createServer/installContracts and assert parsing, bootstrap, history and update-required answers; three call only processingConfig and assert research configuration. Cases share only the examples constant and devConfig, so it splits",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["api", "."]
+    },
     "split": [
       {
         "kind": "integration",
@@ -2010,7 +1958,7 @@
       }
     ],
     "kind": "integration",
-    "to": "src/api/server.integration.test.ts"
+    "to": "tests/api/api.integration.test.ts"
   },
   {
     "from": "tests/api/web-logging.test.ts",
@@ -2306,14 +2254,13 @@
   },
   {
     "from": "tests/events/event-log.test.ts",
-    "rule": 2,
-    "subjects": [
-      "src/events/log.ts",
-      "src/events/error-record.ts",
-      "src/events/failure-run.ts",
-      "src/events/fastify-logger.ts"
-    ],
+    "rule": 3,
+    "subjects": ["src/events/log.ts", "src/redaction/log-redaction.ts"],
     "why": "24 cases call processLog/recordingLog, errorRecord, failureRun/keyedFailureRun and fastifyLogger and assert the records; 4 cases call only LogRedactor.redact and share no setup with them. The many error classes are inputs to errorRecord. Doubt: the events cases often use log.ts and error-record.ts together, so that part is rule 2 rather than one subject per case",
+    "register": {
+      "reason": "cross-area",
+      "areas": ["events", "redaction"]
+    },
     "split": [
       {
         "kind": "unit",
@@ -2365,7 +2312,7 @@
         "to": "src/redaction/log-redaction.test.ts"
       }
     ],
-    "to": "src/events/event-log.test.ts"
+    "to": "tests/events/event-log.test.ts"
   },
   {
     "from": "tests/events/log-error-record.integration.test.ts",
