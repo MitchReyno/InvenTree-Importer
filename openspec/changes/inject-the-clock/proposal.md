@@ -12,7 +12,7 @@ Intake-server code reads the time wherever it needs it. A function that stamps a
 The outcome sought:
 
 - Services and domain code take one `Clock` as an explicit argument. Only process entry points create the real one.
-- An ESLint rule refuses a direct time read outside entry points and the clock module. Files not yet converted sit on a legacy list that may only shrink, and the change ends with the list empty and removed.
+- An ESLint rule refuses a direct time read outside the clock module, and an import of the real clock outside entry points. Files not yet converted sit on a legacy list that may only shrink, and the change ends with the list empty and removed.
 - Every read returns what it returns today. A conversion changes where a reading comes from, never which clock it is.
 - A test can pass a manual clock to control what converted code reads, without patching globals. Existing tests keep their mocks by passing the real clock.
 
