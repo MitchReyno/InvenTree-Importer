@@ -159,7 +159,16 @@ export async function executeRun(
       ) {
         throw new Error('create_not_recoverable')
       }
-      await insertStockIntent(client, intentId, runId, operation, attempts, recoveryId, kind, bytes)
+      await insertStockIntent(
+        client,
+        intentId,
+        runId,
+        operation,
+        attempts.length + 1,
+        recoveryId,
+        kind,
+        bytes,
+      )
       return true
     })
     if (!authorized) {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import { executorTransaction } from '#/execution/transaction.ts'
+import { journalResponse } from '#/execution/journal-response.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
 import { selectContextGuardOwner } from '#/execution/guards.repository.ts'
 import type { supportedRecoveries, SupportedConflictReason } from '#/execution/schema.ts'
@@ -70,7 +71,16 @@ export async function authorizeSupportedRequest(
     ) {
       throw new Error('selected_effect_recovery_required')
     }
-    await insertSupportedIntent(client, intentId, context, step, recovery, kind, previous, bytes)
+    await insertSupportedIntent(
+      client,
+      intentId,
+      context,
+      step,
+      recovery,
+      kind,
+      previous.length + 1,
+      bytes,
+    )
     return { planDigest: authority.planDigest, intentId, bytes }
   })
 }
@@ -114,7 +124,13 @@ export async function checkpointSupportedRequest(
 ) {
   await executorTransaction(context.pool, async (client) => {
     await lockRun(client, context.runId)
-    await insertSupportedResult(client, intentId, outcome, received)
+    await insertSupportedResult(
+      client,
+      intentId,
+      outcome,
+      received?.status ?? null,
+      journalResponse(received?.bytes ?? null),
+    )
     if (kind === 'create') {
       await insertSupportedEffect(
         client,

@@ -59,7 +59,13 @@ export async function retainSupportedIndex(client: PoolClient, runId: string, pl
   }
   for (const binding of plan.parts) {
     if (!binding.prior) {
-      await insertPartIdentity(client, plan, binding, runId)
+      await insertPartIdentity(
+        client,
+        plan,
+        binding,
+        runId,
+        logicalEffectKey(binding.subjectId, 'create_part'),
+      )
     } else {
       await requirePriorPart(client, plan, binding.subjectId, binding.specDigest, binding.prior)
     }

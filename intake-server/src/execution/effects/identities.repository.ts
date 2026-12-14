@@ -11,7 +11,7 @@ import {
   supportedOperations,
 } from '#/execution/schema.ts'
 import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
-import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
+import type { EffectsPlan } from './effects-plan.ts'
 
 type SourceKey = Pick<EffectsPlan, 'targetId' | 'originalSourceKey'>
 
@@ -59,6 +59,7 @@ export function insertPartIdentity(
   plan: SourceKey,
   binding: { subjectId: string; specDigest: string },
   runId: string,
+  operationKey: string,
 ) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
@@ -67,7 +68,7 @@ export function insertPartIdentity(
       originalKey: plan.originalSourceKey,
       partSubjectId: binding.subjectId,
       runId,
-      operationKey: logicalEffectKey(binding.subjectId, 'create_part'),
+      operationKey,
       specDigest: Buffer.from(binding.specDigest, 'hex'),
     }),
   )

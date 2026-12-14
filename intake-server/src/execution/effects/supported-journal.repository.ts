@@ -13,6 +13,7 @@ import type {
   SupportedRecovery,
   SupportedRequestKind,
 } from './effects-journal.service.ts'
+import type { JournalResponse } from '#/execution/journal-response.ts'
 import type { EffectOperation } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import { type EffectStep, effectStepKey } from './effects-step.ts'
@@ -49,7 +50,7 @@ export function insertSupportedIntent(
   step: EffectStep,
   recovery: SupportedRecovery | undefined,
   kind: SupportedRequestKind,
-  previous: readonly unknown[],
+  attempt: number,
   bytes: Buffer,
 ) {
   return executeDatabaseQuery(
@@ -61,7 +62,7 @@ export function insertSupportedIntent(
         operationKey: effectStepKey(step),
         recoveryId: recovery?.id ?? null,
         kind,
-        attempt: previous.length + 1,
+        attempt,
         requestBytes: bytes,
         requestDigest: sha256(bytes),
       }),
@@ -88,17 +89,16 @@ export function insertSupportedResult(
   client: PoolClient,
   intentId: string,
   outcome: 'response' | 'transport_loss' | 'proven_not_sent',
-  received: { status: number; bytes: Buffer } | null,
+  status: number | null,
+  response: JournalResponse,
 ) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
     db.insert(supportedResults).values({
       intentId,
       outcome,
-      status: received?.status ?? null,
-      responseBytes: received && received.bytes.length <= 65536 ? received.bytes : null,
-      responseDigest: received ? sha256(received.bytes) : null,
-      responseSize: received ? BigInt(received.bytes.length) : null,
+      status,
+      ...response,
     }),
   )
 }

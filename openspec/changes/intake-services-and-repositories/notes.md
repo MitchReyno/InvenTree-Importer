@@ -538,3 +538,29 @@ Impact check of the fixes before round 2:
 - Siblings: the literal-choice search covered every new repository; the workflow-object search covered every repository parameter typed as an object with `pool`.
 - Order: the moved expressions are pure and evaluated in the same call, before its statement, as before. No statement moved.
 - State: no stored field changes.
+
+### PR-B: review round 2 (2026-12-14, GPT-6.2 Sol, `2d70979c8`)
+
+Bar as round 1. No behaviour change was found in the whole change or the round-1 fixes.
+
+1. **Blocking: journal decisions in repositories.** The stock, attachment and supported-effect intent inserts numbered the attempt from the history the service had read. The attachment and supported result inserts decided whether to keep the response body (64 KiB) or only its digest and size. This is the same class as round 1's value choices, so it has a rule and a sweep rather than another case-by-case fix.
+   - The rule: a repository binds the values it is given, or a storage mapping of them. That means a digest of bytes it stores, a generated row ID, a `BigInt` or hex conversion, a lock key, or a statement chosen by schema shape or a caller's option. Any value from a domain rule (a number, a threshold, a key, a classification) is computed by the service and passed in.
+   - Sweep 1 (`values()`, `set()` and query parameters in every new repository) found 36 derived values. Four were domain rules:
+     - the attempt numbers: now passed as `attempt`;
+     - the retention: now `journalResponse()` in the new plain module `execution/journal-response.ts`, one helper both journals use, with a unit test at the 64 KiB boundary;
+     - `insertPartIdentity`'s `logicalEffectKey(…, 'create_part')`: now passed by `effects-index.service.ts`;
+     - `insertApplyCommand`'s workflow ID `stock:${runId}`. This one stays: the statement is a carry-over on `db`'s `commands` under a legacy entry, and `entries-shrink.cjs` counts its changed fingerprint as a new exception. The limit is recorded in task 9 for PR-I, which also gives `authority.service.ts`'s check of the same ID one helper.
+   - Sweep 2 (every ternary, `if`, arithmetic or comparison, template and clock read anywhere in the new repositories) found eight. Two are the templates above. `selectSentCreates` picks its outcome filter from the caller's `inFlight` option. `selectWitnessedCreate` picks its statement by which journal tables the schema has. All are storage, not domain.
+   - Sibling outside PR-B: `review/part-attachments.ts` writes `manual_transfer_read_result` with the same retention rule inline. The table is Review's, so task 3 now says PR-C passes `journalResponse()` there.
+2. **Low, fixed: `probeActivationIdentity` acquired a session lock without saying so.** Renamed `tryLockActivationIdentity`. It has one caller.
+3. **Low, fixed: two more stale paths.** These were `execution/ARCHITECTURE.md`'s `source.ts` and `write-to-real-inventree/proposal.md`'s `source.ts` and `effects/effects-source.ts`. A sweep for every removed or renamed `execution/` or `operations/` path in Markdown, scripts, JSON and YAML outside archives now finds only this file's round records, which name the old files on purpose, and the synthetic paths in `tooling/tests/entries-shrink.test.cjs`.
+
+Impact check of the round-2 fixes:
+
+- Readers:
+  - each changed signature has one caller, updated (`apply.service.ts`, `attachment-journal.service.ts`, `effects-journal.service.ts`, `effects-index.service.ts`, `effects-activation.service.ts`);
+  - no test calls the repositories directly;
+  - typecheck passes.
+- Order: the attempt number is computed from the same history read, inside the same transaction, just before the same insert. `journalResponse()` runs as an argument of the result insert, after `lockRun`, as the inline expressions did. `logicalEffectKey` is pure.
+- State: stored values are identical. The unit test pins the retention boundary, and a mutation of it fails the test.
+- Map: no fingerprint changed. Execution's own tables have no entries, and the reverted carry-over keeps its fingerprint. `entries-shrink.cjs` passes.

@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import type { AttachmentWire } from '#/inventory/transport.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
+import { journalResponse } from '#/execution/journal-response.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
 import { attachmentOperations, type AttachmentOperation } from '#/execution/media-plan.ts'
 import { selectRunGuardOwner } from '#/execution/guards.repository.ts'
@@ -93,7 +94,7 @@ export async function authorizeAttachmentRequest(
     if (kind === 'create_attachment' && prior.some((attempt) => attempt.certainty !== 'none')) {
       throw new Error('attachment_create_not_recoverable')
     }
-    await insertAttachmentIntent(client, id, context, prior, kind, bytes)
+    await insertAttachmentIntent(client, id, context, prior.length + 1, kind, bytes)
     return { id, bytes }
   })
 }
@@ -115,7 +116,7 @@ export async function checkpointAttachment(
 ) {
   await executorTransaction(context.pool, async (client) => {
     await lockRun(client, context.runId)
-    await insertAttachmentResult(client, intentId, result)
+    await insertAttachmentResult(client, intentId, result, journalResponse(result.bytes))
     if (kind === 'create_attachment') {
       await insertAttachmentEffect(client, intentId, context, result)
     }

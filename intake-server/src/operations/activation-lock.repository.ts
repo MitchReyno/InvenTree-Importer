@@ -19,7 +19,7 @@ export async function lockActivationIdentity(client: PoolClient, identityKey: st
 }
 
 /** Free only when the probing login reaches another database than the identity lock's. */
-export async function probeActivationIdentity(client: Client, key: string) {
+export async function tryLockActivationIdentity(client: Client, key: string) {
   return client.query<{ free: boolean }>(
     'SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS free',
     [key],

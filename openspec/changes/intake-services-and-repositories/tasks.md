@@ -141,6 +141,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - TDD approach: as task 2.
 - Verification: the owner PR gates, plus `capture-boundaries.policy.test.ts`.
 - Risks and decisions: preparation and approval bind exact bytes and digests. The statements that read and write them move unchanged, and review checks that no projection moved between a read and its digest.
+- Limit from PR-B: `review/part-attachments.ts`'s `manual_transfer_read_result` insert decides inline whether to keep the response body (64 KiB) or only its digest and size. When it moves into Review's repository, the service passes `journalResponse(responseBytes)` from `execution/journal-response.ts`, as execution's journals now do.
 
 - [ ] 3.1 Inventory `review`'s and `operator-review`'s SQL and group review's tables (preparations, approvals, match validation, transfer reads, review facts).
 - [ ] 3.2 Move the statements into repositories and the use cases into services, replacing `review/repository.ts` and `review/commands.ts`.
@@ -275,6 +276,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - the owner PR gates;
   - the map has no `legacy` key, and the guidelines no longer describe legacy allowances. The rejection fixture and `entries-shrink.cjs` still mention it, on purpose.
 - Risks and decisions: `db/authority.ts` holds the advisory lock and stream-head allocation, which the architecture keeps as explicit SQL. The SQL stays explicit inside `db` repositories, and the lock order does not change.
+- Limit from PR-B: `execution/runs.repository.ts` `insertApplyCommand` is a carry-over on `db`'s `commands`, so its fingerprint is pinned until this PR, and it still derives the workflow ID `stock:${runId}`, which `authority.service.ts` checks too. When `db`'s repository takes the insert, the calling service passes the ID from one helper that both use.
 
 - [ ] 9.1 Inventory the remaining legacy entries.
 - [ ] 9.2 Move `db`'s and `research`'s statements into repositories, with `db/authority.ts` calling them.

@@ -12,6 +12,7 @@ import {
   executorAttachmentVerifications,
 } from '#/execution/schema.ts'
 import type { AttachmentOperation } from '#/execution/media-plan.ts'
+import type { JournalResponse } from '#/execution/journal-response.ts'
 import type {
   AttachmentJournalContext,
   AttachmentRequestKind,
@@ -89,7 +90,7 @@ export function insertAttachmentIntent(
   client: PoolClient,
   id: string,
   context: JournalScope & Pick<AttachmentJournalContext, 'recoveryId'>,
-  prior: readonly unknown[],
+  attempt: number,
   kind: AttachmentRequestKind,
   bytes: Buffer,
 ) {
@@ -100,7 +101,7 @@ export function insertAttachmentIntent(
         id,
         runId: context.runId,
         artifactKey: context.operation.artifactKey,
-        attempt: prior.length + 1,
+        attempt,
         recoveryId: context.recoveryId,
         kind,
         requestBytes: bytes,
@@ -112,7 +113,8 @@ export function insertAttachmentIntent(
 export function insertAttachmentResult(
   client: PoolClient,
   intentId: string,
-  result: AttachmentResult,
+  result: Pick<AttachmentResult, 'outcome' | 'status' | 'remotePk'>,
+  response: JournalResponse,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -121,9 +123,7 @@ export function insertAttachmentResult(
         intentId,
         outcome: result.outcome,
         status: result.status,
-        responseBytes: result.bytes && result.bytes.length <= 65536 ? result.bytes : null,
-        responseDigest: result.bytes ? sha256(result.bytes) : null,
-        responseSize: result.bytes ? BigInt(result.bytes.length) : null,
+        ...response,
         remotePk: result.remotePk,
       }),
   )

@@ -34,7 +34,7 @@ import { RUNTIME_ROLE, requiredPrivileges } from '#/db/grant-plan.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
 import {
   lockActivationIdentity,
-  probeActivationIdentity,
+  tryLockActivationIdentity,
   tryLockActivation,
   unlockActivation,
 } from './activation-lock.repository.ts'
@@ -264,7 +264,7 @@ async function requireRunnerDatabase(earlier: ManualRunnerConfig, key: string) {
     ]
     try {
       await client.connect()
-      const probe = await probeActivationIdentity(client, key)
+      const probe = await tryLockActivationIdentity(client, key)
       if (probe.rows[0].free) {
         throw new Error('effects_runner_database_mismatch')
       }
