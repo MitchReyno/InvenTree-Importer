@@ -39,9 +39,8 @@ export async function openToolWorker(root = '/', port = 14316): Promise<ToolWork
     process.env,
     providerRoute(selected.provider, selected.authentication),
   )
-  if (lane.credential_missing || lane.selector === 'probe') {
-    throw new Error('invalid_lane')
-  }
+  // The keeper waits for worker.sock before starting even a probe or missing-credential
+  // supervisor. Such workers listen but cannot execute a turn without a mounted version.
   const { proxy } = await startGuestProvider(process.env, {
     port,
     egressRoot: join(root, 'run/egress'),
@@ -125,6 +124,7 @@ async function workerTurn(
   const identity = message.identity as SessionDriverContext['identity']
   const credential = commandCredential(message.credential)
   if (
+    options.credential.version_id === null ||
     !credential ||
     !sameCredential(credential, options.credential) ||
     !vmToolProfile(manifest.profile_id) ||

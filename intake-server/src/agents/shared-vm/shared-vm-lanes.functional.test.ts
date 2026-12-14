@@ -657,6 +657,74 @@ describe('shared-vm-lanes', () => {
     assert.deepEqual(runs, ['ran'])
   })
 
+  test('keeper launch arguments let tool probes and missing credentials reach their supervisor', async (t) => {
+    const specs = await import(
+      join(import.meta.dirname, '../../../../tooling/deployment/keeper/container-specs.mjs')
+    )
+    for (const route of ['claude', 'codex', 'claude-key', 'codex-key']) {
+      for (const mode of ['probe', 'missing', 'selected']) {
+        await t.test(route + ' ' + mode, async (t) => {
+          const root = await guestRoot(t)
+          await mkdir(join(root, 'run/turn'), { recursive: true })
+          const spec = specs.toolTurn({
+            runId: randomUUID(),
+            route,
+            guestDir: root,
+            turnDir: join(root, 'turn'),
+            image: 'fixture',
+            delivery: 'file',
+            selector: mode === 'probe' ? 'probe' : 'default',
+            versionId: mode === 'selected' ? V1 : null,
+            credentialMissing: mode === 'missing',
+            removalRecords: join(root, 'removed'),
+          })
+          // Feed the production worker the keeper's exact environment, not a fabricated socket.
+          for (let i = 0; i < spec.worker.args.length; i++) {
+            if (spec.worker.args[i] !== '--env') continue
+            const [name, ...parts] = spec.worker.args[++i].split('=')
+            const previous = process.env[name]
+            process.env[name] = parts.join('=')
+            t.after(() => {
+              if (previous === undefined) delete process.env[name]
+              else process.env[name] = previous
+            })
+          }
+          const worker = await openToolWorker(root, await freePort())
+          t.after(() => {
+            worker.server.close()
+            worker.proxy.close()
+          })
+          let ran = false
+          worker.runNative = async () => {
+            ran = true
+          }
+          const serving = runToolWorker(worker)
+          const socket = netConnect(join(root, 'run/turn/worker.sock'))
+          t.after(() => socket.destroy())
+          await once(socket, 'connect')
+          // Keeper can now observe the real socket and launch the supervisor, even without a key.
+          const frames = new Frames(socket)
+          await frames.send({
+            credential: worker.credential,
+            manifest: laneManifest(
+              route.startsWith('claude') ? 'claude' : 'codex',
+              'tools',
+              route.endsWith('-key') ? 'api_key' : 'subscription',
+            ),
+            identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
+            opening: laneTurn,
+          })
+          assert.equal(
+            (await frames.read()).outcome,
+            mode === 'selected' ? 'done' : 'agent_turn_failed',
+          )
+          await serving
+          assert.equal(ran, mode === 'selected')
+        })
+      }
+    }
+  })
+
   test('the worker checks the command credential before starting the provider', async (t) => {
     for (const method of ['subscription', 'api_key'] as const) {
       for (const variant of ['version', 'run', 'route', 'missing', 'method', 'matching']) {
