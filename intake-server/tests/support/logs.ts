@@ -18,3 +18,10 @@ export function failOnWarnings(): EventLog {
   }
   return checked
 }
+
+/** The error record a process would log for this failure, as one line. */
+export function loggedErrorLine(error: unknown): string {
+  const log = recordingLog({ role: 'test' })
+  log.write('process_stopped', { error })
+  return log.lines[0]!
+}

@@ -93,7 +93,7 @@ The check cannot judge whether a reason is true. That stays with review, as the 
 - **`pg-without-db`** today fails an integration file that reaches no database support. The check's condition becomes `capabilities.has('db') || assemblesApp`, so it keeps counting a direct database import as well as database support, and still fails a file with neither. The list is how the check already treats database and process support. Task 2 fills the list from the support modules that import the server or a route module.
 - **ESLint** adds the same specifiers to the intake unit ban, for feedback in the editor. Type-only imports stay allowed.
 - **The guard** needs no change, because integration already allows what unit allows.
-- A test that uses Fastify alone, without the server or a route module, stays a unit test. `tests/events/event-log.test.ts` is the one such file.
+- A test that uses Fastify alone, without the server or a route module, stays a unit test. `src/events/event-log.test.ts` is the one such file.
 
 An integration file that needs no database runs in `test:pg` with the others. Its global setup sweeps stale databases and needs the test server's admin URL, so the file cannot run without that server. This is the cost of one meaning for integration.
 

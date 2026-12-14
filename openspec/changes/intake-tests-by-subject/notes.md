@@ -4,6 +4,45 @@
 
 None. This change fixes no known issue. Related: #634, #635 and #643.
 
+## PR-C: the splits
+
+### Scope and bar
+
+- Scope: the four files the table marked are split by subject into nine part files, their shared helpers move to `tests/support/`, their register entries go, and the table, the two one-off scripts and the table's tests are deleted. Non-goals: any change to a case's body or name, and any other placement.
+- Bar for a blocking finding: a case lost, renamed or run with a different outcome, a part of the wrong kind or in a place the checks refuse, or something that still reads a deleted file. Wording and speed do not block.
+
+### What changed
+
+| Before | Parts | Cases |
+| --- | --- | --- |
+| `tests/api/api.integration.test.ts` | `src/api/server.integration.test.ts`, `src/config.research.test.ts` (unit) | 7, 3 |
+| `tests/events/event-log.test.ts` | `src/events/event-log.test.ts`, `src/redaction/log-redaction.test.ts` | 25, 4 |
+| `tests/media/drizzle-locks.integration.test.ts` | `src/capture/repository.locks.integration.test.ts`, `src/media/worker.claim-locks.integration.test.ts` | 3, 1 |
+| `tests/redaction/credential-sources.test.ts` | `src/dev/agent-writer.credential-redaction.test.ts`, `src/dev/state.credential-redaction.test.ts`, `src/review/runner-config.credential-redaction.test.ts` | 1, 1, 1 |
+
+- Each part's outer suite is named for its subject module. Case names and bodies are unchanged, apart from calls to the two helpers that moved.
+- Helpers two parts needed: the lock helpers (`backendPid`, `observeBlocked`, `release`) are `tests/support/pg-locks.ts`, and the one-line error record is `loggedErrorLine` in `tests/support/logs.ts`.
+- The three config cases ran in the integration tier only because they shared a file with server cases. They assemble nothing and are now a unit file.
+- All four files' parts left `tests/`, so the register lost four entries and has 92.
+- Deleted: `intake-subjects.json`, `intake-subjects.cjs`, `intake-move.cjs` and `intake-subject-table.test.mjs`. The switch `intake-rules.cjs` and the rule tests in `intake-subject-placement.test.mjs` stay, since the checks read them. Nothing outside this change's plan names a deleted file.
+- The intake guide named the lock test by path; it names the two parts now.
+
+### Checks
+
+- Each part holds exactly the cases the split map gives it, by name: 46 cases, nine files, each with its kind's suffix.
+- `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm format:check`, `pnpm lint:markdown`, `pnpm test:openspec`, `pnpm test:tooling` (794) and `pnpm test:intake:unit` (1,182) pass. The placement check passes.
+- The three integration parts pass through `pnpm db:intake test:files` (11 cases).
+
+### Adversarial pass before round 1
+
+Made by the author on the commit under review.
+
+- **A case lost or renamed.** Compared each part's case names with the split map by script, as above. The baseline comparison is the full check.
+- **Cases that shared state through their old file.** The credential cases register secrets in the process-wide redactor. Each registers its own values and asserts only on them, and each part now runs in its own process, so none depended on another. The lock cases each build their own fixture. The config cases use no server state.
+- **A part of the wrong kind.** The config part is the only kind change. It imports `config.ts` alone, and the unit guard and the placement check pass on it.
+- **A reader of a split or deleted file.** Searched for the four old paths and their bare names, and for the three deleted tooling files, outside archives and this change: one guide line, fixed.
+- **Suites with the same name in several files.** `agent-writer`, `config` and `repository` now name suites in more than one file. Nothing keys on the suite name alone: the reports and the comparison key on the file.
+
 ## PR-B: the move
 
 ### Scope and bar
