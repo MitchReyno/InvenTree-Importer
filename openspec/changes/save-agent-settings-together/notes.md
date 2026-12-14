@@ -705,8 +705,8 @@ The final phase keeps a stall only while a lost create is unfenced. A stall that
 
 ## 2026-12-11T06:30+11:00 — PR-A0 open items
 
-- #568 (Medium): the fresh-boot sweep removes exited turn containers outside the keeper. Task 14.2.4 owns it; marked `TODO(#568)` in `vm-provision.cjs`.
-- #569 (Medium): a refresh force-quit mid-install can change the keeper under another checkout's relays. Task 14.2.5 owns it; marked `TODO(#569)` in `vm-setup.cjs`.
+- #568 (Medium): the fresh-boot sweep removes exited turn containers outside the keeper. Task 14.2.4 owns the fix in `vm-provision.cjs`.
+- #569 (Medium): a refresh force-quit mid-install can change the keeper under another checkout's relays. Task 14.2.5 owns the fix in `vm-setup.cjs`.
 - Both are set to In progress, as is every issue this change will fix: #402, #404, #475, #495, #496, #502.
 - Mixed-version non-goal (decision 10): relays from a checkout older than the keeper are not supported while a refresh runs.
 - Other plans that still cite the removed `tool-turn.sh` are updated by their own changes.
@@ -1024,3 +1024,205 @@ All four findings were the same interruption class, fixed under decision 3's rul
 **Stopping.** Mitch agreed one round after round 3. A narrow review of this one fix follows. Anything else goes into known issues.
 
 **Known issues filed with PR-A** (all Medium): [#644](https://github.com/MitchReyno/InvenTree-Importer/issues/644) unused versions after interrupted saves, deletes and rollbacks; [#645](https://github.com/MitchReyno/InvenTree-Importer/issues/645) a rollback while Codex is signed out leaves its threads out of reach; [#646](https://github.com/MitchReyno/InvenTree-Importer/issues/646) a thread archived on the older release shows twice; [#647](https://github.com/MitchReyno/InvenTree-Importer/issues/647) a held sign-out blocks sign-in changes and can be lost across a rollback; [#648](https://github.com/MitchReyno/InvenTree-Importer/issues/648) signed-out homes recovered out of order. Each covers the limits the round 2–4 entries left open.
+
+## 2026-12-11T15:00+11:00 — Task 14.1: lane offers, greetings, claims and probes checked against decision 6
+
+A read of `main` at `991ca4723` (PR-A merged) against decision 6, before any code for task 14:
+
+- **Offers and starts.** A lane offers `bench-lane/1 <claude|codex|none> <tools|plain>` and the coordinator answers a bare `go` (`lane-offers.ts:15-28`, `relay.mjs:365-420`, start line capped at 16 bytes). Waiters are counted per route, and any waiter of a route claims any idle peer of it (`coordinator.ts:872-880`, `idlePeer`). As the design says, a lane is not started for one attempt yet.
+- **Greeting.** The guest's greeting names no offer, run or version (`guest-turn.ts:79-99`). The keeper journals the version it resolved for `default` (`keeper.mjs:241`), but nothing passes it, the selector or the `run_id` into the container: the relay knows the `run_id` and the coordinator never learns it.
+- **Claim and record.** The command is recorded with `recordChild` before it is sent (`coordinator.ts:1147`), as the design says. It has no credential field.
+- **Probes.** The exact-journal probe reads only the turn's journal (`guest-turn.ts:152-172`). The reap probe needs a tool supervisor (`reapPeers`) and the digest-bound `.reaped` receipt, so a plain turn's slot can't be released by a probe at all, and a turn whose guest never read the command (#498) has no receipt. Removal records exist (`journal.mjs:105-112`) but sit in the keeper's root-only state directory (`0700`, records `0600`), which no container mounts.
+
+Departures and decisions the design didn't spell out:
+
+- **Every turn peer comes from a started lane.** A connection that starts with TLS (an older relay's ready guest) is still sniffed into the TLS server, and service connections still arrive that way, but a turn greeting on a connection that wasn't started from an offer is refused. Decision 10 already refuses a mismatched lane pair, and an older relay's guest is an older image; the main spec's "Relays carry concurrent turns" ("Older guest image") and "Relays start guests only on demand" still admitted it, so the shared-vm-execution delta modifies both. Tests that connected guests directly over TLS now go through an offer, as `relay.mjs` does.
+- **The version boundary is the lane offer.** Lanes offer `bench-lane/2 <provider> <subscription|none> <tools|plain>`, as decision 10's table spells it, with `none none plain` for the general relay; `api_key` is refused until task 3. A `bench-lane/1` offer is recognised, logged once per route as outdated and refused, and turns read as for a VM that isn't ready. The turn protocol keeps its name, `bench-vm-turn/1`: a guest can only exist behind a `/2` lane, and a greeting without the lane binding (an older image behind a current relay) is refused as outdated, so no older guest ever receives a command with the credential field. Catalogue, command and status keep PR-A's per-connection rules.
+- **The binding.** The keeper passes the run's `run_id`, the selector, the version it mounted and whether the mount failed to the paired guest as environment variables. For a tool turn the supervisor receives those variables and the worker receives the selected mount. The guest greets with `lane: { selector, route, version_id, run_id, credential_missing }`, and the coordinator admits it only on the offer it wrote that selector on, with a version consistent with it. The command's `credential` is `{ route, version_id, run_id }`, with `route` the keeper's route name (`claude`, `codex` or `none`); task 3 extends it with the method.
+- **`credential_missing`.** The keeper starts a run with nothing mounted when an explicit version is missing or retired, or `default` resolves to none. The guest greets with `credential_missing: true` and the waiting attempt settles `waiting_for_login` with nothing recorded or sent. A `none` route mounts nothing and is never missing. `probe` mounts nothing and is never missing.
+- **Probes read removal records.** A `go probe` launch mounts the keeper's `runs/` directory read-only at `/run/keeper-runs`. The directory becomes `0711` and records `0644`: a record holds only its time, and a guest can open one by its `run_id` but can't list them. A record written before this change stays `0600` and reads as absent; no command of that age carries a `run_id`. The probe reads the record before the journal, so a record means the journal is final: a terminal journal answers as recorded, a record with no terminal journal answers `worker_removed` (the attempt settles interrupted and its slot is released, as for a confirmed reap today), and neither leaves the slot pending as today. A reap probe (`requireReap`) accepts the record from any probe peer of the route, plain or tool, and still accepts a tool supervisor's `.reaped` receipt for a command recorded before this change.
+- **#498 is fixed by this.** A worker that dies between recording the command and sending it leaves a guest that never read it; its run's removal record, named by the recorded `run_id`, now confirms it gone at startup. The change removes the issue marker.
+- **What "start record" means in 14.2.1.** The recorded command (`agent_slot.vm_command`) and the keeper's journal entry both carry the route and the version mounted. The per-attempt credential row (`agent_attempt_credential`) is task 4's.
+- **The worker's selector.** The driver context gains an optional `credentialVersion`; without it the coordinator writes `go default`. Task 5 sets it from the in-use row.
+
+## 2026-12-11T17:30+11:00 — Task 14.2–14.3: lanes started for one credential version (RED, GREEN)
+
+RED added the relay, keeper and coordinator tests named in 14.2.1–14.2.3 and 14.2.6, and a seeded sequence test (`intake-server/tests/shared-vm-lane-sequence.test.ts`). GREEN implements them as the 14.1 entry planned. Departures found while building:
+
+- **One guest, one waiter.** `LaneOffers` now keeps waiters as objects with their selector (`wait(route, selector)`), starts at most one guest per waiter and records which waiter each guest was started for. The coordinator binds each admitted turn connection to that waiter, and `idlePeer` only returns a waiter's own guests. A waiter that leaves closes its starting guest and any admitted guest of its own not yet used. So a turn no longer takes a guest another turn or a probe started, and `vm_turn_admitted` always reports `started_by: this_attempt` and `was_idle: false`; the other values stay in `turn-timing.ts` and the docs say they are no longer produced.
+- **A lane offer shows the VM reachable (superseded in round 3).** Status and command reads said `vm_unreachable` whenever no TLS connection was open, so an idle VM, whose relays hold only lane offers, read as unreachable. With TLS-first turn peers gone, the tests that relied on them would have lost their only way to show a reachable VM without a service. `vmReachable()` counts open offers too.
+- **Where the guest checks the credential.** The guest checks a turn command's credential after the command's other checks and its opening, and before the session directory, journal or reap receipt exists, so an older refusal code (`invalid_turn`, `invalid_opening`, `runner_evidence_release_unsupported`) stays first. A probe checks only that a credential, if present, names its own route.
+- **No separate tool-worker check.** The supervisor holds the same binding as its tool worker and refuses the command before the worker gets it, so the worker doesn't check the credential again.
+- **Removal checks.** A command that names its run is confirmed removed by the keeper's record, from a probe guest of the route on either kind of lane; one recorded before commands named their run still needs a tool supervisor's `.reaped` receipt. A cancelled turn now asks a probe for the record on plain routes too, not only on tool routes.
+- **Test fakes.** `tests/support/vm-lanes.ts` adds a fake keeper (selectors resolved once as `keeper.mjs` `resolveSelector` does, removal records with the journal's modes) and a fake relay (offer and start line as `relay.mjs` writes and reads them). Existing tests whose guests connected TLS-first now offer a lane and greet once a turn or probe starts it; `fake-vm-guest.ts` greets with the lane its launch arguments name.
+
+Sequence test: each seed runs six attempts on one Claude plain route, each planned to finish, fail, drop at its record or drop during its turn, 30% naming a version. Between the coordinator's calls inside one dispatch (start line, greeting, record, send, in the turn) it injects a save, a sign-out or a retire, and holds removal records 40% of the time. Every lane is served by the real guest handler. Invariants: the recorded command's credential is exactly the keeper's run binding and never missing; the selector matches what the attempt asked for; a turn ran at most once and only on its own lane; probe lanes never run a turn; an attempt dropped at its record ran nothing; and each settlement is one its plan allows, with a pending reap later confirmed once the run is removed.
+
+## 2026-12-13 — Task 14 resumed
+
+The paused GREEN commit typechecked. Its guest comparison discarded the equality result, and the wrong-mount regression alone failed in the shared VM unit run. The guest now rejects a different route, run or version before writing the journal. The lane tests and expanded seeded sequence passed.
+
+Four failing tooling tests reproduced the boot cleanup and guest install gaps. After a fresh boot the launcher keeps its pre-boot and name filters and passes full IDs to the keeper in bounded groups. The keeper rechecks state, name, age and current ownership and removes by ID without force. It discards inspections across a Docker recovery. Managed starts now take the guest install lock before checking the keeper, including when reusing it. A delayed installer checks its claim after locking, before any service change. A force-quit test pauses the guest while a second checkout acquires the released host lock. A second test covers the opposite order at the guest lock.
+
+Development and deployment suites and tooling lint passed. Impact review traced start, probe and setup callers, the standalone bridge, service socket and fake Docker fixtures. The sweep regression also checks a current-boot container, a running one and a lookalike.
+
+## 2026-12-13 — PR-A2 integration and pre-review impact
+
+Merged main at 97694383d. The test layout moved while this branch was paused. The two lane files now run as local integration tests. The moved fixtures use the shared test kit. A tool policy case sharing one coordinator ran into the 30-second teardown hold after refusing the first guest. Each refusal now has its own bridge and checks that no command was recorded. Three drain cases still greeted before a lane had started. Their guest now offers a lane and waits for the worker to start it, including on restart.
+
+Impact review followed the optional version through session drivers and the new test helpers through functional, integration and process callers. Existing callers omit the version and use the guest default. Checked both startup orders, a cancellation before send, probes across a rotation and a guest that never read its command. An unreadable journal exposed a false interruption even though a terminal result might exist. The probe now distinguishes a read failure from absence or an incomplete record. The regression covers both lane kinds and closes failed guest sockets as the guest entry point does.
+
+Intake typechecking, the lane and sequence tests, the policy rerun, backend tests and development checks passed. The fast suite hit frontend hook and test timeouts and intake status and raw-output failures under load. All affected files passed with lower concurrency and unchanged timeouts. Readability, placement and test lint, unused code, tooling, Markdown, formatting, known issues and strict OpenSpec validation passed. Database checks are limited locally to turn capacity and the affected process files.
+
+## 2026-12-13 — PR-A2 review round 1 (GPT-6.2 Sol, 82406a62c)
+
+The pre-review pass above covered the merged layout. The agreed bar blocks reproducible task 14 failures, wrong credential or run selection, unsafe recovery or cleanup, install races, regressions and missing required tests. Unrelated findings are tracked separately. The drain rerun passed, as did the deployment checks. CI found three literal issue markers in the historical notes. Removed the marker syntax while keeping the issue references.
+
+- **Delayed admission changes (#569).** Reproduced a reuse fence arriving after another checkout had taken over. The guest now holds the install lock and checks the claim through close and drain, and through open for the same reason. The managed launcher carries its original claim through relay startup. The design state table now records that lifecycle.
+- **First boot with an older keeper (#568).** Reproduced the unsupported sweep before keeper installation. A fresh boot with a stale keeper defers reclamation until that keeper has been replaced, before loading the image or starting relays. A current keeper still sweeps immediately.
+- **Worker restart.** The reviewer requested settling a guest's terminal journal after an intake worker restart. The shared VM startup reap scenario asks for removal proof. The processing agent sessions requirement for a mid-turn worker restart interrupts the session, retains inbox and outbox and honours a committed Match continuation. The live coordinator can still settle a lost guest connection from its exact journal. Requested clarification before changing the restart rule.
+
+Impact after round 1 covered setup, managed refresh, the no-refresh path, admission after relay confirmation and first boot. Tried both orders at the guest lock, delayed close and open after takeover, and a keeper without sweep support. The two launcher regressions failed before the corrections. The development suite and tooling lint passed after them.
+
+## 2026-12-13 — PR-A2 review round 2 (GPT-6.2 Sol, 17a2fa07c)
+
+The pre-review impact pass above covered the two launcher corrections. The reviewer confirmed the first-boot sweep and withdrew the worker-restart finding after checking the session spec. A live intake worker losing its first journal probe is a separate case. Its later held-slot check only asks for removal, so a terminal outcome can still be missed.
+
+The repeated takeover findings share one rule. Every guest command that can change the owner, installed keeper or admission must prove that its host still owns the start, under the same lock as the change. A delayed first claim can otherwise supersede a newer one. An installer from before claims existed cannot enforce that rule. Requested a choice of a rule and regressions or a design change, including how to cross that release boundary. The runbook also needs to cover plain-turn removal.
+
+## 2026-12-14 — Round 2 decisions and integration with the new test names
+
+Mitch approved the shared ownership rule, a one-time upgrade condition for old installers and retrying the live journal probe inside the original 45 seconds. Worker restart and exhausted-budget interruption handling stay unchanged.
+
+- A delayed claim displaced an owner that had already started relays in the two-checkout regression. Claims now replace only an owner observed by the host. A mismatch returns the current owner without changing it. Only a still-running managed host can retry. A standalone installer also compares its observed owner under the lock. Older installers cannot do that, so the operator lets them finish before the first upgrade.
+- A dropped first probe reproduced an unconfirmed reap with the terminal result already on disk. The replacement probe now receives the original command within the original deadline. The process regression checks the persisted finished session, released slot and single provider start. The runbook now covers removal of plain and tool turns.
+- Merged main through #805. Moved the lane tests beside the coordinator, with functional suffixes because pairing starts a child process. Kept the source-adjacent raw-output cases distinct from the process cases in the agents test directory.
+
+Pre-review impact checked the host and standalone installer, every owner change, startup and live probes, both cancellation paths, the shared test fixtures, scripts and deployment guidance. Tried a stale claim before the new open, a dropped reply after a durable outcome, an unreadable journal, and the retry deadline with a held removal record. Both new failures reproduced before the fixes. The lane and terminal tests passed, including persisted settlement. Typechecking, test placement, strict OpenSpec, lint, formatting and known-issue checks passed.
+
+## 2026-12-14 — PR-A2 review round 3 (GPT-6.2 Sol, a7d313345)
+
+The previous impact pass covered the merged test layout, probe deadline and both installer paths. The 1,220 unit and policy cases and 204 selected integration and functional cases passed. The reviewer confirmed the boot sweep, command identity and worker restart behaviour. The repeated ownership rule also reaches the keeper handler. A timed-out client can release its shell's lock while its request is still running. A successor must not inherit that pending change after taking ownership. Requested a choice on extending enforcement into the keeper.
+
+Two regressions reproduced an unpaired offer turning an unreachable VM into an unavailable service. Only an admitted peer now establishes reachability. A fresh relay offer also no longer clears the once-per-route warning. The deadline test spends part of the original budget before dropping the first probe, then checks both a prompt reply and a silent replacement. The latter leaves the reap pending before a renewed budget could expire. Intake typechecking and all 56 tests in the three affected functional files passed.
+
+Impact before the next review covered both diagnostic readers, relay and peer lifetimes, warning scope and timing defaults for other lane tests. An in-memory change that renewed the budget on retry failed the silent case as intended. Test lint, placement and readability passed.
+
+Mitch approved extending the rule into the keeper. A stale request opened admission in the first regression. In the second, the next checkout took ownership while the previous handler was still reading its config after its client died. The test now detects contention on the actual lock instead of relying on elapsed time. Both failed before the fix and passed afterwards.
+
+Claim writers now take the install lock then the admission lock. The keeper takes only the latter, checks the original managed claim and retains its own descriptor through open, close or drain. A timed-out client can no longer release the handler's lock. This also serializes manual operator commands. The one-time upgrade requirement still applies.
+
+Pre-review impact covered both claim writers, client and service, installer replacement, manual commands, keeper recovery and the release order of both locks. Tried a stale open, close and drain, killed the client while the keeper was blocked reading configuration, and checked that takeover waited and the successor's closed state persisted. The development suite passed 474 tests and deployment passed 104. After bounding the pipe wait and limiting claim propagation to the installer's two commands, 21 selected tests and tooling lint passed again. Shell syntax, formatting, Markdown and unused code lint, known issues and strict validation passed. On df3f05c87 all 1,220 intake unit and policy tests passed. Real VM verification remains pending.
+
+The complete tooling suite passed 719 tests. A separate disposable run of the standalone claim shell blocked on a held admission lock, then replaced the observed owner and refused a stale writer.
+
+## 2026-12-14 — PR-A2 review round 4 (GPT-6.2 Sol, 62cc93eaf)
+
+The previous impact pass covered both claim writers and handler lifetime. Round 4 found no further blocker there. Two gaps remained at the process boundary.
+
+- A controlled capacity run had no Claude version. The keeper correctly reported the missing default before the synthetic worker could start. The same setup serves the cancellation and provider scenarios. Seed only inert versions under the smoke run's private pairing directory, including the raw-output Codex account. Publish new Claude fixture defaults during rotation without changing the version already mounted.
+- The lane tests and process recovery tests separately covered the pieces of #498. Exercise them together by locking the batch before greeting, letting the VM command commit, killing the worker before any bytes reach the guest and restarting with only the keeper's removal record. Check the guest's actual probe and the persisted interruption.
+
+### Open items
+
+- Related: #806. A retained plain-route command without a run ID can occupy several lanes looking for a tool receipt. This predates the change and is outside the agreed blocking scope.
+- Related: #807. The deployment guide assumes a lane port in both its relay and launch witness instructions. Packaged dispatch through the Docker byte pump has no local TCP port. Use the run ID there. This documentation mismatch predates the change.
+
+### Pre-review impact
+
+Checked the command record and send gate, restart and recovery-only paths, slot and capability cleanup, keeper defaults and both fixture providers. Tried a worker death with the batch row locked, zero command bytes delivered and no session journal. The replacement made a credential-free probe with the retained command. The first test cleanup sometimes sent termination after the slot release but before the replacement installed signal handlers. Waiting for the supervisor's ready line before shutdown fixed that race. The assertion on the probe now checks that a frame was actually read before comparing it.
+
+The fake Lima run executed the capacity and raw-output seed through the smoke launcher. With no seed the real keeper reported a missing credential. With the seed it resolved the inert versions. A separate disposable check rotated the Claude fixture twice, verified three distinct version IDs and read back the unchanged initial version. Test placement, typechecking, readability, tooling, tests, Markdown, unused code, known issues, formatting, strict validation and all 12 smoke script syntax checks passed.
+
+The final run passed all eight stale-slot functional tests, 1,220 intake unit and policy tests, 720 tooling tests and 104 deployment tests. Real VM verification remains pending.
+
+## 2026-12-14 — PR-A2 review round 5 (GPT-6.2 Sol, 85b656db9)
+
+The previous impact pass covered fixture defaults, restart between commit and send and slot recovery. The reviewer found no further blocker in those fixes. Corrected the binding note above after checking the supervisor and worker arguments.
+
+- A probe failing before its greeting triggers the existing 30-second wait for cleanup on every route. A failure 20 seconds into a 45-second journal check leaves 25 seconds, so the next offer cannot start before the deadline. The retry scenario needs a decision on this ordering. Proposed retaining both bounds and testing both sufficient and insufficient time for another start.
+- The existing rotation case admits the first provider before creating the second waiter. Task 14.2.1 also needs simultaneous waiters. Hold A's greeting across the save, let the bounded startup gate release B, greet B first and compare both recorded commands to their own attempt, run and version.
+
+Checked in after five rounds without a clean review. The next pass must cover ordering before greeting as well as after dispatch.
+
+Mitch approved keeping both limits and documenting the exception. The live coordinator retries only if cleanup leaves time in the original budget. Tests scale both times together through the existing test timing parameter. Production keeps a 30-second cleanup hold and a 45-second journal deadline.
+
+Pre-review impact checked offer ownership through startup gate expiry, reversed greetings, recorded command bytes, failed-start cleanup across routes, journal recovery and pending reap. The early loss resumed after cleanup and read the exact journal. The late loss started no replacement, even with an offer waiting. Deliberately choosing the first waiter in memory failed the attempt identity assertion and ignoring cleanup failed the earliest restart check. No production files were mutated. The 32-seed search passed 192 attempts including 18 losses before probe greeting.
+
+OpenSpec strict validation passed. The overlap check reports that `catch-version-skew-early` also modifies “Relays start guests only on demand”. Both changes already named that requirement at 85b656db9. Reconcile its manifest eligibility checks with this change's per-waiter binding and cleanup budget before sync. No other change was edited or synced here.
+
+The two lane files passed 17 functional cases. The final intake unit and policy run passed 1,220 cases. Typechecking, placement, readability, tests, unused code, Markdown, formatting and known-issue checks passed. The shared VM is still occupied.
+
+## 2026-12-14 — PR-A2 review round 6 (GPT-6.2 Sol, 6948fd766)
+
+The reviewer confirmed both retry outcomes, reverse greeting ownership and the earlier fixes. The impact check had missed a disagreement between the launcher's kernel boot timestamp and the keeper's rounded uptime estimate. They could disagree on a stopped turn created just before boot. Both now use the guest's Linux `btime` and a strict comparison. A new test with a fixed kernel timestamp failed under the clock estimate, then passed with the kernel timestamp. The runbook now distinguishes an unbound TLS guest, refused without a route warning, from an old offer or missing lane greeting.
+
+Pre-review impact checked launcher selection, the keeper's second inspection, full IDs, Docker recovery and the service entry point. Only the fixture selects a different statistics file. Tested stopped turns one nanosecond before, at and one nanosecond after boot, a running turn, an unrelated name, an unreadable creation time and malformed or missing boot data. Only the stopped turn from before boot was removed, by full ID without force. Both launcher cases and the keeper case passed.
+
+The full development suite passed 475 tests and deployment passed 104. Tooling, Markdown, unused code, formatting, known issues and strict OpenSpec validation passed. No VM run.
+
+## 2026-12-14 — PR-A2 review round 7 (GPT-6.2 Sol, 41c434b47)
+
+Round 7 found a gap in coverage for a relay disconnect before greeting and no runtime defect. The existing cross-provider test exercised voluntary departure. The new checks queue Codex after a failed Claude probe, verify the hold survives the Claude deadline and confirm the original Codex attempt completes once cleanup ends. The runbook now describes forwarding bytes after a valid start line.
+
+Pre-review impact covered both ways of setting the shared hold, leaving the failed waiter, the original probe deadline, offer consumption and the relay's split-line handoff. Restricting the hold to Claude in memory caused an early Codex start and failed the functional test as expected. Production code was unchanged.
+
+All 17 lane and sequence cases, 1,220 unit and policy cases and 21 relay cases passed. Typechecking, placement, test and Markdown lint, formatting, known issues and strict OpenSpec validation passed. Real VM verification remains pending.
+
+## 2026-12-14 — PR-A2 review round 8 (GPT-6.2 Sol, df681becd)
+
+No blocking finding. The reviewer verified that the relay disconnect holds both providers until cleanup ends. The crash recovery paragraph still claimed that a Docker restart always meant interruption. After two rounds identified exceptions missing from the runbook, Mitch agreed to check each statement against the tested outcomes and keep the recovery design.
+
+Pre-review impact checked the deployment guide's readers and compared the crash paragraph with the interrupted-turn instructions, exact-journal requirement and coordinator startup. Traced a terminal result persisted just before disconnect, a removal record alone, missing or unreadable proof and a worker killed after command persistence but before send. Both targeted functional tests passed. A surviving coordinator can recover the terminal result. A restarted worker interrupts after confirmed removal. This correction changes no runtime behavior.
+
+## 2026-12-14 — PR-A2 review round 9 (GPT-6.2 Sol, 1a4584ea2)
+
+No blocker. The live recovery statement still omitted the deadline, and “Lost turn acknowledgement” gave an obsolete 15-second limit. Applied the agreed rule across the guide by keeping the decision in one place and linking both the crash and operator instructions to it.
+
+Pre-review impact compared the coordinator's abort signals, exact command check, terminal reply, removal confirmation and worker startup with the spec and tests. A probe lost after 20 seconds can exhaust the 45-second budget during the 30-second cleanup hold even when the guest wrote a result. An absent or incomplete journal alone cannot decide interruption. Reviewed the guide's links and distinguished the unrelated credential and admission deadlines. Runtime and tests are unchanged.
+
+## 2026-12-14 — PR-A2 review round 10 (GPT-6.2 Sol, ea79da432)
+
+No blocker. The reviewer confirmed the guide and found the same overstatement in the keeper's Docker recovery comment. Applied the agreed recovery rule there too. Docker ends the running containers. The coordinator determines the outcome.
+
+Pre-review impact checked recovery callers, the shared restart, overlapping creates, admission and the delivery of a journal result after a lost reply. The keeper's installation digest includes comments. Its source bytes therefore differ from the live setup, although the executable code is unchanged. The live result belongs to 1a4584ea2.
+
+## 2026-12-14 — PR-A2 review round 11 (GPT-6.2 Sol, b65c65427)
+
+No blocker. The reviewer confirmed the recovery wording and found that a pause after the relay close could move the unit test's second clock reading past the intended boundary. A test-scoped clock now fixes the close time. The check covers the last millisecond of the hold and the exact expiry.
+
+Pre-review impact checked the clock used at disconnect, waiter departure, the explicit times passed to the next offer and automatic mock restoration. A pause between the close and either assertion cannot move the fixed timestamp. The real socket and seeded functional tests retain their clocks. No runtime change.
+
+## 2026-12-14 — PR-A2 review round 12 (GPT-6.2 Sol, aa850a6bc)
+
+No blocker. The reviewer found two differences from production. The lane fixture refused guest bytes following a valid start line in the same read. The architecture description did not distinguish a journal read error from absence. A split start line with a binary suffix reproduced the fixture failure. The fixture now pauses and returns the suffix to the socket as the relay does.
+
+Pre-review impact checked relay parsing, the fixture's callers, the TLS handoff and journal outcomes. The regression checks the probe selector and the exact bytes available before TLS. Invalid selectors still close the connection. The existing unreadable-journal case checks that a removal record does not override a read error. No runtime change.
+
+## 2026-12-14 — PR-A2 review round 13 (GPT-6.2 Sol, 735bbe9a0)
+
+No blocker. The reviewer suggested asserting the guest bytes at the production relay boundary too. The split-line test now uses an echo guest and checks its binary reply as well as the single launch and version.
+
+Pre-review impact checked the isolated fake guest override, the coordinator's offer reader and the production relay's pause and handoff. The echo listener starts after the offer and accumulates chunks without decoding. Omitting the relay's return of the remaining bytes in memory failed the echo check. The normal relay returned the exact suffix. No runtime change.
+
+## 2026-12-14 — PR-A2 review round 14 (GPT-6.2 Sol, 7fd449974)
+
+No blocker. The reviewer found that the relay instructions did not say when the unclaimed guest timer starts. The guide now separates the turn's wait for a peer, idle time after greeting and cleanup after a disconnect before greeting.
+
+Pre-review impact checked the start of the peer deadline in the turn driver, greeting admission, the idle timer, the cleanup hold and the separate journal budget. A tool guest greeting 35 seconds into acquisition can still be claimed. Its idle timer cannot expire before it greets. The same delay exceeds a plain turn's wait. Guide references and code are unchanged.
+
+## 2026-12-14 — PR-A2 review round 15 (GPT-6.2 Sol, 355b7f060)
+
+No blocker. The relay guide named only the tool prefix. At the five-round check-in Mitch approved correcting the guide and using the agreed task 14 blocking bar. Check route-specific claims against plain and tool branches separately.
+
+Pre-review impact checked the launch record, keeper container names, cleanup and operator instructions. Looking up a plain run under the tool prefix misses its container. Verified both mappings with a synthetic run ID and checked the worker, peer and egress suffixes against the keeper. All 14 keeper spec tests passed. No runtime change.
+
+## 2026-12-14 — PR-A2 review round 16 (GPT-6.2 Sol, bc4a51ae6)
+
+No blocker under the agreed task 14 bar. The reviewer confirmed the plain and tool names. The remaining observation is tracked in #807. Pre-review impact compared both guide references with direct TCP and packaged dispatch, including the optional port and common run ID. The packaged stream has no local port and still reports its run. Only this decision and the open item changed.
+
+## 2026-12-14 — PR-A2 review round 17 and CI (GPT-6.2 Sol, 4a8013eda)
+
+No review blocker. CI's first functional shard found a sign-in refusal test still connecting its guest directly to the turn bridge. The coordinator correctly refused that unbound guest. Reproduced the disconnect at the first command read. The fixture now offers a Claude plain lane before starting the session, waits for its start and greets with its binding. The same provider refusal now reaches the original waiting-for-login and last-session assertions.
+
+Pre-review impact traced the fixture's offer, start, greeting, command, refusal and socket cleanup. Checked sibling turn greetings for lane binding and distinguished service connections from turn guests. The test uses the real session runner and retains its provider and attempt assertions. No production admission rule changed.

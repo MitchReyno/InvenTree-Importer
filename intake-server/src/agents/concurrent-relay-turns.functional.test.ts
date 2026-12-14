@@ -26,7 +26,7 @@ describe('concurrent-relay-turns', () => {
 shift 3
 [ "$1" = sudo ] && shift
 case "$1" in
-  bench-turn) case "$2" in launch) exec node --import tsx "$FAKE_GUEST" ;; stop) exit 0 ;; esac; exit 2 ;;
+  bench-turn) case "$2" in launch) exec node --import tsx "$FAKE_GUEST" "$@" ;; stop) exit 0 ;; esac; exit 2 ;;
   docker) exit 1 ;;
 esac
 exit 2

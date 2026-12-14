@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { connect } from 'node:tls'
-import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
+import { offerGuest } from '#test/support/vm-lanes.ts'
+import { freePort } from '@invimport/test-kit/io'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { AcceptedDeliveries } from '#/agents/shared-vm/native-turn.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { describe } from 'node:test'
@@ -35,17 +33,13 @@ describe('shared-vm-deliveries', () => {
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
     t.after(() => bridge.close())
-    const socket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
+    // Greets once the turn starts it.
+    const { greeted } = await offerGuest(t, { port, root }, 'none', 'plain', {
+      ready: protocol,
+      reapProof: true,
+      terminalProbe: true,
     })
-    t.after(() => socket.destroy())
-    await once(socket, 'secureConnect')
-    const frames = new Frames(socket)
-    await frames.send({ ready: protocol, reapProof: true, terminalProbe: true })
-    return { bridge, frames, socket }
+    return { bridge, guest: greeted }
   }
 
   function driverContext(signal: AbortSignal): SessionDriverContext {
@@ -67,7 +61,7 @@ describe('shared-vm-deliveries', () => {
 
   /** A turn through the real coordinator, with the guest's frames scripted by `guest`. */
   async function deliveryTurn(t: TestContext, guest: (frames: Frames) => Promise<void>) {
-    const { bridge, frames } = await pairedBridge(t)
+    const { bridge, guest: greeted } = await pairedBridge(t)
     // Two lots' items, numbered 1 and 2 by the group's turn, then nothing more.
     const given = [1n, 2n]
     const delivered: bigint[] = []
@@ -84,6 +78,7 @@ describe('shared-vm-deliveries', () => {
       onDelivered: (seq: bigint) => delivered.push(seq),
     } as unknown as SessionTurn
     const running = bridge.driver(turn, driverContext(AbortSignal.timeout(10_000)))
+    const { frames } = await greeted
     await frames.read()
     await guest(frames)
     await running
@@ -116,7 +111,7 @@ describe('shared-vm-deliveries', () => {
   })
 
   test('a turn stopped while its send waits at the Match gate sends nothing', async (t) => {
-    const { bridge, frames } = await pairedBridge(t)
+    const { bridge, guest } = await pairedBridge(t)
     const stop = new AbortController()
     const turn = {
       instructions: 'i',
@@ -133,17 +128,16 @@ describe('shared-vm-deliveries', () => {
       await send()
       dispatched = true
     }
-    await assert.rejects(
-      bridge.driver(turn, context),
-      (error: Error) => error.name === 'AbortError',
-    )
+    const running = bridge.driver(turn, context)
+    const { frames } = await guest
+    await assert.rejects(running, (error: Error) => error.name === 'AbortError')
     assert.equal(dispatched, false)
     // The guest never receives a command.
     await assert.rejects(frames.read())
   })
 
   test('a peer lost while the send waits at the gate fails the turn as the VM being unavailable', async (t) => {
-    const { bridge, socket } = await pairedBridge(t)
+    const { bridge, guest } = await pairedBridge(t)
     const turn = {
       instructions: 'i',
       text: 't',
@@ -155,6 +149,7 @@ describe('shared-vm-deliveries', () => {
     let dispatched = false
     context.sendGate = async (send) => {
       // The guest disconnects while the gate checks the database.
+      const { socket } = await guest
       socket.destroy()
       await delay(200)
       await send()

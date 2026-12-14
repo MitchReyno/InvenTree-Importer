@@ -4,7 +4,7 @@
  * relays run, and the per-VM serialisation of `pnpm vm:setup` and `pnpm dev`.
  */
 const { spawn, spawnSync } = require('node:child_process')
-const { createHash } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { mkdirSync } = require('node:fs')
 const { readFile } = require('node:fs/promises')
 const { homedir } = require('node:os')
@@ -70,14 +70,75 @@ function keeperConfig({ guestDir, image, digest }) {
   return JSON.stringify({ guest_dir: guestDir, image, digest })
 }
 
-/** Whether the VM runs this checkout's keeper, configured for this guest directory and image. */
-async function keeperCurrent(context) {
-  const { exec, plan, env, guestDir, repository, digest } = context
-  const output = await exec(
-    'limactl',
-    ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', keeperProbe(), 'sh'],
-    { timeout: GUEST_COMMAND_TIMEOUT_MS, env },
+// Wait out an installer that outlived its host. A delayed installer still outside the
+// lock must see this claim before it can touch the running keeper.
+function underInstallLock(command) {
+  return [
+    'set -eu',
+    'state=${BENCH_TURN_KEEPER_ROOT:-}/var/lib/bench-turn-keeper',
+    'install -d -m 0700 "$state"',
+    'exec 9>>"$state/install.lock"',
+    'flock 9',
+    command,
+  ].join('\n')
+}
+
+// Never replace an owner the host did not observe. Only a live host can answer
+// a changed owner, so a delayed shell alone cannot supersede a newer claim.
+function claimInstall(probe) {
+  return underInstallLock(
+    [
+      // A timed-out bench-turn client can leave its keeper handler running.
+      'exec 8>>"$state/admission.lock"',
+      'flock 8',
+      'owner=none',
+      'if test -f "$state/install.claim"; then owner=$(cat "$state/install.claim"); fi',
+      'if test "$owner" != "$2"; then echo "owner $owner"; exit 0; fi',
+      'printf "%s" "$1" > "$state/install.claim.next"',
+      'mv "$state/install.claim.next" "$state/install.claim"',
+      'exec 8>&-',
+      probe,
+    ].join('\n'),
   )
+}
+
+async function claimAndProbe({ exec, plan, env, installClaim }) {
+  let expected = 'none'
+  // Usually the first call observes the previous owner and the second replaces it.
+  // One old shell arriving between those calls can require a third.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const output = await exec(
+      'limactl',
+      [
+        'shell',
+        '--workdir=/',
+        plan.name,
+        'sudo',
+        'sh',
+        '-c',
+        claimInstall(keeperProbe()),
+        'sh',
+        installClaim,
+        expected,
+      ],
+      { timeout: INSTALL_TIMEOUT_MS, env },
+    )
+    if (!output.startsWith('owner ')) {
+      return output
+    }
+    expected = output.slice('owner '.length).trim()
+    if (!/^[a-f0-9-]{36}$/.test(expected)) {
+      break
+    }
+  }
+  throw new VmKeeperError('vm_refresh_lock_unavailable', plan.name)
+}
+
+/** Claim the install even on a no-refresh start, then check the installed keeper under the lock. */
+async function keeperCurrent(context) {
+  const { plan, guestDir, repository, digest } = context
+  context.installClaim ??= randomUUID()
+  const output = await claimAndProbe(context)
   const { marker, config, ready } = parseKeeperProbe(output)
   return (
     ready &&
@@ -103,26 +164,55 @@ async function installKeeper(context) {
       plan.image,
       digest,
       await keeperMarker(repository),
+      context.installClaim,
     ],
     { timeout: INSTALL_TIMEOUT_MS, env, stderr: (line) => write?.err(`turn keeper: ${line}\n`) },
   )
 }
 
+// Keep the lock from the claim check through the last admission change.
+function claimedAction(command) {
+  return underInstallLock(
+    [
+      'test -n "$1" && test "$(cat "$state/install.claim")" = "$1" || exit 1',
+      'export BENCH_TURN_INSTALL_CLAIM="$1"',
+      command,
+    ].join('\n'),
+  )
+}
+
 /** Closes admission and drains the keeper's runs, for a refresh that leaves the keeper as it is. */
-async function fenceTurns({ exec, plan, env, checkRelays = checkNoRelays }) {
+async function fenceTurns({ exec, plan, env, installClaim, checkRelays = checkNoRelays }) {
   checkRelays(plan.name)
-  await exec('limactl', ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', FENCE], {
-    timeout: INSTALL_TIMEOUT_MS,
-    env,
-  })
+  // A force-quit host may have left this shell waiting to close a successor's keeper.
+  const fence = claimedAction(FENCE)
+  await exec(
+    'limactl',
+    ['shell', '--workdir=/', plan.name, 'sudo', 'sh', '-c', fence, 'sh', installClaim],
+    {
+      timeout: INSTALL_TIMEOUT_MS,
+      env,
+    },
+  )
 }
 
 /** Opens admission for the runner image the relays use; the keeper refuses any other digest. */
-async function openTurns({ exec, plan, env, digest }) {
+async function openTurns({ exec, plan, env, digest, installClaim }) {
   try {
     await exec(
       'limactl',
-      ['shell', '--workdir=/', plan.name, 'sudo', 'timeout', '30', 'bench-turn', 'open', digest],
+      [
+        'shell',
+        '--workdir=/',
+        plan.name,
+        'sudo',
+        'sh',
+        '-c',
+        claimedAction('timeout 30 bench-turn open "$2"'),
+        'sh',
+        installClaim,
+        digest,
+      ],
       {
         timeout: GUEST_COMMAND_TIMEOUT_MS,
         env,
@@ -233,6 +323,7 @@ module.exports = {
   KEEPER_FILES,
   VmKeeperError,
   checkNoRelays,
+  claimInstall,
   claimVmLock,
   fenceTurns,
   hostRelays,

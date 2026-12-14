@@ -265,3 +265,76 @@ test('a tool peer and egress sidecar mount no credential of their route', async 
     }
   }
 })
+
+const RECORDS = '/var/lib/bench-turn-keeper/runs'
+
+/** A launch of either kind with a lane's binding, as the keeper builds it. */
+async function boundLaunch(kind, binding) {
+  const specs = await import(SPECS)
+  const common = {
+    runId: RUN,
+    route: 'claude',
+    guestDir: GUEST,
+    image: 'runner:test',
+    removalRecords: RECORDS,
+    ...binding,
+  }
+  if (kind === 'plain') {
+    const spec = specs.plainTurn(common)
+    return { guest: spec.create, others: [] }
+  }
+  const spec = specs.toolTurn({ ...common, delivery: 'file', turnDir: TURN })
+  return { guest: spec.peer.args, others: [spec.worker.args, spec.egress.args] }
+}
+
+/** The `-e`/`--env` values a container's arguments set, by name. */
+function environmentOf(args) {
+  const values = {}
+  args.forEach((flag, index) => {
+    if (flag === '-e' || flag === '--env') {
+      const [name, ...rest] = args[index + 1].split('=')
+      values[name] = rest.join('=')
+    }
+  })
+  return values
+}
+
+test('the paired guest is told its run, its start line and the version it mounted', async () => {
+  for (const kind of ['plain', 'tools']) {
+    for (const [binding, version, missing] of [
+      [{ selector: 'default', versionId: VERSION, credentialMissing: false }, VERSION, '0'],
+      [{ selector: VERSION, versionId: null, credentialMissing: true }, 'none', '1'],
+      [{ selector: 'probe', versionId: null, credentialMissing: false }, 'none', '0'],
+    ]) {
+      const { guest } = await boundLaunch(kind, binding)
+      const environment = environmentOf(guest)
+      assert.deepEqual(
+        [
+          environment.INTAKE_VM_RUN_ID,
+          environment.INTAKE_VM_LANE_SELECTOR,
+          environment.INTAKE_VM_CREDENTIAL_VERSION,
+          environment.INTAKE_VM_CREDENTIAL_MISSING,
+        ],
+        [RUN, binding.selector, version, missing],
+        `${kind} ${binding.selector}`,
+      )
+    }
+  }
+})
+
+test("only a probe's paired guest binds the keeper's removal records, read-only", async () => {
+  for (const kind of ['plain', 'tools']) {
+    const probe = await boundLaunch(kind, { selector: 'probe', versionId: null })
+    assert.deepEqual(mountsByTarget(probe.guest)['/run/keeper-runs'], {
+      src: RECORDS,
+      readonly: true,
+    })
+    for (const args of probe.others) {
+      assert.ok(!bindSources(args).some((source) => exposes(source, RECORDS)), kind)
+    }
+    const turn = await boundLaunch(kind, { selector: 'default', versionId: VERSION })
+    for (const args of [turn.guest, ...turn.others]) {
+      assert.ok(!bindSources(args).some((source) => exposes(source, RECORDS)), kind)
+    }
+  }
+})

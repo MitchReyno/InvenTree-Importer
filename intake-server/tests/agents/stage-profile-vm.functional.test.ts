@@ -7,13 +7,13 @@ import type { AddressInfo } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect } from 'node:tls'
 import { DEFAULT_MODEL_BEFORE_SAVE } from '@invimport/contracts'
-import { freePort } from '@invimport/test-kit/io'
 import { processingFixture } from '#test/support/processing.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
+import { laneGuest } from '#test/support/vm-lanes.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
+import { freePort } from '@invimport/test-kit/io'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -27,7 +27,6 @@ import { executeSessionCommand } from '#/agents/session/session-execution.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import { describe } from 'node:test'
 
 describe('stage-profile-vm', () => {
@@ -188,17 +187,13 @@ describe('stage-profile-vm', () => {
       attempt,
       AbortSignal.timeout(30000),
     )
-    const socket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
-    })
+    // The guest its lane started for this turn.
+    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
     t.after(() => socket.destroy())
-    await once(socket, 'secureConnect')
     const policyPath = join(root, 'policy', 'policy.json')
     const seen: { policy: unknown; instructions: string; tools: readonly string[] }[] = []
     await serveGuestTurn(socket, {
+      lane,
       provider: 'claude',
       isolated: true,
       reapProof: true,
@@ -527,16 +522,12 @@ describe('stage-profile-vm', () => {
         void writer.query('COMMIT').finally(() => writer.release())
       }, 3000)
     }
-    const socket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
-    })
+    // The guest its lane started for this turn.
+    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
     t.after(() => socket.destroy())
-    await once(socket, 'secureConnect')
     let sent = 0
     const guest = serveGuestTurn(socket, {
+      lane,
       provider: 'claude',
       isolated: true,
       reapProof: true,

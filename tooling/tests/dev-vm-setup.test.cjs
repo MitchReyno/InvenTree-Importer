@@ -79,8 +79,8 @@ const LATE_RUN = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 
 /** The guest's boot time, and container creation times either side of it. */
 const GUEST_BOOT_SECONDS = Date.parse('2026-12-04T02:00:00Z') / 1000
-const BEFORE_BOOT = '2026-12-03T10:00:00.123456789Z'
-const AFTER_BOOT = '2026-12-04T02:00:05.000000001Z'
+const BEFORE_BOOT = '2026-12-04T01:59:59.999999999Z'
+const AFTER_BOOT = '2026-12-04T02:00:00.000000001Z'
 
 /**
  * A fake host and guest behind the injected `exec`. Host pairing and key files are real files in a
@@ -184,25 +184,29 @@ async function world(t, initial = {}) {
 
   const guest = async (args) => {
     const [first, second] = args
-    if (first === 'sudo' && second === 'sh' && args[3].includes('bench-turn-keeper')) {
+    if (first === 'sudo' && second === 'sh' && args[3].includes('bench-turn status')) {
       failIf('keeper probe')
+      if (args.at(-1) !== (state.installClaim ?? 'none')) {
+        return `owner ${state.installClaim}\n`
+      }
+      state.installClaim = args.at(-2)
+      state.lockedProbe = args[3].includes('flock 9')
       const ready = state.keeper.marker && state.keeper.ready !== false ? 'ready' : ''
       return `${state.keeper.marker}\n${state.keeper.config}\n${ready}\n`
     }
-    if (first === 'sudo' && second === 'sh' && args[3].startsWith('timeout 30 bench-turn close')) {
+    if (first === 'sudo' && second === 'sh' && args[3].includes('timeout 30 bench-turn close')) {
+      assert.ok(args[3].includes('flock 9'))
+      assert.equal(args.at(-1), state.installClaim)
       failIf('fence')
       state.fences += 1
       state.admission = 'closed'
       return ''
     }
-    if (
-      first === 'sudo' &&
-      second === 'timeout' &&
-      args[3] === 'bench-turn' &&
-      args[4] === 'open'
-    ) {
+    if (first === 'sudo' && second === 'sh' && args[3].includes('bench-turn open')) {
+      assert.ok(args[3].includes('flock 9'))
+      assert.equal(args.at(-2), state.installClaim)
       failIf('open turns')
-      assert.equal(args[5], state.keeper.config && JSON.parse(state.keeper.config).digest)
+      assert.equal(args.at(-1), state.keeper.config && JSON.parse(state.keeper.config).digest)
       state.admission = 'open'
       state.admissionLog.push('open')
       return '{"ok":true,"open":true}\n'
@@ -251,6 +255,26 @@ async function world(t, initial = {}) {
     if (first === 'cat' && second === '/proc/stat') {
       return `cpu  1 2 3\nbtime ${GUEST_BOOT_SECONDS}\nprocesses 9\n`
     }
+    if (first === 'sudo' && second === 'bench-turn' && args[2] === 'sweep') {
+      if (state.keeper.noSweep) {
+        throw new Error('unsupported keeper command')
+      }
+      const byId = new Map(Object.keys(state.turns).map((name) => [containerId(name), name]))
+      assert.ok(
+        args.slice(3).every((id) => id.length === 64 && byId.has(id.slice(0, 12))),
+        'removed by ID',
+      )
+      const names = args.slice(3).map((id) => byId.get(id.slice(0, 12)))
+      assert.ok(
+        names.every((name) => !state.turns[name]?.running),
+        'never a running turn',
+      )
+      actions.push(`keeper sweeps ${names.join(' ')}`)
+      for (const name of names) {
+        delete state.turns[name]
+      }
+      return ''
+    }
     if (first === 'sudo' && second === 'docker') {
       const rest = args.slice(2)
       if (rest[0] === 'inspect' && rest[2] === '{{.Id}} {{.Created}}') {
@@ -291,23 +315,6 @@ async function world(t, initial = {}) {
           state.guestImages.delete(id)
         }
         return `Deleted Images:\n...\nTotal reclaimed space: ${unused.length * 4.8}GB\n`
-      }
-      if (rest[0] === 'rm' && rest[1] !== '-f') {
-        const byId = new Map(Object.keys(state.turns).map((name) => [containerId(name), name]))
-        assert.ok(
-          rest.slice(1).every((id) => byId.has(id)),
-          'removed by ID',
-        )
-        const names = rest.slice(1).map((id) => byId.get(id))
-        assert.ok(
-          names.every((name) => !state.turns[name]?.running),
-          'never a running turn',
-        )
-        actions.push(`remove turns ${names.join(' ')}`)
-        for (const name of names) {
-          delete state.turns[name]
-        }
-        return ''
       }
       if (rest[0] === 'image' && rest[1] === 'inspect') {
         if (!state.guestImageId) {
@@ -539,6 +546,7 @@ async function world(t, initial = {}) {
           [plan.name, GUEST_DIR, plan.image, await DIGEST],
         )
         assert.equal(marker, await keeperMarker(REPOSITORY))
+        assert.equal(args[6], state.installClaim)
         state.keeper = { marker, config: keeperConfig({ guestDir, image, digest }) }
         state.admission = 'closed'
       } else if (script === 'guest-memory.sh') {
@@ -1208,14 +1216,23 @@ test("pnpm dev's reopen checks the running management processes again, and stays
   fake.state.admissionLog.length = 0
   fake.state.fail.add('never ready bench-codex-management')
   await assert.rejects(
-    openTurnAdmission(fake.plan, { exec: fake.exec, readyTimeoutMs: 0, readyPollMs: 0 }),
+    openTurnAdmission(fake.plan, {
+      installClaim: fake.state.installClaim,
+      exec: fake.exec,
+      readyTimeoutMs: 0,
+      readyPollMs: 0,
+    }),
     { code: 'vm_guest_service_not_ready', detail: 'bench-codex-management' },
   )
   assert.equal(fake.state.admission, 'closed')
 
   fake.state.fail.delete('never ready bench-codex-management')
   fake.state.admissionLog.length = 0
-  await openTurnAdmission(fake.plan, { exec: fake.exec, readyPollMs: 0 })
+  await openTurnAdmission(fake.plan, {
+    installClaim: fake.state.installClaim,
+    exec: fake.exec,
+    readyPollMs: 0,
+  })
   assert.deepEqual(fake.state.admissionLog, [
     'ready bench-claude-management',
     'ready bench-codex-management',
@@ -1267,13 +1284,26 @@ test('after its own boot, a refresh first removes turns a stopped VM left, and i
   const current = leftoverTurns(fake)
   assert.equal(await fake.refresh({ freshBoot: true }), false)
   assert.deepEqual(fake.actions, [
-    `remove turns bench-tool-${RUN} bench-tool-${RUN}-egress`,
+    `keeper sweeps bench-tool-${RUN} bench-tool-${RUN}-egress`,
     'prune 2 runner images',
   ])
   assert.deepEqual(Object.keys(fake.state.turns), [
     `bench-tool-${OTHER_RUN}`,
     'bench-tool-debug',
     `bench-tool-${LATE_RUN}`,
+  ])
+  assert.deepEqual([...fake.state.guestImages], [current])
+})
+
+test('a fresh boot replaces a keeper without sweep support before reclaiming turns', async (t) => {
+  const fake = await prepared(t)
+  const current = leftoverTurns(fake)
+  fake.state.keeper = { ...fake.state.keeper, marker: 'f'.repeat(64), noSweep: true }
+  assert.equal(await fake.refresh({ freshBoot: true }), true)
+  assert.deepEqual(fake.actions, [
+    'turn-keeper.sh',
+    `keeper sweeps bench-tool-${RUN} bench-tool-${RUN}-egress`,
+    'prune 2 runner images',
   ])
   assert.deepEqual([...fake.state.guestImages], [current])
 })
@@ -1435,7 +1465,7 @@ test('setup removes replaced runner images but leaves turn containers to pnpm de
   fake.actions.length = 0
   await fake.setup({ plan: { keepRunning: true } })
   assert.ok(fake.actions.includes('load runner'))
-  assert.ok(!fake.actions.some((action) => action.startsWith('remove turns')))
+  assert.ok(!fake.actions.some((action) => action.startsWith('keeper sweeps')))
   // The turn container still holds the first image, so it stays.
   assert.ok(fake.state.guestImages.has(first))
   assert.deepEqual(Object.keys(fake.state.turns), [`bench-tool-${RUN}`])
@@ -1937,4 +1967,13 @@ test('the managed launcher takes the VM before anything, and a failed reopen fai
     message: 'vm_refresh_lock_held',
   })
   assert.deepEqual(refused.order, [])
+})
+
+test('a no-refresh start claims the guest install lock before reusing the keeper', async (t) => {
+  const fake = await prepared(t)
+  const prior = fake.state.installClaim
+  assert.equal(await fake.refresh(), false)
+  assert.equal(fake.state.lockedProbe, true)
+  assert.match(fake.state.installClaim, /^[a-f0-9-]{36}$/)
+  assert.notEqual(fake.state.installClaim, prior)
 })
