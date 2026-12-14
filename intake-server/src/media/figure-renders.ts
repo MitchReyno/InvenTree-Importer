@@ -551,6 +551,7 @@ export async function renderFigureStep(
     return 'failed'
   }
   await settleReady(pool, store, binding, claim, rendered)
+  // TODO(#812): a lease lost before publishing still counts as this render's recovery.
   runs.succeeded(claim.id, { batch_id: claim.batch_id, render_id: claim.id })
   return 'rendered'
 }

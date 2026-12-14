@@ -206,14 +206,21 @@ export async function backfillRenditions(
   for (const candidate of candidates.rows) {
     await options.beforeClaim?.()
     const outcome = await withDecoderAdmission(image, 'backfill', null, async () => {
-      const held = await claim(pool, binding, candidate.id, ownerId, now())
+      // A failure once a preview is chosen is that preview's: only its own completion recovers it,
+      // not a later pass that reads cleanly while it waits.
+      const preview = { batch_id: candidate.batch_id, preview_id: candidate.id }
+      let held
+      try {
+        held = await claim(pool, binding, candidate.id, ownerId, now())
+      } catch (error) {
+        runs.previews.failed(candidate.id, { ...preview, error })
+        return 'interrupted' as const
+      }
       if (!held) {
         return null
       }
-      // A failure once the preview is held is that preview's: a later pass that reads cleanly while
-      // the claim waits to be recovered is not its recovery.
       return run(pool, store, binding, image, held, ownerId, now, runs).catch((error: unknown) => {
-        runs.previews.failed(held.id, { batch_id: held.batch_id, preview_id: held.id, error })
+        runs.previews.failed(held.id, { ...preview, error })
         return 'interrupted' as const
       })
     })
@@ -224,7 +231,7 @@ export async function backfillRenditions(
   return null
 }
 
-/** The backfill's failure runs: whole passes, and each interrupted preview. */
+/** The backfill's failure runs: a pass's reads and admission, and each chosen preview's work. */
 export interface BackfillRuns {
   pass: FailureRun<'rendition_backfill_failed', 'rendition_backfill_resumed'>
   previews: KeyedFailureRun<'rendition_backfill_interrupted', 'rendition_backfill_recovered'>

@@ -752,7 +752,7 @@ Credential sources and their registration points: generated role passwords throu
 
 What the change does: the parts listed under 4.1 and the departures above. What was tried, and what it found:
 
-- Every place a decoder owner's failure can surface. The report now lives only in `LocalDecoderOwnerFailed`'s cause, so each caller of `withDecoderAdmission` must log the rejection: the media worker and drain (lane failure → stop record), backfill (`rendition_backfill_failed`) and figure renders (`figure_render_attempt_failed`) do. Agents' image tools (`withWaitingAdmission`) are task 5's: **open item for PR-C**, log the rejection's cause there.
+- Every place a decoder owner's failure can surface. The report now lives only in `LocalDecoderOwnerFailed`'s cause, so each caller of `withDecoderAdmission` must log the rejection: the media worker and drain (lane failure → stop record), backfill (`rendition_backfill_failed`) does, and a figure render's admission rejection reaches the drain's or the consumer's stop record (`figure_render_attempt_failed` is only for failures after a render is claimed). Agents' image tools (`withWaitingAdmission`) are task 5's: **open item for PR-C**, log the rejection's cause there.
 - The owner fork's `'error'` rejected with the raw foreign error; it is now `LocalDecoderOwnerFailed` with the error as its cause.
 - A stop on an error whose `message` is `null` or `undefined` (#488): `stopReport` now reads only string fields, a non-string message becomes `unreadable message` in both the summary and the owner's IPC report (which the elector would otherwise refuse, losing the report), and a non-string stack is skipped. With `stopEventLine` gone, the record goes through `errorRecord`. Fixes #488; regression test added.
 - The render failure record was named `figure_render_retrying` but is also written on the attempt that exhausts the retries and settles `failed`; renamed `figure_render_attempt_failed`.
@@ -1569,3 +1569,44 @@ Mitch's decision: fix the two cases ordinary use reaches (2b and 4), and file re
 - **Dispatcher:** with `rm` failing, `close` has already resolved, and the `chmod` error reaches `runEntrypoint` unchanged.
 
 Nothing found needing a change.
+
+### PR-B review round 4 (GPT-6.2 Sol, on `53ea35f02`)
+
+The reviewer found nothing lost or doubled in the moves from the merge.
+
+- **Blocking, fixed:** a backfill claim whose transaction failed went to the pass's run, so the next pass, if decoder admission was busy, logged `rendition_backfill_resumed` with no retry. A claim failure is now the chosen preview's: `previews.failed(candidate.id)` and `interrupted`. The pass run covers only the reads and admission. New functional test, which fails on the round-3 code.
+- **Blocking, fixed:** identity work had one failure run for the whole sweep, so proposal B failing in the pass that settled proposal A was silent and could later be "recovered". `applyPendingIdentityWork` takes `identityWorkRuns(log)`, a keyed run: each proposal is keyed by its ID, and the pending read by a key of its own. `identity_work_recovered` now carries `proposal_id`. Callers without runs keep the aggregate throw. New unit tests; with one shared key, the window test fails.
+- **Blocking, fixed:** if `chmod` failed after bind, the local decoder owner released its election lock while still listening. It now closes every connection and the listener, and removes the socket, before the lock is released and the failure report sent. The deployed dispatcher now also closes the connections opened before `chmod`, so its close cannot wait on them.
+- **Non-blocking, filed #812 (Low):** a retried render whose lease is taken before it publishes still logs `figure_render_recovered`. This needs a race. `TODO(#812)` at the site.
+- **Docs, fixed:** the round-1 note now says a figure render's admission rejection reaches the stop record, not `figure_render_attempt_failed`.
+
+### Pre-review impact check of the round 4 fixes
+
+- **Readers of `applyPendingIdentityWork`** (search `applyPendingIdentityWork`): the session worker passes runs. Five integration tests and the aggregate unit test pass none and are unchanged, except that a failed pending read is now wrapped in `IdentityWorkFailed`. No test expects the raw error (search: rejects or `assert.fail` around the call; one match, the aggregate test, which is unaffected).
+- **The worker without its catch:** with runs, the sweep cannot reject, because every query and transaction error is caught. A logging fault is the only thing left that could throw.
+- **Siblings, every `failureRun(` and `keyedFailureRun(` in `src`:**
+  - `lot-claim` is already keyed.
+  - `match/sweep` scan and `header/binding` scope read each cover a single read, so the rule doesn't apply.
+  - `backfill` pass is now reads and admission only.
+  - `figure-renders` is keyed.
+  - Session worker identity work is fixed here.
+- **Siblings of the `chmod` handling:** `dispatcher-main.ts` and `local-dispatcher-main.ts`, the only `chmod` callers. Both now close connections and the listener, then remove the socket.
+- **Moved:** a claim failure no longer reaches `runs.pass.failed`. The step still returns `interrupted`, and `pauseAfter` still waits 500 ms, as before.
+- **Set and cleared:**
+  - A proposal key is set on its failure and cleared when its own transaction succeeds.
+  - A proposal that disappears (its batch deleted) keeps a silent key until the worker restarts. No record is wrong.
+  - Likewise a preview that failed its claim and then became ineligible.
+
+### Adversarial pass before review round 5 (by hand, on the round 4 fixes)
+
+- **Identity:**
+  - A failing pending read leaves the proposal keys untouched; the next read recovers the read key alone.
+  - B ahead of A in the window, with B failing and A going through, gives A's recovery and B's warning (the test).
+  - Eleven failing proposals give one warning each for the ten in the window. The per-item decision accepts that.
+  - A proposal settled elsewhere is impossible, because only `applyIdentityWork` inserts a settlement.
+- **Backfill:**
+  - Claim fails, then the next pass is busy: the preview stays failing, and no resume is recorded (the test covers the claim-then-complete path; with busy admission nothing is written).
+  - A claim failure after an earlier scan failure records the pass recovered. The read did work, so that is right under the narrowed pass run.
+- **Dispatchers:**
+  - A caller connecting between `listening` and `chmod` is cut off by `closeAllConnections`, so `close` resolves.
+  - If `rm` then fails, the `chmod` error still reaches the boundary, and the lock closes in the outer `finally` after the listener is closed.

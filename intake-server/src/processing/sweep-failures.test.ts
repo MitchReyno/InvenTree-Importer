@@ -5,7 +5,7 @@ import { recordingLog, type LogRecord } from '#/events/log.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
+import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/identity-work.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { describe } from 'node:test'
 
@@ -268,5 +268,75 @@ describe('sweep-failures', () => {
         [{ proposal_id: 'proposal-b' }, '57P01'],
       ],
     )
+  })
+
+  test('each identity proposal warns once and recovers on its own, so a later one’s failure is kept', async () => {
+    let pending: string[] = []
+    const failing = new Set<string>()
+    const pool = {
+      query: async () => ({ rows: pending.map((proposal_id) => ({ proposal_id })) }),
+      // Each proposal's transaction; its reads fail while that proposal is failing.
+      connect: async () => ({
+        query: async (sql: string | { values?: unknown[] }, params?: unknown[]) => {
+          const values = Array.isArray(params) ? params : typeof sql === 'object' ? sql.values : []
+          if (values?.some((value) => typeof value === 'string' && failing.has(value))) {
+            throw connectionLost()
+          }
+          return { rows: [], fields: [] }
+        },
+        on: () => undefined,
+        removeListener: () => undefined,
+        release: () => undefined,
+      }),
+    } as unknown as Pool
+    const log = recordingLog()
+    const runs = identityWorkRuns(log)
+    const pass = () => applyPendingIdentityWork(pool, CONFIG, undefined, runs)
+
+    pending = ['proposal-a']
+    failing.add('proposal-a')
+    await pass()
+    await pass()
+    // B, now in the window ahead of A, fails while A goes through.
+    pending = ['proposal-b', 'proposal-a']
+    failing.clear()
+    failing.add('proposal-b')
+    await pass()
+    pending = ['proposal-b']
+    failing.clear()
+    await pass()
+
+    assert.deepEqual(
+      log.records.map((record) => [
+        record.event,
+        record.proposal_id ??
+          (record.error as { context?: { proposal_id: string } } | undefined)?.context?.proposal_id,
+      ]),
+      [
+        ['identity_work_retrying', 'proposal-a'],
+        ['identity_work_retrying', 'proposal-b'],
+        ['identity_work_recovered', 'proposal-a'],
+        ['identity_work_recovered', 'proposal-b'],
+      ],
+    )
+  })
+
+  test('a failed read of pending identity work recovers on its next read, naming no proposal', async () => {
+    let reads = 0
+    const pool = {
+      query: async () => {
+        reads += 1
+        if (reads === 1) {
+          throw connectionLost()
+        }
+        return { rows: [] }
+      },
+    } as unknown as Pool
+    const log = recordingLog()
+    const runs = identityWorkRuns(log)
+    assert.deepEqual(await applyPendingIdentityWork(pool, CONFIG, undefined, runs), [])
+    await applyPendingIdentityWork(pool, CONFIG, undefined, runs)
+    assert.deepEqual(events(log.records), ['identity_work_retrying', 'identity_work_recovered'])
+    assert.equal(log.records[1].proposal_id, undefined)
   })
 })

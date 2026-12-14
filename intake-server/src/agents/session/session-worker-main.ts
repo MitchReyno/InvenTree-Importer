@@ -48,7 +48,7 @@ import {
 } from '#/processing/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
+import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/identity-work.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import {
@@ -88,7 +88,6 @@ import { readAgentSettings } from '#/agents/settings.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
 import { modelCatalogWorker, type ModelCatalogWorker } from '#/agents/model-catalog/worker.ts'
 import { processLogFromEnvironment } from '#/events/log.ts'
-import { failureRun } from '#/events/failure-run.ts'
 
 /** The channel a refresh request notifies; the worker also checks for requests every pass. */
 const MODEL_CATALOG_CHANNEL = 'bench_model_catalog'
@@ -235,10 +234,7 @@ async function main() {
   const examineSkipped = new Map<string, string>()
   const examineRetrying = new Set<string>()
   const claimRuns = lotClaimRuns(log)
-  const identityWork = failureRun(log, {
-    failed: 'identity_work_retrying',
-    recovered: 'identity_work_recovered',
-  })
+  const identityWork = identityWorkRuns(log)
   const turns = drivingTurns()
   let ownerLost = false
   // Declared here so shutdown can wait for it: a `let` inside `try` is not visible to `finally`.
@@ -546,10 +542,7 @@ async function main() {
         })
         // Research's amendments and match notes, recorded on the runner connection, are merged
         // here; a piece that fails stays pending for the next pass.
-        await applyPendingIdentityWork(writer.pool, config).then(
-          () => identityWork.succeeded(),
-          (error: unknown) => identityWork.failed({ error }),
-        )
+        await applyPendingIdentityWork(writer.pool, config, undefined, identityWork)
         // Unclaimed `/7` lots are grouped into sessions here, after Match has had its say.
         await claimLotGroups(writer.pool, config, claimRuns)
       }

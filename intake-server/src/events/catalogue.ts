@@ -113,7 +113,7 @@ export const CATALOGUE = {
   examine_trigger_recovered: { level: 'info', fields: { batch_id: 'string' } },
   examine_trigger_skipped: { level: 'warn', fields: { batch_id: 'string', error: 'error' } },
   identity_work_retrying: { level: 'warn', fields: { error: 'error' } },
-  identity_work_recovered: { level: 'info', fields: {} },
+  identity_work_recovered: { level: 'info', fields: { proposal_id: 'string' } },
   raw_output_parameter_logging_unset: {
     level: 'warn',
     fields: { database_role: 'string', error: 'error' },

@@ -362,6 +362,60 @@ describe('media-backfill', () => {
     },
   )
 
+  test(
+    'a claim that fails is the chosen page’s failure, recovered only when that page completes',
+    { skip },
+    async () => {
+      const fixture = await retainedFixture()
+      try {
+        await fixture.upload('Photo', await jpeg(2400, 1600))
+        await fixture.forgetRenditions()
+        // Armed just before the claim, so only the claim's connection fails.
+        let armed = false
+        const refusing = new Proxy(fixture.decoder, {
+          get: (pool, name) => {
+            if (name === 'connect') {
+              return async () => {
+                if (armed) {
+                  armed = false
+                  throw new Error('connection refused')
+                }
+                return pool.connect()
+              }
+            }
+            const value: unknown = Reflect.get(pool, name, pool)
+            return typeof value === 'function' ? value.bind(pool) : value
+          },
+        })
+        const log = recordingLog()
+        const runs = backfillRuns(log)
+        assert.equal(
+          await mediaWorkerStep(refusing, fixture.store, fixture.binding, image!, {
+            runs,
+            beforeClaim: async () => {
+              armed = true
+            },
+          }),
+          'interrupted',
+        )
+        assert.deepEqual(
+          log.records.map((record) => [record.event, typeof record.preview_id]),
+          [['rendition_backfill_interrupted', 'string']],
+        )
+        assert.equal(
+          await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!, { runs }),
+          'completed',
+        )
+        assert.deepEqual(
+          log.records.map((record) => record.event),
+          ['rendition_backfill_interrupted', 'rendition_backfill_recovered'],
+        )
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
   test('two concurrent workers never claim one page', { skip }, async () => {
     const fixture = await retainedFixture()
     try {
