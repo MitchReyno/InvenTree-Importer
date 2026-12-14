@@ -48,7 +48,14 @@ async function main() {
     )
     server.listen(path)
     await once(server, 'listening')
-    await chmod(path, 0o600)
+    // A failure after binding closes the listener under the election lock, so no caller reaches
+    // an owner that has reported failure, and the process exits.
+    await chmod(path, 0o600).catch(async (error: unknown) => {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      await rm(path, { force: true }).catch(() => undefined)
+      throw error
+    })
     process.send('ready')
     const stop = new AbortController()
     for (const signal of ['SIGTERM', 'SIGINT'] as const) {

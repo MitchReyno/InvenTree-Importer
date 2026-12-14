@@ -8,7 +8,7 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { failOnWarnings } from '#test/support/logs.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -30,7 +30,7 @@ import {
   type MatchSearch,
 } from '#/processing/match/settle.ts'
 import { matchSweepRuns, startMatchSweep } from '#/processing/match/sweep.ts'
-import { recordingLog, type RecordingLog } from '#/events/log.ts'
+import { recordingLog, type RecordingLog, discardLog } from '#/events/log.ts'
 import type { Pool, QueryResult } from 'pg'
 import { matchGate } from '#/processing/match/gate.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
@@ -176,7 +176,7 @@ describe('match', () => {
 
   async function stageJobs(fixture: Fixture, lotId: string) {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config)
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const rows = await fixture.db.pool.query<{
       stage: string
       attempt_id: string
@@ -1759,7 +1759,12 @@ describe('match', () => {
       assert.equal(start.status, 409, JSON.stringify(start.value))
       assert.equal((start.value as { code: string }).code, 'match_waiting')
       assert.equal(
-        (await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })).created.length,
+        (
+          await triggerExamine(fixture.writer.pool, fixture.config, {
+            log: discardLog(),
+            quietMs: 0,
+          })
+        ).created.length,
         1,
       )
       assert.deepEqual(await readMatch(fixture, batchId), before)
@@ -1803,7 +1808,10 @@ describe('match', () => {
                 await photoWithNote(fixture, batchId, 'Tray', '16 MHz crystal')
                 photo = true
               } else if (!attempt) {
-                await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+                await triggerExamine(fixture.writer.pool, fixture.config, {
+                  log: discardLog(),
+                  quietMs: 0,
+                })
                 const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
                   "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
                   [batchId],

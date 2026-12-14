@@ -25,6 +25,7 @@ import {
   frameBytes,
   guestManifest,
   guestOptions,
+  GUEST_CREDENTIAL,
   guestRoot,
   pairedGuestSocket,
   toolWorker,
@@ -650,6 +651,7 @@ describe('shared-vm-turn-end', () => {
       tools: [],
       protected_hosts: [],
       evidenceRelease: 1,
+      credential: GUEST_CREDENTIAL,
     })
     assert.deepEqual(await turn.coordinator.frame(), {
       failure: 'agent_turn_failed',
@@ -692,6 +694,7 @@ describe('shared-vm-turn-end', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
     }
 
     const end = async () => {
@@ -762,11 +765,12 @@ describe('shared-vm-turn-end', () => {
     frame: Record<string, unknown>,
     provider: Provider = 'claude',
   ) {
-    const peer = await fixture.guest(false, provider)
+    const peerOffer = await fixture.guest(false, provider)
     const running = fixture.bridge.driver(coordinatorTurn, coordinatorContext(provider)).then(
       () => undefined,
       (error: unknown) => error,
     )
+    const peer = await peerOffer.greeted
     await peer.frames.read()
     await peer.frames.send(frame)
     const settled = await running
@@ -783,14 +787,16 @@ describe('shared-vm-turn-end', () => {
     fixture: Awaited<ReturnType<typeof bridgeFixture>>,
     answer: Record<string, unknown>,
   ) {
-    const peer = await fixture.guest(true)
+    const peerOffer = await fixture.guest(true)
     const running = fixture.bridge.driver(coordinatorTurn, coordinatorContext()).then(
       () => undefined,
       (error: unknown) => error,
     )
+    const peer = await peerOffer.greeted
     const command = await peer.frames.read()
-    const prober = await fixture.guest(true)
+    const proberOffer = await fixture.guest(true)
     peer.socket.destroy()
+    const prober = await proberOffer.greeted
     assert.deepEqual(await prober.frames.read(), { inspectTerminal: command })
     await prober.frames.send(answer)
     const settled = await running
@@ -813,8 +819,8 @@ describe('shared-vm-turn-end', () => {
   test("the coordinator's reading of each probe answer", async (t) => {
     const fixture = await bridgeFixture(t)
     // The first six are produced by the guest's probe (guest-turn.ts, probeAnswer of the journal's
-    // outcome); the rest are injected: a newer guest's detail, a removal receipt on a plain probe,
-    // an unknown outcome and an empty answer.
+    // outcome), and so is `worker_removed`, for a run removed with no terminal journal; the rest are
+    // injected: a newer guest's detail, an unknown outcome and an empty answer.
     const cases: [Record<string, unknown>, Record<string, unknown>][] = [
       [{ terminalOutcome: 'done' }, { settled: 'done' }],
       [
@@ -848,7 +854,7 @@ describe('shared-vm-turn-end', () => {
       ],
       [
         { terminalOutcome: 'worker_removed' },
-        { type: 'ResearchReapPendingError', message: 'research_reap_unconfirmed' },
+        { type: 'NativeSessionError', code: 'agent_process_failed' },
       ],
       [
         { terminalOutcome: 'agent_timeout' },
@@ -876,6 +882,7 @@ describe('shared-vm-turn-end', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
     }
     let runs = 0
     const serve = async () => {

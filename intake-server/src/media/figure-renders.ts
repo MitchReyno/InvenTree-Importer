@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 import {
   assertMediaLitViewRecipe,
   assertMediaViewMarks,
@@ -481,6 +483,19 @@ async function deferClaim(pool: Pool, claim: ClaimedRender, now: Date) {
 
 export type RenderStepOutcome = 'rendered' | 'failed' | 'retrying' | 'idle'
 
+/** Renders whose attempt failed, keyed by render request; a consumer keeps one across steps. */
+export type FigureRenderRuns = KeyedFailureRun<
+  'figure_render_attempt_failed',
+  'figure_render_recovered'
+>
+
+export function figureRenderRuns(log: EventLog): FigureRenderRuns {
+  return keyedFailureRun(log, {
+    failed: 'figure_render_attempt_failed',
+    recovered: 'figure_render_recovered',
+  })
+}
+
 /**
  * Claims and renders one figure request. An unreadable blob or a decoder failure is retried up to
  * the attempt limit; a decoder `malformed` result or a page that no longer exists fails at once.
@@ -491,6 +506,7 @@ export async function renderFigureStep(
   binding: CaptureBinding,
   render: RenderView,
   clock: () => Date = () => new Date(),
+  runs: FigureRenderRuns = figureRenderRuns(discardLog()),
 ): Promise<RenderStepOutcome> {
   const claimed = await claimRender(pool, binding, clock())
   if (!claimed) {
@@ -522,13 +538,21 @@ export async function renderFigureStep(
       return 'retrying'
     }
     // An infrastructure failure doesn't prove the request bad, so it is retried.
-    return settleAttemptFailed(pool, binding, claim, false, clock())
+    runs.failed(claim.id, { batch_id: claim.batch_id, render_id: claim.id, error })
+    const outcome = await settleAttemptFailed(pool, binding, claim, false, clock())
+    if (outcome === 'failed') {
+      runs.gone(claim.id)
+    }
+    return outcome
   }
   if (rendered.state !== 'ready' || (claim.purpose === 'preview' && !rendered.preview)) {
     await settleAttemptFailed(pool, binding, claim, true, clock())
+    runs.gone(claim.id)
     return 'failed'
   }
   await settleReady(pool, store, binding, claim, rendered)
+  // TODO(#812): a lease lost before publishing still counts as this render's recovery.
+  runs.succeeded(claim.id, { batch_id: claim.batch_id, render_id: claim.id })
   return 'rendered'
 }
 

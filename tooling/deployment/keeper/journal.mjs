@@ -1,12 +1,18 @@
 // The turn keeper's durable state: one journal entry per run that may have containers, a removal
 // record per run whose containers are confirmed gone, the admission state and the installed config.
-import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { chmod, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { RUN_ID, VERSION_ID } from './container-specs.mjs'
 
 /** How long a run's removal record is kept, so a late probe can still settle its attempt. */
 export const REMOVAL_RECORD_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const REMOVED_SUFFIX = '.removed'
+/**
+ * A probe's guest opens a run's record by name through a read-only mount, as the guest user: the
+ * directory lets it open a known name but not list them, and a record holds only its time.
+ */
+const RECORDS_DIRECTORY_MODE = 0o711
+const RECORD_MODE = 0o644
 
 async function syncDirectory(directory) {
   const handle = await open(directory, 'r')
@@ -22,6 +28,8 @@ export async function writeDurably(path, text, mode = 0o600) {
   const temporary = `${path}.tmp`
   const handle = await open(temporary, 'w', mode)
   try {
+    // Exactly `mode`, whatever the umask or a leftover temporary file had.
+    await handle.chmod(mode)
     await handle.writeFile(text)
     await handle.sync()
   } finally {
@@ -57,7 +65,9 @@ export class Journal {
 
   async prepare() {
     await mkdir(this.entriesDir, { recursive: true, mode: 0o700 })
-    await mkdir(this.recordsDir, { recursive: true, mode: 0o700 })
+    await mkdir(this.recordsDir, { recursive: true })
+    // Set on every start, so a directory an earlier keeper made private opens too.
+    await chmod(this.recordsDir, RECORDS_DIRECTORY_MODE)
     await mkdir(this.retiredDir, { recursive: true, mode: 0o700 })
   }
 
@@ -103,7 +113,11 @@ export class Journal {
 
   /** Writes the run's removal record, then clears its entry: a cleared run always has its record. */
   async settle(runId) {
-    await writeDurably(join(this.recordsDir, runId + REMOVED_SUFFIX), new Date().toISOString())
+    await writeDurably(
+      join(this.recordsDir, runId + REMOVED_SUFFIX),
+      new Date().toISOString(),
+      RECORD_MODE,
+    )
     await removeDurably(join(this.entriesDir, `${runId}.json`))
   }
 

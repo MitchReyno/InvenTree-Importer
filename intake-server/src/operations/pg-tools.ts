@@ -68,10 +68,10 @@ async function run(tool: string, args: string[], databaseUrl: string, output?: s
     if (code !== 0) {
       throw new Error('postgres_tool_failed')
     }
-  } catch {
+  } catch (error) {
     terminate()
     await exited.catch(() => undefined)
-    throw new Error('postgres_tool_failed')
+    throw new Error('postgres_tool_failed', { cause: error })
   } finally {
     clearTimeout(timeout)
     clearTimeout(killDeadline)

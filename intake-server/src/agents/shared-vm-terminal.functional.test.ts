@@ -1,19 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect } from 'node:tls'
-import { freePort } from '@invimport/test-kit/io'
-import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
+import { offerGuest } from '#test/support/vm-lanes.ts'
 import { lotSession } from '#test/support/sessions.ts'
+import { freePort } from '@invimport/test-kit/io'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
+import { protocol } from '#/agents/shared-vm/frames.ts'
 import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
 import { describe } from 'node:test'
 
@@ -60,19 +58,14 @@ describe('shared-vm-terminal', () => {
           AbortSignal.any([signal, AbortSignal.timeout(30000)]),
         ),
       )
-      const peer = async (terminalProbe = true) => {
-        const socket = connect({
-          ...(await pairing(join(root, 'bench-guest'))),
-          port,
-          host: '127.0.0.1',
-          servername: 'bench-coordinator',
+      // A guest offered on its own lane, which greets once the turn or probe starts it.
+      const peer = (terminalProbe = true) =>
+        offerGuest(t, { port, root }, 'claude', 'plain', {
+          ready: protocol,
+          claudeSubscription: true,
+          terminalProbe,
         })
-        await once(socket, 'secureConnect')
-        const frames = new Frames(socket)
-        await frames.send({ ready: protocol, claudeSubscription: true, terminalProbe })
-        return { socket, frames }
-      }
-      const first = await peer()
+      const first = await (await peer()).greeted
       const command = await first.frames.read()
       let starts = 0
       const path = join(root, 'journal')
@@ -84,17 +77,30 @@ describe('shared-vm-terminal', () => {
         assert.equal((await first.frames.read()).ok, true)
         return 'done'
       })
+      // A guest that can't answer probes is never asked; the probe starts another.
       const legacy = await peer(false)
-      own(async () => {
-        legacy.socket.destroy()
-      })
       first.socket.destroy()
-      const next = await peer()
+      const dropped = await (await peer()).greeted
+      t.after(() => legacy.lane.destroy())
+      // The journal is durable but the first probe disconnects before delivering its answer.
+      assert.deepEqual(await dropped.frames.read(), { inspectTerminal: command })
+      const replacement = await peer()
+      dropped.socket.destroy()
+      const next = await Promise.race([
+        replacement.greeted,
+        session.then((result) => assert.fail(`session settled before the retry: ${result}`)),
+      ])
       const probe = await next.frames.read()
       assert.deepEqual(probe, { inspectTerminal: command })
       await next.frames.send({ terminalOutcome: await recordedOutcome(path, command) })
       assert.equal(await session, 'finished')
       assert.equal(starts, 1)
+      const persisted = await fixture.db.pool.query(
+        `SELECT session_state, EXISTS (SELECT 1 FROM agent_slot WHERE attempt_id=$1) AS held
+       FROM agent_session WHERE attempt_id=$1`,
+        [attempt],
+      )
+      assert.deepEqual(persisted.rows, [{ session_state: 'finished', held: false }])
       next.socket.destroy()
     },
   )
@@ -151,18 +157,14 @@ describe('shared-vm-terminal', () => {
             AbortSignal.any([signal, AbortSignal.timeout(30000)]),
           ),
         )
-        const socket = connect({
-          ...(await pairing(join(root, 'bench-guest'))),
-          port,
-          host: '127.0.0.1',
-          servername: 'bench-coordinator',
+        const offered = await offerGuest(t, { port, root }, 'claude', 'plain', {
+          ready: protocol,
+          claudeSubscription: true,
         })
+        const { frames, socket } = await offered.greeted
         own(async () => {
           socket.destroy()
         })
-        await once(socket, 'secureConnect')
-        const frames = new Frames(socket)
-        await frames.send({ ready: protocol, claudeSubscription: true })
         await frames.read()
         await frames.send({
           provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },

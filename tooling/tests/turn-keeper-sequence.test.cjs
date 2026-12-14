@@ -351,6 +351,7 @@ async function scenario(seed) {
             delivery: 'file',
             guest_dir: join(root, 'guest'),
             image: 'bench-intake-runner:test',
+            selector: 'default',
           },
           owner,
         )
@@ -720,6 +721,7 @@ test("a teardown result from before a restart doesn't start another one", async 
       delivery: 'file',
       guest_dir: join(root, 'guest'),
       image: 'bench-intake-runner:test',
+      selector: 'default',
     })
     const settle = () => delay(50)
     // B runs, then is stopped; its first listing hangs while its deadline passes.
@@ -804,6 +806,7 @@ test('a teardown begun during a restart waits for it, so its late result starts 
       delivery: 'file',
       guest_dir: join(root, 'guest'),
       image: 'bench-intake-runner:test',
+      selector: 'default',
     })
     const settle = () => delay(50)
     await keeper.start(request(1), { gone: false })
@@ -881,6 +884,7 @@ test('a full disk holds up neither a removal nor the restart for a lost create',
       delivery: 'file',
       guest_dir: join(root, 'guest'),
       image: 'bench-intake-runner:test',
+      selector: 'default',
     })
     // B runs; then A's create is lost just as the disk fills.
     await keeper.start(request(1), { gone: false })

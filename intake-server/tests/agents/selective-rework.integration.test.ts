@@ -4,6 +4,7 @@ import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 
 describe('selective-rework', () => {
@@ -222,7 +223,10 @@ describe('selective-rework', () => {
     await run(formed, research.attempt_id)
 
     const back = await photoWithNote(formed.fixture, formed.batchId, 'Reel back', 'LED 0603 red')
-    await triggerExamine(formed.fixture.writer.pool, formed.fixture.config, { quietMs: 0 })
+    await triggerExamine(formed.fixture.writer.pool, formed.fixture.config, {
+      log: discardLog(),
+      quietMs: 0,
+    })
     await transaction(formed.fixture.runner.pool, (client) =>
       queueSessionResume(client, formed.leadJob),
     )

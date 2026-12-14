@@ -35,6 +35,7 @@ import { ownedResources } from '@invimport/test-kit/owned'
 import { queuedAhead } from '#/agents/session/slots.ts'
 import { parkStrandedAttempts, requireDrainComplete, setDrainFence } from '#/agents/vm-drain.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('vm-agent-drain-sequence', () => {
   /**
@@ -328,12 +329,18 @@ describe('vm-agent-drain-sequence', () => {
       ...reviewEvents,
       evidenceLead: async () => {
         await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-        const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+        const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
+          log: discardLog(),
+          quietMs: 0,
+        })
         return `evidence for the lead: ${swept.notified.length} notices`
       },
       evidenceNoLead: async () => {
         await photoWithNote(fixture, other.batch.id, 'Tray', 'Resistor 10k')
-        const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+        const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
+          log: discardLog(),
+          quietMs: 0,
+        })
         return `evidence without a lead: ${swept.created.length} created`
       },
       start: async () => {

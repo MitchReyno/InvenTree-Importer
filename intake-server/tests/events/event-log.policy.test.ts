@@ -26,20 +26,11 @@ describe('event-log', () => {
     )
   })
 
-  /** Files allowed to write a role password into SQL or read a mounted secret until task 4 moves them. */
-  const SECRET_SITES_PENDING = [
-    'dev/agent-writer.ts',
-    'dev/local-writer.ts',
-    'dev/readonly-setup.ts',
-    'dev/setup.ts',
-    'operations/deployment-provision.ts',
-  ]
-
   test('role passwords and mounted secrets are handled only by the secrets module', () => {
     const offenders = sourceFiles(SOURCE)
       .filter((file) => /PASSWORD '|\/run\/secrets/.test(readFileSync(file, 'utf8')))
       .map((file) => relative(SOURCE, file))
-      .filter((file) => file !== 'redaction/secrets.ts' && !SECRET_SITES_PENDING.includes(file))
+      .filter((file) => file !== 'redaction/secrets.ts')
     assert.deepEqual(offenders, [])
   })
 })

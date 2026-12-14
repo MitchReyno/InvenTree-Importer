@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
-import { fork, spawn } from 'node:child_process'
+import { fork, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { errorRecord } from '#/events/error-record.ts'
+import { recordingLog } from '#/events/log.ts'
+import { reserveLocalDecoder } from '#/media/local-launcher.ts'
 import {
-  ownerFailureLine,
+  ownerFailure,
   ownerFailureMessage,
-  stopEventLine,
   stopReport,
   stopSummary,
   type StopReport,
@@ -28,11 +32,8 @@ describe('stop-report', () => {
     })
     error.stack = 'Error: socket hang up\n    at reserve'
 
-    const line = stopEventLine('development_decoder_stopped', stopReport(error))
-    assert.equal(line.includes('\n'), false)
-    const report = JSON.parse(line) as Record<string, unknown>
+    const report = stopReport(error)
     assert.deepEqual(report, {
-      event: 'development_decoder_stopped',
       name: 'Error',
       message: 'socket hang up',
       code: 'ECONNRESET',
@@ -55,21 +56,18 @@ describe('stop-report', () => {
     assert.equal(message.errcode, 11)
     assert.equal('path' in message, false)
 
-    const line = ownerFailureLine(message)
-    assert.equal(typeof line, 'string')
-    assert.equal(line?.includes('\n'), false)
-    const report = JSON.parse(line ?? '') as Record<string, unknown>
-    assert.equal(report.event, 'local_decoder_owner_failed')
-    assert.equal(report.message, 'database disk image is malformed')
-    assert.equal(report.errcode, 11)
-    assert.equal(JSON.stringify(report).includes('private-owner-file'), false)
+    const failure = errorRecord(ownerFailure(message), 'test')
+    assert.equal(failure.code, 'local_decoder_owner_failed')
+    assert.equal(failure.cause?.message, 'database disk image is malformed')
+    assert.equal(failure.cause?.errcode, 11)
+    assert.equal(JSON.stringify(failure).includes('private-owner-file'), false)
   })
 
   test('an owner message that is not a failure report is not logged', () => {
-    assert.equal(ownerFailureLine('ready'), undefined)
-    assert.equal(ownerFailureLine('failed'), undefined)
-    assert.equal(ownerFailureLine({ failed: true, password: 'secret' }), undefined)
-    assert.equal(ownerFailureLine(null), undefined)
+    assert.equal(ownerFailure('ready'), undefined)
+    assert.equal(ownerFailure('failed'), undefined)
+    assert.equal(ownerFailure({ failed: true, password: 'secret' }), undefined)
+    assert.equal(ownerFailure(null), undefined)
   })
 
   test('a summary names the code and message of the error that stopped the decoder', () => {
@@ -215,7 +213,7 @@ describe('stop-report', () => {
     )
   })
 
-  test('one report serves both stop lines even when a field changes on a second read', () => {
+  test('the summary reads each field of the error once', () => {
     let reads = 0
     const error = new Error('socket hang up')
     Object.defineProperty(error, 'code', {
@@ -229,11 +227,7 @@ describe('stop-report', () => {
     })
 
     const report = stopReport(error)
-    const line = JSON.parse(stopEventLine('development_decoder_stopped', report)) as Record<
-      string,
-      unknown
-    >
-    assert.equal(line.code, 'ECONNRESET')
+    assert.equal(report.code, 'ECONNRESET')
     assert.equal(
       stopSummary(report),
       'Development decoder stopped: ECONNRESET: socket hang up. Inspect retained commands.',
@@ -309,32 +303,38 @@ describe('stop-report', () => {
   /** A stack with at least one frame; Node's exact frames are not pinned. */
   const STACK_WITH_FRAME = /\n {4}at \S/
 
-  /** Standard error must be one JSON event line followed by exactly one summary line. */
+  /** Standard error must be one stop record followed by exactly one summary line. */
   function stopLines(run: DecoderRun) {
     assert.equal(run.code, 1)
     assert.equal(run.stdout, '')
     const lines = run.stderr.split('\n')
     assert.equal(lines.length, 3, run.stderr)
     assert.equal(lines[2], '')
-    const report = JSON.parse(lines[0] ?? '') as Record<string, unknown>
-    assert.equal(report.event, 'development_decoder_stopped')
+    const record = JSON.parse(lines[0] ?? '') as Record<string, unknown>
+    assert.deepEqual(Object.keys(record).sort(), ['error', 'event', 'level', 'role', 'time'])
+    assert.equal(record.event, 'development_decoder_stopped')
+    assert.equal(record.level, 'error')
+    assert.equal(record.role, 'dev-media')
+    const error = record.error as Record<string, unknown>
+    assert.equal(error.type, 'UnexpectedError')
+    assert.equal(error.caught_by, 'development_decoder_stopped')
     const summary = lines[1] ?? ''
     assert.doesNotMatch(summary, RAW_CONTROL)
-    return { report, summary }
+    return { cause: error.cause as Record<string, unknown>, summary }
   }
 
   test(
     'the development decoder prints the exception that stopped it',
     { timeout: 20_000 },
     async () => {
-      const { report, summary } = stopLines(await runDevelopmentDecoder({}))
+      const { cause, summary } = stopLines(await runDevelopmentDecoder({}))
 
-      assert.deepEqual(Object.keys(report).sort(), ['code', 'event', 'message', 'name', 'stack'])
-      assert.equal(report.name, 'TypeError')
-      assert.equal(report.code, 'ERR_INVALID_ARG_TYPE')
-      assert.equal(typeof report.message, 'string')
-      assert.notEqual(report.message, '')
-      assert.match(String(report.stack), STACK_WITH_FRAME)
+      assert.deepEqual(Object.keys(cause).sort(), ['code', 'message', 'stack', 'type'])
+      assert.equal(cause.type, 'TypeError')
+      assert.equal(cause.code, 'ERR_INVALID_ARG_TYPE')
+      assert.equal(typeof cause.message, 'string')
+      assert.notEqual(cause.message, '')
+      assert.match(String(cause.stack), STACK_WITH_FRAME)
       assert.match(
         summary,
         /^Development decoder stopped: ERR_INVALID_ARG_TYPE: \S.*\. Inspect retained commands\.$/,
@@ -348,13 +348,12 @@ describe('stop-report', () => {
     async () => {
       const root = join(tmpdir(), 'missing-decoder-state\nsecond line\r\u001b[31m\u0085')
 
-      const { report, summary } = stopLines(await runDevelopmentDecoder({ INTAKE_APP_STATE: root }))
+      const { cause, summary } = stopLines(await runDevelopmentDecoder({ INTAKE_APP_STATE: root }))
 
-      assert.deepEqual(Object.keys(report).sort(), ['code', 'event', 'message', 'name', 'stack'])
-      assert.equal(report.name, 'Error')
-      assert.equal(report.code, 'ENOENT')
-      assert.equal(report.message, `ENOENT: no such file or directory, realpath '${root}'`)
-      assert.match(String(report.stack), STACK_WITH_FRAME)
+      assert.equal(cause.type, 'Error')
+      assert.equal(cause.code, 'ENOENT')
+      assert.equal(cause.message, `ENOENT: no such file or directory, realpath '${root}'`)
+      assert.match(String(cause.stack), STACK_WITH_FRAME)
       const escapedRoot = join(
         tmpdir(),
         'missing-decoder-state\\u000asecond line\\u000d\\u001b[31m\\u0085',
@@ -366,59 +365,65 @@ describe('stop-report', () => {
     },
   )
 
-  const EVENT = '{"event":"development_decoder_stopped",'
-
   /**
-   * Each kind of value the preload makes `realpath` reject with, and the exact standard error the
-   * real stop handler must write for it. Both lines are written out by hand: JSON escapes C0
-   * controls (`\b`, `\n`, `\r`, `\u0001`) and leaves DEL and C1 raw; the summary escapes all three.
+   * Each kind of value the preload makes `realpath` reject with, the cause the stop record must
+   * hold for it, and the exact summary line. The summary escapes C0, DEL and C1 controls.
    */
-  const STOP_OUTPUTS: { fixture: string; event: string; summary: string }[] = [
+  const STOP_OUTPUTS: { fixture: string; cause: Record<string, unknown>; summary: string }[] = [
     {
       fixture: 'code',
-      event:
-        EVENT +
-        '"name":"Error","message":"socket hang up","code":"ECONNRESET",' +
-        '"stack":"Error: fixture\\n    at reserve (pool.ts:1:1)"}',
+      cause: {
+        type: 'Error',
+        message: 'socket hang up',
+        code: 'ECONNRESET',
+        stack: 'Error: fixture\n    at reserve (pool.ts:1:1)',
+      },
       summary:
         'Development decoder stopped: ECONNRESET: socket hang up. Inspect retained commands.',
     },
     {
       fixture: 'errcode',
-      event:
-        EVENT +
-        '"name":"Error","message":"database disk image is malformed","errcode":11,' +
-        '"stack":"Error: fixture\\n    at step (owner.ts:2:2)"}',
+      cause: {
+        type: 'Error',
+        message: 'database disk image is malformed',
+        errcode: 11,
+        stack: 'Error: fixture\n    at step (owner.ts:2:2)',
+      },
       summary:
         'Development decoder stopped: 11: database disk image is malformed. Inspect retained commands.',
     },
     {
       fixture: 'name',
-      event:
-        EVENT +
-        '"name":"TypeError","message":"decoder_state_invalid",' +
-        '"stack":"TypeError: fixture\\n    at parse (state.ts:3:3)"}',
+      cause: {
+        type: 'TypeError',
+        message: 'decoder_state_invalid',
+        stack: 'TypeError: fixture\n    at parse (state.ts:3:3)',
+      },
       summary:
         'Development decoder stopped: TypeError: decoder_state_invalid. Inspect retained commands.',
     },
     {
       fixture: 'stack',
-      event:
-        EVENT +
-        '"name":"Error","message":"state read failed","code":"E_FIXTURE_STATE",' +
-        '"stack":"Error: fixture\\n' +
-        '    at readState (fixture-state.ts:10:3)\\n' +
-        '    at loadDecoder (fixture-decoder.ts:20:5)\\n' +
-        '    at startDecoder (fixture-main.ts:30:7)"}',
+      cause: {
+        type: 'Error',
+        message: 'state read failed',
+        code: 'E_FIXTURE_STATE',
+        stack:
+          'Error: fixture\n' +
+          '    at readState (fixture-state.ts:10:3)\n' +
+          '    at loadDecoder (fixture-decoder.ts:20:5)\n' +
+          '    at startDecoder (fixture-main.ts:30:7)',
+      },
       summary:
         'Development decoder stopped: E_FIXTURE_STATE: state read failed. Inspect retained commands.',
     },
     {
       fixture: 'controls',
-      event:
-        EVENT +
-        '"name":"Error","message":"a\\u0001b\\u0007c\\bd\\ne\\rf\\u001bg\u007fh\u0085i\u009bj",' +
-        '"stack":"Error: fixture\\n    at read (controls.ts:4:4)"}',
+      cause: {
+        type: 'Error',
+        message: 'a\u0001b\u0007c\bd\ne\rf\u001bg\u007fh\u0085i\u009bj',
+        stack: 'Error: fixture\n    at read (controls.ts:4:4)',
+      },
       summary:
         'Development decoder stopped: Error: ' +
         'a\\u0001b\\u0007c\\u0008d\\u000ae\\u000df\\u001bg\\u007fh\\u0085i\\u009bj' +
@@ -426,31 +431,28 @@ describe('stop-report', () => {
     },
     {
       fixture: 'string',
-      event: EVENT + '"name":"unknown","message":"unknown"}',
+      cause: { type: 'non_error', message: 'decoder_interrupted' },
       summary: 'Development decoder stopped for an unknown reason. Inspect retained commands.',
     },
     {
       fixture: 'malformed',
-      event:
-        EVENT +
-        '"name":"Error","message":42,' +
-        '"stack":"Error: fixture\\n    at read (malformed.ts:5:5)"}',
+      cause: { type: 'Error', code: '7', stack: 'Error: fixture\n    at read (malformed.ts:5:5)' },
       summary: 'Development decoder stopped: Error: unreadable message. Inspect retained commands.',
     },
   ]
 
   for (const expected of STOP_OUTPUTS) {
     test(
-      `the development decoder's stop handler writes the exact lines for a ${expected.fixture} stop`,
+      `the development decoder's stop handler writes the record and summary for a ${expected.fixture} stop`,
       { timeout: 20_000 },
       async () => {
         const run = await runDevelopmentDecoder({ DECODER_STOP_FIXTURE: expected.fixture }, [
           'decoder-stop-realpath.ts',
         ])
 
-        assert.equal(run.code, 1)
-        assert.equal(run.stdout, '')
-        assert.equal(run.stderr, `${expected.event}\n${expected.summary}\n`)
+        const { cause, summary } = stopLines(run)
+        assert.deepEqual(cause, expected.cause)
+        assert.equal(summary, expected.summary)
       },
     )
   }
@@ -476,10 +478,9 @@ describe('stop-report', () => {
       const timer = setTimeout(() => child.kill('SIGTERM'), 15_000)
       try {
         const [message] = await once(child, 'message')
-        const line = ownerFailureLine(message)
-        const report = JSON.parse(line ?? '') as Record<string, unknown>
-        assert.equal(report.event, 'local_decoder_owner_failed')
-        assert.equal(report.message, 'local_owner_configuration_required')
+        const failure = errorRecord(ownerFailure(message), 'test')
+        assert.equal(failure.code, 'local_decoder_owner_failed')
+        assert.equal(failure.cause?.message, 'local_owner_configuration_required')
         assert.equal(stderr.includes('local_owner_configuration_required'), false)
       } finally {
         clearTimeout(timer)
@@ -491,7 +492,7 @@ describe('stop-report', () => {
   )
 
   test('a failure report is clipped to its field bounds', () => {
-    const line = ownerFailureLine({
+    const failure = ownerFailure({
       failed: true,
       name: 'n'.repeat(200),
       message: 'm'.repeat(800),
@@ -499,11 +500,123 @@ describe('stop-report', () => {
       stack: 's'.repeat(5_000),
       errcode: 1.5,
     })
-    const report = JSON.parse(line ?? '') as Record<string, unknown>
+    const report = errorRecord(failure, 'test').cause as unknown as Record<string, unknown>
     assert.equal(report.name, 'n'.repeat(80))
     assert.equal(report.message, 'm'.repeat(500))
     assert.equal(report.code, 'c'.repeat(80))
     assert.equal(report.stack, 's'.repeat(4_000))
     assert.equal('errcode' in report, false)
+  })
+
+  /** A credential the redactor knows by its shape, long enough to straddle a clip boundary. */
+  const SYNTHETIC_KEY = `sk-ant-api03-${'Q7x'.repeat(30)}`
+
+  test('an owner report is redacted before it is clipped, so no part of a credential is left', () => {
+    // The key starts four characters before the message bound, so a clip first would keep `sk-a`.
+    const message = `${'m'.repeat(495)} ${SYNTHETIC_KEY} after`
+    const report = ownerFailureMessage(new Error(message))
+
+    assert.equal(report.message.length <= 500, true)
+    assert.equal(report.message.startsWith(`${'m'.repeat(495)} `), true)
+    assert.equal(report.message.includes('sk-a'), false, report.message)
+  })
+
+  const IMAGE = `sha256:${'a'.repeat(64)}`
+
+  /** A launcher directory whose stale socket has no listener, so the next reservation elects. */
+  async function staleLauncher() {
+    const work = await mkdtemp(join(tmpdir(), 'owner-election-'))
+    const directory = join(work, 'launcher')
+    await mkdir(directory, { mode: 0o700 })
+    const socket = join(directory, 'worker.sock')
+    const listener = spawnSync(process.execPath, [
+      '-e',
+      `require('net').createServer().listen(${JSON.stringify(socket)}, () => process.kill(process.pid, 'SIGKILL'))`,
+    ])
+    assert.equal(listener.signal, 'SIGKILL')
+    return { work, directory }
+  }
+
+  /** The elector's rejection, written as the stop record that carries it. */
+  async function electionFailure(directory: string) {
+    const error = await reserveLocalDecoder(IMAGE, 'decode', directory).then(
+      () => assert.fail('the election succeeded'),
+      (failure: unknown) => failure,
+    )
+    const log = recordingLog({ role: 'dev-media' })
+    log.write('development_decoder_stopped', { error })
+    return { line: log.lines[0]!, record: log.records[0]!.error as Record<string, unknown> }
+  }
+
+  test(
+    'an owner failure that quotes a credential across the clip bound reaches the elector redacted',
+    { timeout: 30_000 },
+    async () => {
+      const { work, directory } = await staleLauncher()
+      const bin = join(work, 'bin')
+      await mkdir(bin)
+      // The owner retires the stale owner's decoders first; this docker refuses, quoting the key.
+      const owner = createHash('sha256').update(directory).digest('hex')
+      const prefix = `Command failed: docker container ls --all --quiet --no-trunc --filter label=bench.intake.decoder-owner=${owner}\n`
+      const padding = `${'p'.repeat(495 - prefix.length)} `
+      await writeFile(
+        join(bin, 'docker'),
+        `#!/bin/sh\nprintf '%s' '${padding}${SYNTHETIC_KEY} detail' >&2\nexit 1\n`,
+        { mode: 0o755 },
+      )
+      const path = process.env.PATH
+      process.env.PATH = `${bin}:${path}`
+      try {
+        const { line, record } = await electionFailure(directory)
+
+        assert.equal(record.code, 'local_decoder_owner_failed')
+        const cause = record.cause as Record<string, unknown>
+        assert.match(String(cause.message), /^Command failed: docker container ls /)
+        // The redaction marker replaced the key before the clip, which may cut the marker itself.
+        assert.match(String(cause.message), /p \[red/)
+        assert.equal(String(cause.message).length, 500)
+        assert.equal(line.includes('sk-a'), false, line)
+      } finally {
+        process.env.PATH = path
+        await rm(work, { recursive: true, force: true })
+      }
+    },
+  )
+
+  test(
+    'an owner failure keeps the SQLite errcode through the real election',
+    { timeout: 30_000 },
+    async () => {
+      const { work, directory } = await staleLauncher()
+      // A directory where the owner's lock database belongs cannot be opened.
+      await mkdir(join(directory, 'owner.sqlite'))
+      try {
+        const { record } = await electionFailure(directory)
+
+        const cause = record.cause as Record<string, unknown>
+        assert.equal(cause.message, 'unable to open database file')
+        assert.equal(cause.errcode, 14)
+        assert.equal(cause.code, 'ERR_SQLITE_ERROR')
+      } finally {
+        await rm(work, { recursive: true, force: true })
+      }
+    },
+  )
+
+  test('a stop on an error whose message is null or undefined still yields a report and summary', () => {
+    for (const message of [null, undefined]) {
+      const error = new Error('placeholder')
+      Object.defineProperty(error, 'message', { value: message })
+      const report = stopReport(error)
+
+      assert.equal(report.message, 'unreadable message')
+      assert.equal(
+        stopSummary(report),
+        'Development decoder stopped: Error: unreadable message. Inspect retained commands.',
+      )
+      // The owner sends the same report, and the elector accepts it as a cause.
+      const failure = errorRecord(ownerFailure(ownerFailureMessage(error)), 'test')
+      assert.equal(failure.cause?.message, 'unreadable message')
+    }
   })
 })

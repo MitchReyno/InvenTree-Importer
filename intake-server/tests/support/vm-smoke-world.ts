@@ -60,13 +60,14 @@ export const SMOKE_ROUTE = 'claude tools'
 
 /**
  * Stands between the relays and the bridge on `INTAKE_VM_PORT`, passing bytes on unchanged, and
- * reads each connection's lane offer (the `bench-lane/1 <route>` line `relay.mjs` writes first)
- * and the bridge's start reply (`LANE_START` in `lane-offers.ts`), so a test sees a route's open
- * offers: offered, not started and not closed.
+ * reads each connection's lane offer (the `bench-lane/2 <provider> <method> <kind>` line
+ * `relay.mjs` writes first) and the bridge's start line (`laneStart` in `lane-offers.ts`), so a
+ * test sees a route's open offers: offered, not started and not closed.
  */
 export interface LaneRecord {
   /** The relay end's local port: `lane_port` in the relay's `guest_launch` line. */
   relayPort: number
+  /** `<provider> <kind>`, as `SMOKE_ROUTE` names it. */
   route: string
   /** When the offer line and the bridge's `go` passed, on the test's monotonic clock. */
   offeredAt?: number
@@ -106,17 +107,17 @@ async function laneWitness(listenPort: number, bridgePort: number) {
       if (lineEnd >= 0) {
         offered = true
         record.offeredAt = performance.now()
-        record.route = fromRelay
-          .subarray(0, lineEnd)
-          .toString('latin1')
-          .replace(/^bench-lane\/1 /, '')
+        const offer = /^bench-lane\/2 (\S+) \S+ (\S+)$/.exec(
+          fromRelay.subarray(0, lineEnd).toString('latin1'),
+        )
+        record.route = offer ? `${offer[1]} ${offer[2]}` : ''
         if (!started) {
-          open.set(relay, fromRelay.subarray(0, lineEnd).toString('latin1'))
+          open.set(relay, record.route)
         }
       }
     })
     bridge.on('data', (bytes: Buffer) => {
-      if (started || fromBridge.length > 16) {
+      if (started || fromBridge.length > 64) {
         return
       }
       fromBridge = Buffer.concat([fromBridge, bytes])
@@ -137,7 +138,7 @@ async function laneWitness(listenPort: number, bridgePort: number) {
   await once(server, 'listening')
 
   const openOffers = (route: string) =>
-    [...open.values()].filter((line) => line === `bench-lane/1 ${route}`).length
+    [...open.values()].filter((offered) => offered === route).length
 
   const close = async () => {
     for (const socket of sockets) {

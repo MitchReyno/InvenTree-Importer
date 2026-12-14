@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { connect, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { processingFixture } from '#test/support/processing.ts'
@@ -18,8 +17,8 @@ import { lotSession } from '#test/support/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
+import { protocol } from '#/agents/shared-vm/frames.ts'
+import { offerGuest } from '#test/support/vm-lanes.ts'
 import { transaction } from '#/db/database.ts'
 import { requireDrainComplete, retainedVmWork } from '#/agents/vm-drain.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
@@ -190,17 +189,7 @@ describe('vm-agent-drain-workers', () => {
     const deadline = Date.now() + 60_000
     for (;;) {
       try {
-        const socket: TLSSocket = connect({
-          ...(await pairing(join(root, 'bench-guest'))),
-          port,
-          host: '127.0.0.1',
-          servername: 'bench-coordinator',
-        })
-        t.after(() => socket.destroy())
-        await once(socket, 'secureConnect')
-        const frames = new Frames(socket)
-        await frames.send(TOOL_GUEST_GREETING)
-        return frames
+        return await offerGuest(t, { port, root }, 'claude', 'tools', TOOL_GUEST_GREETING)
       } catch (error) {
         if (Date.now() > deadline) {
           throw error
@@ -518,7 +507,8 @@ describe('vm-agent-drain-workers', () => {
       assert.deepEqual(await fenceRows(fixture), [{ set_by: 'api', completed: false }])
 
       const worker = startWorker(own, fixture, root, port, drain, true)
-      const guest = await guestPeer(t, root, port)
+      const offered = await guestPeer(t, root, port)
+      const { frames: guest } = await within(offered.greeted, 'guest started', worker)
       // The retained turn runs: the drain finishes it.
       const command = await within(guest.read(), 'retained turn sent', worker)
       assert.equal(command.attemptId, retained.attempt)
@@ -605,7 +595,8 @@ describe('vm-agent-drain-workers', () => {
       }
 
       const worker = startWorker(own, fixture, root, port, drain, true)
-      const guest = await guestPeer(t, root, port)
+      const offered = await guestPeer(t, root, port)
+      const { frames: guest } = await within(offered.greeted, 'guest started', worker)
       const command = await within(guest.read(), 'first turn sent', worker)
       assert.equal(command.attemptId, first.attempt)
       // The worker wrote the fence, and before it claimed: the claim found it and withheld the inbox.
@@ -641,9 +632,15 @@ describe('vm-agent-drain-workers', () => {
       // Restarted with the setting off: the fence still drains, and that same attempt runs.
       const off = { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3', INTAKE_VM_AGENT_DRAIN: 'false' }
       const restarted = startWorker(own, fixture, root, port, off, true)
-      const again = await guestPeer(t, root, port)
+      const next = await guestPeer(t, root, port)
       // The stopped worker left that attempt's resume workflow pending, which the sweep counts as
       // live until its one-minute wake bucket has moved on twice (`wakePendingSessions`).
+      const { frames: again } = await within(
+        next.greeted,
+        'retained guest started',
+        restarted,
+        180_000,
+      )
       const resent = await within(again.read(), 'retained turn sent', restarted, 180_000)
       assert.equal(resent.attemptId, retained.attempt)
       assert.equal(await claimedUnderFence(fixture, retained.attempt), true)
@@ -887,7 +884,8 @@ describe('vm-agent-drain-workers', () => {
         { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3' },
         true,
       )
-      const guest = await guestPeer(t, root, port)
+      const offered = await guestPeer(t, root, port)
+      const { frames: guest } = await within(offered.greeted, 'guest started', vm3)
       const command = await within(guest.read(), 'retained turn sent', vm3)
       assert.equal(command.attemptId, retained.attempt)
       await guest.send({ provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' } })

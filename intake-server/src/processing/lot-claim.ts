@@ -30,6 +30,43 @@ import {
 import type { LotGroupStage } from './lot-groups.ts'
 import { endUnclaimedLot, settleFailedGroup } from './lot-work.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import type { EventLog } from '#/events/log.ts'
+import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
+
+/** A claim pass, or one batch stage's claim in it, failed; the next pass retries it. */
+export class LotClaimFailed extends IntakeError {
+  readonly code = 'lot_claim_failed'
+}
+
+/** A failed group's lots could not be settled; the next pass retries them. */
+export class FailedGroupSettleFailed extends IntakeError {
+  readonly code = 'failed_group_settle_failed'
+}
+
+/** The claim sweep's failure runs, kept by the session worker across passes. */
+export interface LotClaimRuns {
+  /** Keyed by (batch, stage) pair, or `SCAN` for the read of waiting pairs. */
+  claim: KeyedFailureRun<'lot_claim_retrying', 'lot_claim_recovered'>
+  /** Keyed by attempt, or `SCAN` for the read of failed groups. */
+  settle: KeyedFailureRun<'failed_group_retrying', 'failed_group_recovered'>
+}
+
+export function lotClaimRuns(log: EventLog): LotClaimRuns {
+  return {
+    claim: keyedFailureRun(log, { failed: 'lot_claim_retrying', recovered: 'lot_claim_recovered' }),
+    settle: keyedFailureRun(log, {
+      failed: 'failed_group_retrying',
+      recovered: 'failed_group_recovered',
+    }),
+  }
+}
+
+/** The key of a sweep's own read, as opposed to one piece of work it found. */
+const SCAN = 'scan'
+
+function pairKey(pair: { batch_id: string; stage: string }) {
+  return `${pair.batch_id}:${pair.stage}`
+}
 
 /** How many (batch, stage) pairs one pass claims for, and groups per pair. */
 const PAIRS_PER_PASS = 500
@@ -63,10 +100,14 @@ interface Candidate {
  * allows now, all in one mode and queued with the same step instructions, up to the stage's
  * lots-per-session cap and the media input limits, each sealed with what it is allowed under now
  * and the step text it was queued with. A durable sweep: a lot left unclaimed by a restart
- * is taken by the next pass. Runs on the session worker's `agent_writer` connection. Returns the
- * groups created.
+ * is taken by the next pass. Runs on the session worker's `agent_writer` connection. A failure is
+ * recorded on the sweep's runs and retried next pass, never thrown. Returns the groups created.
  */
-export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig) {
+export async function claimLotGroups(
+  writerPool: Pool,
+  config: ProcessingConfig,
+  runs: LotClaimRuns,
+) {
   const profileId = config.profileId
   if (
     !profileId ||
@@ -75,19 +116,28 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
   ) {
     return 0
   }
-  await settleFailedGroups(writerPool, config)
+  await settleFailedGroups(writerPool, config, runs.settle)
   // Every pair the actor has waiting, so pairs Match holds never keep a ready pair out of a pass.
-  const pairs = await writerPool.query<{ batch_id: string; stage: LotGroupStage }>(
-    `SELECT j.batch_id, j.stage FROM public.processing_job j
-     JOIN public.capture_batch b ON b.id=j.batch_id
-     WHERE j.state='unclaimed' AND j.stage IN ('research','images') AND NOT b.archived
-       AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
-       AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=j.batch_id)
-     GROUP BY j.batch_id, j.stage ORDER BY min(j.unclaimed_since), j.batch_id, j.stage`,
-    [config.actorId, config.targetId, config.targetContextId],
-  )
+  let pairs
+  try {
+    pairs = await writerPool.query<{ batch_id: string; stage: LotGroupStage }>(
+      `SELECT j.batch_id, j.stage FROM public.processing_job j
+       JOIN public.capture_batch b ON b.id=j.batch_id
+       WHERE j.state='unclaimed' AND j.stage IN ('research','images') AND NOT b.archived
+         AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
+         AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=j.batch_id)
+       GROUP BY j.batch_id, j.stage ORDER BY min(j.unclaimed_since), j.batch_id, j.stage`,
+      [config.actorId, config.targetId, config.targetContextId],
+    )
+  } catch (error) {
+    runs.claim.failed(SCAN, { error: new LotClaimFailed('lot_claim_failed', { cause: error }) })
+    return 0
+  }
+  runs.claim.succeeded(SCAN)
   let created = 0
   for (const pair of pairs.rows) {
+    const key = pairKey(pair)
+    let progressed = false
     for (let round = 0; round < GROUPS_PER_PAIR; round += 1) {
       // One pair that fails is retried next pass; it never stops the others.
       try {
@@ -97,19 +147,34 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
           if (!(error instanceof UnsealableLot)) {
             throw error
           }
+          // TODO(#808): a cancel that wins the race updates no row, yet this still counts as ended.
           await failUnsealable(writerPool, config, pair.batch_id, error)
           return 'ended' as const
         })
-        if (!result) {
+        if (result === 'idle' && !progressed) {
+          // Nothing is left to claim, so a failure on this pair no longer waits on anything.
+          runs.claim.gone(key)
+        }
+        if (result === 'idle' || result === 'waiting') {
           break
         }
+        progressed = true
         if (result === 'created') {
           created += 1
         }
-      } catch {
-        process.stderr.write(`${JSON.stringify({ event: 'lot_claim_retrying' })}\n`)
+      } catch (error) {
+        runs.claim.failed(key, {
+          error: new LotClaimFailed('lot_claim_failed', {
+            cause: error,
+            context: { batch_id: pair.batch_id, stage: pair.stage },
+          }),
+        })
+        progressed = false
         break
       }
+    }
+    if (progressed) {
+      runs.claim.succeeded(key, { batch_id: pair.batch_id, stage: pair.stage })
     }
   }
   return created
@@ -118,7 +183,8 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
 /**
  * One group for a batch's stage, under the batch's capture lock, which Start, cancel and regroup
  * take too: a cancel that wins leaves no unclaimed job to take, and one that loses finds the job
- * naming its attempt. Returns whether a group was created.
+ * naming its attempt. Returns `created` or `ended` for committed progress, `idle` when no job
+ * waits, and `waiting` when jobs wait but none can be claimed now (taken, archived, no provider).
  */
 async function claimGroup(
   client: PoolClient,
@@ -135,11 +201,12 @@ async function claimGroup(
     [batchId, stage],
   )
   if (!free.rows[0]?.free) {
-    return false
+    return 'waiting' as const
   }
+  // TODO(#809): a batch archived since the scan throws batch_archived here instead of waiting.
   const capture = await lockCaptureForInputs(client, config, batchId)
   if (capture.snapshot.archived) {
-    return false
+    return 'waiting' as const
   }
   const jobs = await client.query<QueuedLot>(
     `SELECT id, subject_id, queue_generation::text AS generation, retry_match, step_instructions
@@ -160,11 +227,16 @@ async function claimGroup(
     [batchId, stage],
   )
   if (!jobs.rows.length) {
-    return false
+    // Jobs an earlier session's slot still holds wait for that slot; only an empty queue is idle.
+    const held = await client.query(
+      `SELECT 1 FROM public.processing_job WHERE batch_id=$1 AND stage=$2 AND state='unclaimed' LIMIT 1`,
+      [batchId, stage],
+    )
+    return held.rows.length ? ('waiting' as const) : ('idle' as const)
   }
   const settings = await readAgentSettings(client, config, false)
   if (profileId !== 'synthetic-session/1' && !resolveSelection(settings, stage)) {
-    return false
+    return 'waiting' as const
   }
   const cap = lotsPerSession(settings, stage)
   const retired = new Set(
@@ -198,7 +270,7 @@ async function claimGroup(
     }
   }
   if (!chosen.length) {
-    return false
+    return 'waiting' as const
   }
   let lotIds = chosen.map((candidate) => candidate.lotId)
   // The command pins the group's whole media scope, the union of its lots' scopes.
@@ -372,32 +444,53 @@ function sameGroupTerms(first: Candidate, candidate: Candidate) {
  * Settles the lots of groups whose session failed, each in its own transaction under its batch's
  * capture lock: finished lots keep their output, the others are requeued once (`settleFailedGroup`).
  */
-async function settleFailedGroups(writerPool: Pool, config: ProcessingConfig) {
+async function settleFailedGroups(
+  writerPool: Pool,
+  config: ProcessingConfig,
+  run: LotClaimRuns['settle'],
+) {
   // A group of one, sealed by a claim, is a one-lot session on its own lineage: its input names
   // its group. An archived batch's failed work waits until it is resumed.
-  const failed = await writerPool.query<{ attempt_id: string; batch_id: string }>(
-    `SELECT DISTINCT a.id AS attempt_id, a.batch_id FROM public.processing_attempt a
-     JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.state='active'
-     JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=a.id
-     JOIN public.capture_batch b ON b.id=a.batch_id
-     WHERE a.state='failed' AND NOT b.archived AND j.stage IN ('research','images')
-       AND EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)
-       AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
-     ORDER BY 1 LIMIT $4`,
-    [config.actorId, config.targetId, config.targetContextId, PAIRS_PER_PASS],
-  )
+  let failed
+  try {
+    failed = await writerPool.query<{ attempt_id: string; batch_id: string }>(
+      `SELECT DISTINCT a.id AS attempt_id, a.batch_id FROM public.processing_attempt a
+       JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.state='active'
+       JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=a.id
+       JOIN public.capture_batch b ON b.id=a.batch_id
+       WHERE a.state='failed' AND NOT b.archived AND j.stage IN ('research','images')
+         AND EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)
+         AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
+       ORDER BY 1 LIMIT $4`,
+      [config.actorId, config.targetId, config.targetContextId, PAIRS_PER_PASS],
+    )
+  } catch (error) {
+    run.failed(SCAN, {
+      error: new FailedGroupSettleFailed('failed_group_settle_failed', { cause: error }),
+    })
+    return
+  }
+  run.succeeded(SCAN)
   for (const row of failed.rows) {
     // One batch's failure is retried next pass; it never stops another's, or the claims.
     await transaction(writerPool, async (client) => {
       await prepareMediaTransaction(client)
       const capture = await lockCaptureForInputs(client, config, row.batch_id)
+      // TODO(#810): a group whose members all left meanwhile settles nothing but still recovers.
       await settleFailedGroup(client, config, row.attempt_id)
       await appendEvent(client, capture.streamId, 'processing_changed', {
         batch_id: row.batch_id,
       })
-    }).catch(() => {
-      process.stderr.write(`${JSON.stringify({ event: 'failed_group_retrying' })}\n`)
-    })
+    }).then(
+      () => run.succeeded(row.attempt_id, { batch_id: row.batch_id, attempt_id: row.attempt_id }),
+      (error: unknown) =>
+        run.failed(row.attempt_id, {
+          error: new FailedGroupSettleFailed('failed_group_settle_failed', {
+            cause: error,
+            context: { batch_id: row.batch_id, attempt_id: row.attempt_id },
+          }),
+        }),
+    )
   }
 }
 

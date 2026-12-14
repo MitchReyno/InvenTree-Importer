@@ -4,6 +4,8 @@ import { blobReferenced } from './blob-reference.ts'
 import { mediaRuntimeConfig } from './runtime-config.ts'
 import { readMediaStoreIdentity } from './store-identity.ts'
 import { prepareMediaTransaction } from './transaction.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker, writeResult } from '#/events/interface-lines.ts'
 
 /** Explicit single-candidate maintenance. Never scans, unpins or deletes retained history. */
 async function main() {
@@ -25,15 +27,15 @@ async function main() {
       const store = await BlobStore.initialize(config.blobRoot, storeId)
       return store.collect(client, digest, cutoff, blobReferenced)
     })
-    process.stdout.write(JSON.stringify({ digest, cutoff: cutoff.toISOString(), collected }) + '\n')
+    writeResult('stdout', { digest, cutoff: cutoff.toISOString(), collected })
   } finally {
     await db.close()
   }
 }
 
-main().catch(() => {
-  process.stderr.write(
-    'Media collection refused or interrupted; retained references remain authoritative.\n',
-  )
-  process.exitCode = 1
-})
+runEntrypoint('media-gc', main, () =>
+  writeMarker(
+    'stderr',
+    'Media collection refused or interrupted; retained references remain authoritative.',
+  ),
+)

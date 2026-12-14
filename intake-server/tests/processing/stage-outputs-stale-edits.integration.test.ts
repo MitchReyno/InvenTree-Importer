@@ -33,6 +33,7 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('stage-outputs-stale-edits', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {
@@ -254,7 +255,7 @@ describe('stage-outputs-stale-edits', () => {
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
     await settleClear(fixture)

@@ -16,6 +16,7 @@ import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('stage-briefs', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -268,7 +269,7 @@ describe('stage-briefs', () => {
       const capture = await fixture.seedCapture()
       const batchId = capture.batch.id
       await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
-      await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+      await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
       const before = await startWorker(fixture, root, 'local')
       own(() => before.stop())
       await before.until(
@@ -326,7 +327,7 @@ describe('stage-briefs', () => {
     await triggerExamine(
       fixture.writer.pool,
       { ...fixture.config, syntheticRoute: 'local' },
-      { quietMs: 0 },
+      { log: discardLog(), quietMs: 0 },
     )
     assert.equal(await leadVersion(fixture, local.batch.id), 'bench-intake-input/7')
     const bridged = await fixture.seedCapture()

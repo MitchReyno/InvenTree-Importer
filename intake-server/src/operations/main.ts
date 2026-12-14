@@ -1,5 +1,6 @@
 import { database } from '#/db/database.ts'
 import { backupArchive, restoreArchive } from './archive.ts'
+import { writeResult } from '#/events/interface-lines.ts'
 
 /** Explicit trusted maintenance only; never discovers application keys or environment files. */
 async function main() {
@@ -30,18 +31,16 @@ async function main() {
       action === 'backup'
         ? await backupArchive(db.pool, config)
         : await restoreArchive(db.pool, config)
-    process.stdout.write(JSON.stringify({ event: 'operations_complete', ...result }) + '\n')
+    writeResult('stdout', { event: 'operations_complete', ...result })
   } finally {
     await db.close()
   }
 }
 
 main().catch(() => {
-  process.stderr.write(
-    JSON.stringify({
-      event: 'operations_refused',
-      recovery: 'inspect_preserved_destinations_and_external_activation',
-    }) + '\n',
-  )
+  writeResult('stderr', {
+    event: 'operations_refused',
+    recovery: 'inspect_preserved_destinations_and_external_activation',
+  })
   process.exitCode = 1
 })

@@ -4,17 +4,20 @@ import { database } from '#/db/database.ts'
 import { id } from '#/execution/plan.ts'
 import { BlobStore } from './blob-store.ts'
 import { runMediaCommand, type MediaCommandOutcome } from './worker.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import type { EventLog } from '#/events/log.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
 
 const OUTCOME_MESSAGES: Record<MediaCommandOutcome, string> = {
-  decoded: 'One retained media command processed.\n',
-  busy: 'No command acquired. The decoder is busy.\n',
+  decoded: 'One retained media command processed.',
+  busy: 'No command acquired. The decoder is busy.',
   deferred:
-    'The decoder refused the claimed command as busy. It was deferred; run the worker again.\n',
-  idle: 'No eligible unclaimed media command.\n',
+    'The decoder refused the claimed command as busy. It was deferred; run the worker again.',
+  idle: 'No eligible unclaimed media command.',
 }
 
 /** Explicit one-command local worker. No inventory/provider credentials or .env discovery. */
-async function main() {
+async function main(log: EventLog) {
   const { databaseUrl, blobRoot } = mediaRuntimeConfig(process.env)
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
   const actorId = process.env.INTAKE_ACTOR_ID
@@ -34,16 +37,17 @@ async function main() {
       store,
       { actorId, targetId, targetContextId },
       image,
+      { log },
     )
-    process.stdout.write(OUTCOME_MESSAGES[outcome])
+    writeMarker('stdout', OUTCOME_MESSAGES[outcome])
   } finally {
     await db.close()
   }
 }
 
-main().catch(() => {
-  process.stderr.write(
-    'Media worker stopped; inspect retained command state before any new request.\n',
-  )
-  process.exitCode = 1
-})
+runEntrypoint('media-worker', main, () =>
+  writeMarker(
+    'stderr',
+    'Media worker stopped; inspect retained command state before any new request.',
+  ),
+)

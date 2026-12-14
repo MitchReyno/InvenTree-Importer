@@ -33,6 +33,48 @@ function providerFlag(route) {
 /** A credential version's ID, as the guest's versions store makes it. */
 export const VERSION_ID = /^[0-9a-f]{32}$/
 
+/**
+ * What a lane's start line asks the keeper to mount (design decision 6): the route's default,
+ * one named version, or nothing for a probe. The `none` route has no credential to name.
+ */
+export function laneSelector(route, value) {
+  if (value === 'default' || value === 'probe') {
+    return true
+  }
+  return route !== 'none' && typeof value === 'string' && VERSION_ID.test(value)
+}
+
+/** Where a probe's guest reads the keeper's removal records, by run, read-only. */
+export const REMOVAL_RECORDS_MOUNT = '/run/keeper-runs'
+
+/**
+ * What the guest greets with (`guest-main.ts`): its run, its start line's selector, the version
+ * the keeper mounted (`none` for none) and whether the selector's version couldn't be mounted.
+ */
+function laneEnvironment(flag, { runId, selector, versionId, credentialMissing }) {
+  return [
+    flag,
+    `INTAKE_VM_RUN_ID=${runId}`,
+    flag,
+    `INTAKE_VM_LANE_SELECTOR=${selector}`,
+    flag,
+    `INTAKE_VM_CREDENTIAL_VERSION=${versionId ?? 'none'}`,
+    flag,
+    `INTAKE_VM_CREDENTIAL_MISSING=${credentialMissing ? 1 : 0}`,
+  ]
+}
+
+/** A probe's guest alone reads the removal records; no other container sees them. */
+function removalRecordMounts(selector, removalRecords) {
+  if (selector !== 'probe') {
+    return []
+  }
+  if (!removalRecords) {
+    throw new Error('removal_records_required')
+  }
+  return ['--mount', `type=bind,src=${removalRecords},dst=${REMOVAL_RECORDS_MOUNT},readonly`]
+}
+
 /** The paths a Codex turn's thread store covers inside its `CODEX_HOME` (design decision 7). */
 export const CODEX_THREAD_PATHS = ['sessions', 'archived_sessions', 'thread-writer-locks']
 
@@ -74,8 +116,18 @@ export function versionMounts(guestDir, route, versionId) {
 }
 
 /** The plain launch: one container the launcher attaches to, created but not started. */
-export function plainTurn({ runId, route, guestDir, image, versionId = null }) {
+export function plainTurn({
+  runId,
+  route,
+  guestDir,
+  image,
+  versionId = null,
+  selector = 'default',
+  credentialMissing = false,
+  removalRecords,
+}) {
   const { turn } = containerNames(runId, 'plain')
+  const lane = { runId, selector, versionId, credentialMissing }
   const providerMounts = {
     codex: [
       '-e',
@@ -115,6 +167,8 @@ export function plainTurn({ runId, route, guestDir, image, versionId = null }) {
       `type=bind,src=${guestDir}/guest,dst=/run/bench-pair,readonly`,
       '--mount',
       `type=bind,src=${guestDir}/sessions,dst=/home/node/sessions`,
+      ...laneEnvironment('-e', lane),
+      ...removalRecordMounts(selector, removalRecords),
       ...providerMounts[route],
       image,
       ...GUEST_ENTRY,
@@ -159,8 +213,12 @@ export function toolTurn({
   turnDir,
   seccomp,
   versionId = null,
+  selector = 'default',
+  credentialMissing = false,
+  removalRecords,
 }) {
   const names = containerNames(runId, 'tools')
+  const lane = { runId, selector, versionId, credentialMissing }
   const dirs = toolTurnDirectories(turnDir)
   const flag = providerFlag(route)
   const credentialMounts =
@@ -239,6 +297,8 @@ export function toolTurn({
     'INTAKE_VM_REAP_PROOF=1',
     '--env',
     `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=${handshake ? 1 : 0}`,
+    ...laneEnvironment('--env', lane),
+    ...removalRecordMounts(selector, removalRecords),
     '--volume',
     `${dirs.reap}:/run/reap`,
     '--volume',

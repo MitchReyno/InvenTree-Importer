@@ -17,6 +17,7 @@ import {
   CODEX_THREAD_PATHS,
   codexThreadStore,
   containerNames,
+  laneSelector,
   plainTurn,
   toolTurn,
   toolTurnDirectories,
@@ -84,7 +85,8 @@ function checkStartRequest(request) {
     !request.guest_dir.split('/').includes('..') &&
     typeof request.image === 'string' &&
     IMAGE.test(request.image) &&
-    !(request.kind === 'tools' && request.route === 'none')
+    !(request.kind === 'tools' && request.route === 'none') &&
+    laneSelector(request.route, request.selector)
   if (!valid) {
     throw new KeeperError('invalid_request')
   }
@@ -237,8 +239,8 @@ export class TurnKeeper {
       guest_dir: request.guest_dir,
       image: request.image,
       // Resolved here, in the same step as the run's registration, so `retire` sees every run
-      // that will mount a version.
-      version_id: this.resolveDefault(request),
+      // that will mount a version, and a later change of default never changes this run's.
+      ...this.resolveSelector(request),
       phase: 'creating',
       ...(request.kind === 'tools' ? { turn_dir: join(this.turnsDir, request.run_id) } : {}),
     }
@@ -267,27 +269,32 @@ export class TurnKeeper {
   }
 
   /**
-   * The route's guest default, read from its versions store: the one version this run mounts, or
-   * null for none. A retired, missing or unreadable default mounts nothing, and the turn then
-   * reads as waiting for login.
+   * What a run's start line mounts (design decision 6): `default` the route's guest default, a
+   * named version itself, `probe` nothing. A version that is retired or missing, or a default of
+   * none, mounts nothing and is `credential_missing`: the guest greets so and its turn waits for
+   * login. The `none` route has no credential, so it mounts nothing and misses nothing.
    */
-  resolveDefault({ route, guest_dir: guestDir }) {
-    if (route === 'none') {
-      return null
+  resolveSelector({ route, selector, guest_dir: guestDir }) {
+    if (selector === 'probe' || route === 'none') {
+      return { selector, version_id: null, credential_missing: false }
     }
+    const wanted = selector === 'default' ? this.guestDefault(route, guestDir) : selector
+    const usable =
+      typeof wanted === 'string' &&
+      VERSION_ID.test(wanted) &&
+      !this.retired.has(wanted) &&
+      existsSync(versionPath(guestDir, route, wanted))
+    return { selector, version_id: usable ? wanted : null, credential_missing: !usable }
+  }
+
+  /** The route's default as its versions store names it; null when it names none or can't be read. */
+  guestDefault(route, guestDir) {
     const kind = route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
-    let chosen
     try {
-      chosen = JSON.parse(readFileSync(join(guestDir, kind, 'store.json'), 'utf8')).default
+      return JSON.parse(readFileSync(join(guestDir, kind, 'store.json'), 'utf8')).default ?? null
     } catch {
       return null
     }
-    const usable =
-      typeof chosen === 'string' &&
-      VERSION_ID.test(chosen) &&
-      !this.retired.has(chosen) &&
-      existsSync(versionPath(guestDir, route, chosen))
-    return usable ? chosen : null
   }
 
   /** Refuses a version a run's journal names; otherwise journals its retirement. */
@@ -344,6 +351,16 @@ export class TurnKeeper {
     return attach
   }
 
+  /** What the run's guest containers are told and mount for its lane. */
+  laneOf(entry) {
+    return {
+      versionId: entry.version_id ?? null,
+      selector: entry.selector,
+      credentialMissing: entry.credential_missing === true,
+      removalRecords: this.journal.recordsDir,
+    }
+  }
+
   async createPlainTurn(run) {
     const { entry } = run
     const spec = plainTurn({
@@ -351,7 +368,7 @@ export class TurnKeeper {
       route: entry.route,
       guestDir: entry.guest_dir,
       image: entry.image,
-      versionId: entry.version_id ?? null,
+      ...this.laneOf(entry),
     })
     await this.launch(run, { role: spec.role, name: spec.name, args: spec.create })
     return spec.attach
@@ -379,7 +396,7 @@ export class TurnKeeper {
       delivery: entry.delivery,
       turnDir: entry.turn_dir,
       seccomp: (await exists(seccompPath)) ? seccompPath : undefined,
-      versionId: entry.version_id ?? null,
+      ...this.laneOf(entry),
     })
     await this.launch(run, { ...spec.egress, image: id })
     await this.launch(run, { ...spec.worker, image: id })
@@ -453,6 +470,68 @@ export class TurnKeeper {
     throw new Error('worker_socket_missing')
   }
 
+  /** Recheck a boot sweep against Docker. A replacement or a running turn must survive. */
+  async sweep(ids, procStat = '/proc/stat') {
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 50 ||
+      !ids.every((id) => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id))
+    ) {
+      throw new KeeperError('invalid_request')
+    }
+    const generation = this.restartGeneration
+    if (this.dockerRecovery) {
+      throw new KeeperError('docker_recovering')
+    }
+    const listing = await this.docker(
+      [
+        'inspect',
+        '--type',
+        'container',
+        '--format',
+        '{{.Id}} {{.Name}} {{.State.Status}} {{.Created}}',
+        ...ids,
+      ],
+      { timeoutMs: LIST_TIMEOUT_MS },
+    )
+    if (listing.code !== 0 || listing.truncated) {
+      throw new KeeperError('sweep_inspect_failed')
+    }
+    // Use the same kernel timestamp as createdBeforeBoot in vm-provision.cjs.
+    // Rounding uptime can put the cutoff on the wrong side of a stopped turn.
+    const stats = await readIfPresent(procStat)
+    const bootSeconds = Number(/^btime (\d+)$/m.exec(stats ?? '')?.[1])
+    if (!Number.isFinite(bootSeconds)) {
+      return { removed: 0 }
+    }
+    const boot = bootSeconds * 1000
+    const eligible = []
+    for (const line of listing.stdout.trim().split('\n')) {
+      const [id, name, state, created] = line.split(' ')
+      const run = /^\/bench-(?:tool|turn)-([0-9a-f-]+)(?:-peer|-egress)?$/.exec(name)?.[1]
+      if (
+        ids.includes(id) &&
+        RUN_ID.test(run) &&
+        !this.runs.has(run) &&
+        ['exited', 'created', 'dead'].includes(state) &&
+        Date.parse(created) < boot
+      ) {
+        eligible.push(id)
+      }
+    }
+    if (generation !== this.restartGeneration || this.dockerRecovery) {
+      throw new KeeperError('docker_recovering')
+    }
+    if (eligible.length) {
+      const removed = await this.docker(['rm', ...eligible], { timeoutMs: REMOVE_TIMEOUT_MS })
+      if (removed.code !== 0) {
+        throw new KeeperError('sweep_remove_failed')
+      }
+    }
+    return { removed: eligible.length }
+  }
+
   /**
    * Removes a run's containers and settles it. Idempotent: a run already settled answers removed
    * from its record, and a second stop waits for the first.
@@ -520,10 +599,10 @@ export class TurnKeeper {
 
   /**
    * Restarts Docker for an uncertain create, so it can't still register a container, or for a
-   * removal past its deadline, so a hung or stalled teardown can finish. Like a keeper
-   * crash, this ends every turn on the VM; their launchers stop them and each settles through the
-   * exact-journal probe as interrupted. Starts are refused until it is done, and uncertain creates
-   * that overlap share one restart.
+   * removal past its deadline, so a hung or stalled teardown can finish.
+   * The restart ends running turns. The coordinator checks the journal and removal
+   * record to settle each affected turn. Starts are refused during recovery.
+   * Overlapping uncertain creates share one restart.
    */
   recoverDocker(runId, reason = 'uncertain_create') {
     this.log({ event: `${reason}_docker_restart`, run_id: runId })

@@ -28,6 +28,7 @@ import {
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('stage-profile', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>
@@ -408,7 +409,10 @@ describe('stage-profile', () => {
       /unsupported_processing_profile/,
     )
     assert.equal(fixture.config.syntheticRoute, 'bridge')
-    const created = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const created = await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(),
+      quietMs: 0,
+    })
     assert.equal(created.created.length, 1)
     assert.equal(await jobs(), 1)
   })

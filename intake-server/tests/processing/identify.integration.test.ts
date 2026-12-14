@@ -1,4 +1,4 @@
-import { claimLotGroups } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -27,6 +27,7 @@ import { sha256 } from '#/db/authority.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
+import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 
 describe('identify', () => {
@@ -74,7 +75,7 @@ describe('identify', () => {
   /** Every lot stage's job and current attempt, with what its input sealed. */
   async function stages(fixture: Fixture, lotId: string) {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config)
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const rows = await fixture.db.pool.query<{
       stage: string
       job_id: string

@@ -720,3 +720,972 @@ The moved tests run under their tiers, and their paths resolve. Four Low finding
 ## 2026-12-11 — Second merge of `main`; CI's unused-export check
 
 CI's new `lint:unused` check (from `main`) flagged five exports that this change adds for task 4 to use: `writeResult`, `secretFromUrl`, `generatePassword`, `readSecretFile` and `rolePasswordSql`. Each now carries `@planned task 4.3` or `task 4.4`. PR-B removes those tags as it starts calling the functions. A second merge of `main` brought #733's test kit, and the operations process test now imports `until` from `@invimport/test-kit/io`. Checked at this merge: every lint step of CI's TypeScript job, typecheck, the fast suite (2,172 pass) and the operations process file (3/3).
+
+## 2026-12-11 — PR-B (task 4): workers, media, execution, operations and dev entrypoints
+
+### 4.1 Catch and credential-source searches
+
+The catch search is `grep -rn "catch" intake-server/src` over task 4's directories (`db`, `dev`, `events`, `execution`, `media`, `operations`, `research`, `workers`, `processing` without `processing/match`, `review`): 227 sites, each classed in the appendix below. Outcomes:
+
+- Absorbed work now writes a record with its error: media decode interruption (`media_decode_interrupted`), backfill read or render failure (`rendition_backfill_interrupted`, `rendition_backfill_failed`), figure render infrastructure failure (`figure_render_attempt_failed`), the lot claim, failed-group, Examine and identity-work sweeps (first PR-B commit, fixes #698), the apply child's run failure (`apply_run_failed`), the deployed dispatcher's drain failure at shutdown and the dev decoder's secondary close failure (`media_database_close_failed`).
+- Stop points move to `runEntrypoint`, which writes `process_stopped` (or `development_decoder_stopped`) with the error and then the process's own fixed stop line: dev setup, fake inventory, processing, media, media worker, figure render worker, deployed dispatcher, GC, runner and deployment provisioning.
+- Wrappers that dropped a foreign error now keep it as the cause: `dev/agent-writer.ts` (state read, login), `dev/target.ts`, `dev/pg-identity.ts` (non-`ENOENT` read), `dev/effects-migration.ts`, `dev/local-writer.ts` (`55P03`), `execution/ownership.ts` (`SELECT 1`), `execution/cutover.ts`, `execution/designation.ts`, `media/decoder-cleanup.ts`, `media/docker-decoder.ts`, `operations/pg-tools.ts` and `operations/effects-activation.ts:274`. The `ENOENT` decisions are unchanged.
+- Deliberately unchanged: JSON-parse wrappers of state files (`dev/agent-writer.ts:43`, `dev/pg-identity.ts:98`, `dev/local-inventree.ts:21,46`), because Node's `SyntaxError` quotes part of the unparsed text and those files hold credentials not yet registered; untrusted remote bodies (`execution/server-identity.ts:39`, `execution/effects/effects-sent-body.ts:42`); the operator commands' refusals (`operations/effects-activation.ts` gate checks, `operations/designate.ts`), whose output is one fixed code line by contract and whose tests pin it.
+- Left for follow-up as Low known issues: #743 (apply and verification outcomes drop the transport error), #744 (the local decoder owner's output is discarded), #745 (the drain drops the second lane's error), #746 (`.catch(() => null)` reads treat any failure as absence), #747 (refusals that drop their original), #748 (`reapDecoder` retries without recording). Single-site ones carry `TODO(#n)`.
+
+Credential sources and their registration points: generated role passwords through `generatePassword()` before the statement (`dev/setup.ts`, `dev/readonly-setup.ts`, `dev/local-writer.ts`, `dev/agent-writer.ts`); the stored agent-writer URL through `secretFromUrl` when read; the deployment API password through `readMountedSecret` when read; the dev state file and the runner config through `registerConfigSecrets` right after parsing; the apply child's IPC input through `registerConfigSecrets` before it opens its database; channel secrets and local inventory tokens through `registerSecret` when made or read. No source file but `redaction/secrets.ts` writes `PASSWORD '` or reads `/run/secrets`, and the event-log guard test now has no allowlist.
+
+### Departures from the plan
+
+- `applyPendingIdentityWork` takes no `EventLog`. It now throws `IdentityWorkFailed` with the failures as its cause (an `AggregateError` for more than one), and the session worker's sweep logs that, so the function needs no log of its own.
+- The media `EventLog` is an optional field of the existing option bags (`MediaCommandOptions.log`, `BackfillOptions.log`, `RenderConsumerOptions.log`, `renderFigureStep`'s last parameter), defaulting to `discardLog()`. `drainMedia` takes it as a required parameter. This keeps about 80 test callers unchanged; every production caller passes its process's log.
+- The decoder owner's startup failure is no longer a `local_decoder_owner_failed` line. The elector rejects with `LocalDecoderOwnerFailed` (code `local_decoder_owner_failed`), whose cause is rebuilt from the owner's bounded report, so whoever logs the rejection keeps the report. `stopReport` redacts each field before clipping it, and `stopEventLine` is gone: the dev decoder writes a `development_decoder_stopped` record, then its one-line summary.
+- `raw_output_parameter_logging_unset` carries `database_role`, because `role` is the envelope's field.
+- `runEntrypoint` and `process_stopped` are new: one helper gives every migrated entrypoint the same order (record, then fixed stop line, then exit code), including the refusal of an invalid `INTAKE_LOG_LEVEL`.
+- `registerConfigSecrets` walks parsed config by key (`…Url` through `secretFromUrl`; keys naming a secret, token, credential or password through `registerSecret`), so the dev state, runner config and apply IPC input share one rule. `readMountedSecret` is the one reader of `/run/secrets`.
+- The operations commands (`designate`, `effects-activation`, `operations`, `retained-apply`) keep their own catch and write no stop record: their stderr is one fixed refusal line by contract. Their lines move to `writeResult` and `writeMarker` with identical bytes. `writeResult` now takes any result object, redacting every value except `event`, so the GC result (no `event`) keeps its bytes too.
+- The figure render outcomes (`figure_render`, `renditions_backfilled`, `renditions_skipped_mismatch`) move from stdout JSON to stderr records. `tests/media/figure-renders.functional.test.ts` merges both streams into one buffer, so it passes unchanged; it does not check which stream a record is on. `tooling/tests/dev-log-format.test.cjs` still feeds the formatter a flat stop line; the formatter is PR-D's (task 6), which updates that fixture.
+- 4.3's provisioning tests: `tests/redaction/credential-sources.test.ts` covers the generated password through `ensureAgentWriter` with a pool that refuses quoting it, and the dev state and runner config registrations. Setup, read-only setup and the local writer use the same `generatePassword()` and `rolePasswordSql`, and provisioning's `readMountedSecret` reads a fixed path, so those are covered through the shared helpers rather than each entrypoint. The apply child's level travels in `WorkerInput.logLevel`; `src/execution/apply-child-log.functional.test.ts` covers the exit-cause record and credential registration through the real fork, and that an invalid level stops the supervisor before it claims the writer. No apply event is level-dependent yet, so the level's effect in the child has no output to assert.
+- 4.5: no deployment or development doc names the stream of a moved line, so `tooling/deployment/README.md` needs no change.
+
+### Adversarial pass before review round 1 (by hand)
+
+What the change does: the parts listed under 4.1 and the departures above. What was tried, and what it found:
+
+- Every place a decoder owner's failure can surface. The report now lives only in `LocalDecoderOwnerFailed`'s cause, so each caller of `withDecoderAdmission` must log the rejection: the media worker and drain (lane failure → stop record), backfill (`rendition_backfill_failed`) does, and a figure render's admission rejection reaches the drain's or the consumer's stop record (`figure_render_attempt_failed` is only for failures after a render is claimed). Agents' image tools (`withWaitingAdmission`) are task 5's: **open item for PR-C**, log the rejection's cause there.
+- The owner fork's `'error'` rejected with the raw foreign error; it is now `LocalDecoderOwnerFailed` with the error as its cause.
+- A stop on an error whose `message` is `null` or `undefined` (#488): `stopReport` now reads only string fields, a non-string message becomes `unreadable message` in both the summary and the owner's IPC report (which the elector would otherwise refuse, losing the report), and a non-string stack is skipped. With `stopEventLine` gone, the record goes through `errorRecord`. Fixes #488; regression test added.
+- The render failure record was named `figure_render_retrying` but is also written on the attempt that exhausts the retries and settles `failed`; renamed `figure_render_attempt_failed`.
+- Outcome records at idle: `figure_render` is written only for non-idle outcomes in both the drain and the consumer.
+- Key walk of `registerConfigSecrets` over the dev state, runner config and apply IPC input: every URL key ends in `Url`; the claim token, profile credential and channel secret match the credential key rule; the dev state holds no nested tokens.
+- Event order on stop: each entrypoint writes the record, then its fixed line, then sets the exit code; the apply child writes synchronously before `process.exit(1)`. The supervisor may relay the child's last record after the runner has seen the child exit; only the order of two stderr lines differs.
+- Consumers of the fixed stop lines and results: no script or test reads the stop lines' exact bytes; the operations commands' refusal lines are byte-identical and pinned by their tests; `runnerReadyLine` lost its newline, which `writeMarker` adds.
+
+### Verification at the PR-B working tree
+
+- `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm lint:tests`, `pnpm test:known-issues`: pass.
+- `pnpm test` (intake fast suite): 1687 pass, 0 fail.
+- Individual PG files with the decoder image built from this tree: `media.test.ts`, `media-backfill.test.ts`, `question-figures.test.ts`, `designation.test.ts`, `executor.test.ts` (PG), `effects-activation.test.ts` (PG), `operations.test.ts` (PG), `media-startup-authority.test.ts`, `dev-local-writer.test.ts`: all pass.
+- Individual process files: `executor.test.ts`, `figure-renders.test.ts`, `effects-activation.test.ts`, `operations.test.ts`, `dbos.test.ts`, `processing.test.ts`: 49 pass. The serial dev tiers (`dev-stack`, `dev-environment`) are left to CI.
+- Mutation checks: dropping the cause in a sweep, clipping before redacting in `stopReport` (unit and real election path), and removing each registration point (apply IPC, dev state, runner config, `generatePassword`) each fail their test.
+
+### Appendix: PR-B catch audit
+
+
+Source list: `b-catches.txt` (227 sites; paths relative to `intake-server/src`). Worktree read at `feat/structured-intake-logging-workers` HEAD 9968f8ff7. One primary class per row; flags follow in the reason:
+**RAW** = decides on a raw error code/message or foreign type; **drops cause** = a wrapper discards the original error.
+
+Conventions used:
+- A catch that turns an *untrusted remote reply or stored byte* that fails validation into a domain outcome (`unavailable`, `unreadable`, `false`, `null`) is **deliberately silent**: the bytes are retained as evidence, so nothing is lost. (These are the bulk of `execution/`.)
+- A catch that turns a *transport/health failure* into a durable checkpoint outcome (`transport_loss`, `proven_not_sent`, verification `unavailable`) is **propagated (drops cause)**: the outcome is recorded and reported, but the underlying error (network code, lock-loss reason) is gone. These are good candidates for a `warn` record even though they are not strictly "absorbed".
+- `main().catch` handlers that write a line to stderr are **logging point** (stderr), whether or not they print the error.
+
+#### db/
+
+##### db/database.ts
+| line | class | reason |
+| --- | --- | --- |
+| 16 | propagated | unwraps `DrizzleQueryError` to its pg cause and rethrows; **RAW** (`instanceof DrizzleQueryError`) — deliberately drops Drizzle's SQL-bearing wrapper |
+| 45 | unsure (absorbed work vs deliberately silent) | pool `'error'` listener swallows idle-client errors (connection drop) with no record; comment says apply owns lock loss. A dropped idle connection is something a developer would want to see once |
+| 69 | propagated | prewarm `'error'` listener stores first lost-client error; rethrown after closing |
+| 165 | cleanup | ignores errors while closing a connection; waits for `end` or deadline |
+| 220 | cleanup | protocol-cancel socket errors ignored (best effort) |
+| 236 | deliberately silent | `'error'` listener only marks client broken; the in-flight query rejects with the error and propagates via line 242 |
+| 242 | propagated | ROLLBACK then rethrow |
+| 244 | cleanup | ROLLBACK failure ignored after another failure |
+
+#### dev/
+
+##### dev/agent-writer.ts
+| line | class | reason |
+| --- | --- | --- |
+| 24 | propagated (drops cause) | ENOENT → `undefined` (absent); anything else → `private_agent_writer_required` without cause; **RAW** `code === 'ENOENT'` |
+| 42 | propagated (drops cause) | JSON parse/read failure → `invalid_agent_writer_state` |
+| 119 | propagated (drops cause) | login/binding check failure → `agent_writer_login_failed`; also swallows the `agent_writer_binding_mismatch` thrown inside the try |
+
+##### dev/target.ts
+| line | class | reason |
+| --- | --- | --- |
+| 61 | propagated (drops cause) | bad URL → `invalid_development_target_origin` (config validation) |
+
+##### dev/docker-cli.ts
+| line | class | reason |
+| --- | --- | --- |
+| 24 | deliberately silent | `access` miss on one app bundle → try next; final failure throws `docker_not_found_set_DOCKER_BIN` |
+| 148 | propagated | daemon-down → typed `dockerNotRunning` (drops cause); else rethrow; **RAW** decides on docker stderr text (`dockerDaemonDown(commandOutput(error))`) |
+
+##### dev/pg-identity.ts
+| line | class | reason |
+| --- | --- | --- |
+| 58 | propagated (drops cause) | ENOENT → undefined; else `private_owned_state_required` without cause; **RAW** ENOENT (named in design) |
+| 98 | propagated (drops cause) | JSON parse → `invalid_owned_service_state` |
+
+##### dev/setup.ts
+| line | class | reason |
+| --- | --- | --- |
+| 184 | deliberately silent | ENOENT on `app.json` means no state yet → create; else rethrow; **RAW** ENOENT |
+| 246 | logging point | `main().catch` writes `setupRefusal(error)` to stderr (snake_case message only; stack/cause dropped) |
+
+##### dev/fake-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 22 | logging point | stderr fixed line "Owned development inventory stopped."; error dropped entirely |
+
+##### dev/media-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 31 | propagated | drain failure kept, rethrown after close |
+| 36 | propagated | close failure rethrown only if drain didn't fail; otherwise the close error is silently dropped (secondary failure lost) |
+| 46 | logging point | stderr `stopEventLine('development_decoder_stopped', stopReport)` + summary |
+
+##### dev/local-inventree.ts
+| line | class | reason |
+| --- | --- | --- |
+| 21 | propagated (drops cause) | JSON parse → `invalid_local_inventree_state` |
+| 46 | propagated (drops cause) | JSON parse → `invalid_local_inventree_state` |
+
+##### dev/retained-grants.ts
+| line | class | reason |
+| --- | --- | --- |
+| 41 | converted to public refusal | bind failure → returned refusal code string (message if snake_case, else `claim_location_bind_refused`) printed by setup; original error dropped |
+
+##### dev/processing-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 62 | deliberately silent | `delay` abort on stop signal |
+| 71 | logging point | stderr fixed "Synthetic development processing stopped."; error dropped |
+
+##### dev/effects-migration.ts
+| line | class | reason |
+| --- | --- | --- |
+| 39 | propagated (drops cause) | `access` W_OK failure → `development_state_unwritable` |
+
+##### dev/local-writer.ts
+| line | class | reason |
+| --- | --- | --- |
+| 32 | deliberately silent | `exists()` — any `access` error → false (also maps EACCES etc. to "absent"; no ENOENT check) |
+| 51 | cleanup | `readdir` failure → no temporaries to remove |
+| 205 | propagated (drops cause) | `55P03` → `local_writer_setup_busy` without cause; else rethrow; **RAW** `code === '55P03'` |
+| 221 | cleanup | advisory-unlock failure kept only to destroy the client via `release(err)`; never reported |
+| 227 | cleanup | `RESET lock_timeout` failure ignored |
+
+#### events/
+
+##### events/error-record.ts
+| line | class | reason |
+| --- | --- | --- |
+| 53 | deliberately silent | throwing getter on a logged error → field omitted (serializer hardening) |
+| 71 | deliberately silent | hostile prototype → no class name |
+| 162 | deliberately silent | unprintable value → placeholder string |
+
+##### events/settled.ts
+| line | class | reason |
+| --- | --- | --- |
+| 11 | propagated | the `settled` mechanism itself: routes escapes to the caller's `onEscape` (each use site classified separately) |
+
+##### events/log.ts
+| line | class | reason |
+| --- | --- | --- |
+| 338 | deliberately silent | EAGAIN on a full pipe → wait and retry; else rethrow; **RAW** `code !== 'EAGAIN'` |
+| 376 | deliberately silent | sink write failure marks the logger broken and drops later lines; the logger cannot log its own failure (unsure whether a one-time stderr note is wanted) |
+
+(`digest.ts` had no matches in the list.)
+
+#### execution/
+
+##### execution/apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 235 | propagated (drops cause) | `health()` failure → checkpoint `proven_not_sent`, return null; the health error (lock/connection loss reason) is lost — warn candidate |
+| 255 | propagated (drops cause) | send/body failure → checkpoint `transport_loss`; transport error lost — warn candidate |
+| 278 | deliberately silent | create reply fails output contract → certainty stays `unknown`; reply bytes retained |
+| 382 | deliberately silent | precondition reply unparsable → preconditions false, stop; reply retained |
+
+##### execution/server-identity.ts
+| line | class | reason |
+| --- | --- | --- |
+| 39 | propagated (drops cause) | parse failure → `IdentityReadError` without cause |
+
+##### execution/response.ts
+| line | class | reason |
+| --- | --- | --- |
+| 24 | cleanup | reader cancel on timeout |
+| 44 | cleanup | reader cancel in finally |
+| 71 | deliberately silent | non-JSON 404 body → not "gone" |
+
+##### execution/cutover-bind.ts
+| line | class | reason |
+| --- | --- | --- |
+| 131 | propagated (drops cause) | any witness read error → null → `earlier_gate_witness_missing`; conflates EACCES/EIO with absence |
+
+##### execution/cutover.ts
+| line | class | reason |
+| --- | --- | --- |
+| 223 | propagated (drops cause) | `reconcileWitnesses` failure → `claim_location_witnesses_refused` |
+
+##### execution/supervisor.ts
+| line | class | reason |
+| --- | --- | --- |
+| 48 | deliberately silent | early no-op handler so `completed` is never unhandled; the caller still awaits it |
+
+##### execution/worker-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 20 | logging point | `settled` escape → `console.error(error)` then `process.exit(1)` |
+| 62 | propagated (drops cause) | apply-child failure → `exitCode = 1` only; supervisor turns it into `apply_interrupted_inspect_original_run`; the child's error is never written anywhere — must convert (worker stop record) |
+
+##### execution/cutover-policy.ts
+| line | class | reason |
+| --- | --- | --- |
+| 175 | deliberately silent | ENOENT → gate not visible (false); else rethrow; **RAW** ENOENT |
+| 187 | deliberately silent | ENOENT → no writer claim (false); else rethrow; **RAW** ENOENT |
+
+##### execution/ownership.ts
+| line | class | reason |
+| --- | --- | --- |
+| 92 | propagated | unlink temp then rethrow; if `unlink` itself throws, it replaces the rename error (original lost) |
+| 303 | propagated (drops cause) | client `'error'` → `alive = false`; next `check()` throws `writer_connection_lost` without the error |
+| 329 | propagated (drops cause) | `SELECT 1` failure → `writer_connection_lost` |
+| 340 | cleanup | `client.end()` on close |
+
+##### execution/verification.ts
+| line | class | reason |
+| --- | --- | --- |
+| 138 | propagated (drops cause) | read/transport failure → recorded verification `unavailable`; transport error lost — warn candidate |
+| 161 | deliberately silent | malformed reply kept as evidence |
+
+##### execution/designation.ts
+| line | class | reason |
+| --- | --- | --- |
+| 100 | propagated (drops cause) | `readCurrentUser` failure → `writer_identity_unreadable` |
+
+##### execution/attachments/part-attachment-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 76 | deliberately silent | metadata reply fails validation → `missing_or_changed`/`unavailable` outcome; reply retained |
+| 279 | deliberately silent | destination reply invalid → `'stop'` |
+
+##### execution/attachments/stock-attachment-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 126 | deliberately silent | destination reply invalid → `'stop'` |
+
+##### execution/attachments/attachment-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 48 | propagated (drops cause) | `health()` failure → checkpoint `proven_not_sent` — warn candidate |
+| 79 | propagated (drops cause) | send failure → checkpoint `transport_loss` — warn candidate |
+| 100 | deliberately silent | incomplete receipt → certainty unknown |
+| 147 | deliberately silent | lookup reply not attributable → recorded verification outcome |
+| 175 | deliberately silent | downloaded file fails identity check → unverified |
+| 281 | deliberately silent | stock reply mismatch/invalid → skip that attachment (`continue`) |
+
+##### execution/effects/stock-scan.ts
+| line | class | reason |
+| --- | --- | --- |
+| 41 | deliberately silent | unparsable scan reply → `unreadable` |
+| 60 | deliberately silent | bad pk → `unreadable` |
+| 73 | deliberately silent | bad journalled spec → null |
+| 86 | deliberately silent | conflict body unparsable → null |
+| 104 | deliberately silent | bad journalled spec → null |
+| 124 | deliberately silent | item read unparsable → null |
+
+##### execution/effects/effects-index.ts
+| line | class | reason |
+| --- | --- | --- |
+| 289 | unsure | `requirePriorRecord` → false on any throw: intended for `prior_record_unconfirmed` (domain), but it also turns database read failures into "reuse not usable" with no record — candidate absorbed work |
+
+##### execution/effects/effects-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 286 | deliberately silent | reply invalid → assessment `unavailable`; reply retained |
+
+##### execution/effects/effects-preconditions.ts
+| line | class | reason |
+| --- | --- | --- |
+| 52 | deliberately silent | precondition reply invalid → false |
+| 62 | deliberately silent | `validatePartSpec` refusal → false |
+
+##### execution/effects/effects-evidence.ts
+| line | class | reason |
+| --- | --- | --- |
+| 15 | deliberately silent | invalid pk skipped among siblings |
+| 111 | deliberately silent | loose evidence → not confirmed |
+
+##### execution/effects/effects-request.ts
+| line | class | reason |
+| --- | --- | --- |
+| 72 | propagated (drops cause) | `health()` failure → retained `proven_not_sent` — warn candidate |
+| 89 | propagated (drops cause) | send failure → retained `transport_loss` — warn candidate |
+| 117 | deliberately silent | reply output validation fails → uncertainty retained |
+
+##### execution/effects/stage-effects-apply.ts
+| line | class | reason |
+| --- | --- | --- |
+| 173 | deliberately silent | destination reply invalid → `unavailable` state |
+| 479 | deliberately silent | reply invalid → assessment `unavailable` |
+| 496 | deliberately silent | `samePk` parse → false |
+| 573 | deliberately silent | image read invalid → recorded assessment |
+
+##### execution/effects/effects-sent-body.ts
+| line | class | reason |
+| --- | --- | --- |
+| 42 | propagated (drops cause) | stored request bytes unparsable → `verification_binding_unavailable` |
+
+#### media/
+
+##### media/routes.ts
+| line | class | reason |
+| --- | --- | --- |
+| 146 | deliberate refusal | bad percent-encoding → 400 `invalid_upload_label` |
+
+##### media/drain.ts
+| line | class | reason |
+| --- | --- | --- |
+| 56 | deliberately silent | `delay` abort on stop |
+| 59 | propagated | aborts the sibling lane, rethrows |
+
+##### media/dispatcher-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 20 | deliberately silent | ENOENT → no stale socket; else rethrow; **RAW** ENOENT |
+| 39 | cleanup | drain failure on SIGTERM/SIGINT → `exitCode = 1` only; error dropped — candidate stop record |
+
+##### media/inputs.ts
+| line | class | reason |
+| --- | --- | --- |
+| 91 | deliberate refusal | `MediaInputUnavailableError` → typed `blocked` result (`media_not_ready`/`media_input_capacity`); else rethrow |
+| 152 | deliberate refusal | same as 91 |
+
+##### media/blob-store.ts
+| line | class | reason |
+| --- | --- | --- |
+| 80 | deliberately silent | EEXIST on mkdir → existing dir is checked next; **RAW** EEXIST |
+| 162 | deliberately silent | EEXIST on link → dedupe against existing bytes; else rethrow; **RAW** EEXIST |
+| 174 | cleanup | staging unlink, ENOENT ignored; else rethrow; **RAW** ENOENT |
+| 190 | deliberately silent | ENOENT → `has()` false; **RAW** ENOENT |
+| 238 | propagated | close fd then rethrow |
+| 300 | deliberately silent | ENOENT → already collected; **RAW** ENOENT |
+
+##### media/dispatcher-client.ts
+| line | class | reason |
+| --- | --- | --- |
+| 39 | deliberately silent | `DecoderDispatcherBusyError` → retry until deadline (expected backpressure); else rethrow |
+| 69 | propagated | `settled` escape → `res.destroy()`, `reject(error)` |
+| 88 | propagated | destroy response, reject |
+| 99 | propagated | request `'error'` → reject |
+| 125 | propagated | response `'error'` → reject |
+| 143 | propagated | request `'error'` → reject |
+| 165 | propagated | response `'error'` → reject |
+| 172 | propagated | request `'error'` → reject |
+| 179 | propagated | destroy agent, rethrow |
+
+##### media/decoder-cleanup.ts
+| line | class | reason |
+| --- | --- | --- |
+| 24 | absorbed work | `docker rm` failure → check/ retry forever every 1s; the error is never recorded |
+| 31 | absorbed work | engine unreachable while confirming → retry; error dropped |
+| 56 | propagated (drops cause) | rm failure → `decoder_owner_cleanup_unconfirmed` if still listed, else silently fine |
+
+##### media/local-dispatcher-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 22 | deliberately silent | SQLite `errcode 5` (SQLITE_BUSY) → another owner holds the lock; else rethrow; **RAW** `errcode !== 5` |
+| 31 | deliberately silent | ENOENT → no stale socket; **RAW** ENOENT |
+| 74 | logging point | sends `ownerFailureMessage(error)` over IPC; launcher writes `ownerFailureLine` to its stderr (local-launcher.ts:76–78) |
+| 82 | cleanup | IPC send failure ignored; electing process records the exit |
+
+##### media/local-launcher.ts
+| line | class | reason |
+| --- | --- | --- |
+| 27 | deliberately silent | ENOENT → default 1 slot; **RAW** ENOENT |
+| 69 | propagated | child `'error'` → reject |
+| 107 | deliberately silent | ENOENT/ECONNREFUSED → no owner yet, elect one; ECONNRESET → retry; else rethrow; ends in `null` at deadline with the last error dropped; **RAW** codes |
+
+##### media/edit.ts
+| line | class | reason |
+| --- | --- | --- |
+| 143 | deliberate refusal | recipe out of bounds → 409 `invalid_recipe_source` |
+
+##### media/store-binding.ts
+| line | class | reason |
+| --- | --- | --- |
+| 52 | deliberately silent | EEXIST → marker exists, verify it; else rethrow; **RAW** EEXIST |
+
+##### media/render-worker-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 67 | logging point | stderr fixed "Figure render consumer stopped…"; error dropped |
+
+##### media/figure-render-consumer.ts
+| line | class | reason |
+| --- | --- | --- |
+| 66 | propagated | listener `'error'` stored as `lost`, wakes loop, rethrown |
+| 72 | propagated | LISTEN failure → discard client, throw `lost ?? error` |
+| 98 | deliberately silent | `delay` abort |
+| 106 | deliberately silent | `delay` abort |
+| 116 | cleanup | UNLISTEN failure ignored |
+
+##### media/worker-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 44 | logging point | stderr fixed "Media worker stopped…"; error dropped |
+
+##### media/decoder-dispatcher.ts
+| line | class | reason |
+| --- | --- | --- |
+| 73 | absorbed work | `settled` escape → `res.destroy()` only; error dropped (design: settled escapes must log) |
+| 165 | converted to public refusal | decode failure → HTTP 502 to the dispatcher client; error dropped |
+
+##### media/region-crops.ts
+| line | class | reason |
+| --- | --- | --- |
+| 36 | deliberately silent | ENOENT → cache miss, render; else rethrow; **RAW** ENOENT |
+
+##### media/image-selection-edit.ts
+| line | class | reason |
+| --- | --- | --- |
+| 115 | deliberate refusal | bad layout → 409 `invalid_recipe_source` |
+
+##### media/gc-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 34 | logging point | stderr fixed "Media collection refused or interrupted…"; error dropped |
+
+##### media/backfill.ts
+| line | class | reason |
+| --- | --- | --- |
+| 219 | absorbed work | blob read failure → `BlobCorruptError` ⇒ `skipped_mismatch`, else `interrupted` (retried); error dropped |
+| 234 | absorbed work | render failure → `interrupted`, retried; error dropped |
+| 294 | absorbed work | any backfill failure → `'interrupted'`, decoding continues; error dropped |
+
+##### media/docker-decoder.ts
+| line | class | reason |
+| --- | --- | --- |
+| 45 | propagated (drops cause) | `docker create` failure → reap, `decoder_interrupted` |
+| 74 | deliberately silent | stdin EPIPE when the child exits early; exit code decides |
+| 77 | propagated | child `'error'` → reject |
+| 80 | propagated | reap, rethrow |
+
+##### media/worker.ts
+| line | class | reason |
+| --- | --- | --- |
+| 300 | absorbed work | busy → defer (expected); any other failure → published as decode `interrupted`; the infrastructure error is dropped |
+
+##### media/figure-renders.ts
+| line | class | reason |
+| --- | --- | --- |
+| 518 | absorbed work | busy → defer (expected); other render failure → `settleAttemptFailed` (retry); error dropped |
+| 634 | deliberately silent | `RequeueDeferred` (blob lock taken) → 0; else rethrow |
+
+#### operations/
+
+##### operations/readiness.ts
+| line | class | reason |
+| --- | --- | --- |
+| 35 | converted to public refusal | any DB/config error → 503 `readiness_unavailable`; error dropped (comment: never publishes DB errors) |
+
+##### operations/effects-activation.ts
+| line | class | reason |
+| --- | --- | --- |
+| 155 | propagated | fence failure → unlink written configs, rethrow |
+| 158 | cleanup | unlink failure ignored |
+| 213 | propagated | destroy client, rethrow |
+| 226 | cleanup | unlock failure → end session |
+| 234 | propagated | release, rethrow |
+| 274 | propagated (drops cause) | non-refusal probe error → `effects_runner_database_unreachable` |
+| 281 | cleanup | `client.end()` ignored |
+| 386 | propagated (drops cause) | realpath failure → null → `effects_runner_configuration_directory_refused` |
+| 562 | propagated (drops cause) | → `effects_gate_volume_mismatch` |
+| 580 | propagated (drops cause) | → `effects_gate_activation_changed` |
+| 587 | propagated (drops cause) | → `effects_gate_volume_mismatch` |
+| 594 | propagated (drops cause) | → `effects_gate_not_writable` |
+| 607 | propagated (drops cause) | realpath failure → null → `effects_gate_volume_mismatch` |
+| 646 | propagated (drops cause) | → `effects_runner_configuration_invalid` |
+| 671 | propagated | EROFS/EACCES/EPERM → `effects_runner_configuration_unwritable` (drops cause); else rethrow; **RAW** codes |
+| 674 | cleanup | unlink of the other config ignored |
+| 768 | deliberately silent | ENOENT → absent; else rethrow; **RAW** ENOENT |
+| 830 | propagated | EEXIST → `changed` (drops cause); else restore and rethrow; **RAW** EEXIST |
+| 836 | cleanup | restore link ignored |
+| 875 | deliberately silent | unparsable activation → not the same |
+
+##### operations/quiescence.ts
+| line | class | reason |
+| --- | --- | --- |
+| 34 | deliberately silent | ENOENT → no writer claim; **RAW** ENOENT |
+
+##### operations/archive.ts
+| line | class | reason |
+| --- | --- | --- |
+| 75 | propagated | ENOENT + referenced → `archive_blob_missing` with `{ cause }`; unreferenced → null; else rethrow; **RAW** ENOENT on `store.read` |
+| 206 | propagated | ROLLBACK, rethrow |
+| 207 | cleanup | ROLLBACK ignored |
+| 291 | propagated | ROLLBACK, rethrow |
+| 292 | cleanup | ROLLBACK ignored |
+
+##### operations/designate-input.ts
+| line | class | reason |
+| --- | --- | --- |
+| 44 | propagated (drops cause) | token file read failure → `designation_token_file_refused`; deliberate (cause names the path) |
+
+##### operations/retained-apply-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 22 | logging point | stderr `retained_apply_upgrade_refused <code>` (code only) |
+
+##### operations/deployment-provision.ts
+| line | class | reason |
+| --- | --- | --- |
+| 35 | logging point | stderr `deployment_provision_failed`; error dropped |
+
+##### operations/effects-activation-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 63 | logging point | stderr JSON `effects_activation_refused` with code / blockers |
+
+##### operations/designate-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 61 | logging point | stderr `designationRefusalLine` (code only) |
+
+##### operations/main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 39 | logging point | stderr JSON `operations_refused`; error dropped |
+
+##### operations/designate.ts
+| line | class | reason |
+| --- | --- | --- |
+| 201 | converted to public refusal | ENOENT → false; else `DesignationRefusal('designation_gate_refused')` (drops cause); **RAW** ENOENT |
+| 249 | converted to public refusal | `TokenEchoError` → `designation_token_echoed`; else `designation_server_unreadable` (drops cause, deliberately) |
+| 279 | converted to public refusal | gateLocation failure → null → `designation_exists`; conflates I/O failure with mismatch |
+| 329 | converted to public refusal | DB trigger message (`deployment_origin_bound_to_another_target`, `claim_root_bound_to_another_target`, migration 0069) → `DesignationRefusal`; else rethrow; **RAW** decides on pg error `message` |
+| 433 | deliberately silent | ENOENT → null; **RAW** ENOENT |
+| 475 | converted to public refusal | any gate check failure → `designation_gate_refused` (drops cause) |
+| 484 | deliberately silent | EEXIST → existing dir checked next; **RAW** EEXIST |
+| 502 | converted to public refusal | → `designation_gate_refused` (drops cause) |
+| 538 | converted to public refusal | activation publish failure → `designation_gate_refused` (drops cause) |
+
+##### operations/pg-tools.ts
+| line | class | reason |
+| --- | --- | --- |
+| 71 | propagated (drops cause) | terminate child, `postgres_tool_failed` |
+| 73 | cleanup | await exit, ignore |
+
+#### research/
+
+##### research/broker.ts
+| line | class | reason |
+| --- | --- | --- |
+| 72 | propagated | non-`ResearchError` → `research_request_invalid` with `{ cause }` |
+
+##### research/child-transport.ts
+| line | class | reason |
+| --- | --- | --- |
+| 129 | cleanup | `close()` after a protocol stop |
+| 158 | propagated (drops cause) | bad frame → `research_protocol_invalid` via `frames.finish` |
+| 171 | propagated (drops cause) | stdin `'error'` → `research_protocol_interrupted` |
+| 172 | propagated (drops cause) | child `'error'` (e.g. spawn ENOENT) → `research_protocol_interrupted` |
+| 245 | propagated (drops cause) | `JSON.stringify` failure → `research_protocol_invalid` |
+
+##### research/source-policy.ts
+| line | class | reason |
+| --- | --- | --- |
+| 37 | deliberate refusal | bad URL → `research_source_refused` |
+| 97 | deliberate refusal | bad protected origin → `research_source_refused` |
+
+##### research/protocol.ts
+| line | class | reason |
+| --- | --- | --- |
+| 160 | propagated (drops cause) | non-canonical args → `research_protocol_invalid` |
+
+##### research/adapter.ts
+| line | class | reason |
+| --- | --- | --- |
+| 366 | propagated (drops cause) | close failure or timeout → `ResearchReapPendingError` |
+| 418 | deliberately silent | duplicate observer on `pending`; its rejection is reported by `awaitResearchResult` |
+| 432 | cleanup | late session close after abort |
+| 435 | deliberately silent | duplicate observer, as 418 |
+| 437 | propagated (drops cause) | factory/await failure → `ResearchReapPendingError` |
+| 485 | propagated | non-`ResearchError` → `research_protocol_invalid` with `{ cause }` |
+
+##### research/source-fetch.ts
+| line | class | reason |
+| --- | --- | --- |
+| 80 | propagated | request `'error'` → reject |
+| 130 | propagated | cancel/deadline → `research_cancelled`/`research_source_unavailable` (drops cause); else wraps with `{ cause }` |
+
+##### research/receipts.ts
+| line | class | reason |
+| --- | --- | --- |
+| 123 | propagated | → `research_receipt_corrupt` with `{ cause }` |
+
+##### research/inventory.ts
+| line | class | reason |
+| --- | --- | --- |
+| 31 | propagated | abort → `research_cancelled` (drops cause); else `research_inventory_unavailable` with `{ cause }` |
+
+#### workers/
+
+##### workers/delivery.ts
+| line | class | reason |
+| --- | --- | --- |
+| 52 | deliberately silent | enqueue failure while the workflow exists → collision, treated as delivered and compared next; no workflow → rethrow |
+| 86 | deliberately silent | non-canonical retained input → durable `payload_conflict` |
+
+#### processing/ (excluding processing/match/)
+
+##### processing/brief-pages.ts
+| line | class | reason |
+| --- | --- | --- |
+| 223 | deliberate refusal | unparsable page token → null (caller refuses the token) |
+
+##### processing/authority.ts
+| line | class | reason |
+| --- | --- | --- |
+| 205 | deliberately silent | listed closed `ProcessingError` codes → input stale (false); else rethrow |
+
+##### processing/examine-trigger.ts
+| line | class | reason |
+| --- | --- | --- |
+| 220 | logging point | `23505` → silent (concurrent sweep); otherwise absorbed (skip or retry next sweep) and logged to stderr as JSON `examine_trigger_skipped`/`examine_trigger_retrying` with `batch_id` and code only (foreign errors become `examine_trigger_failed`, error dropped); **RAW** `code === '23505'` |
+
+##### processing/delivery.ts
+| line | class | reason |
+| --- | --- | --- |
+| 114 | converted to public refusal | `ResearchReapPendingError` → 503 `research_reap_unconfirmed`; else interrupt attempt and `research_runner_interrupted`; error dropped |
+
+##### processing/lot-claim.ts
+| line | class | reason |
+| --- | --- | --- |
+| 96 | deliberate refusal | `UnsealableLot` → fail the entry (`ended`), a domain outcome; else rethrow to line 109 |
+| 109 | logging point | stderr JSON `lot_claim_retrying`; absorbed (pair retried next pass); error dropped |
+| 213 | deliberately silent | `MediaInputUnavailableError` → group falls back to one lot; else rethrow |
+| 329 | unsure | over-limit media → `'failed'` (domain); `not_ready` media or **any** `ProcessingError` → `undefined` (skip, retried later) with no record; the ProcessingError branch may absorb real failures |
+| 398 | logging point | stderr JSON `failed_group_retrying`; absorbed (retried next pass); error dropped |
+| 420 | propagated (drops cause) | `processing_input_capacity` → `UnsealableLot` without cause; else rethrow |
+
+##### processing/media.ts
+| line | class | reason |
+| --- | --- | --- |
+| 72 | deliberate refusal | `MediaInputUnavailableError` → `{ available: false, blockedCode }`; else rethrow |
+
+##### processing/grants.ts
+| line | class | reason |
+| --- | --- | --- |
+| 135 | logging point | `42501` (insufficient privilege) → stderr JSON `raw_output_parameter_logging_unset`, provisioning continues; else rethrow; **RAW** `code !== '42501'` |
+
+##### processing/model.ts
+| line | class | reason |
+| --- | --- | --- |
+| 114 | deliberately silent | unsafe number → null → `noncanonical_retained_input` |
+| 332 | converted to public refusal | bad source URL → `fail('processing_source_policy_invalid', 503)`; cause dropped |
+
+##### processing/start-fresh-eligibility.ts
+| line | class | reason |
+| --- | --- | --- |
+| 381 | deliberate refusal | listed `ProcessingError` codes → Start fresh refusal; else rethrow |
+
+#### review/
+
+##### review/runner-main.ts
+| line | class | reason |
+| --- | --- | --- |
+| 91 | logging point | stderr fixed "Manual runner stopped…"; error dropped |
+
+#### Totals
+
+| class | count |
+| --- | --- |
+| propagated | 82 (45 of them drop the cause) |
+| deliberately silent | 69 |
+| cleanup | 23 |
+| logging point | 19 |
+| converted to public refusal | 12 |
+| deliberate refusal | 11 |
+| absorbed work | 8 |
+| unsure | 3 (`db/database.ts:45`, `execution/effects/effects-index.ts:289`, `processing/lot-claim.ts:329`; each likely absorbed work) |
+| not a catch | 0 |
+| **total** | **227** (matches `b-catches.txt` line for line) |
+
+Raw-code decisions flagged: 32 rows.
+
+#### Sites the implementation must convert
+
+##### Absorbed work (needs a `warn` record with the error)
+- `media/decoder-cleanup.ts:24`, `:31` — docker rm / confirm retried forever, errors never recorded (a failureRun fits).
+- `media/decoder-dispatcher.ts:73` — `settled` escape destroys the response, error dropped.
+- `media/backfill.ts:219`, `:234`, `:294` — backfill read/render failures become `interrupted`/`skipped_mismatch`.
+- `media/worker.ts:300` — non-busy decode failure published as `interrupted`.
+- `media/figure-renders.ts:518` — non-busy render failure → `settleAttemptFailed`.
+- Unsure, likely absorbed: `db/database.ts:45` (pool idle-client errors), `execution/effects/effects-index.ts:289` (DB failure read as "reuse unusable"), `processing/lot-claim.ts:329` (any `ProcessingError` → skip).
+- Not strictly absorbed but lose the error while recording an outcome (warn candidates): `execution/apply.ts:235`, `:255`; `execution/attachments/attachment-apply.ts:48`, `:79`; `execution/effects/effects-request.ts:72`, `:89`; `execution/verification.ts:138`; `execution/worker-main.ts:62` (child error never written — the supervisor only sees exit code 1).
+
+##### Converted to public refusal (needs a `warn` naming the refusal code with the original)
+`dev/retained-grants.ts:41`, `media/decoder-dispatcher.ts:165`, `operations/readiness.ts:35`, `operations/designate.ts:201, 249, 279, 329, 475, 502, 538`, `processing/delivery.ts:114`, `processing/model.ts:332`.
+
+##### Logging points (write the error somewhere today)
+| site | where |
+| --- | --- |
+| `dev/setup.ts:246` | stderr, `setupRefusal` (code only) |
+| `dev/fake-main.ts:22` | stderr, fixed line, error dropped |
+| `dev/media-main.ts:46` | stderr, `stopEventLine` + `stopSummary` (media stop report) |
+| `dev/processing-main.ts:71` | stderr, fixed line, error dropped |
+| `execution/worker-main.ts:20` | `console.error(error)` then exit |
+| `media/local-dispatcher-main.ts:74` | IPC `ownerFailureMessage` → launcher stderr `ownerFailureLine` |
+| `media/render-worker-main.ts:67` | stderr, fixed line, error dropped |
+| `media/worker-main.ts:44` | stderr, fixed line, error dropped |
+| `media/gc-main.ts:34` | stderr, fixed line, error dropped |
+| `operations/retained-apply-main.ts:22` | stderr, `retained_apply_upgrade_refused <code>` |
+| `operations/deployment-provision.ts:35` | stderr, `deployment_provision_failed` |
+| `operations/effects-activation-main.ts:63` | stderr JSON `effects_activation_refused` |
+| `operations/designate-main.ts:61` | stderr JSON `designation_refused` |
+| `operations/main.ts:39` | stderr JSON `operations_refused` |
+| `processing/examine-trigger.ts:220` | stderr JSON `examine_trigger_skipped/retrying` (code only) |
+| `processing/lot-claim.ts:109` | stderr JSON `lot_claim_retrying` (no error) |
+| `processing/lot-claim.ts:398` | stderr JSON `failed_group_retrying` (no error) |
+| `processing/grants.ts:135` | stderr JSON `raw_output_parameter_logging_unset` |
+| `review/runner-main.ts:91` | stderr, fixed line, error dropped |
+
+Also: `media/dispatcher-main.ts:39` (drain failure at shutdown sets exitCode only) is classed cleanup but drops the error; consider a stop record.
+
+##### Raw-code decisions
+- ENOENT: `dev/agent-writer.ts:24`, `dev/pg-identity.ts:58`, `dev/setup.ts:184`, `execution/cutover-policy.ts:175`, `:187`, `media/dispatcher-main.ts:20`, `media/blob-store.ts:174`, `:190`, `:300`, `media/local-dispatcher-main.ts:31`, `media/local-launcher.ts:27`, `:107` (+ECONNREFUSED, ECONNRESET), `media/region-crops.ts:36`, `operations/effects-activation.ts:768`, `operations/quiescence.ts:34`, `operations/archive.ts:75`, `operations/designate.ts:201`, `:433`.
+- EEXIST: `media/blob-store.ts:80`, `:162`, `media/store-binding.ts:52`, `operations/effects-activation.ts:830`, `operations/designate.ts:484`.
+- EROFS/EACCES/EPERM: `operations/effects-activation.ts:671`.
+- EAGAIN: `events/log.ts:338`.
+- PostgreSQL SQLSTATE: `55P03` `dev/local-writer.ts:205`; `23505` `processing/examine-trigger.ts:220`; `42501` `processing/grants.ts:135`.
+- PostgreSQL trigger message text: `operations/designate.ts:329`.
+- SQLite errcode 5: `media/local-dispatcher-main.ts:22`.
+- Foreign type: `instanceof DrizzleQueryError` `db/database.ts:16`.
+- Tool output text: docker stderr in `dev/docker-cli.ts:148`.
+
+Observations:
+- `execution/ownership.ts:92`: if the `unlink` in the catch throws, it replaces the rename error.
+- `dev/media-main.ts:36`: a close failure after a drain failure is dropped.
+- Several `.catch(() => null)` reads conflate I/O failure with absence (`execution/cutover-bind.ts:131`, `operations/effects-activation.ts:386, 607`, `operations/designate.ts:279`, `dev/local-writer.ts:32`).
+
+### PR-B review round 1 (GPT-6.2 Sol, on `77d3f3abb`)
+
+The first launch waited on stdin for twelve hours without reviewing; it was rerun with stdin closed. Eight findings, six marked blocking.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The deployed dispatcher answers a failed decoder launch with a bare 502, and its `settled` escape destroys the response, both dropping the error. The audit listed both sites to convert. | Fixed. `createDecoderDispatcher` takes the process log. A launch failure writes `decoder_decode_failed` with its cause before the same 502, and an escape writes `decoder_request_escaped`. The local owner keeps discarding its output (#744). A test covers the 502 and its record. |
+| 2 | `writeResult` redacts machine values, so a config path like `/srv/bench/secret-20261212-stage` or a timestamp holding a short registered password prints altered. | A redaction false positive, so it is filed under Mitch's rule rather than fixed: [#780](https://github.com/MitchReyno/InvenTree-Importer/issues/780), Low, `TODO(#780)`. |
+| 3 | The lot-claim and failed-group runs recovered on any pass without a failure, including one where the failed batch was only left out (paused, archived). Examine recovered when a retried batch returned early with no provider. | Fixed. `keyedFailureRun` (`events/failure-run.ts`) keeps each failed key, which leaves on its own success, or as `gone` once a fresh read shows it no longer waits. Paused and archived work still waits. Recovery is written when the last key leaves, and only if one succeeded. Examine counts a pass as recovery only when the lead job was created or notified. Covered by the unit tests in `sweep-failures.test.ts`, a seeded sequence test of the helper, and a PG test of Examine waiting for a provider. |
+| 4 | A corrupt retained preview was skipped for good with no record of the `BlobCorruptError`. The audit listed it. | Fixed: `rendition_backfill_skipped` (`warn`) carries the preview and the error. Asserted in `media-backfill.test.ts`. |
+| 5 | Media retries warned on every pass: `rendition_backfill_failed` once per paused pass, `rendition_backfill_interrupted` per attempt, and `figure_render_attempt_failed` per attempt. None had a recovery record. | Fixed. The drain keeps `backfillRuns` (a pass run, and a keyed run of previews) and `figureRenderRuns` (keyed by render) across passes, and so does the render consumer. They add `rendition_backfill_resumed`, `rendition_backfill_recovered` and `figure_render_recovered`. A render that fails for good leaves as `gone`. |
+| 6 | `migrate-main.ts` had no stop path: a failure reached Node's uncaught output. | Fixed: it runs under `runEntrypoint('migrate', …)`, keeping its success marker and exit status. The departure note that listed `migrate` among the commands with their own catch is corrected. |
+| 7 | `stopReport` clips a string `code` without redacting it (out of scope). | Filed: [#781](https://github.com/MitchReyno/InvenTree-Importer/issues/781), Low, `TODO(#781)`. The JSDoc no longer claims `code` is redacted. |
+| 8 | `design.md` still said the owner's records keep their event names. | Fixed: it now describes `LocalDecoderOwnerFailed` and the caller-owned record. |
+
+Pre-review impact check of these fixes:
+
+- **Readers of changed state:** `LotClaimRuns` is built only by `session-worker-main.ts` and the test supports, through `lotClaimRuns(log)`, which is unchanged. `BackfillOptions.runs` is optional, and callers passing only `log` get fresh runs per call. The only `src` caller of `mediaWorkerStep` is the drain, which passes its runs. `renderFigureStep`'s sixth parameter is now the runs. Its `src` callers are the drain and the consumer; among tests, only `question-figures.test.ts` passed a sixth argument.
+- **Siblings:** a search for `failureRun(` found the Match scan, identity work and the header scope read. The Match scan's and the header's work is the read itself. Identity work's scan returns every unsettled proposal, failed ones included, so a clean pass covers them. None has the left-out case.
+- **Order:** a key leaves before `endOfPass`. The still-owed read runs after the pass's own work, and a failed read leaves every key failing.
+- **State:** each run lives in one process loop (drain, consumer, session worker). Only the persisted state read through `departMissing` decides `gone`.
+
+### Adversarial pass before review round 2 (by hand, on `9b805a3ab`)
+
+What changed since round 1: the six fixes above. What was tried, and what it found:
+
+- **Dispatcher.** `decode()` throws for the client's input (`decoder_input_limit`, `incomplete_request`, a dropped body) as well as for a failed launch, so the record is renamed `decoder_decode_failed`. The 502 and the escape path are unchanged.
+- **Lot claims.**
+  - A pair that claims in one round and fails in a later one stays failing, which is right.
+  - The settle scan's `LIMIT 500` can leave a failed attempt out. The still-owed read finds it still failed, so it stays and is not departed.
+  - A failed scan returns before `endOfPass`, so the run stays open.
+  - Only the session worker's single loop calls with shared runs.
+- **Examine.** A batch that waits forever (archived) stays in the per-batch retry set. It holds back no other batch's record, and the set is small.
+- **Backfill and renders, accepted limits.** A preview or render that failed here and was finished by another process keeps its key in this process. Its run then never writes a recovery, though a newly failing key still warns, because each key is recorded on its own. A render that runs out of attempts through an expired lease, not a failed settle, keeps its key the same way. These only lose an `info` record, and one media worker per deployment is the normal case.
+- **Migrate.** Under `runEntrypoint`, an invalid `INTAKE_LOG_LEVEL` now stops it before migrating, as it does every other entrypoint.
+
+### PR-B review round 2 (GPT-6.2 Sol, on `a3f2fc876`)
+
+Five findings, four marked blocking.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | A claim that only waited (advisory lock taken, batch archived, no provider) returned `false`, which the sweep counted as the pair's success and recovery. | Fixed by the per-item redesign below. `claimGroup` returns `created`, `ended`, `idle` (nothing waits) or `waiting`. Only `created` or `ended` is the pair's recovery. |
+| 2 | Terminal media work (a preview out of attempts, a render whose source was removed) kept its key, so the sweep never wrote a recovery again. | Fixed by the redesign: a stale key now affects only itself. |
+| 3 | `departMissing` dropped the error of a failed still-owed read. | Gone with the redesign, which removes the still-owed reads. |
+| 4 | The deployed dispatcher kept listening after a failed `chmod` of its socket, so the process stayed up after `process_stopped`. | Fixed: a failure after binding closes the listener and removes the socket before rethrowing. |
+| 5 | `ARCHITECTURE.md` still said the media process logs the owner's report. | Fixed: it describes the IPC report, `LocalDecoderOwnerFailed` and the caller's record. |
+
+**The loop was not converging.** Findings 1 and 2 were the same class as round 1's findings 3 and 5. The shared rule is that a recovery is written only when the same work goes through. Mitch chose per-item records over reconciling every pass or dropping recovery: `keyedFailureRun` now has `failed(key)`, `succeeded(key)` and `gone(key)`, with no pass-wide recovery and no `endOfPass`. Recovery records name their work (`batch_id` and `stage`, `attempt_id`, `preview_id` or `render_id`).
+
+Accepted limit: a key whose work finishes in another process, or ends without passing back through this one, stays in the set for the process's life. It loses only its own recovery record. If the same item later fails again before any success here, that failure writes no second warning. The set is bounded by the distinct items that failed in the process.
+
+Pre-review impact check of these fixes:
+
+- **Readers:** the only `claimGroup` caller is `claimLotGroups`, and the only callers of `keyedFailureRun` are lot-claim, backfill and figure renders. A search for `.left(`, `endOfPass` and `.keys()` on the keyed runs found nothing left. Match's `settleFailures` has its own `endOfPass`; it is a separate helper that reconciles every remembered key each pass, so it is unchanged.
+- **Siblings:** the four `*_recovered` events gained optional identifying fields; no reader parses them.
+- **Order:** within a pair's rounds, a failure after earlier progress leaves the key failing; progress followed by `idle` recovers it.
+- **State:** `gone` runs only for `idle` before progress, a corrupt or unready preview, and a render's terminal failure.
+- **Dispatcher:** the `chmod` catch closes the server, then removes the socket, then rethrows into `runEntrypoint`.
+
+### Adversarial pass before review round 3 (by hand, on `a617cfadf`)
+
+- **Claim rounds:** `ended` then `waiting` recovers, because progress was committed. `created` then a throw leaves the key failing with no recovery. `idle` on the first round forgets the key without a record. A failing pair later found `waiting` keeps its key.
+- **Scan keys:** the `scan` key recovers on the next readable scan and writes a recovery with no ids. That record means the read itself recovered.
+- **Settle:** an archived failed group keeps its key. Resumed and settled here, it recovers with its `attempt_id`. Settled elsewhere, it stays silent (the accepted limit).
+- **Backfill:** `ownedClaim` false (recovered as abandoned meanwhile) returns `interrupted` with no record and keeps the key. A later completion here recovers it.
+- **Dispatcher:** nothing is connected when `chmod` fails right after `listening`, so `close` returns at once. `rm` with `force` tolerates a socket already gone, and the original error still reaches `runEntrypoint`.
+
+Nothing found needing a change.
+
+### PR-B review round 3 (GPT-6.2 Sol, on `718d67fbd`)
+
+Six findings, four marked blocking. The reviewer named one cause: the caller updated a failure run from a transaction or pass that returned normally, before it knew what happened to the failed work.
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | A claim retry whose `UnsealableLot` handling updates no row (a cancel won the race) still counts as `ended` and recovers the pair. | Needs a race with a Review action. Low known issue [#808](https://github.com/MitchReyno/InvenTree-Importer/issues/808), `TODO(#808)` at the site. |
+| 2a | A batch archived since the scan throws `batch_archived` from `lockCaptureForInputs`, which warns instead of waiting. | Needs a race. Low known issue [#809](https://github.com/MitchReyno/InvenTree-Importer/issues/809), `TODO(#809)`. |
+| 2b | When every unclaimed job is held by an earlier session's slot, `claimGroup` returned `idle`, which forgot the pair's failure while its work still waited. | Fixed: an empty eligible list is `waiting` when an unclaimed job remains, and `idle` only when none does. Test: `lot-groups.functional.test.ts` "a failed claim whose only lot waits on an earlier slot…", which fails without the fix. |
+| 3 | A failed group whose members all left before this worker's lock settles nothing, yet recovers. | Needs a race. Low known issue [#810](https://github.com/MitchReyno/InvenTree-Importer/issues/810), `TODO(#810)`. |
+| 4 | A backfill write failure after the claim was a pass failure, so the next idle pass logged `rendition_backfill_resumed` while the claim still waited out its expiry. | Fixed: a failure once the preview is held is that preview's (`rendition_backfill_interrupted`), recovered only when that preview completes. Test: `media-backfill.functional.test.ts` "a held page whose write fails…", which fails without the fix. |
+| 5 | (Non-blocking) A failed `rm` in the dispatcher's `chmod` cleanup replaced the `chmod` error. | Fixed: the cleanup's `rm` failure is ignored, because the next start removes a stale socket. |
+| 6 | (Non-blocking) This file said the figure-render test reads both streams, but it merges them. | Fixed: the note now says the test checks the merged output, not the stream. |
+
+Mitch's decision: fix the two cases ordinary use reaches (2b and 4), and file record mistakes that need a race with a concurrent Review action or another sweep as Low known issues.
+
+### Merge of `main` (`4e82f0b47`)
+
+`main` moved the intake tests next to their code (#802), wrapped each file in `describe` (#804), split `stage-outputs.test.ts` (#767) and added the VM agent drain. This branch's test changes were ported to the new paths. The three test files this branch added now live at `src/execution/apply-child-log.functional.test.ts`, `tests/redaction/credential-sources.test.ts` and `src/processing/sweep-failures.test.ts`. The drain's new callers of `triggerExamine` pass a log, and `drainFenced` is `waiting`. The drain's `vm_agent_drain_pass_retrying` is a raw stderr line like the session worker's others; it moves with them in PR-C (task 5).
+
+### Pre-review impact check of the round 3 fixes
+
+- **Readers:** `claimGroup`'s only caller is `claimLotGroups`. `backfillRenditions`' only production caller is `mediaWorkerStep`, whose only caller is `drain.ts`. `drain.ts` handles `interrupted` as before: it pauses.
+- **Siblings:** a search for `'idle' as const` in `src/processing` found only `claimGroup`. A search for callers of `run(` in `backfill.ts` found only `backfillRenditions`. Figure renders already key a failure after the claim to its render.
+- **Order:** the held check runs in the claim transaction, under the advisory and capture locks, after the eligible-jobs read, so it sees the same queue.
+- **State:** the pair's key is now kept while its jobs are held. It is cleared when a claim makes progress (recovered) or when the queue is empty (`gone`). A held job that is cancelled meanwhile leaves its key, which is the accepted limit.
+
+### Adversarial pass before review round 4 (by hand, on the round 3 fixes)
+
+- **Held queue:** a pair that claims one group, then finds the rest held, is `waiting` after progress and recovers, as `idle` did before. A held job requeued between the eligible read and the held check is impossible under the capture lock. A paused batch is left out by the scan, not by `claimGroup`, so it is unchanged.
+- **Backfill:** a claim failure (nothing held yet) still throws to the pass, which is right. A `settleAlone` failure after an interruption already recorded is a second `failed` on the same key and writes nothing. A commit that fails ambiguously after it committed leaves the key failing with no recovery, the accepted limit. A recovered-as-abandoned claim still returns `interrupted` with no record.
+- **Dispatcher:** with `rm` failing, `close` has already resolved, and the `chmod` error reaches `runEntrypoint` unchanged.
+
+Nothing found needing a change.
+
+### PR-B review round 4 (GPT-6.2 Sol, on `53ea35f02`)
+
+The reviewer found nothing lost or doubled in the moves from the merge.
+
+- **Blocking, fixed:** a backfill claim whose transaction failed went to the pass's run, so the next pass, if decoder admission was busy, logged `rendition_backfill_resumed` with no retry. A claim failure is now the chosen preview's: `previews.failed(candidate.id)` and `interrupted`. The pass run covers only the reads and admission. New functional test, which fails on the round-3 code.
+- **Blocking, fixed:** identity work had one failure run for the whole sweep, so proposal B failing in the pass that settled proposal A was silent and could later be "recovered". `applyPendingIdentityWork` takes `identityWorkRuns(log)`, a keyed run: each proposal is keyed by its ID, and the pending read by a key of its own. `identity_work_recovered` now carries `proposal_id`. Callers without runs keep the aggregate throw. New unit tests; with one shared key, the window test fails.
+- **Blocking, fixed:** if `chmod` failed after bind, the local decoder owner released its election lock while still listening. It now closes every connection and the listener, and removes the socket, before the lock is released and the failure report sent. The deployed dispatcher now also closes the connections opened before `chmod`, so its close cannot wait on them.
+- **Non-blocking, filed #812 (Low):** a retried render whose lease is taken before it publishes still logs `figure_render_recovered`. This needs a race. `TODO(#812)` at the site.
+- **Docs, fixed:** the round-1 note now says a figure render's admission rejection reaches the stop record, not `figure_render_attempt_failed`.
+
+### Pre-review impact check of the round 4 fixes
+
+- **Readers of `applyPendingIdentityWork`** (search `applyPendingIdentityWork`): the session worker passes runs. Five integration tests and the aggregate unit test pass none and are unchanged, except that a failed pending read is now wrapped in `IdentityWorkFailed`. No test expects the raw error (search: rejects or `assert.fail` around the call; one match, the aggregate test, which is unaffected).
+- **The worker without its catch:** with runs, the sweep cannot reject, because every query and transaction error is caught. A logging fault is the only thing left that could throw.
+- **Siblings, every `failureRun(` and `keyedFailureRun(` in `src`:**
+  - `lot-claim` is already keyed.
+  - `match/sweep` scan and `header/binding` scope read each cover a single read, so the rule doesn't apply.
+  - `backfill` pass is now reads and admission only.
+  - `figure-renders` is keyed.
+  - Session worker identity work is fixed here.
+- **Siblings of the `chmod` handling:** `dispatcher-main.ts` and `local-dispatcher-main.ts`, the only `chmod` callers. Both now close connections and the listener, then remove the socket.
+- **Moved:** a claim failure no longer reaches `runs.pass.failed`. The step still returns `interrupted`, and `pauseAfter` still waits 500 ms, as before.
+- **Set and cleared:**
+  - A proposal key is set on its failure and cleared when its own transaction succeeds.
+  - A proposal that disappears (its batch deleted) keeps a silent key until the worker restarts. No record is wrong.
+  - Likewise a preview that failed its claim and then became ineligible.
+
+### Adversarial pass before review round 5 (by hand, on the round 4 fixes)
+
+- **Identity:**
+  - A failing pending read leaves the proposal keys untouched; the next read recovers the read key alone.
+  - B ahead of A in the window, with B failing and A going through, gives A's recovery and B's warning (the test).
+  - Eleven failing proposals give one warning each for the ten in the window. The per-item decision accepts that.
+  - A proposal settled elsewhere is impossible, because only `applyIdentityWork` inserts a settlement.
+- **Backfill:**
+  - Claim fails, then the next pass is busy: the preview stays failing, and no resume is recorded (the test covers the claim-then-complete path; with busy admission nothing is written).
+  - A claim failure after an earlier scan failure records the pass recovered. The read did work, so that is right under the narrowed pass run.
+- **Dispatchers:**
+  - A caller connecting between `listening` and `chmod` is cut off by `closeAllConnections`, so `close` resolves.
+  - If `rm` then fails, the `chmod` error still reaches the boundary, and the lock closes in the outer `finally` after the listener is closed.
+
+### PR-B review round 5 (GPT-6.2 Sol, on `1826d16a0`)
+
+- **Blocking, fixed:** a corrupt preview wrote `rendition_backfill_skipped`, and a preview the decoder rejected as malformed (the drain's `renditions_skipped_mismatch`) cleared its key, both before the settlement committed. When the settlement failed, the log showed a skip and then an interruption on a cleared key. Both skip branches now settle first, then log and forget the key. New functional test, where the corrupt read arms a refusing pool. It fails on `1826d16a0`.
+- **Non-blocking, filed #814 (Low, needs overlapping sweeps):** identity work recovers a proposal that another sweep settled first. `TODO(#814)` at the site.
+- **Out of scope, filed #815 (Low, redaction edge case):** a malformed `app.json` parse error can quote credential text. `TODO(#815)` at the site.
+- **Docs, fixed:** the design's per-item runs paragraph now covers identity work's proposal and `pending` keys, and the backfill's narrowed pass run.
+
+### Pre-review impact check of the round 5 fixes
+
+- **Moved:** in both skip branches, `settleAlone` now runs before the log record and `gone`.
+  - If it throws, the error reaches `backfillRenditions`' catch, which writes `previews.failed` and returns `interrupted`; no skip is recorded.
+  - If it succeeds, the records are unchanged; the existing corrupt-page test still passes.
+- **Siblings, every `settleAlone(` call in `backfill.ts`:**
+  - The two interruption branches already record the failure before settling. A settlement failure there is a second `failed` on the same key and writes nothing.
+  - The completed path records success after its transaction.
+- No other state changed.
+
+### Adversarial pass before review round 6 (by hand, on the round 5 fixes)
+
+- **A settlement whose owner lost the claim:** `settleAlone` writes nothing and does not throw, so the skip is still logged. That is not a wrong record: the page is corrupt, and the next owner skips it again.
+- **A failed skip settlement, then a retry after the lease expires:** recovery reclaims the page, the read is corrupt again, the settlement succeeds, and `gone` forgets the failing key without a recovery record. The page ended for good, which matches the per-item rule.
+
+### PR-B review round 6 (GPT-6.2 Sol, on `1ca563b74`)
+
+- **Blocking, fixed:** when the corrupt read's skip settlement failed, the interruption kept only the database error. That branch now records an `AggregateError` with both the `BlobCorruptError` and the settlement failure. The regression asserts both causes; on `1ca563b74` it fails.
+- **Non-blocking, fixed (it fell out of the same change):** a skip whose claim was lost was still logged. `settleAlone` now returns whether it settled. In both skip branches, a lost claim returns `interrupted` with no record and leaves the key as it was, the same as the completion path's lost claim.
+- **Docs, fixed:** the round 5 entry now tells the corrupt-read record (`rendition_backfill_skipped`) apart from the malformed-decode path (the drain's `renditions_skipped_mismatch`).
+
+### Pre-review impact check of the round 6 fixes
+
+- **`settleAlone` now returns `settle`'s boolean.** Search `settleAlone(` gives four calls:
+  - the two skip branches, which now read it;
+  - the two interruption branches, which ignore it. They have already recorded the failure, and a lost claim there changes no record.
+- **Readers of `interrupted` from a skip branch:** `pauseAfter` waits 500 ms as for any interruption. The drain writes no `renditions_skipped_mismatch` for it.
+
+### Adversarial pass before review round 7 (by hand, on the round 6 fixes)
+
+- **Settlement fails, then a lease-expiry retry:** the key stays failing with the aggregate cause. The retry's clean skip forgets it with no recovery (the work ended for good).
+- **Claim lost in the malformed branch:** no record, so the preview's earlier failure, if any, stays failing until the new owner's worker settles it. In a separate worker that is a different run, so no wrong record is written.
+- **Error records:** an `AggregateError` inside the interruption's error record renders each member through `errorRecord`, which the round-3 aggregate test in `sweep-failures` already covers.
+
+### PR-B review round 7 (GPT-6.2 Sol, on `90efc258f`): the backfill loop was not converging
+
+Rounds 4 to 7 each found one more backfill case of the same class: a failure record written for the wrong work, or before its outcome was known. Examples: a claim failure in the pass run, a skip logged before it settled, a lost settlement cause, a busy decoder recovering admission. Under the "two rounds of one class" rule, these were not patched one at a time. The backfill was restructured so the class cannot occur, around one rule: **each backfill attempt writes at most one failure record, carrying every cause, to the run of the work that failed, and only committed work of that same kind clears it.**
+
+- **Blocking, fixed by the restructure:** an interruption whose settlement failed lost the settlement error, because the record was already written. Every attempt that publishes nothing now ends through one helper, `end(outcome, cause)`. It settles first, then writes one failure record: the cause, or an `AggregateError` of the cause and the settlement failure. A skip is logged and its key forgotten only once committed. A lost claim on a skip gives `interrupted` with no record. New regression: a transient read failure with a refused settlement gives one record holding both causes.
+- **Blocking, fixed by the restructure:** a busy decoder recovered an admission failure, because admission shared the pass run. Admission now has its own run (`rendition_backfill_admission_failed` / `_recovered`), recovered only inside a granted admission. Failures after admission still go to the pass. Admission is injectable (`admit`) for the test. New regression, admission error → busy → error → admitted: one failure and one recovery.
+- Both regressions fail on `90efc258f`.
+- **Docs, fixed:** task 4.3 and the design's caller example now name what the session worker actually passes: the log to Examine, and keyed runs to lot claims and identity work. The design's per-item paragraph describes the three backfill runs and the single ending helper.
+
+### Pre-review impact check of the round 7 restructure
+
+- **Readers of `BackfillRuns`** (search `backfillRuns\|BackfillRuns`): `drain.ts` builds it once per worker, and the backfill functional test uses it. Both get the new `admission` run through `backfillRuns`.
+- **Every failure exit in `backfill.ts`:**
+  - Claim failure → the preview's run, once.
+  - Read, render and skip failures → `end`, once.
+  - Completion transaction failure → the outer catch, once.
+  - Admission failure → the admission run.
+  - Recovery or candidate read failure → the pass run.
+  - No exit writes twice for one attempt.
+- **Moved:** the interruption branches now settle before recording. A settlement that throws is folded into the record instead of escaping to the outer catch.
+- **Siblings:** figure renders take admission in the drain, and an admission failure there stops the drain (a stop record, not a retry run). The class doesn't apply.
+- **Checks:** fast suite 1234 pass; backfill and figure-render functional files 22 pass; the stop-report functional file 29 pass.
+
+### Adversarial pass before review round 8 (by hand, on the restructure)
+
+- **The action throws after admission was granted** (only `offer.release` can, since the claim and run catch everything): the error goes to the pass, as before.
+- **The dispatcher fails before admission:** the admission failure is recorded, and the pass returns `interrupted` without trying later candidates, as before.
+- **An admission failure while the pass run is failing:** the reads worked, so the pass recovers. That is correct for a run that covers only reads.
+- **`end('interrupted')` with the claim lost:** the attempt's failure is still recorded, because the work did fail.
+- **`end('skipped_mismatch')` with no cause and a failed settlement:** the settlement error alone is recorded.
+
+### PR-B review round 8 (GPT-6.2 Sol, on `4710fa21b`): no blocking findings
+
+- **Non-blocking, filed #819 (Low, needs overlapping sweeps):** an Examine retry that finds another sweep already did the work still logs `examine_trigger_recovered`. `TODO(#819)` at the site.
+- **Docs, fixed:** the design now says the settle-first helper covers read failures, render failures and skips. A failed publication transaction rolls back, records once, and leaves the claim for expiry.
+
+The follow-up commit changes only a TODO comment, the design wording and these notes. Its pre-review check: none of them is read by code. The adversarial pass is not applicable, since no behaviour changed.

@@ -58,8 +58,8 @@ export function developmentTarget(env: NodeJS.ProcessEnv): DevelopmentTarget {
   let url: URL
   try {
     url = new URL(address)
-  } catch {
-    throw new Error('invalid_development_target_origin')
+  } catch (error) {
+    throw new Error('invalid_development_target_origin', { cause: error })
   }
   if (
     !['http:', 'https:'].includes(url.protocol) ||

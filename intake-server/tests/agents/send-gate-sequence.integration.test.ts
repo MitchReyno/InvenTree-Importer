@@ -17,6 +17,7 @@ import { transaction } from '#/db/database.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('send-gate-sequence', () => {
   /** What can land in a gap between the calls a VM turn makes before its command is sent. */
@@ -134,7 +135,7 @@ describe('send-gate-sequence', () => {
     fixture.config.syntheticRoute = 'local'
     const capture = await fixture.seedCapture()
     await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500')
-    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
     const {
       rows: [lead],
     } = await fixture.db.pool.query<{ job_id: string; attempt_id: string; revision: string }>(
@@ -261,7 +262,10 @@ describe('send-gate-sequence', () => {
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
     const removed = await photoWithNote(fixture, batchId, 'Reel', 'Capacitor 100n ×4000')
-    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(),
+      quietMs: 0,
+    })
     const {
       rows: [lead],
     } = await fixture.db.pool.query<{ attempt_id: string }>(
@@ -356,7 +360,10 @@ describe('send-gate-sequence', () => {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
-    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(),
+      quietMs: 0,
+    })
     const {
       rows: [lead],
     } = await fixture.db.pool.query<{ attempt_id: string }>(

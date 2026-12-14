@@ -6,6 +6,7 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { manualProcess } from '#test/support/manual-process.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('stage-replacement', () => {
   for (const route of ['local', 'bridge'] as const) {
@@ -25,7 +26,10 @@ describe('stage-replacement', () => {
         profileId: 'synthetic-session/1' as const,
         syntheticRoute: route,
       }
-      const triggered = await triggerExamine(fixture.db.pool, config, { quietMs: 0 })
+      const triggered = await triggerExamine(fixture.db.pool, config, {
+        log: discardLog(),
+        quietMs: 0,
+      })
       assert.equal(triggered.created.length, 1)
       const jobs = await fixture.db.pool.query<{
         id: string

@@ -5,7 +5,9 @@ import { grantFoundation, grantProjection } from '#/operations/grants.ts'
 import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { grantProcessing } from '#/processing/grants.ts'
+import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
+import type { EventLog } from '#/events/log.ts'
+import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import type { LocalDevState, ReadOnlyDevState } from './state.ts'
@@ -17,7 +19,8 @@ type ReadTarget = Extract<DevelopmentTarget, { kind: 'read-only' | 'local-invent
 export async function readonlyState(
   root: string,
   target: ReadTarget,
-  instanceId?: string,
+  instanceId: string | undefined,
+  log: EventLog,
 ): Promise<ReadOnlyDevState | LocalDevState> {
   const db = await isolatedDatabase({ retainedDev: true })
   try {
@@ -33,9 +36,9 @@ export async function readonlyState(
 
     async function role(purpose: 'api' | 'processing' | 'media' | 'scheduler') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
-      const password = randomUUID()
+      const password = generatePassword()
       await db.pool.query(
-        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6`,
+        `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6; ${rolePasswordSql(name, password)}`,
       )
       if (purpose === 'scheduler') {
         await db.pool.query(`GRANT CREATE ON DATABASE ${db.name} TO ${name}`)
@@ -46,7 +49,7 @@ export async function readonlyState(
         await grantMedia(db.pool, name, 'api')
         await grantProcessing(db.pool, name)
       } else if (purpose === 'processing') {
-        await grantProcessing(db.pool, name, 'runner')
+        reportProcessingGrant(log, name, await grantProcessing(db.pool, name, 'runner'))
       } else {
         await grantMedia(db.pool, name, 'decoder')
         await grantProjection(db.pool, name)
@@ -67,7 +70,7 @@ export async function readonlyState(
       mediaUrl: await role('media'),
       schedulerUrl: await role('scheduler'),
       blobRoot,
-      channelSecret: randomBytes(32).toString('hex'),
+      channelSecret: registerSecret(randomBytes(32).toString('hex'), 'channel secret'),
     }
     if (target.kind === 'local-inventree') {
       if (!instanceId) {

@@ -2,11 +2,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { BlobStore } from './blob-store.ts'
-import { mediaWorkerStep, pauseAfter } from './backfill.ts'
+import { backfillRuns, mediaWorkerStep, pauseAfter } from './backfill.ts'
 import { processMediaCommand } from './worker.ts'
-import { renderFigureStep, sweepFigureRenders } from './figure-renders.ts'
+import { figureRenderRuns, renderFigureStep, sweepFigureRenders } from './figure-renders.ts'
 import { isolatedViewRenderer, RENDER_SWEEP_INTERVAL_MS } from './figure-render-consumer.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
+import type { EventLog } from '#/events/log.ts'
 
 /** The primary lane serves maintenance between decodes. A second lane serves photos only. */
 export async function drainMedia(
@@ -16,17 +17,19 @@ export async function drainMedia(
   image: string,
   slots: 1 | 2,
   signal: AbortSignal,
+  log: EventLog,
 ) {
   const failed = new AbortController()
   const stop = AbortSignal.any([signal, failed.signal])
   const render = isolatedViewRenderer(image)
+  const backfill = backfillRuns(log)
+  const renders = figureRenderRuns(log)
   let nextSweep = 0
 
   async function primaryStep() {
-    const step = await mediaWorkerStep(pool, store, binding, image)
+    const step = await mediaWorkerStep(pool, store, binding, image, { log, runs: backfill })
     if (step === 'completed' || step === 'skipped_mismatch') {
-      const event = step === 'completed' ? 'renditions_backfilled' : 'renditions_skipped_mismatch'
-      process.stdout.write(JSON.stringify({ event }) + '\n')
+      log.write(step === 'completed' ? 'renditions_backfilled' : 'renditions_skipped_mismatch', {})
     }
     if (stop.aborted) {
       return !pauseAfter(step)
@@ -39,12 +42,12 @@ export async function drainMedia(
       return !pauseAfter(step)
     }
     const figure = await withDecoderAdmission(image, 'figure', 'idle' as const, () =>
-      renderFigureStep(pool, store, binding, render),
+      renderFigureStep(pool, store, binding, render, undefined, renders),
     )
     if (figure === 'idle') {
       return !pauseAfter(step)
     }
-    process.stdout.write(JSON.stringify({ event: 'figure_render', outcome: figure }) + '\n')
+    log.write('figure_render', { outcome: figure })
     return true
   }
 
@@ -53,6 +56,7 @@ export async function drainMedia(
       while (!stop.aborted) {
         const worked = await step()
         if (!worked && !stop.aborted) {
+          // Aborting the wait is how the lane stops; the loop condition sees it.
           await delay(500, undefined, { signal: stop }).catch(() => undefined)
         }
       }
@@ -64,8 +68,9 @@ export async function drainMedia(
 
   const lanes = [lane(primaryStep)]
   if (slots === 2) {
-    lanes.push(lane(() => processMediaCommand(pool, store, binding, image)))
+    lanes.push(lane(() => processMediaCommand(pool, store, binding, image, { log })))
   }
+  // TODO(#745): when both lanes fail, the second lane's error is dropped.
   const results = await Promise.allSettled(lanes)
   for (const result of results) {
     if (result.status === 'rejected') {
