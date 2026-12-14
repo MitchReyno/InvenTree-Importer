@@ -93,9 +93,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [x] 3.3 Switch the per-package option on, so the register findings and `unit-assembles-app` apply to the real tree.
 - [x] 3.4 Rewrite the placement and kind rules in `intake-server/TESTING.md` and the intake paragraph of the root `TESTING.md`: the subject rules, the register, and integration including the assembled app. Add the command that runs one integration file against the test server, and run it on one route test to show it works.
 - [x] 3.5 Confirm from the regenerated table that no file changing kind reads the run profile. If one does, add it to `deep.yml`'s named list with the 60 s deadline, update `intake-runners.test.mjs` to expect each named harness with its deadline choice, and show from one dispatched Deep run that it reports its tuples under `TEST_PROFILE=deep`.
-- [ ] 3.6 Compare the case rows: dispatch `tier-baseline.yml` with `fast` set, twice at the exact base to find unstable names, then once at the exact head. Check that all eight report manifests of each run name its SHA. With each file mapped through the table, the rows of type `case` are equal as a multiset over all scripts together. Record the comparison and any excluded name in the PR body.
+- [x] 3.6 Compare the case rows: dispatch `tier-baseline.yml` with `fast` set, twice at the exact base to find unstable names, then once at the exact head. Check that all eight report manifests of each run name its SHA. With each file mapped through the table, the rows of type `case` are equal as a multiset over all scripts together. Record the comparison and any excluded name in the PR body.
 - [x] 3.7 Search for the `from` path of every row whose path changed, outside archives and the table, and record that none remain. One path is both left and taken (`src/agents/shared-vm-raw-output.functional.test.ts`): search for the `from` paths no row takes, and check that path's readers by hand against the file each one means.
-- [ ] 3.8 List in the PR body the old and new path of every moved file, and each file that changed kind.
+- [x] 3.8 List in the PR body the old and new path of every moved file, and each file that changed kind.
 
 ## 4. The splits
 

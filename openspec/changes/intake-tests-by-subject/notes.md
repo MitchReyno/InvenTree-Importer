@@ -32,7 +32,7 @@ None. This change fixes no known issue. Related: #634, #635 and #643.
 - `checkTable` on all 372 rows: no problem. `check.cjs` with the rules on: ok.
 - `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm test:openspec`, `pnpm test:deployment` and `pnpm test` (1,244 intake unit cases; 1,955 Python) pass.
 - The eight files that became integration tests pass through `pnpm db:intake test:files`: 50 cases.
-- The case comparison through `tier-baseline.yml` (task 3.6) is in the PR body once its runs finish.
+- The case comparison (task 3.6): `tier-baseline.yml` ran twice at the base `37eb8fc92` and once at the move commit `3232584f6`, each with eight shard reports naming its commit. The two base runs agree on all 3,390 cases. With base files mapped through the table, every one of them is at the head with the same outcome, in 372 files on both sides. The head has three more cases, the new ones for `test:files`. The two commits after `3232584f6` change that one test file and no moved file; CI runs the tiers at the final head.
 
 ### Adversarial pass before round 1
 
