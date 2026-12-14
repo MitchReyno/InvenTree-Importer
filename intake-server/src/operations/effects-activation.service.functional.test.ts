@@ -26,7 +26,7 @@ import {
   EFFECTS_ACTIVATION_ENABLED,
   type EffectsActivationInput,
   type PublicationFiles,
-} from '#/operations/effects-activation.ts'
+} from '#/operations/effects-activation.service.ts'
 import { bindManualClaimLocation, requireVerifyOnlySwitched } from '#/review/cutover.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
 import { manualFixture } from '#test/support/manual.ts'

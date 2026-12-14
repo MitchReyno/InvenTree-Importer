@@ -94,12 +94,9 @@ export function selectAttachmentRecoveriesById(pool: Pool, recoveryIds: readonly
   )
 }
 
-export function selectSelectedAttachmentRecoveries(
-  deps: { pool: Pool },
-  recoveryIds: readonly string[],
-) {
+export function selectSelectedAttachmentRecoveries(pool: Pool, recoveryIds: readonly string[]) {
   return executeDatabaseQuery(
-    queryDatabase(deps.pool)
+    queryDatabase(pool)
       .select(attachmentRecoveryColumns)
       .from(executorAttachmentRecoveries)
       .where(inArray(executorAttachmentRecoveries.id, recoveryIds)),

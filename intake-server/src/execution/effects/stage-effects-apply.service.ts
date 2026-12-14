@@ -21,7 +21,7 @@ import {
   type MatchParameter,
 } from '#/inventory/match-reads.ts'
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
-import { confirmedPartPk, parameterModelType } from './effects-body.ts'
+import { confirmedPartPk, parameterModelType } from './effects-body.service.ts'
 import {
   recordSupportedAssessment,
   recordSupportedConflict,

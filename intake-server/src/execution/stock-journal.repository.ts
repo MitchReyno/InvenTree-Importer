@@ -203,18 +203,17 @@ export function insertStockReadIntent(
 export function insertStockReadResult(
   client: PoolClient,
   intentId: string,
+  outcome: 'transport_loss' | 'response',
   status: number | null,
   bytes: Buffer | null,
 ) {
   return executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(executorResults)
-      .values({
-        intentId,
-        outcome: status === null ? 'transport_loss' : 'response',
-        status,
-        responseBytes: bytes,
-      }),
+    queryDatabase(client).insert(executorResults).values({
+      intentId,
+      outcome,
+      status,
+      responseBytes: bytes,
+    }),
   )
 }
 

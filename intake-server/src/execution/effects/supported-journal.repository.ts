@@ -18,7 +18,6 @@ import type { SupportedState } from './effects-state.service.ts'
 import { type EffectStep, effectStepKey } from './effects-step.ts'
 
 type JournalScope = Pick<SupportedJournalContext, 'runId'>
-type PoolScope = Pick<SupportedJournalContext, 'pool' | 'runId'>
 
 export function selectPreviousSupportedIntents(
   client: PoolClient,
@@ -109,8 +108,8 @@ export function insertSupportedEffect(
   intentId: string,
   context: JournalScope,
   step: EffectStep,
-  outcome: 'response' | 'transport_loss' | 'proven_not_sent',
-  evidence: { pks: string[]; confirmed: boolean },
+  certainty: 'none' | 'confirmed' | 'unknown',
+  evidence: { pks: string[] },
 ) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
@@ -118,8 +117,7 @@ export function insertSupportedEffect(
       intentId,
       runId: context.runId,
       operationKey: effectStepKey(step),
-      certainty:
-        outcome === 'proven_not_sent' ? 'none' : evidence.confirmed ? 'confirmed' : 'unknown',
+      certainty,
       remotePks: evidence.pks,
     }),
   )
@@ -189,17 +187,18 @@ export function selectLinkIntents(client: Pool | PoolClient, runId: string) {
 }
 
 export function selectLatestLinkSend(
-  context: PoolScope,
+  pool: Pool,
+  runId: string,
   step: Pick<EffectOperation, 'operationKey'>,
 ) {
   return executeDatabaseQuery(
-    queryDatabase(context.pool)
+    queryDatabase(pool)
       .select({ id: supportedIntents.id })
       .from(supportedIntents)
       .innerJoin(supportedEffects, eq(supportedEffects.intentId, supportedIntents.id))
       .where(
         and(
-          eq(supportedIntents.runId, context.runId),
+          eq(supportedIntents.runId, runId),
           eq(supportedIntents.operationKey, step.operationKey),
           eq(supportedIntents.kind, 'create'),
         ),
@@ -210,17 +209,18 @@ export function selectLatestLinkSend(
 }
 
 export function selectOpenLinkSends(
-  context: PoolScope,
+  pool: Pool,
+  runId: string,
   step: Pick<EffectOperation, 'operationKey'>,
 ) {
   return executeDatabaseQuery(
-    queryDatabase(context.pool)
+    queryDatabase(pool)
       .select({ id: supportedIntents.id })
       .from(supportedIntents)
       .leftJoin(supportedResults, eq(supportedResults.intentId, supportedIntents.id))
       .where(
         and(
-          eq(supportedIntents.runId, context.runId),
+          eq(supportedIntents.runId, runId),
           eq(supportedIntents.operationKey, step.operationKey),
           eq(supportedIntents.kind, 'create'),
           isNull(supportedResults.intentId),

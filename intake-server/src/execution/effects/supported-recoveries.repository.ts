@@ -35,9 +35,9 @@ export function selectSupportedRecoveryKinds(client: PoolClient, runId: string, 
   )
 }
 
-export function selectSupportedRecoveries(deps: { pool: Pool }, recoveryIds: readonly string[]) {
+export function selectSupportedRecoveries(pool: Pool, recoveryIds: readonly string[]) {
   return executeDatabaseQuery(
-    queryDatabase(deps.pool)
+    queryDatabase(pool)
       .select()
       .from(supportedRecoveries)
       .where(inArray(supportedRecoveries.id, [...recoveryIds])),

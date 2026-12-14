@@ -19,7 +19,7 @@ import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts
 import { contributionBarcode } from '#/execution/plan.ts'
 import { bindEarlierClaimLocation } from '#/execution/cutover-bind.service.ts'
 import { migrate } from '#/operations/migrate.service.ts'
-import { upgradeRetainedApply } from '#/operations/retained-apply.ts'
+import { upgradeRetainedApply } from '#/operations/retained-apply.service.ts'
 import { bindRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'
 import { isolatedDatabase, migrateBefore } from '#test/support/database.ts'

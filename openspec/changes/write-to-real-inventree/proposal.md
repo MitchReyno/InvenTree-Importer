@@ -37,7 +37,7 @@ Every layer refuses a real server today:
 | Database | `executor_deployment.capability` admits only `owned-fake-*`. `target.profile` admits only `protected-read-only` and `owned-disposable`. Migration `0065` refuses any deployment origin that isn't `http://127.0.0.1[:port]`. | `intake-server/migrations/0001_foundation.sql`, `0053_stage_effects.sql`, `0065_effects_cutover.sql` |
 | Executor authority | `checkDeployment` and the source readers require an `owned-disposable` target. | `intake-server/src/execution/authority.service.ts`, `source.ts`, `effects/effects-source.ts` |
 | Launcher | A writable local or external target fails with `inventree_writes_not_supported`, and only the mock starts an apply runner. | `tooling/dev/settings.cjs`, `tooling/dev/stack.cjs`; spec "Target development profiles" |
-| Provisioning | Only the test fixture `intake-server/tests/support/manual.ts` creates a deployment row, gate and activation; `pnpm dev` uses it for the fake. No operator command provisions a writable deployment. | `intake-server/src/dev/setup.ts`; `operations/deployment-provision.ts` creates none |
+| Provisioning | Only the test fixture `intake-server/tests/support/manual.ts` creates a deployment row, gate and activation; `pnpm dev` uses it for the fake. No operator command provisions a writable deployment. | `intake-server/src/dev/setup.ts`; `operations/deployment-provision.service.ts` creates none |
 | Readiness | Reports the literal `apply: separately-supervised-owned-fake-only`. | `contracts/src/live.ts`; `operations/readiness.ts` |
 
 The executor's confirmation also depends on behaviour only the fake has:

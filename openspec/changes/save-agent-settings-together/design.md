@@ -463,7 +463,7 @@ So no turn from the older launcher, which mounts `codex-state` whole, runs besid
 
 1. Close admission with the refresh helper.
 2. Run decision 7's conversion in the guest.
-3. Restore the database from the backup taken before PR-C's migration, since startup requires the exact migration ledger (`operations/compatibility.service.ts:21-32`). Settings saved since then are lost, and PR-C's body says so.
+3. Restore the database from the backup taken before PR-C's migration, since startup requires the exact migration ledger (`operations/compatibility.service.ts:22-31`). Settings saved since then are lost, and PR-C's body says so.
 4. Install both older builds.
 
 This applies only to rolling back across this change. Once both sides include it, later changes can be rolled back on one side under their own compatibility rules; nothing here changes the existing optional greeting flags or outdated-guest refusals.

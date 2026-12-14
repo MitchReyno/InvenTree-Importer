@@ -114,7 +114,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 2. `execution` and `operations`
 
 - PR delivery: PR-B.
-- Outcome: `execution`'s 35 tables (the map's count), and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services, apart from joined statements, which follow the design's joined rule (`priorDesignation()` stays an `operations` joined read). `operations/designate.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
+- Outcome: `execution`'s 35 tables (the map's count), and `operations`' own tables (`history_identity` and `schema_migration`), are reached only through their owners' repositories and services, apart from joined statements, which follow the design's joined rule (`priorDesignation()` stays an `operations` joined read). `operations/designate.service.ts` writes deployment tables through an execution service, and `operations`' joined reads, such as `priorDesignation()` over `target`, `deployment_designation` and `executor_deployment`, sit in an `operations` repository as unchanged joined reads.
 - Scope and approach: the [standard owner move](#standard-owner-move) for both `execution` and `operations`, which has no later PR of its own. Both join `migratedModules` in this PR. Consumers of execution tables: `review` (5 files), `operations` (2), and one file each in `processing`, `media` and `dev`.
 - Prerequisites: task 1.
 - Acceptance: the owner PR gates, which include the legacy conditions for `execution` and `operations`.
@@ -126,7 +126,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - [x] 2.1 Inventory `execution`'s legacy entries and SQL, and group its tables into aggregates (deployments, runs and operations, approvals, target claims, sources and history).
 - [x] 2.2 Move the statements into repositories and the use cases into services.
-- [x] 2.3 Switch the single-owner statements of `operations/designate.ts`, `operations/retained-apply.ts`, `review`, `processing`, `media` and `dev` to execution services.
+- [x] 2.3 Switch the single-owner statements of `operations/designate.service.ts`, `operations/retained-apply.service.ts`, `review`, `processing`, `media` and `dev` to execution services.
 - [x] 2.4 Apply the standard move to `operations`: repositories for `history_identity` and `schema_migration`, its joined reads (including `priorDesignation()`) with `joined` entries, and its foreign single-owner statements on later owners' tables as carry-overs.
 - [x] 2.5 Update `tests/support/database.ts`'s test-template digest inputs, which hashed `operations/migrate.ts` and `operations/migration-files.ts` by path, to hash the runner and every file its migration SQL and lock helpers move into, including BI-033's shared lock helper if it has landed; run `migrate.integration.test.ts`. If BI-033 lands later, it adds its helper's file to the digest inputs itself, as its plan's task 2.2 says. Whichever PR changes the input list also updates the list in `intake-server/TESTING.md`. Update tests, the map's `migratedModules` (both modules), `src/execution/ARCHITECTURE.md` and cited paths.
 - [ ] 2.6 Run the owner PR gates and record the adversarial pass in `notes.md`.

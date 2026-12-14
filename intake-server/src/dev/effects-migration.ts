@@ -10,7 +10,7 @@ import { bindManualClaimLocation } from '#/review/cutover.ts'
 import {
   activateEffectsDeployment,
   effectsRunnerConfigNames,
-} from '#/operations/effects-activation.ts'
+} from '#/operations/effects-activation.service.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
 import { parseDevState, readDevState, type FakeDevState } from './state.ts'
 

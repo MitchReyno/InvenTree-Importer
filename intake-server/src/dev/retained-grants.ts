@@ -2,7 +2,7 @@ import type { Pool } from 'pg'
 import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.service.ts'
 import { selectRetainedRunnerTarget } from '#/execution/deployments.service.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
-import { refreshApplyGrants } from '#/operations/retained-apply.ts'
+import { refreshApplyGrants } from '#/operations/retained-apply.service.ts'
 import type { DevState } from './state.ts'
 
 /** Reapplies the retained manual runner's grants, as the packaged upgrade step does. */

@@ -157,7 +157,7 @@ function intakeTier(tier) {
     'tests/media/media-renditions.functional.test.ts',
     'tests/media/media-startup-authority.functional.test.ts',
     'tests/media/media.functional.test.ts',
-    'src/operations/effects-activation.functional.test.ts',
+    'src/operations/effects-activation.service.functional.test.ts',
     'tests/operations/operations.functional.test.ts',
     'src/processing/lot-groups.functional.test.ts',
     'tests/processing/processing-media.functional.test.ts',

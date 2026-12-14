@@ -6,7 +6,7 @@ import {
   parameterModelType,
   supportedCreateBody,
   type SupportedCreateBody,
-} from './effects-body.ts'
+} from './effects-body.service.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'

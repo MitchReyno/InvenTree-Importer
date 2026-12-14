@@ -2,7 +2,7 @@ import type { Pool } from 'pg'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
-import type { SupportedCreateBody } from '#/execution/effects/effects-body.ts'
+import type { SupportedCreateBody } from '#/execution/effects/effects-body.service.ts'
 import {
   recordSupportedConflict,
   type SupportedJournalContext,

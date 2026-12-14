@@ -78,7 +78,7 @@ Recommendations for PR-A to confirm:
 - **Keep the `processing_*` tables with `processing`.** They are processing's records of questions and proposals; agents write them as the producer, through processing's services. A joined write among them, such as the `processing_proposal_match` insert that calls `processing_match_binding()`, follows the joined rule: it moves into processing's repository in processing's PR, and agents reach it through a processing service.
 - **Move `processing_question_basis` and `processing_group_control_cursor`** only if reading their writers shows they are agent bookkeeping rather than processing records.
 - **Move `processing_figure_render` and `processing_figure_blob_release` to `media`.** `media/figure-renders.ts` owns the render queue and alone writes both; processing only reads render state.
-- **Keep the deployment tables with `execution`.** `operations/designate.ts` is a trusted command; it calls an execution service.
+- **Keep the deployment tables with `execution`.** `operations/designate.service.ts` is a trusted command; it calls an execution service.
 - **Give `processing_match_own_part` to `processing/match`**, whose choice code alone decides it. Its `INSERT … SELECT` becomes a joined write in a match repository in PR-G.
 
 The map's test fails when a migration adds a table the map does not name, or when the map names a table that neither a migration nor the runner creates. This is the same idea as BI-033's unclassified-object test for grants, applied to ownership.
@@ -128,7 +128,7 @@ Fragments nest: `attemptNotHeld()` itself splices `sql.raw(groupMemberPinFailure
 
 ### Statements on tables whose owner moves later
 
-An owner's use case often writes a table whose owner has not moved yet. `review/commands.ts` inserts into `db`'s `command` and `outbox` before Review's own dispatch rows, and `operations/designate.ts` updates `target` before its execution writes.
+An owner's use case often writes a table whose owner has not moved yet. `review/commands.ts` inserts into `db`'s `command` and `outbox` before Review's own dispatch rows, and `operations/designate.service.ts` updates `target` before its execution writes.
 
 When owner `O`'s PR moves such a use case:
 

@@ -293,12 +293,12 @@ Impact check:
 
 ### Pre-review impact check (sibling searches)
 
-- `grep -rn "validatePartSpec(" intake-server/src`: `capture/repository.ts` 496 (passes the batch's drafts), `review/model.ts` 514 (passes `catalogue_drafts`), `execution/effects/effects-preconditions.ts` 61 (plan spec, no drafts by construction).
+- `grep -rn "validatePartSpec(" intake-server/src`: `capture/repository.ts` 496 (passes the batch's drafts), `review/model.ts` 514 (passes `catalogue_drafts`), `execution/effects/effects-preconditions.service.ts` 61 (plan spec, no drafts by construction).
 - `grep -rn "'InventoryPartSpec'"`: `execution/effects/effects-plan.ts` 368, on the plan spec; `applyRecordEdit` now validates `CapturePartSpec`.
 - `capture_reference_draft` users: `capture/grants.ts`, `capture/schema.ts`, `capture/settings-intent.ts`. The new tables follow the same grants; settings intent doesn't touch catalogue drafts.
 - `useDraft(` callers (7): `SourcingEditor` and `ParameterEditor` send the read value as `base` when a draft is involved; `PartEditor` `CategoryField` sends the category the move started from; `PartDescriptionField`, `PartDecision`, `ParameterFillEditor` and `CompanyEditor` edit no draft field and are unchanged. `CatalogueDraftEditor` is the new caller.
 - `isStockRefusal`: `Batch.tsx` 370 only, now `isDefiniteRefusal`.
-- Field access on spec references (`grep -rnE "(spec\.category|\.template|manufacturer\??\.company|category_mapping)\.(pk|observation_id)\b"`): the server's execution and preparation uses (`effects-plan.ts`, `effects-body.ts`, `effects-preconditions.ts`, `review/runs.ts`, `review/prepare-selection.ts`, `review/preparation-tree.ts`, `review/repository.ts`) read plan specs, which hold no drafts. The contract and frontend matches narrow the union first (`records-projection.ts`, `records-proposed.ts`, `catalogue-assessment.ts`, `part-spec.ts`, `TemplateEditor.tsx`, `ParameterEditor.tsx`, `catalogue-drafts.ts`).
+- Field access on spec references (`grep -rnE "(spec\.category|\.template|manufacturer\??\.company|category_mapping)\.(pk|observation_id)\b"`): the server's execution and preparation uses (`effects-plan.ts`, `effects-body.service.ts`, `effects-preconditions.service.ts`, `review/runs.ts`, `review/prepare-selection.ts`, `review/preparation-tree.ts`, `review/repository.ts`) read plan specs, which hold no drafts. The contract and frontend matches narrow the union first (`records-projection.ts`, `records-proposed.ts`, `catalogue-assessment.ts`, `part-spec.ts`, `TemplateEditor.tsx`, `ParameterEditor.tsx`, `catalogue-drafts.ts`).
 - Split, merge and retirement: Part specs move with the Part choice, so split and merge keep draft references (PG test 5 and the sequence test). Retiring a draft that a Part or another draft names is refused. Undo of media removal doesn't touch Part choices.
 
 ### Open items

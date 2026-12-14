@@ -1,7 +1,7 @@
 import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
 import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { cancellationVersion } from './cancellation.service.ts'
-import { stockIndexBytes } from './effects/effects-output.ts'
+import { stockIndexBytes } from './effects/effects-output.service.ts'
 import { supportedStates } from './effects/effects-state.service.ts'
 import { retainSupportedIndex, requireSupportedIndex } from './effects/effects-index.service.ts'
 import { canonical as canonicalStock } from '@invimport/contracts/json'
@@ -340,7 +340,7 @@ export async function selectRecovery(
     operationKey,
     actorId,
     cancelVersion,
-    intents,
+    intents.length ? 'resume_no_effect' : 'resume_pending',
   )
   await claimGuardForRun(client, runId, authority)
   return recoveryId

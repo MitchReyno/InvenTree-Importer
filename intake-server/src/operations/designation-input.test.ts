@@ -4,7 +4,7 @@ import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { designationRefusalLine, readTokenFile } from '#/operations/designate-input.ts'
-import { DesignationRefusal } from '#/operations/designate.ts'
+import { DesignationRefusal } from '#/operations/designate.service.ts'
 import { describe } from 'node:test'
 
 describe('designation-input', () => {

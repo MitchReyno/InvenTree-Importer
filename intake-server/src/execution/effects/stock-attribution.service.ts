@@ -279,7 +279,7 @@ async function readBack(
 
 /** The latest link send with a recorded outcome, which a read-back's receipt names. */
 async function latestLink(context: SupportedJournalContext, step: EffectOperation) {
-  const rows = await selectLatestLinkSend(context, step)
+  const rows = await selectLatestLinkSend(context.pool, context.runId, step)
   return rows[0]?.id ?? null
 }
 
@@ -292,7 +292,7 @@ async function closeInterruptedLinks(
   step: EffectOperation,
   pk: string,
 ) {
-  const open = await selectOpenLinkSends(context, step)
+  const open = await selectOpenLinkSends(context.pool, context.runId, step)
   for (const row of open) {
     await checkpointSupportedRequest(context, step, 'create', row.id, 'transport_loss', null, {
       pks: [pk],

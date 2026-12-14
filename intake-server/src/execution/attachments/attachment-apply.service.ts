@@ -1,6 +1,6 @@
 import type { AttachmentWire, inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { resolvedStockOperation } from '#/execution/effects/effects-output.ts'
+import { resolvedStockOperation } from '#/execution/effects/effects-output.service.ts'
 import { loadRun, snapshot } from '#/execution/authority.service.ts'
 import { attachmentOperations } from '#/execution/media-plan.ts'
 import {

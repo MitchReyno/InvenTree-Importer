@@ -8,7 +8,7 @@ import { fail } from '#/capture/model.ts'
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import type { DevConfig } from '#/config.ts'
 import { connectionStatus, type TargetProbe } from './connection.ts'
-import type { ApplyTargetView } from '#/operations/apply-target.ts'
+import type { ApplyTargetView } from '#/operations/apply-target.service.ts'
 
 type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId'>
 

@@ -1,4 +1,4 @@
-import { resolvedStockOperation } from './effects/effects-output.ts'
+import { resolvedStockOperation } from './effects/effects-output.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
@@ -117,7 +117,13 @@ export async function verifyKnownStock(
   }
   await executorTransaction(pool, async (client) => {
     await lockRun(client, input.runId)
-    await insertStockReadResult(client, intentId, status, bytes)
+    await insertStockReadResult(
+      client,
+      intentId,
+      status === null ? 'transport_loss' : 'response',
+      status,
+      bytes,
+    )
     await insertStockVerification(client, intentId, retained, input, outcome)
   })
   return { intentId, remotePk: retained.effect.remote_pk, outcome }

@@ -78,8 +78,8 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
 
 ### 4. Grant provisioning is spread out
 
-- **Where:** `intake-server/src/processing/grants.ts`; `intake-server/src/operations/deployment-provision.ts`; `intake-server/src/dev/setup.ts`; `tooling/deployment/README.md`.
-- **In the code:** Development setup (`intake-server/src/dev/setup.ts`), deployment provisioning (`intake-server/src/operations/deployment-provision.ts`) and test fixtures each apply grants from code, by calling the per-area grant functions in their own order. Each role's access is deliberately different, so a new table is granted only to the roles whose list someone updates. Upgrading a retained deployment after a migration that adds tables relies on documented steps to refresh each role's grants.
+- **Where:** `intake-server/src/processing/grants.ts`; `intake-server/src/operations/deployment-provision.service.ts`; `intake-server/src/dev/setup.ts`; `tooling/deployment/README.md`.
+- **In the code:** Development setup (`intake-server/src/dev/setup.ts`), deployment provisioning (`intake-server/src/operations/deployment-provision.service.ts`) and test fixtures each apply grants from code, by calling the per-area grant functions in their own order. Each role's access is deliberately different, so a new table is granted only to the roles whose list someone updates. Upgrading a retained deployment after a migration that adds tables relies on documented steps to refresh each role's grants.
 - **Why it matters:** A missed refresh shows up only at runtime in that deployment, as a refused query or an interrupted dispatch.
 - **Direction:** One provisioning function that knows every role and is safe to rerun after each upgrade, used by development setup, deployment provisioning and test fixtures. Then a PG test can check it against an explicit role-to-privilege matrix, including intentional denials, so a table a role needs cannot be missed. Without the single function, such a test would need its own copy of the provisioning sequence.
 - **Size:** M.

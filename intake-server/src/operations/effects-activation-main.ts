@@ -6,7 +6,10 @@ import { database } from '#/db/database.ts'
 import { CutoverBlockedError } from '#/execution/cutover.service.ts'
 import { id } from '#/execution/plan.ts'
 import { operationalDatabase, requireOperationalDatabase } from './config.ts'
-import { activateEffectsDeployment, EFFECTS_ACTIVATION_ENABLED } from './effects-activation.ts'
+import {
+  activateEffectsDeployment,
+  EFFECTS_ACTIVATION_ENABLED,
+} from './effects-activation.service.ts'
 import { writeMarker, writeResult } from '#/events/interface-lines.ts'
 
 async function main() {

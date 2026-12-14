@@ -116,7 +116,14 @@ export async function checkpointSupportedRequest(
     await lockRun(client, context.runId)
     await insertSupportedResult(client, intentId, outcome, received)
     if (kind === 'create') {
-      await insertSupportedEffect(client, intentId, context, step, outcome, evidence)
+      await insertSupportedEffect(
+        client,
+        intentId,
+        context,
+        step,
+        outcome === 'proven_not_sent' ? 'none' : evidence.confirmed ? 'confirmed' : 'unknown',
+        evidence,
+      )
     }
   })
 }

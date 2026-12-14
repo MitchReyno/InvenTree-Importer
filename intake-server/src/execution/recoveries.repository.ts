@@ -34,7 +34,7 @@ export function insertStockRecovery(
   operationKey: string,
   actorId: string,
   cancelVersion: string,
-  intents: readonly unknown[],
+  kind: 'resume_no_effect' | 'resume_pending',
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -45,7 +45,7 @@ export function insertStockRecovery(
         operationKey,
         actorId,
         cancelVersion: BigInt(cancelVersion),
-        kind: intents.length ? 'resume_no_effect' : 'resume_pending',
+        kind,
       }),
   )
 }

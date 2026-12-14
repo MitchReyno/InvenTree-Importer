@@ -8,7 +8,7 @@ import {
   settleRun,
   type ApplyDependencies,
 } from './apply.service.ts'
-import { applyAttachments } from './attachments/attachment-apply.ts'
+import { applyAttachments } from './attachments/attachment-apply.service.ts'
 import { applySupportedEffects } from './effects/effects-apply.service.ts'
 import { isEffectsPlan } from './effects/effects-plan.ts'
 import { supportedVerificationOnly } from './effects/effects-recovery.service.ts'
