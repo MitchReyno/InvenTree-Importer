@@ -55,7 +55,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 ## 2. Subject table and move tooling
 
 - PR delivery: PR-A.
-- Outcome: A reviewed row for every test under `tests/`, a consistency test over the table, and a move script rehearsed on a copy of the real tree.
+- Outcome: A reviewed row for every intake test in both roots, a consistency test over the table, and a move script rehearsed on a copy of the real tree.
 - Scope and approach:
   - `tooling/test-placement/intake-subjects.cjs`: the proposal script, using the TypeScript compiler already in the workspace.
   - `tooling/test-placement/intake-subjects.json`: the table, reviewed by hand.
@@ -65,13 +65,13 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Acceptance: [Placed by subject](design.md#a-test-is-placed-by-its-subject), [the subject table](design.md#the-subject-table), [moving the files](design.md#moving-the-files).
 - TDD approach: the consistency test and the move script are written against scratch trees, failing first. The table is data and is reviewed, not tested for judgement.
 - Verification: the consistency test; the rehearsal's checks; a second reading of every row marked as needing a look.
-- Risks and decisions: Reading 202 files is the bulk of the work. The reviewer reads the cases, not the imports. Where a file's subject is unclear after reading, it is placed by rule 2 or 3 and the row's `why` says what was unclear.
+- Risks and decisions: Reading 363 files is the bulk of the work. The reviewer reads the cases, not the imports. Where a file's subject is unclear after reading, it is placed by rule 2 or 3 and the row's `why` says what was unclear.
 
 - [ ] 2.1 Write the proposal script with tests on a scratch tree: run-time imports counted, type-only imports ignored, a file with no `src` import reported as such.
 - [ ] 2.2 Generate the table on the current `main` and review every row against the file's cases. Record each rule 3 row's reason and each `drives`.
-- [ ] 2.3 Mark the files to split by the design's three conditions, with each part's cases, subject and destination.
+- [ ] 2.3 Mark the files to split by the design's three conditions, with each part's cases, subject, kind and destination.
 - [ ] 2.4 Find every unit or policy file that reaches the server or a route module's `register` function, directly or through support, set its new kind in the table and fill the check's support list. Check each against the guard's integration limits by reading what it starts and connects to. Record whether each reads the run profile; none does on `7472713c8`.
-- [ ] 2.5 RED then GREEN: the table consistency test, with one failing fixture per rule in the design's list, and the pinned-file rules: a pinned file renamed without a reader edit fails, and a pinned file marked to split fails.
+- [ ] 2.5 RED then GREEN: the table consistency test, with one failing fixture per rule in the design's list, and the pinned-file rules: a pinned file renamed without a reader edit fails, and a pinned file marked to split fails. Exercise both modes on the scratch tree: before the move, after it, after a split, and a half-moved tree and a half-split file that each fail. Include a file that stays under `tests/` and changes suffix.
 - [ ] 2.6 Restore and reduce the move script, with tests on a scratch tree: a rename with a kind change; a literal relative import recomputed; a non-literal one listed; a duplicate destination refused; an existing destination refused for a moving row; a `vm-mounted` row with `from` equal to `to` kept and listed beside a real move; a `vm-mounted` row that would move refused; each reader rewritten, including both copies of the `formerPg` set; the register written.
 - [ ] 2.7 Rehearse on a scratch copy of the real tree: run the move script, switch both checks on, then run `pnpm test`, `pnpm test:tooling`, `pnpm test:deployment`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`. Fix what fails in the script or the table, and record the results. The other dedicated CI checks and the database and process tiers run in PR-B's CI.
 - [ ] 2.8 Record the table's summary in the PR body: files per rule, files that stay with each reason, files that change kind and files to split.
@@ -90,7 +90,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [ ] 3.1 Regenerate the table if `main` gained or lost test files since PR-A, review the difference, and run the move script.
 - [ ] 3.2 Fix by hand every non-literal relative path the script listed, and record each in the PR body.
 - [ ] 3.3 Switch the per-package option on, so the register findings and `unit-assembles-app` apply to the real tree.
-- [ ] 3.4 Rewrite the placement and kind rules in `intake-server/TESTING.md` and the intake paragraph of the root `TESTING.md`: the subject rules, the register, and integration including the assembled app.
+- [ ] 3.4 Rewrite the placement and kind rules in `intake-server/TESTING.md` and the intake paragraph of the root `TESTING.md`: the subject rules, the register, and integration including the assembled app. Add the command that runs one integration file against the test server, and run it on one route test to show it works.
 - [ ] 3.5 Confirm from the regenerated table that no file changing kind reads the run profile. If one does, add it to `deep.yml`'s named list with the 60 s deadline, update `intake-runners.test.mjs` to expect each named harness with its deadline choice, and show from one dispatched Deep run that it reports its tuples under `TEST_PROFILE=deep`.
 - [ ] 3.6 Compare the case rows: dispatch `tier-baseline.yml` with `fast` set, twice at the exact base to find unstable names, then once at the exact head. Check that all eight report manifests of each run name its SHA. With each file mapped through the table, the rows of type `case` are equal as a multiset over all scripts together. Record the comparison and any excluded name in the PR body.
 - [ ] 3.7 Search for the `from` path of every row whose path changed, outside archives and the table, and record that none remain.
@@ -107,9 +107,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Verification: the case comparison keyed without the file and the outer `describe()`; the register and consistency checks; every tier in CI.
 - Risks and decisions: A file that turns out not to split cleanly stays whole, and the PR body says why.
 
-- [ ] 4.1 Split each marked file, move shared helpers to `tests/support/`, and update the register: remove the entry of a file whose parts all left `tests/`, and list any part that stays. No pinned file is among them; the consistency test enforces that.
+- [ ] 4.1 Split each marked file, giving each part the kind its row names, move shared helpers to `tests/support/`, and update the register: remove the entry of a file whose parts all left `tests/`, and list any part that stays. No pinned file is among them; the consistency test enforces that.
 - [ ] 4.2 Compare the rows of type `case` between the exact base and head through `tier-baseline.yml` with `fast` set. The split map gives each part's original file, and the key leaves out only the outer suite name. Record the comparison in the PR body.
-- [ ] 4.3 Delete `intake-subjects.json`, `intake-subjects.cjs`, `intake-move.cjs` and their tests, and confirm nothing else reads them.
+- [ ] 4.3 After the comparison, as the PR's last commit, delete `intake-subjects.json`, `intake-subjects.cjs`, `intake-move.cjs` and their tests, and confirm nothing else reads them.
 
 ## 5. Sync and archive
 

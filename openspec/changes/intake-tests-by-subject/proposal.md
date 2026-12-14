@@ -62,6 +62,7 @@ In scope, for `intake-server` only:
   3. Subjects in several areas, or a subject outside `src`: the test sits in `tests/<area>/` and is listed in a register with its reason.
 - **A register for `tests/`.** `intake-server/tests/placement.json` lists every test file under `tests/` with one of three reasons: it spans named areas, its subject lies outside `src`, or the VM image mounts it. The check fails a `tests/` file that is not listed.
 - **Integration includes the assembled app.** A test that imports the HTTP server or a route module at run time is an integration test, with or without PostgreSQL. The check and ESLint refuse those imports in unit and policy files.
+- **Tests already under `src/` are read again.** The old rule placed those 161 files too, so each is checked against the subject rules and moved if it is in the wrong directory.
 - **Splitting files that hold several subjects.** Where every case in a file has one subject and the subjects are in different places, the file is split and each part placed by its subject. This is separate from the move, so the move stays rename-only.
 - **The plumbing**: the readers listed above, the testing guides, and the active OpenSpec changes that name a moved path.
 

@@ -60,3 +60,18 @@ Two blocking findings and one minor, all accepted. Round 2 confirmed round 1's o
 - **Search for readers of the run profile among the files changing kind:** searched the eight files for the profile's names (`TEST_PROFILE`, the profile import, harness counts). No match.
 - **What the never-split rule costs:** a pinned file with several subjects stays whole in the closest shared directory or under `tests/`. About 45 files are pinned: the `run-media-pg.cjs` lists, two Deep entries, the required audits, the nine smoke files and the two contention stems.
 - **Files marked to split:** the draft kept them in place with a register entry that fitted none of the three reasons. They are now placed whole by rule 2 or 3 in the move PR, so every register entry is valid at each merge.
+
+### Round 3 (2026-12-14, GPT-6.2 Sol, reviewed `540f61f9`)
+
+Two blocking findings and two minor, all accepted. Round 3 confirmed round 2's fixes and found no further path reader.
+
+1. **The table left out tests already under `src/`.** Some are in the wrong directory by the new rules, such as `session-resume-ended.test.ts`. Fixed: the table has a row for all 363 files.
+2. **The consistency test would fail on the moved tree.** Fixed: it has a before mode and an after mode, read from the tree, and a half-moved tree fails.
+3. **Minor:** each split part has its own kind.
+4. **Minor:** the database wrapper runs the whole tier. The intake guide gains the command for one integration file.
+
+### Impact check before round 4 (on the round 3 fixes)
+
+- **Readers of the table:** the consistency test, the move script, the case comparison in tasks 3.6 and 4.2, and the old-path search in 3.7. Each already skips or accepts a row with `from` equal to `to` since round 1, so the 161 new rows need nothing more from them.
+- **The register and `src/` rows:** the register lists only rule 3 rows. A `src/` test that the review sends to `tests/` gets an entry like any other.
+- **When the consistency test runs:** in PR-A (before mode), in the rehearsal and PR-B (after mode), and in PR-C until the table is deleted. In PR-C a split file's `to` no longer exists, which the after mode as first written would fail. The after mode now accepts a `split` row as the whole file or all of its parts, so the test and the table stay until the comparison in task 4.2 has used them.

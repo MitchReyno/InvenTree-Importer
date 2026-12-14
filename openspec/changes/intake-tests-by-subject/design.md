@@ -99,7 +99,7 @@ Alternative considered: a separate script for integration tests without a databa
 
 ### The subject table
 
-`tooling/test-placement/intake-subjects.json` is a one-off, deleted in the last delivery PR. It has one row per test file under `tests/`, and one for any `src/` test whose kind changes:
+`tooling/test-placement/intake-subjects.json` is a one-off, deleted in the last delivery PR. It has one row per intake test file, in both roots. The 161 tests already under `src/` were placed by the old rule too, so each is read against the subject rules as well. `src/agents/session-resume-ended.test.ts` is one that moves: every case asserts a function of `src/agents/session/turn-error.ts`. A file already in the right place has `from` equal to `to`.
 
 | Field        | Meaning                                                                                           |
 | ------------ | ------------------------------------------------------------------------------------------------- |
@@ -109,7 +109,7 @@ Alternative considered: a separate script for integration tests without a databa
 | `drives`     | How the test reaches a subject it does not import: a support helper, a worker program or a script |
 | `kind`       | The new kind when it changes                                                                      |
 | `register`   | The register entry, for rule 3                                                                    |
-| `split`      | For a file to split: each part's cases, subject and destination                                   |
+| `split` | For a file to split: each part's cases, subject, kind and destination |
 
 It is made in two steps:
 
@@ -118,13 +118,21 @@ It is made in two steps:
 
 A tooling test checks the table for consistency, which catches slips but not judgement:
 
-- every test file under `tests/` has exactly one row, and no two rows share a `to`;
+- every test file in both roots has exactly one row, and no two rows share a `to`;
 - rule 1: `to` is in the subject's directory and starts with the subject's stem;
 - rule 2: `to` is in the closest directory that holds every subject;
 - rule 3: the register entry is valid by the check's own rules;
 - each subject is imported at run time by the file, or the row has `drives`;
 - a `vm-mounted` file has `from` equal to `to`;
-- a row with a new kind names a file that imports the server or a route module, directly or through listed support.
+- a row with a new kind names a file that imports the server or a route module's `register` function, directly or through listed support;
+- each part of a `split` row has its own kind, checked like a file's: a part that neither assembles the app nor reaches a database is not integration.
+
+The test has two modes, because it runs in the tooling suite before and after the move. It reads which one applies from the tree:
+
+- **before the move**, every row's `from` exists and the rules above hold;
+- **after the move**, every row's `to` exists, no changed `from` remains, and the register equals the rule 3 rows. For a `split` row, either the whole file exists or every part does, never both, and the register follows whichever is present.
+
+A tree that matches neither fails.
 
 ### Moving the files
 
@@ -215,8 +223,8 @@ Each PR can be reverted on its own until the next merges. A revert of PR-B resto
 
 ## Risks and open decisions
 
-- **Subject judgement.** 202 rows are decided by reading cases. The consistency test catches slips. A wrong call misplaces a test without losing it, and a later move is one `git mv`.
-- **Local runs of route tests need the test database server.** The files that become integration tests no longer run in `pnpm test`. A change to a route is checked locally by running that one file through the database wrapper, and by CI.
+- **Subject judgement.** 363 rows are decided by reading cases. The consistency test catches slips. A wrong call misplaces a test without losing it, and a later move is one `git mv`.
+- **Local runs of route tests need the test database server.** The files that become integration tests no longer run in `pnpm test`. `pnpm db:intake test` forwards no file argument and runs the whole tier, so the intake guide gains the command that runs one integration file against the test server (task 3.4).
 - **Lost fast-suite coverage.** The route tests include the contract examples in `api.test.ts`. CI's integration job runs them on every pull request that selects the intake checks.
 - **Open branches.** #576, #813, #822 and #828 touch files under `tests/`. Each takes a merge of `main` after PR-B; the move PR's body lists the mapping.
 - **BI-052.** An owner PR open when PR-B merges takes a merge of `main`. If an owner PR merges first, PR-B regenerates the table.
