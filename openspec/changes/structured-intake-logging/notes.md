@@ -1651,3 +1651,34 @@ The reviewer found nothing lost or doubled in the moves from the merge.
 - **Settlement fails, then a lease-expiry retry:** the key stays failing with the aggregate cause. The retry's clean skip forgets it with no recovery (the work ended for good).
 - **Claim lost in the malformed branch:** no record, so the preview's earlier failure, if any, stays failing until the new owner's worker settles it. In a separate worker that is a different run, so no wrong record is written.
 - **Error records:** an `AggregateError` inside the interruption's error record renders each member through `errorRecord`, which the round-3 aggregate test in `sweep-failures` already covers.
+
+### PR-B review round 7 (GPT-6.2 Sol, on `90efc258f`): the backfill loop was not converging
+
+Rounds 4 to 7 each found one more backfill case of the same class: a failure record written for the wrong work, or before its outcome was known. Examples: a claim failure in the pass run, a skip logged before it settled, a lost settlement cause, a busy decoder recovering admission. Under the "two rounds of one class" rule, these were not patched one at a time. The backfill was restructured so the class cannot occur, around one rule: **each backfill attempt writes at most one failure record, carrying every cause, to the run of the work that failed, and only committed work of that same kind clears it.**
+
+- **Blocking, fixed by the restructure:** an interruption whose settlement failed lost the settlement error, because the record was already written. Every attempt that publishes nothing now ends through one helper, `end(outcome, cause)`. It settles first, then writes one failure record: the cause, or an `AggregateError` of the cause and the settlement failure. A skip is logged and its key forgotten only once committed. A lost claim on a skip gives `interrupted` with no record. New regression: a transient read failure with a refused settlement gives one record holding both causes.
+- **Blocking, fixed by the restructure:** a busy decoder recovered an admission failure, because admission shared the pass run. Admission now has its own run (`rendition_backfill_admission_failed` / `_recovered`), recovered only inside a granted admission. Failures after admission still go to the pass. Admission is injectable (`admit`) for the test. New regression, admission error → busy → error → admitted: one failure and one recovery.
+- Both regressions fail on `90efc258f`.
+- **Docs, fixed:** task 4.3 and the design's caller example now name what the session worker actually passes: the log to Examine, and keyed runs to lot claims and identity work. The design's per-item paragraph describes the three backfill runs and the single ending helper.
+
+### Pre-review impact check of the round 7 restructure
+
+- **Readers of `BackfillRuns`** (search `backfillRuns\|BackfillRuns`): `drain.ts` builds it once per worker, and the backfill functional test uses it. Both get the new `admission` run through `backfillRuns`.
+- **Every failure exit in `backfill.ts`:**
+  - Claim failure → the preview's run, once.
+  - Read, render and skip failures → `end`, once.
+  - Completion transaction failure → the outer catch, once.
+  - Admission failure → the admission run.
+  - Recovery or candidate read failure → the pass run.
+  - No exit writes twice for one attempt.
+- **Moved:** the interruption branches now settle before recording. A settlement that throws is folded into the record instead of escaping to the outer catch.
+- **Siblings:** figure renders take admission in the drain, and an admission failure there stops the drain (a stop record, not a retry run). The class doesn't apply.
+- **Checks:** fast suite 1234 pass; backfill and figure-render functional files 22 pass; the stop-report functional file 29 pass.
+
+### Adversarial pass before review round 8 (by hand, on the restructure)
+
+- **The action throws after admission was granted** (only `offer.release` can, since the claim and run catch everything): the error goes to the pass, as before.
+- **The dispatcher fails before admission:** the admission failure is recorded, and the pass returns `interrupted` without trying later candidates, as before.
+- **An admission failure while the pass run is failing:** the reads worked, so the pass recovers. That is correct for a run that covers only reads.
+- **`end('interrupted')` with the claim lost:** the attempt's failure is still recorded, because the work did fail.
+- **`end('skipped_mismatch')` with no cause and a failed settlement:** the settlement error alone is recorded.

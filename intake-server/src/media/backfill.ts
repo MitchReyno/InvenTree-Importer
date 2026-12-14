@@ -49,6 +49,8 @@ export interface BackfillOptions {
   log?: EventLog
   /** The backfill's failure runs, which the worker keeps across passes. */
   runs?: BackfillRuns
+  /** Test seam: takes a decoder admission, as `withDecoderAdmission` does. */
+  admit?: typeof withDecoderAdmission
 }
 
 // Previews in the worker's scope whose dimensions call for a rendition they lack, with no
@@ -203,9 +205,14 @@ export async function backfillRenditions(
     `SELECT ${COLUMNS} ${ELIGIBLE} ORDER BY p.id LIMIT 10`,
     scope(binding, now()),
   )
+  const admit = options.admit ?? withDecoderAdmission
   for (const candidate of candidates.rows) {
     await options.beforeClaim?.()
-    const outcome = await withDecoderAdmission(image, 'backfill', null, async () => {
+    // Only an admission that was granted recovers admission; a busy decoder leaves it failing.
+    let admitted = false
+    const outcome = await admit(image, 'backfill', null, async () => {
+      admitted = true
+      runs.admission.succeeded()
       // A failure once a preview is chosen is that preview's: only its own completion recovers it,
       // not a later pass that reads cleanly while it waits.
       const preview = { batch_id: candidate.batch_id, preview_id: candidate.id }
@@ -223,6 +230,12 @@ export async function backfillRenditions(
         runs.previews.failed(held.id, { ...preview, error })
         return 'interrupted' as const
       })
+    }).catch((error: unknown) => {
+      if (admitted) {
+        throw error
+      }
+      runs.admission.failed({ error })
+      return 'interrupted' as const
     })
     if (outcome) {
       return outcome
@@ -231,9 +244,13 @@ export async function backfillRenditions(
   return null
 }
 
-/** The backfill's failure runs: a pass's reads and admission, and each chosen preview's work. */
+/** The backfill's failure runs: a pass's reads, decoder admission, and each chosen preview's work. */
 export interface BackfillRuns {
   pass: FailureRun<'rendition_backfill_failed', 'rendition_backfill_resumed'>
+  admission: FailureRun<
+    'rendition_backfill_admission_failed',
+    'rendition_backfill_admission_recovered'
+  >
   previews: KeyedFailureRun<'rendition_backfill_interrupted', 'rendition_backfill_recovered'>
   log: EventLog
 }
@@ -243,6 +260,10 @@ export function backfillRuns(log: EventLog): BackfillRuns {
     pass: failureRun(log, {
       failed: 'rendition_backfill_failed',
       recovered: 'rendition_backfill_resumed',
+    }),
+    admission: failureRun(log, {
+      failed: 'rendition_backfill_admission_failed',
+      recovered: 'rendition_backfill_admission_recovered',
     }),
     previews: keyedFailureRun(log, {
       failed: 'rendition_backfill_interrupted',
@@ -264,31 +285,45 @@ async function run(
 ): Promise<BackfillOutcome> {
   const preview = { batch_id: held.batch_id, preview_id: held.id }
 
-  const interrupted = (error: unknown) => runs.previews.failed(held.id, { ...preview, error })
+  /**
+   * Ends an attempt that publishes nothing. The settlement comes first, so the attempt writes at
+   * most one failure record, carrying its cause and any settlement failure, and a skip is logged
+   * and its key forgotten only once committed.
+   */
+  async function end(outcome: 'interrupted' | 'skipped_mismatch', cause?: unknown) {
+    let settled
+    try {
+      settled = await settleAlone(pool, held, ownerId, outcome, now())
+    } catch (settleError) {
+      const error =
+        cause === undefined
+          ? settleError
+          : new AggregateError([cause, settleError], 'rendition_backfill_interrupted')
+      runs.previews.failed(held.id, { ...preview, error })
+      return 'interrupted' as const
+    }
+    if (outcome === 'interrupted') {
+      // The attempt failed whether or not its claim was still held.
+      runs.previews.failed(held.id, { ...preview, error: cause })
+      return outcome
+    }
+    if (!settled) {
+      // A claim lost meanwhile settles nothing; its new owner decides.
+      return 'interrupted' as const
+    }
+    if (cause !== undefined) {
+      runs.log.write('rendition_backfill_skipped', { ...preview, error: cause })
+    }
+    runs.previews.gone(held.id)
+    return outcome
+  }
 
   let bytes: Buffer
   try {
     bytes = await store.read(held.digest)
   } catch (error) {
     // Corrupt bytes are permanent; any other read failure may be an outage and is retried.
-    if (error instanceof BlobCorruptError) {
-      // Settled first: a skip is logged only once committed, and a failed settlement keeps both causes.
-      const settled = await settleAlone(pool, held, ownerId, 'skipped_mismatch', now()).catch(
-        (settleError: unknown) => {
-          interrupted(new AggregateError([error, settleError], 'rendition_backfill_interrupted'))
-          return undefined
-        },
-      )
-      if (!settled) {
-        return 'interrupted'
-      }
-      runs.log.write('rendition_backfill_skipped', { ...preview, error })
-      runs.previews.gone(held.id)
-      return 'skipped_mismatch'
-    }
-    interrupted(error)
-    await settleAlone(pool, held, ownerId, 'interrupted', now())
-    return 'interrupted'
+    return end(error instanceof BlobCorruptError ? 'skipped_mismatch' : 'interrupted', error)
   }
   let rendered
   try {
@@ -300,17 +335,10 @@ async function run(
       height: held.height,
     })
   } catch (error) {
-    interrupted(error)
-    await settleAlone(pool, held, ownerId, 'interrupted', now())
-    return 'interrupted'
+    return end('interrupted', error)
   }
   if (rendered.state !== 'ready') {
-    // A claim lost meanwhile settles nothing; its new owner decides.
-    if (!(await settleAlone(pool, held, ownerId, 'skipped_mismatch', now()))) {
-      return 'interrupted'
-    }
-    runs.previews.gone(held.id)
-    return 'skipped_mismatch'
+    return end('skipped_mismatch')
   }
   const renditions = rendered.renditions
   const outcome = await transaction(pool, async (client): Promise<BackfillOutcome> => {

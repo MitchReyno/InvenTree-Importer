@@ -16,6 +16,7 @@ import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { mediaContent } from '#/media/content.ts'
+import { withDecoderAdmission } from '#/media/decoder-admission.ts'
 import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.ts'
 import { recordingLog } from '#/events/log.ts'
 import { database } from '#/db/database.ts'
@@ -658,6 +659,110 @@ describe('media-backfill', () => {
         assert.deepEqual(
           error.cause.errors.map((failure) => failure.type),
           ['BlobCorruptError', 'Error'],
+        )
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'a transient read failure whose settlement fails keeps both causes in one record',
+    { skip },
+    async () => {
+      const fixture = await retainedFixture()
+      try {
+        await fixture.upload('Photo', await jpeg(2400, 1600))
+        await fixture.forgetRenditions()
+        // The failed read arms the pool, so the interruption's settlement is the write that fails.
+        let armed = false
+        const store = new Proxy(fixture.store, {
+          get: (target, name) => {
+            if (name === 'read') {
+              return async () => {
+                armed = true
+                throw new Error('storage offline')
+              }
+            }
+            const value: unknown = Reflect.get(target, name, target)
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+        })
+        const refusing = new Proxy(fixture.decoder, {
+          get: (pool, name) => {
+            if (name === 'connect') {
+              return async () => {
+                if (armed) {
+                  throw new Error('connection refused')
+                }
+                return pool.connect()
+              }
+            }
+            const value: unknown = Reflect.get(pool, name, pool)
+            return typeof value === 'function' ? value.bind(pool) : value
+          },
+        })
+        const log = recordingLog()
+        assert.equal(
+          await backfillRenditions(refusing, store, fixture.binding, image!, {
+            runs: backfillRuns(log),
+          }),
+          'interrupted',
+        )
+        assert.deepEqual(
+          log.records.map((record) => record.event),
+          ['rendition_backfill_interrupted'],
+        )
+        const error = log.records[0].error as {
+          cause: { type: string; errors: { message: string }[] }
+        }
+        assert.equal(error.cause.type, 'AggregateError')
+        assert.deepEqual(
+          error.cause.errors.map((failure) => failure.message),
+          ['storage offline', 'connection refused'],
+        )
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'an admission failure recovers only when admission is granted, not when the decoder is busy',
+    { skip },
+    async () => {
+      const fixture = await retainedFixture()
+      try {
+        await fixture.upload('Photo', await jpeg(2400, 1600))
+        await fixture.forgetRenditions()
+        const script: ('fail' | 'busy' | 'admit')[] = ['fail', 'busy', 'fail', 'admit']
+        const admit = (async (
+          admitImage: string,
+          kind: 'backfill',
+          busy: null,
+          action: () => Promise<unknown>,
+        ) => {
+          const step = script.shift()
+          if (step === 'fail') {
+            throw new Error('dispatcher unreachable')
+          }
+          return step === 'busy' ? busy : withDecoderAdmission(admitImage, kind, busy, action)
+        }) as unknown as typeof withDecoderAdmission
+        const log = recordingLog()
+        const runs = backfillRuns(log)
+        const outcomes: (string | null)[] = []
+        for (let index = 0; index < 4; index++) {
+          outcomes.push(
+            await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
+              runs,
+              admit,
+            }),
+          )
+        }
+        assert.deepEqual(outcomes, ['interrupted', null, 'interrupted', 'completed'])
+        assert.deepEqual(
+          log.records.map((record) => record.event),
+          ['rendition_backfill_admission_failed', 'rendition_backfill_admission_recovered'],
         )
       } finally {
         await fixture.dispose()

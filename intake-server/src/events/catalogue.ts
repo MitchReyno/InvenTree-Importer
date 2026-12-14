@@ -67,6 +67,8 @@ export const CATALOGUE = {
   },
   rendition_backfill_failed: { level: 'warn', fields: { error: 'error' } },
   rendition_backfill_resumed: { level: 'info', fields: {} },
+  rendition_backfill_admission_failed: { level: 'warn', fields: { error: 'error' } },
+  rendition_backfill_admission_recovered: { level: 'info', fields: {} },
   figure_render_attempt_failed: {
     level: 'warn',
     fields: { batch_id: 'string', render_id: 'string', error: 'error' },
