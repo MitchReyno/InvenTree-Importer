@@ -902,3 +902,5 @@ Tier baseline for `848004492` against `13a432bac` (runs 49324840393 and 49324849
 - `test:process:serial`: 9 cases, 0 failed, 0 skipped.
 
 The commits after it change SQL string whitespace, the stream insert and docs, so the comparison is dispatched again for the final head.
+
+Tier baseline on the final head, `1ea89b2ed` against `13a432bac` (runs 49324840393 and 49335319162): every shard manifest names its SHA. Each side ran 7 shards and 2251 cases, and the per-tier names and outcomes match. `test:pg` ran 1011 cases, `test:process:parallel` 1231 (19 skipped) and `test:process:serial` 9, with no failures. PR CI on `1ea89b2ed` passed, intake database jobs included. Task 4.6 is ticked on this evidence.
