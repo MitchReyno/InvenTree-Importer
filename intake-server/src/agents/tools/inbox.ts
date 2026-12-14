@@ -12,7 +12,6 @@ import { versionRemovedSql } from '#/media/removal.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { captureBatches } from '#/capture/schema.ts'
 import { fail } from '#/processing/model.ts'
 import { matchHolds } from '#/processing/match/held.ts'
 import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
@@ -20,6 +19,7 @@ import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agen
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
 import { ownItemInSession, sessionSpans } from './session-spans.ts'
+import { lockBatchShared } from '#/capture/reads.service.ts'
 
 export const INBOX_READ_LIMIT = 20
 
@@ -60,13 +60,7 @@ export async function appendSessionInbox(
   )
   // Capture first: share-lock the batch so a concurrent archive is ordered before or after.
   if (owner.rows[0]) {
-    await executeDatabaseQuery(
-      db
-        .select({ id: captureBatches.id })
-        .from(captureBatches)
-        .where(eq(captureBatches.id, owner.rows[0].batch_id))
-        .for('share'),
-    )
+    await lockBatchShared(client, owner.rows[0].batch_id)
   }
   const jobs = await client.query<{
     batch_id: string

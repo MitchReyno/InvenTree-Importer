@@ -11,7 +11,7 @@ import {
 import type { PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
 import type { DevConfig } from '#/config.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
 import {
   lockStockSource,

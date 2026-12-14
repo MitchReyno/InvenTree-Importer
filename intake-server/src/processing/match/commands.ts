@@ -11,7 +11,7 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
-import { lockCaptureForInputs } from '#/capture/repository.ts'
+import { lockCaptureForInputs } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'

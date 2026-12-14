@@ -21,7 +21,7 @@ import { grantMedia } from '#/media/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { lockMediaInputs } from '#/media/locked-inputs.ts'
 import { canonical } from '@invimport/contracts/json'
 import { canonicalMedia } from '#/media/encoding.ts'
@@ -263,7 +263,7 @@ describe('media', () => {
       runtimeUrl.password = password
       const runtime = database(runtimeUrl.toString())
       try {
-        const capture = captureRepository(db.pool, binding)
+        const capture = captureService(db.pool, binding)
         const batch = captureValue(
           await capture.create(randomUUID(), { title: 'Decoder role', note: '' }),
         )
@@ -367,7 +367,7 @@ describe('media', () => {
     let collection: Promise<boolean> | null = null
     try {
       const batch = captureValue(
-        await captureRepository(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Publication race',
           note: '',
         }),
@@ -498,7 +498,7 @@ describe('media', () => {
       }
 
       try {
-        const capture = captureRepository(db.pool, binding)
+        const capture = captureService(db.pool, binding)
         let batch = captureValue(
           await capture.create(randomUUID(), { title: 'Locked media', note: '' }),
         )
@@ -643,7 +643,7 @@ describe('media', () => {
     let waiting: Promise<unknown> | null = null
     try {
       const batch = captureValue(
-        await captureRepository(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Media ordering',
           note: '',
         }),
@@ -725,7 +725,7 @@ describe('media', () => {
     const restricted = new Pool({ connectionString: url.toString(), max: 1 })
     try {
       const batch = captureValue(
-        await captureRepository(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding).create(randomUUID(), {
           title: 'GC candidates',
           note: '',
         }),
@@ -837,7 +837,7 @@ describe('media', () => {
     const caller = await db.pool.connect()
     try {
       const batch = captureValue(
-        await captureRepository(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Empty scope',
           note: '',
         }),
@@ -909,7 +909,7 @@ describe('media', () => {
       try {
         const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
         const batch = captureValue(
-          await captureRepository(db.pool, binding).create(randomUUID(), {
+          await captureService(db.pool, binding).create(randomUUID(), {
             title: 'Capacity',
             note: '',
           }),

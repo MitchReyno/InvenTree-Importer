@@ -2,8 +2,6 @@ import type { PoolClient } from 'pg'
 import {
   questionView,
   type CaptureSnapshotDto,
-  type EvidenceReadingsDto,
-  type EvidenceRegionDto,
   type SessionInputDto,
   type SessionAnswerPayloadDto,
   type SessionAskArgsDto,
@@ -23,6 +21,7 @@ import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/r
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { removedEvidenceIds } from '#/media/removal.ts'
 import { proposalCitations, type ProposalCitation } from '#/processing/provenance.ts'
+import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
 
 /** The session job a history page belongs to. */
 export interface HistoryJob {
@@ -126,24 +125,7 @@ async function observationsById(client: PoolClient, batchId: string, ids: Set<st
   if (!ids.size) {
     return new Map<string, Omit<CurrentObservation, 'evidence_id'>>()
   }
-  const rows = await client.query<{
-    id: string
-    evidence_version_id: string
-    page: number
-    region: EvidenceRegionDto
-    readings: EvidenceReadingsDto
-    visible_count: number | null
-    status: 'active' | 'suggested'
-    lot_id: string | null
-  }>(
-    `SELECT o.id, o.evidence_version_id, o.page, o.region, o.readings, o.visible_count, o.status,
-            (SELECT m.lot_id FROM public.capture_lot_evidence_observation m
-              WHERE m.evidence_observation_id=o.id AND m.status='active'
-              ORDER BY m.lot_id LIMIT 1) AS lot_id
-       FROM public.capture_evidence_observation o
-      WHERE o.batch_id=$1 AND o.id = ANY($2::uuid[])`,
-    [batchId, [...ids]],
-  )
+  const rows = await observationsWithLot(client, batchId, ids)
   return new Map(rows.rows.map((row) => [row.id, row]))
 }
 
@@ -402,10 +384,7 @@ async function instructionsSavedAt(client: PoolClient, batchId: string, ids: Set
   if (!ids.size) {
     return new Map<string, string>()
   }
-  const rows = await client.query<{ id: string; created_at: Date }>(
-    'SELECT id, created_at FROM public.capture_instruction WHERE batch_id=$1 AND id = ANY($2::uuid[])',
-    [batchId, [...ids]],
-  )
+  const rows = await instructionTimes(client, batchId, ids)
   return new Map(rows.rows.map((row) => [row.id, row.created_at.toISOString()]))
 }
 

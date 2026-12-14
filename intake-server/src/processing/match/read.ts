@@ -12,7 +12,7 @@ import {
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { identityProposals, mergeIdentity } from './identity.ts'

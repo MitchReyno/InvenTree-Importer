@@ -7,7 +7,6 @@ import type {
   RevisionChangeDto,
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { captureLots } from '#/capture/schema.ts'
 import { agentSessions, agentSlots } from '#/agents/schema.ts'
 import { cascadeAll, notifyRevision, staleChanges, type RevisionContext } from './currentness.ts'
 import { brokenBases, notCurrent } from './identity-basis.ts'
@@ -29,6 +28,7 @@ import { isSessionProfile } from './session-policy.ts'
 import { batchInputVersion, configuredInputVersion } from './stage-policy.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
+import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
 
 export { SUCCESSOR_STAGES } from './supersede.ts'
 
@@ -91,13 +91,7 @@ export async function onLeadIdentity(
     return null
   }
   const lotId = proposal.subject_id
-  const lots = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ version: captureLots.observationSetVersion })
-      .from(captureLots)
-      .where(eq(captureLots.id, lotId))
-      .for('update'),
-  )
+  const lots = await lockLotObservationSet(client, lotId)
   if (!lots[0] || lots[0].version.toString() !== version) {
     await markStale(client, [proposalId], 'lot_regrouped')
     return 'not_stable'
@@ -595,9 +589,7 @@ export async function claimPinnedIdentity(
 
 /** Whether Review retired the lot, so no session works on it again. */
 export async function lotRetired(client: PoolClient, lotId: string) {
-  const rows = await client.query('SELECT 1 FROM public.capture_lot_retirement WHERE lot_id=$1', [
-    lotId,
-  ])
+  const rows = await lotRetirement(client, lotId)
   return Boolean(rows.rowCount)
 }
 

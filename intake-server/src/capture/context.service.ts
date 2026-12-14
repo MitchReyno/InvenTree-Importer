@@ -1,13 +1,11 @@
-import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import {
   validate,
   type CaptureContextRecordDto,
   type CaptureLotContextDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { captureContexts, captureObservations } from './schema.ts'
+import { selectCompanyMapping } from './observations.repository.ts'
+import { insertContext, selectLatestContexts } from './selections.repository.ts'
 import { fail } from './model.ts'
 
 interface ContextOwner {
@@ -21,13 +19,7 @@ export async function readCaptureContexts(
   client: PoolClient,
   batchId: string,
 ): Promise<CaptureContextRecordDto[]> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([captureContexts.subjectId])
-      .from(captureContexts)
-      .where(eq(captureContexts.batchId, batchId))
-      .orderBy(asc(captureContexts.subjectId), desc(captureContexts.version)),
-  )
+  const rows = await selectLatestContexts(client, batchId)
   return rows.map((row) => {
     const record = {
       id: row.id,
@@ -54,21 +46,13 @@ export async function validateSupplierReference(
   if (ref.target_context_id !== owner.targetContextId) {
     fail('invalid_reference')
   }
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ mapping: captureObservations.mapping })
-      .from(captureObservations)
-      .where(
-        and(
-          eq(captureObservations.id, ref.observation_id),
-          eq(captureObservations.batchId, owner.batchId),
-          eq(captureObservations.targetId, owner.targetId),
-          eq(captureObservations.targetContextId, owner.targetContextId),
-          eq(captureObservations.model, 'company'),
-          eq(captureObservations.pk, ref.pk),
-        ),
-      ),
-  )
+  const rows = await selectCompanyMapping(client, {
+    batchId: owner.batchId,
+    observationId: ref.observation_id,
+    targetId: owner.targetId,
+    targetContextId: owner.targetContextId,
+    pk: ref.pk,
+  })
   const mapping = rows[0]?.mapping
   if (
     !mapping ||
@@ -100,16 +84,11 @@ export async function retainCaptureContext(
     }
   }
   await validateSupplierReference(client, owner, value.supplier)
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(captureContexts)
-      .values({
-        id: randomUUID(),
-        batchId: owner.batchId,
-        subjectId,
-        version: BigInt(version),
-        value,
-        actorId: owner.actorId,
-      }),
-  )
+  await insertContext(client, {
+    batchId: owner.batchId,
+    subjectId,
+    version,
+    value,
+    actorId: owner.actorId,
+  })
 }

@@ -5,6 +5,7 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { successorsCurrent } from '#/processing/stable-identity.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { EventLog } from '#/events/log.ts'
+import { lockBatchNoKey } from '#/capture/reads.service.ts'
 
 /**
  * The `shared-vm-agent/3` cutover's drain (design, "State for the cutover"): a persisted fence per
@@ -307,9 +308,7 @@ async function parkIfStranded(
   if (!(await drainFenced(client, config.actorId, DRAINED_PROFILE))) {
     return undefined
   }
-  await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR NO KEY UPDATE', [
-    candidate.batch_id,
-  ])
+  await lockBatchNoKey(client, candidate.batch_id)
   // A fresh statement under the lock: one that waited for a Resume or an archive to commit would
   // still see the pause row from its own snapshot.
   const batches = await client.query<{ archived: boolean; paused: boolean }>(

@@ -3,7 +3,7 @@ import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
 import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm'
 import { validate, type MediaRemovalImpactDto, type MediaSnapshotDto } from '@invimport/contracts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { captureEvidenceObservations, captureLotEvidenceObservations } from '#/capture/schema.ts'
@@ -23,7 +23,7 @@ import {
 import { projectMediaSnapshot, type MediaRows } from './projection.ts'
 import { currentRemovals, versionRemovedSql } from './removal.ts'
 import { combinedRemovalImpact, removalImpacts } from './removal-impact.ts'
-import { loadReviewContext } from '#/capture/review-context.ts'
+import { loadReviewContext } from '#/capture/review-context.service.ts'
 
 async function readMediaRows(client: PoolClient, batchId: string): Promise<MediaRows> {
   const db = queryDatabase(client)

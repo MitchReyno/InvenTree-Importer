@@ -9,7 +9,7 @@ import type {
   StartFreshRefusal,
   CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
 import { and, eq, sql } from 'drizzle-orm'

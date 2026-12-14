@@ -13,7 +13,7 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { sealed } from '#/processing/model.ts'
 import { BlobStore, lockBlob, MIN_GC_AGE_MS, tryLockBlob } from './blob-store.ts'

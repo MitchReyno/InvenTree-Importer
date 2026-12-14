@@ -7,10 +7,10 @@ import { assertMediaInputManifest } from '@invimport/contracts/media'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import {
-  captureRepository,
+  captureService,
   lockCaptureForInputs,
   lockCaptureForInputSettlement,
-} from '#/capture/repository.ts'
+} from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
 import { blobLockCoordinates, lockBlob } from '#/media/blob-store.ts'
@@ -116,7 +116,7 @@ describe('media-input-scopes', () => {
         )
         await rollback(reader)
       }
-      const foreignCapture = captureRepository(fixture.pool, fixture.binding)
+      const foreignCapture = captureService(fixture.pool, fixture.binding)
       const otherCreated = await foreignCapture.create(randomUUID(), {
         title: 'Other owned batch',
         note: '',
@@ -213,7 +213,7 @@ describe('media-input-scopes', () => {
     const fixture = await mediaScopeFixture()
     const client = await fixture.pool.connect()
     try {
-      const capture = captureRepository(fixture.pool, fixture.binding)
+      const capture = captureService(fixture.pool, fixture.binding)
       let currentBatch = fixture.batch
       for (let index = 0; index < 97; index++) {
         const edited = await capture.edit(currentBatch.id, randomUUID(), {
@@ -459,7 +459,7 @@ describe('media-input-scopes', () => {
         [extraPin, fixture.batch.id, other.versionId, Buffer.from(other.digest, 'hex')],
       )
       await client.query('COMMIT')
-      const otherCreated = await captureRepository(fixture.pool, fixture.binding).create(
+      const otherCreated = await captureService(fixture.pool, fixture.binding).create(
         randomUUID(),
         {
           title: 'Other retained-command scope',
@@ -584,7 +584,7 @@ describe('media-input-scopes', () => {
         ]),
         { code: '23000' },
       )
-      await captureRepository(fixture.pool, fixture.binding).edit(fixture.batch.id, randomUUID(), {
+      await captureService(fixture.pool, fixture.binding).edit(fixture.batch.id, randomUUID(), {
         expected_revision: fixture.batch.revision,
         change: { kind: 'batch', archived: true },
       })

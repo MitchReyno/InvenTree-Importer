@@ -15,7 +15,7 @@ import { BlobStore } from '#/media/blob-store.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -74,7 +74,7 @@ describe('media-renditions', () => {
       ) as Record<keyof typeof roles, pg.Pool>
       const decoder = database(roles.decoder.url)
       try {
-        const batch = (await captureRepository(db.pool, binding).create(randomUUID(), {
+        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Renditions',
           note: '',
         })) as CaptureSnapshotDto
@@ -221,7 +221,7 @@ describe('media-renditions', () => {
       }
       try {
         const repository = mediaRepository(db.pool, binding, store)
-        const capture = captureRepository(db.pool, binding)
+        const capture = captureService(db.pool, binding)
         const batch = (await capture.create(randomUUID(), {
           title: 'Sized',
           note: '',
@@ -341,7 +341,7 @@ describe('media-renditions', () => {
       const decoderRole = await role(db, 'decoder')
       const decoder = database(decoderRole.url)
       try {
-        const batch = (await captureRepository(db.pool, binding).create(randomUUID(), {
+        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Rollback',
           note: '',
         })) as CaptureSnapshotDto
@@ -446,7 +446,7 @@ describe('media-renditions', () => {
       registerCapture(app, runtime.pool, config)
       registerMediaRoutes(app, runtime.pool, config, store, join(root, 'crop-cache'))
       try {
-        const batch = (await captureRepository(db.pool, binding).create(randomUUID(), {
+        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Crops',
           note: '',
         })) as CaptureSnapshotDto

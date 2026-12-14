@@ -21,7 +21,7 @@ import {
   type Fixture,
 } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'

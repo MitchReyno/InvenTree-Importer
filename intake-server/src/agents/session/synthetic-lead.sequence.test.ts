@@ -223,7 +223,7 @@ describe('synthetic-lead.sequence', () => {
       [...lots].map(([id, members]) => {
         const ids = members.filter(live)
         // A set's version changes only when an observation joins or leaves the lot, not when Review
-        // hides one (capture/evidence-observations.ts, bumpObservationSet).
+        // hides one (capture/evidence-observations.service.ts, bumpObservationSet).
         const set = `${id}:${members.join(',')}`
         if (!versions.has(set)) {
           versions.set(set, String(versions.size + 1))

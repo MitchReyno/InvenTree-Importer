@@ -9,7 +9,7 @@ import type { MediaSnapshotDto } from '@invimport/contracts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from './model.ts'
 import { currentImageSelections } from '#/media/image-selections.ts'
 import { fillConfirmations } from '#/records/fills.ts'
-import { loadReviewContext } from '#/capture/review-context.ts'
+import { loadReviewContext } from '#/capture/review-context.service.ts'
 import type { ManualConfig } from './authority.service.ts'
 
 const MAX_APPROVED_MEDIA_VERSIONS = 64

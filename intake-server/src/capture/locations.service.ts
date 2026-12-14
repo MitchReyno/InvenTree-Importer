@@ -1,13 +1,11 @@
-import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { and, asc, desc, eq } from 'drizzle-orm'
 import type {
   CaptureAssignedLocationChangeDto,
   CaptureGroupLocationDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { activeMediaGroups } from '#/media/context.ts'
-import { captureGroupLocations, captureObservations } from './schema.ts'
+import { selectReferencedObservation } from './observations.repository.ts'
+import { insertGroupLocation, selectLatestGroupLocations } from './selections.repository.ts'
 import { fail } from './model.ts'
 
 type Owner = { id: string; actor_id: string; target_id: string; target_context_id: string }
@@ -17,17 +15,7 @@ export async function readGroupLocations(
   client: PoolClient,
   batchId: string,
 ): Promise<CaptureGroupLocationDto[]> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([captureGroupLocations.groupId], {
-        group_id: captureGroupLocations.groupId,
-        version: captureGroupLocations.version,
-        value: captureGroupLocations.value,
-      })
-      .from(captureGroupLocations)
-      .where(eq(captureGroupLocations.batchId, batchId))
-      .orderBy(asc(captureGroupLocations.groupId), desc(captureGroupLocations.version)),
-  )
+  const rows = await selectLatestGroupLocations(client, batchId)
   if (!rows.length) {
     return []
   }
@@ -58,37 +46,25 @@ export async function applyGroupLocation(
     if (ref.model !== 'location' || ref.target_context_id !== batch.target_context_id) {
       fail('invalid_reference')
     }
-    const found = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select({ id: captureObservations.id })
-        .from(captureObservations)
-        .where(
-          and(
-            eq(captureObservations.batchId, batch.id),
-            eq(captureObservations.id, ref.observation_id),
-            eq(captureObservations.targetId, batch.target_id),
-            eq(captureObservations.targetContextId, ref.target_context_id),
-            eq(captureObservations.model, 'location'),
-            eq(captureObservations.pk, ref.pk),
-          ),
-        ),
-    )
+    const found = await selectReferencedObservation(client, {
+      batchId: batch.id,
+      observationId: ref.observation_id,
+      targetId: batch.target_id,
+      targetContextId: ref.target_context_id,
+      model: 'location',
+      pk: ref.pk,
+    })
     if (!found.length) {
       fail('invalid_reference')
     }
     observationId = ref.observation_id
   }
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(captureGroupLocations)
-      .values({
-        id: randomUUID(),
-        batchId: batch.id,
-        groupId,
-        version: BigInt(version),
-        value: location,
-        observationId,
-        actorId: batch.actor_id,
-      }),
-  )
+  await insertGroupLocation(client, {
+    batchId: batch.id,
+    groupId,
+    version,
+    value: location,
+    observationId,
+    actorId: batch.actor_id,
+  })
 }

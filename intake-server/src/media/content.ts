@@ -1,7 +1,7 @@
 import { prepareMediaTransaction } from './transaction.ts'
 import type { Pool } from 'pg'
 import { and, eq } from 'drizzle-orm'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { mediaPreviewRenditions, mediaPreviews, mediaVersions } from './schema.ts'

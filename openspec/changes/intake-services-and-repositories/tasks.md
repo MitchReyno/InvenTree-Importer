@@ -163,12 +163,12 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - The Examine writer role's database guards depend on which statements run under `agent_writer`. The statements move unchanged, and the role used by each call site stays the same.
   - Revision checks (412 and 409) are service decisions; they must stay before the write they guard.
 
-- [ ] 4.1 Inventory capture's SQL across all modules and group its tables into aggregates.
-- [ ] 4.2 Move the statements and row-lock primitives into repositories, keeping the caller-facing lock functions as services with their names.
-- [ ] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
-- [ ] 4.4 Switch the single-owner statements of `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
-- [ ] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.policy.test.ts`, which reads `capture/repository.ts` from disk, to scan every `*.service.ts` and `*.repository.ts` file under `capture/`, recursively, so an aggregate subfolder is included. Assert that the scan covers both the file holding the record-edit dispatch (today the `record` branch of `applyLockedCaptureEdit`) and the file holding its handler (today's `applyRecordEdit`), if the split separates them. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
-- [ ] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 4.1 Inventory capture's SQL across all modules and group its tables into aggregates.
+- [x] 4.2 Move the statements and row-lock primitives into repositories, keeping the caller-facing lock functions as services with their names.
+- [x] 4.3 Move the 33 functions' use cases into services, and delete `capture/repository.ts`.
+- [x] 4.4 Switch the single-owner statements of `processing`, `agents`, `media`, `review`, `records` and `live` to capture services.
+- [x] 4.5 Update tests, the map's `migratedModules` and cited paths. Retarget `capture-boundaries.policy.test.ts`, which reads `capture/repository.ts` from disk, to scan every `*.service.ts` and `*.repository.ts` file under `capture/`, recursively, so an aggregate subfolder is included. Assert that the scan covers both the file holding the record-edit dispatch (today the `record` branch of `applyLockedCaptureEdit`) and the file holding its handler (today's `applyRecordEdit`), if the split separates them. Keep its case names and forbidden-import check, and assert both that the file set is nonempty and that the parsed imports are nonempty, so the split does not narrow the audit.
+- [x] 4.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 5. `media`
 
@@ -279,7 +279,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Limit from PR-B: `execution/runs.repository.ts` `insertApplyCommand` is a carry-over on `db`'s `commands`, so its fingerprint is pinned until this PR, and it still derives the workflow ID `stock:${runId}`, which `authority.service.ts` checks too. When `db`'s repository takes the insert, the calling service passes the ID from one helper that both use, and the command's `kind` (`apply`) and `queueName` (`bench-apply`), which the statement also writes as literals.
 - Limit from PR-C: `review/dispatches.repository.ts` `insertRecoveryCommand` is the same kind of carry-over: it derives the workflow ID `manual-recovery:${dispatchId}`, which `review/runner.service.ts` checks too. When `db`'s repository takes the insert, `review/run-commands.service.ts` passes the ID in, with the `kind` (`recover`) and `queueName` (`bench-apply`) the statement writes as literals.
 - Limit from PR-C: `operations/targets.repository.ts`'s designation update is a carry-over on `db`'s `target` and writes the profile `'designated-inventree'` as a literal. When `db`'s repository takes it, `operations/designate.service.ts` passes the profile.
-- Policy check: add the written-values rule to the policy test. Every value a repository writes through `values()`, `set()` or an `INSERT`/`UPDATE` comes from a parameter or a storage mapping of one; literals and arithmetic in written values fail, while the storage shapes the guidelines allow (predicate literals, `NULL` clears, generated row IDs, `LIMIT 1`) pass. This makes PR-C's literal sweep (see `notes.md`, PR-C round 3) a CI check.
+- Policy check: add the written-values rule to the policy test. Every value a repository writes through `values()`, `set()` or an `INSERT`/`UPDATE` comes from a parameter or a storage mapping of one; literals and arithmetic in written values fail, while the storage shapes the guidelines allow (predicate literals, `NULL` clears, generated row IDs, `now()` timestamps, `coalesce(<parameter>, <column>)` partial updates, an atomic `+ 1` on the row's own version or revision column, `LIMIT 1`) pass; a `+ 1` on any other value, such as PR-C's approval round, fails. This makes PR-C's literal sweep (see `notes.md`, PR-C round 3) a CI check.
 
 - [ ] 9.1 Inventory the remaining legacy entries.
 - [ ] 9.2 Move `db`'s and `research`'s statements into repositories, with `db/authority.ts` calling them.

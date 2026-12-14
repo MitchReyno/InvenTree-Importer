@@ -6,13 +6,13 @@ import {
   type OperatorReviewDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
 import {
   latestInstructions,
   loadReviewContext,
   type CaptureReviewContext,
-} from '#/capture/review-context.ts'
+} from '#/capture/review-context.service.ts'
 import { stockSourceHistory } from '#/execution/source.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import type { ManualMaterial } from '#/review/model.ts'

@@ -9,7 +9,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { syntheticDevelopmentRunner } from '#/dev/synthetic-runner.ts'
 import { dispatchProcessingCommands, executeProcessingCommand } from '#/processing/delivery.ts'
 import type { RestrictedResearchRunner } from '#/processing/runner.ts'
@@ -50,7 +50,7 @@ function captureValue(value: unknown): CaptureSnapshotDto {
 }
 
 async function seedCapture(fixture: Awaited<ReturnType<typeof processingFixture>>) {
-  const repository = captureRepository(fixture.api.pool, fixture.config)
+  const repository = captureService(fixture.api.pool, fixture.config)
   let batch = captureValue(
     await repository.create(randomUUID(), {
       title: 'SYNTHETIC · two physical packets',

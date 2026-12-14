@@ -219,7 +219,7 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
   }
 
   // Created later, so listed first: the server lists the newest update first
-  // (`listCaptureBatches` in `capture/repository.ts`).
+  // (`listCaptureBatches` in `capture/capture.service.ts`).
   let created: typeof summary | undefined
 
   const retained = (query: URLSearchParams) =>
@@ -251,7 +251,7 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
     truncated: false,
   }))
   // The server creates a fresh batch, source and stream with the submitted title and note
-  // (`create` in `intake-server/src/capture/repository.ts`).
+  // (`create` in `intake-server/src/capture/capture.service.ts`).
   const createdId = 'c1000000-0000-4000-8000-00000000000c'
   server.on('POST /api/v1/batches', (request) => {
     sent.push(request.body)

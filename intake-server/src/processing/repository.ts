@@ -5,7 +5,7 @@ import type {
   ProcessingStartDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { LockCapture } from './capture.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { startProcessing, cancelProcessing, answerQuestion } from './commands.ts'

@@ -92,7 +92,7 @@ The rules behind the diagram:
 ### Examine (batch lead)
 
 - **Input:** the opening above with a null subject. The manifest's notes include automation-intent, group and evidence notes, recast as `producer: 'human'` (`intake-server/src/processing/session-input.ts:94-153`); the opening leaves out the automation-intent note. `pinned_proposal_ids` is empty.
-- **`read_batch`** returns `LeadBatchView` (`contracts/src/evidence-observations.ts:102-140`; `intake-server/src/capture/evidence-observations.ts:1151-1255`):
+- **`read_batch`** returns `LeadBatchView` (`contracts/src/evidence-observations.ts:102-140`; `leadBatchView` in `intake-server/src/capture/evidence-observations.service.ts`):
   - the revision;
   - lots with origin, `operator_edited`, `reexamine`, `estimated_quantity`, `observation_set_version`, and member and suggested observation ids;
   - Parts (id and label);
@@ -108,8 +108,8 @@ The rules behind the diagram:
 
   | Tool | Writes | Triggers |
   | --- | --- | --- |
-  | `record_observation` | `capture_evidence_observation` and a `capture_revision`. An operator-edited row gets a `suggested` successor instead (`evidence-observations.ts:410-461`). | Outbox `observation`. Stops the trigger re-sending that version. |
-  | `propose_lot` | `capture_lot` (origin `agent`), memberships, an optional draft `capture_part`, `estimated_quantity` and its basis. On an operator-edited lot it writes only suggested memberships and silently drops label, Part and estimate (`:542-554`). | `bumpObservationSet`: supersedes Research and Images successors whose attempt and session are both `queued`, with no turn-count check, so a previously run session queued for a resume is superseded too (unlike stable-identity publication, which checks `turnCount === 0n`, `stable-identity.ts:115-119`), marks relying identities stale, sends observation notices to lot sessions (`intake-server/src/processing/regroup.ts:13-67`). Outbox `lot`. |
+  | `record_observation` | `capture_evidence_observation` and a `capture_revision`. An operator-edited row gets a `suggested` successor instead (`recordObservation` in `capture/evidence-observations.service.ts`). | Outbox `observation`. Stops the trigger re-sending that version. |
+  | `propose_lot` | `capture_lot` (origin `agent`), memberships, an optional draft `capture_part`, `estimated_quantity` and its basis. On an operator-edited lot it writes only suggested memberships and silently drops label, Part and estimate (`proposeLot`). | `bumpObservationSet`: supersedes Research and Images successors whose attempt and session are both `queued`, with no turn-count check, so a previously run session queued for a resume is superseded too (unlike stable-identity publication, which checks `turnCount === 0n`, `stable-identity.ts:115-119`), marks relying identities stale, sends observation notices to lot sessions (`intake-server/src/processing/regroup.ts:13-67`). Outbox `lot`. |
   | `regroup` | Moves memberships, with the same rules as `propose_lot`. | Same as `propose_lot`. Outbox `regroup`. |
   | `propose` | `processing_message` and `processing_proposal` with `relies_on`. | `onLeadIdentity` when it is a stable identity. Outbox `proposal`. |
   | `ask` | `processing_question` (open) and `processing_message`. | Settles the session as `waiting_input` when no work remains. Outbox `question`. |
@@ -174,9 +174,9 @@ The rules behind the diagram:
 | Evidence removed | Lead (batch notice); the lot's Research and Images (keyed by removal revision); the owner of any proposal citing it, Inventory included | `revision` (`currentness.ts:392-409`) | Proposals citing the version, an observation on it or its notes: `evidence_removed`, transitively | Yes |
 | Evidence restored | Lead | `evidence` (`currentness.ts:418-439`) | None | Yes |
 | Observation added to or removed from a lot | The lot's Research and Images | `evidence` / `revision` (`currentness.ts:169-216`) | Proposals citing a removed observation | Yes |
-| Operator corrects an observation, or marks it the same item as another | Nobody | Sets `operator_edited` and the lot's `reexamine` (`evidence-observations.ts:812-873,945-992`) | None | No; the lead sees it only on its next `read_batch` |
+| Operator corrects an observation, or marks it the same item as another | Nobody | Sets `operator_edited` and the lot's `reexamine` (`applyObservationEdit` in `capture/evidence-observations.service.ts`) | None | No; the lead sees it only on its next `read_batch` |
 | Operator moves, splits or merges | Research and Images through observation notices; lead only if one of its identities went stale (`currentness.ts:286-313`) | `revision` | Relying identities: `lot_regrouped` | Partly |
-| Operator corrects a lot's identity or quantity | Sessions relying on the field, matched by subject | `revision` from `fieldsSuperseded` (`intake-server/src/capture/repository.ts:1388-1406`) | Relying proposals | Yes |
+| Operator corrects a lot's identity or quantity | Sessions relying on the field, matched by subject | `revision` from `fieldsSuperseded` (`tellChangedLots` in `intake-server/src/capture/capture.service.ts`) | Relying proposals | Yes |
 | Examine publishes another stable identity | The lot's Research and Images that have run and aren't superseded, cancelled or failed | `revision` with "The lot's identity was revised: ‹summary›" (`stable-identity.ts:115-135`) | None for the earlier identity; a new identity citing an older observation set is stale at once (`lot_regrouped`). Regrouping, not publication, makes relying proposals stale (`regroup.ts:13-67`). | Yes; unstarted, superseded, cancelled and failed successors get a new attempt instead |
 | Answer to a session question | The asker, plus sessions relying on the fields | `answer` (asker) and `revision` (others) (`intake-server/src/processing/session-answers.ts:134-155`) | Relying proposals | Yes |
 | Chat message | That session | `chat` (`intake-server/src/processing/routes.ts:128-146`) | None | Yes |
@@ -249,7 +249,7 @@ A full lane leaves a claimed session `queued` (`session-runner.ts:543-545`); the
 | `instruction` | `agents/instructions.ts:114` | Each job's current session, except cancelling, cancelled and failed ones |
 | `revision` | `currentness.ts:31` (superseded fields, regroups, removals), `stable-identity.ts:120` | Relying sessions; the lot's Research and Images |
 
-`propose` and `ask` publish a `processing_changed` event for the batch, which the frontend uses to re-read. Examine's Capture writes, `record_observation`, `propose_lot` and `regroup`, publish `capture_changed` through the Capture transaction and append their session outbox items (`handlers.ts:882-942,1055,1120`, `capture/repository.ts:1111-1145`). `status` and `reply` publish `session_changed` instead (`handlers.ts:958,989`), and a chat item publishes `session_inbox_changed` (`agents/tools/inbox.ts:167-169`).
+`propose` and `ask` publish a `processing_changed` event for the batch, which the frontend uses to re-read. Examine's Capture writes, `record_observation`, `propose_lot` and `regroup`, publish `capture_changed` through the Capture transaction and append their session outbox items (`handlers.ts:882-942,1055,1120`, `finish` in `lockCaptureForAgentWrite`, `capture/capture.service.ts`). `status` and `reply` publish `session_changed` instead (`handlers.ts:958,989`), and a chat item publishes `session_inbox_changed` (`agents/tools/inbox.ts:167-169`).
 
 ## 1.8 Profiles and the VM
 
@@ -458,7 +458,7 @@ A lot has one current **identity**, built in layers. Examine publishes the base 
 
 **What changes when an amendment lands**
 
-- **The lot's key details:** when the lot is agent-made and the operator hasn't edited it, its proposed label is updated, whether or not its draft Part is shared; its draft Part's values are proposed for the operator to confirm when no other lot shares that Part, for example "Reel TK-1N4148" becomes "1N4148W-7-F diodes (TK-1N4148)". On an edited lot they become suggestions the operator accepts in Review. Today's edited-lot suggestions cover observation membership only (`capture/evidence-observations.ts:541-555`), so task 4 adds label and draft Part suggestions.
+- **The lot's key details:** when the lot is agent-made and the operator hasn't edited it, its proposed label is updated, whether or not its draft Part is shared; its draft Part's values are proposed for the operator to confirm when no other lot shares that Part, for example "Reel TK-1N4148" becomes "1N4148W-7-F diodes (TK-1N4148)". On an edited lot they become suggestions the operator accepts in Review. Today's edited-lot suggestions cover observation membership only (`proposeLot` in `capture/evidence-observations.service.ts`), so task 4 adds label and draft Part suggestions.
 - **Pins:** successors pin to the merged identity's revision, not to Examine's proposal alone. Images and a later Research session start from the refined identity.
 - **Match:** Match searches with the merged keys: pass 2, or a late match.
 - **Examine:** Examine receives a `revision/2` naming the added and refined fields. Its later identity proposals build on them instead of reverting them.

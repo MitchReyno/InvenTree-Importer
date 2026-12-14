@@ -1,6 +1,4 @@
-import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { and, desc, eq, like } from 'drizzle-orm'
 import {
   LOT_STOCK_FIELDS,
   StockDetailError,
@@ -18,9 +16,9 @@ import {
   type StockDefaultField,
   type StockEditPlan,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { fail } from './model.ts'
-import { captureSelections, type StockSelectionField } from './schema.ts'
+import type { StockSelectionField } from './schema.ts'
+import { insertSelection, selectLatestStockSelections } from './selections.repository.ts'
 
 type Field = LotStockField | StockDefaultField
 type Value = { mode: string; value?: unknown }
@@ -65,22 +63,7 @@ export function stockDetailsFrom(rows: readonly Row[]): CaptureStockDetailsDto |
 
 /** The batch's stock details as they stand in this transaction. */
 export async function readStockDetails(c: PoolClient, batchId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(c)
-      .selectDistinctOn([captureSelections.subjectId, captureSelections.field], {
-        subject_id: captureSelections.subjectId,
-        field: captureSelections.field,
-        value: captureSelections.value,
-      })
-      .from(captureSelections)
-      .where(and(eq(captureSelections.batchId, batchId), like(captureSelections.field, 'stock_%')))
-      .orderBy(
-        captureSelections.subjectId,
-        captureSelections.field,
-        desc(captureSelections.version),
-      ),
-  )
-  return stockDetailsFrom(rows)
+  return stockDetailsFrom(await selectLatestStockSelections(c, batchId))
 }
 
 /**
@@ -112,20 +95,15 @@ async function insert(
   version: string,
 ) {
   for (const [field, value] of Object.entries(write) as [Field, Value][]) {
-    await executeDatabaseQuery(
-      queryDatabase(c)
-        .insert(captureSelections)
-        .values({
-          id: randomUUID(),
-          batchId: owner.batchId,
-          subjectId,
-          field: column(field),
-          version: BigInt(version),
-          value,
-          observationId: null,
-          actorId: owner.actorId,
-        }),
-    )
+    await insertSelection(c, {
+      batchId: owner.batchId,
+      subjectId,
+      field: column(field),
+      version,
+      value,
+      observationId: null,
+      actorId: owner.actorId,
+    })
   }
 }
 

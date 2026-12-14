@@ -14,7 +14,7 @@ import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { BlobStore } from '#/media/blob-store.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { processMediaCommand } from '#/media/worker.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
@@ -59,7 +59,7 @@ describe('media-admission', () => {
           join(root, 'blobs'),
           await readMediaStoreIdentity(db.pool),
         )
-        const batch = (await captureRepository(db.pool, binding).create(randomUUID(), {
+        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Parallel',
           note: '',
         })) as CaptureSnapshotDto

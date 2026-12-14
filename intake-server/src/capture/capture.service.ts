@@ -1,22 +1,59 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { streams } from '#/db/schema.ts'
 import {
-  captureBatches,
-  captureSubjects,
-  captureObservations,
-  captureInstructions,
-  captureSources,
-  captureParts,
-  captureLots,
-  captureNotes,
-  captureSelections,
-  captureRevisions,
-  captureEditPublications,
-  captureLotRetirements,
-} from './schema.ts'
+  deleteEditPublication,
+  insertBatch,
+  insertEditPublication,
+  insertNote,
+  insertRevision,
+  insertSource,
+  lockBatch,
+  selectBatch,
+  selectBatches,
+  selectNotes,
+  selectSource,
+  selectStreamHead,
+  setBatchRevision,
+  setBatchTitle,
+  updateBatchTitle,
+  updateBatchTitleAndArchive,
+} from './batch.repository.ts'
+import { insertStream } from '#/db/stream.repository.ts'
+import { insertInstruction } from './instructions.repository.ts'
+import { selectRetiredLotIds } from './lot-history.repository.ts'
+import {
+  excludeLot,
+  includeLot,
+  insertLot,
+  selectContributionKey,
+  selectLinkedLots,
+  selectLotOrigin,
+  selectLots,
+  setBatchLotPart,
+  setLotPart,
+} from './lots.repository.ts'
+import {
+  countObservations,
+  insertObservation,
+  selectObservations,
+  selectReferencedObservation,
+} from './observations.repository.ts'
+import { canReadExecutorRuns, canReadMatches } from './privileges.repository.ts'
+import {
+  insertFillConfirmation,
+  insertSelection as insertSelectionRow,
+  selectLatestSelection,
+  selectLatestSelections,
+} from './selections.repository.ts'
+import {
+  insertPart,
+  insertSubject,
+  lockSubjects,
+  reviseSubject,
+  selectSubjects,
+  touchBatchSubject,
+  touchSubject,
+} from './subjects.repository.ts'
 import {
   RecordEditError,
   applyRecordChange,
@@ -35,37 +72,37 @@ import {
   type CaptureCreationNoticeDto,
   captureIntentFromLegacy,
 } from '@invimport/contracts'
-import { requireCurrentTargetContext } from './target-context.ts'
-import type { CreationDefaults } from './batch-defaults.ts'
+import { requireCurrentTargetContext } from './target-context.service.ts'
+import type { CreationDefaults } from './batch-defaults.service.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { fail, type CaptureBinding } from './model.ts'
 import { transaction } from '#/db/database.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
-import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.ts'
-import { readCaptureContexts, retainCaptureContext } from './context.ts'
-import { applyGroupLocation, readGroupLocations } from './locations.ts'
+import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.service.ts'
+import { readCaptureContexts, retainCaptureContext } from './context.service.ts'
+import { applyGroupLocation, readGroupLocations } from './locations.service.ts'
 import {
   applyBatchSettingsIntent,
   readReferenceDrafts,
   readSettingNotes,
   readSettingsIntent,
-} from './settings-intent.ts'
+} from './settings-intent.service.ts'
 import { appendEvent, idempotent, retainedResponse, sha256 } from '#/db/authority.ts'
-import { readEvidenceObservations } from './evidence-observation-read.ts'
+import { readEvidenceObservations } from './evidence-observation-read.service.ts'
 import {
   applyLotStockEdit,
   applyStockDefaults,
   retainLotStock,
   requireStockCurrency,
   stockDetailsFrom,
-} from './stock-details.ts'
+} from './stock-details.service.ts'
 import {
   applyObservationEdit,
   currentLotItemCount,
   followItemCountEstimate,
   markLotEdited,
   observationLot,
-} from './evidence-observations.ts'
+} from './evidence-observations.service.ts'
 
 type Binding = CaptureBinding
 type Batch = {
@@ -89,38 +126,10 @@ type Selection =
 const unset = { mode: 'unset' } as const
 const inherit = { mode: 'inherit' } as const
 
-const batchColumns = {
-  id: captureBatches.id,
-  source_id: captureBatches.sourceId,
-  actor_id: captureBatches.actorId,
-  target_id: captureBatches.targetId,
-  target_context_id: captureBatches.targetContextId,
-  title: captureBatches.title,
-  revision: sql<string>`${captureBatches.revision}::text`,
-  archived: captureBatches.archived,
-  stream_id: captureBatches.streamId,
-  updated_at: captureBatches.updatedAt,
-  creation_notices: captureBatches.creationNotices,
-}
-
 /** Every lookup is actor AND fixed target/context scoped, including archived reads. */
 /** A batch's retained inventory read observations, oldest first, as the snapshot carries them. */
 async function batchObservations(client: PoolClient, batchId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        id: captureObservations.id,
-        model: captureObservations.model,
-        pk: captureObservations.pk,
-        target_context_id: captureObservations.targetContextId,
-        label: captureObservations.label,
-        observed_at: captureObservations.observedAt,
-        mapping: captureObservations.mapping,
-      })
-      .from(captureObservations)
-      .where(eq(captureObservations.batchId, batchId))
-      .orderBy(asc(captureObservations.observedAt), asc(captureObservations.id)),
-  )
+  const rows = await selectObservations(client, batchId)
   return rows.map(({ mapping, ...row }) => ({
     ...row,
     ...(mapping ? { mapping } : {}),
@@ -151,18 +160,7 @@ async function batch(
   id: string,
   lock = false,
 ): Promise<Batch> {
-  const query = queryDatabase(client)
-    .select(batchColumns)
-    .from(captureBatches)
-    .where(
-      and(
-        eq(captureBatches.id, id),
-        eq(captureBatches.actorId, config.actorId),
-        eq(captureBatches.targetId, config.targetId),
-        eq(captureBatches.targetContextId, config.targetContextId),
-      ),
-    )
-  const rows = await executeDatabaseQuery(lock ? query.for('update') : query)
+  const rows = await (lock ? lockBatch(client, config, id) : selectBatch(client, config, id))
   return rows[0] ?? fail('not_found', 404)
 }
 
@@ -181,33 +179,8 @@ async function snapshot(
   id: string,
 ): Promise<CaptureSnapshotDto> {
   const b = await batch(client, config, id)
-  const subjects = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        id: captureSubjects.id,
-        label: captureSubjects.label,
-        revision: sql<string>`${captureSubjects.revision}::text`,
-        kind: captureSubjects.kind,
-      })
-      .from(captureSubjects)
-      .where(eq(captureSubjects.batchId, id))
-      .orderBy(captureSubjects.id),
-  )
-  const selections = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([captureSelections.subjectId, captureSelections.field], {
-        subject_id: captureSelections.subjectId,
-        field: captureSelections.field,
-        value: captureSelections.value,
-      })
-      .from(captureSelections)
-      .where(eq(captureSelections.batchId, id))
-      .orderBy(
-        captureSelections.subjectId,
-        captureSelections.field,
-        desc(captureSelections.version),
-      ),
-  )
+  const subjects = await selectSubjects(client, id)
+  const selections = await selectLatestSelections(client, id)
 
   const value = (subject: string | null, field: string, fallback: Selection) =>
     selections.find((s) => s.subject_id === subject && s.field === field)?.value ?? fallback
@@ -216,54 +189,12 @@ async function snapshot(
   const partLocation = (location: Selection) =>
     location.mode === 'set' || location.mode === 'clear' ? { location } : {}
 
-  const lots = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        id: captureLots.id,
-        contribution_key: captureLots.contributionKey,
-        part_subject_id: captureLots.partSubjectId,
-        origin: captureLots.origin,
-        agent_session_id: captureLots.agentSessionId,
-        operator_edited: captureLots.operatorEdited,
-        reexamine: captureLots.reexamine,
-        excluded_reason: captureLots.excludedReason,
-        excluded_at: captureLots.excludedAt,
-        formed_at: captureLots.formedAt,
-        estimated_quantity: captureLots.estimatedQuantity,
-        quantity_basis: captureLots.quantityBasis,
-        observation_set_version: captureLots.observationSetVersion,
-      })
-      .from(captureLots)
-      .where(eq(captureLots.batchId, id))
-      .orderBy(captureLots.id),
-  )
-  const retiredResult = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ lot_id: captureLotRetirements.lotId })
-      .from(captureLotRetirements)
-      .where(eq(captureLotRetirements.batchId, id)),
-  )
+  const lots = await selectLots(client, id)
+  const retiredResult = await selectRetiredLotIds(client, id)
   const retiredLots = new Set(retiredResult.map((row) => row.lot_id))
-  const notes = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        id: captureNotes.id,
-        subject_id: captureNotes.subjectId,
-        text: captureNotes.text,
-        actor_id: captureNotes.actorId,
-        created_at: captureNotes.createdAt,
-      })
-      .from(captureNotes)
-      .where(eq(captureNotes.batchId, id))
-      .orderBy(captureNotes.createdAt, captureNotes.id),
-  )
+  const notes = await selectNotes(client, id)
   const observations = await batchObservations(client, id)
-  const streamRows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ head: streams.head })
-      .from(streams)
-      .where(eq(streams.id, b.stream_id)),
-  )
+  const streamRows = await selectStreamHead(client, b)
   const cursor = streamRows[0].head.toString()
   const context = await readCaptureContexts(client, id)
   const settingsIntent = await readSettingsIntent(client, id)
@@ -359,28 +290,20 @@ async function snapshot(
 
 async function retainRevision(c: PoolClient, b: Batch, payload: unknown, publish = true) {
   const bytes = Buffer.from(canonicalRecord(payload))
-  await executeDatabaseQuery(
-    queryDatabase(c)
-      .insert(captureRevisions)
-      .values({
-        batchId: b.id,
-        revision: BigInt(b.revision),
-        actorId: b.actor_id,
-        commandBytes: bytes,
-        commandDigest: sha256(bytes),
-      }),
-  )
+  await insertRevision(c, {
+    batchId: b.id,
+    revision: b.revision,
+    actorId: b.actor_id,
+    commandBytes: bytes,
+    commandDigest: sha256(bytes),
+  })
   if (publish) {
     await appendEvent(c, b.stream_id, 'capture_changed', { batch_id: b.id, revision: b.revision })
   }
 }
 
 async function note(c: PoolClient, b: Batch, subject: string | null, text: string) {
-  await executeDatabaseQuery(
-    queryDatabase(c)
-      .insert(captureNotes)
-      .values({ id: randomUUID(), batchId: b.id, subjectId: subject, text, actorId: b.actor_id }),
-  )
+  await insertNote(c, { batchId: b.id, subjectId: subject, text, actorId: b.actor_id })
 }
 
 /** Transaction-bound public capture seam. Callers acquire target/source locks first.
@@ -393,12 +316,7 @@ export async function captureInTransaction(
   lock = false,
 ) {
   const retained = await batch(client, config, batchId, lock)
-  const sourceResult = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ namespace_key: captureSources.namespaceKey, created_by: captureSources.createdBy })
-      .from(captureSources)
-      .where(eq(captureSources.id, retained.source_id)),
-  )
+  const sourceResult = await selectSource(client, retained.source_id)
   const source = sourceResult[0]
   if (
     !source ||
@@ -416,19 +334,7 @@ export async function captureInTransaction(
 }
 
 async function lockCaptureSubjectHeads(client: PoolClient, batchId: string): Promise<Subject[]> {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        id: captureSubjects.id,
-        label: captureSubjects.label,
-        revision: sql<string>`${captureSubjects.revision}::text`,
-        kind: captureSubjects.kind,
-      })
-      .from(captureSubjects)
-      .where(eq(captureSubjects.batchId, batchId))
-      .orderBy(captureSubjects.id)
-      .for('update'),
-  )
+  return lockSubjects(client, batchId)
 }
 
 /** Lock live capture facts before media or job locks without opening an edit/publication lifecycle. */
@@ -518,40 +424,28 @@ async function insertSelection(
     ) {
       fail('invalid_reference')
     }
-    const found = await executeDatabaseQuery(
-      queryDatabase(c)
-        .select({ id: captureObservations.id })
-        .from(captureObservations)
-        .where(
-          and(
-            eq(captureObservations.batchId, b.id),
-            eq(captureObservations.id, ref.observation_id),
-            eq(captureObservations.targetId, b.target_id),
-            eq(captureObservations.targetContextId, ref.target_context_id),
-            eq(captureObservations.model, ref.model),
-            eq(captureObservations.pk, ref.pk),
-          ),
-        ),
-    )
+    const found = await selectReferencedObservation(c, {
+      batchId: b.id,
+      observationId: ref.observation_id,
+      targetId: b.target_id,
+      targetContextId: ref.target_context_id,
+      model: ref.model,
+      pk: ref.pk,
+    })
     if (!found.length) {
       fail('invalid_reference')
     }
     observation = ref.observation_id
   }
-  await executeDatabaseQuery(
-    queryDatabase(c)
-      .insert(captureSelections)
-      .values({
-        id: randomUUID(),
-        batchId: b.id,
-        subjectId,
-        field,
-        version: BigInt(version),
-        value,
-        observationId: observation,
-        actorId: b.actor_id,
-      }),
-  )
+  await insertSelectionRow(c, {
+    batchId: b.id,
+    subjectId,
+    field,
+    version,
+    value,
+    observationId: observation,
+    actorId: b.actor_id,
+  })
 }
 
 /**
@@ -570,9 +464,7 @@ async function confirmFill(
   }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { fillTargetOf } = await import('#/processing/match/read.ts')
-  const privilege = await c.query<{ match: boolean }>(
-    "SELECT has_table_privilege('processing_match', 'SELECT') AS match",
-  )
+  const privilege = await canReadMatches(c)
   const target = privilege.rows[0]?.match ? await fillTargetOf(c, change.lot_id) : undefined
   if (!target || target.partPk !== change.part_pk) {
     fail('fill_not_decided', 409)
@@ -596,23 +488,17 @@ async function confirmFill(
       fail('fill_source_mismatch', 409)
     }
   }
-  await c.query(
-    `INSERT INTO public.capture_fill_confirmation
-       (id,batch_id,lot_id,part_pk,template_pk,value,source_kind,source_proposal_id,revision,actor_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [
-      randomUUID(),
-      b.id,
-      change.lot_id,
-      change.part_pk,
-      change.template_pk,
-      change.value,
-      change.source.kind,
-      change.source.kind === 'proposal' ? change.source.proposal_id : null,
-      revision,
-      b.actor_id,
-    ],
-  )
+  await insertFillConfirmation(c, {
+    batchId: b.id,
+    lotId: change.lot_id,
+    partPk: change.part_pk,
+    templatePk: change.template_pk,
+    value: change.value,
+    sourceKind: change.source.kind,
+    sourceProposalId: change.source.kind === 'proposal' ? change.source.proposal_id : null,
+    revision,
+    actorId: b.actor_id,
+  })
 }
 
 /**
@@ -622,9 +508,7 @@ async function confirmFill(
 async function requireLocationProposal(c: PoolClient, change: ConfirmLocationChangeDto) {
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { locationProposalOf } = await import('#/processing/match/read.ts')
-  const privilege = await c.query<{ match: boolean }>(
-    "SELECT has_table_privilege('processing_match', 'SELECT') AS match",
-  )
+  const privilege = await canReadMatches(c)
   const proposal = privilege.rows[0]?.match ? await locationProposalOf(c, change.lot_id) : undefined
   const proposed =
     proposal !== undefined &&
@@ -651,12 +535,7 @@ async function applyLockedCaptureEdit(
     subjects.find((s) => s.id === subjectId && (!kind || s.kind === kind)) ??
     fail('subject_not_found', 404)
 
-  const retiredResult = await executeDatabaseQuery(
-    queryDatabase(c)
-      .select({ lot_id: captureLotRetirements.lotId })
-      .from(captureLotRetirements)
-      .where(eq(captureLotRetirements.batchId, id)),
-  )
+  const retiredResult = await selectRetiredLotIds(c, id)
   const retired = new Set(retiredResult.map((row) => row.lot_id))
   let editedSubject: string | null = null
   if (change.kind === 'lot') {
@@ -719,12 +598,7 @@ async function applyLockedCaptureEdit(
       await applyBatchSettings(c, b, change, nextRevision)
       break
     case 'settings':
-      await executeDatabaseQuery(
-        queryDatabase(c)
-          .update(captureBatches)
-          .set({ title: sql`coalesce(${change.title ?? null}, ${captureBatches.title})` })
-          .where(eq(captureBatches.id, id)),
-      )
+      await updateBatchTitle(c, id, change.title ?? null)
       await select(null, 'quantity', change.quantity)
       await select(null, 'location', change.location)
       if (change.context !== undefined) {
@@ -735,15 +609,10 @@ async function applyLockedCaptureEdit(
       }
       break
     case 'batch':
-      await executeDatabaseQuery(
-        queryDatabase(c)
-          .update(captureBatches)
-          .set({
-            title: sql`coalesce(${change.title ?? null}, ${captureBatches.title})`,
-            archived: sql`coalesce(${change.archived ?? null}, ${captureBatches.archived})`,
-          })
-          .where(eq(captureBatches.id, id)),
-      )
+      await updateBatchTitleAndArchive(c, id, {
+        title: change.title ?? null,
+        archived: change.archived ?? null,
+      })
       break
     case 'add_part':
     case 'add_lot': {
@@ -752,26 +621,18 @@ async function applyLockedCaptureEdit(
       }
       const sid = randomUUID()
       const kind = change.kind === 'add_part' ? 'part' : 'lot'
-      await executeDatabaseQuery(
-        queryDatabase(c)
-          .insert(captureSubjects)
-          .values({ batchId: id, id: sid, kind, label: change.label }),
-      )
+      await insertSubject(c, { batchId: id, id: sid, kind, label: change.label })
       if (change.kind === 'add_part') {
-        await executeDatabaseQuery(
-          queryDatabase(c).insert(captureParts).values({ batchId: id, id: sid }),
-        )
+        await insertPart(c, id, sid)
       } else {
         checkPart(change.part_subject_id)
-        await executeDatabaseQuery(
-          queryDatabase(c).insert(captureLots).values({
-            batchId: id,
-            id: sid,
-            sourceId: b.source_id,
-            contributionKey: randomUUID(),
-            partSubjectId: change.part_subject_id,
-          }),
-        )
+        await insertLot(c, {
+          batchId: id,
+          id: sid,
+          sourceId: b.source_id,
+          contributionKey: randomUUID(),
+          partSubjectId: change.part_subject_id,
+        })
         await note(c, b, sid, change.note)
       }
       break
@@ -789,41 +650,18 @@ async function applyLockedCaptureEdit(
         }
       }
       // A lot that has a Part is decided through the Part editor, not by starting another.
-      const linked = await executeDatabaseQuery(
-        queryDatabase(c)
-          .select({ id: captureLots.id })
-          .from(captureLots)
-          .where(
-            and(inArray(captureLots.id, [...change.lot_ids]), isNotNull(captureLots.partSubjectId)),
-          ),
-      )
+      const linked = await selectLinkedLots(c, change.lot_ids)
       if (linked.length) {
         fail('lot_has_part', 409)
       }
       const partId = randomUUID()
-      await executeDatabaseQuery(
-        queryDatabase(c)
-          .insert(captureSubjects)
-          .values({ batchId: id, id: partId, kind: 'part', label: change.label }),
-      )
-      await executeDatabaseQuery(
-        queryDatabase(c).insert(captureParts).values({ batchId: id, id: partId }),
-      )
+      await insertSubject(c, { batchId: id, id: partId, kind: 'part', label: change.label })
+      await insertPart(c, id, partId)
       await select(partId, 'choice', { mode: 'create', spec: change.spec })
       for (const lotId of [...change.lot_ids].sort()) {
         await markLotEdited(c, lotId, BigInt(nextRevision))
-        await executeDatabaseQuery(
-          queryDatabase(c)
-            .update(captureLots)
-            .set({ partSubjectId: partId })
-            .where(eq(captureLots.id, lotId)),
-        )
-        await executeDatabaseQuery(
-          queryDatabase(c)
-            .update(captureSubjects)
-            .set({ revision: sql`${captureSubjects.revision}+1` })
-            .where(eq(captureSubjects.id, lotId)),
-        )
+        await setLotPart(c, lotId, partId)
+        await touchSubject(c, lotId)
       }
       break
     }
@@ -842,12 +680,7 @@ async function applyLockedCaptureEdit(
       await requireLocationProposal(c, change)
       await markLotEdited(c, change.lot_id, BigInt(nextRevision))
       await select(change.lot_id, 'location', { mode: 'set', value: change.location })
-      await executeDatabaseQuery(
-        queryDatabase(c)
-          .update(captureSubjects)
-          .set({ revision: sql`${captureSubjects.revision}+1` })
-          .where(eq(captureSubjects.id, change.lot_id)),
-      )
+      await touchSubject(c, change.lot_id)
       break
     case 'lot':
       subject(change.id, 'lot')
@@ -856,12 +689,7 @@ async function applyLockedCaptureEdit(
       await markLotEdited(c, change.id, BigInt(nextRevision))
       if (change.part_subject_id !== undefined) {
         checkPart(change.part_subject_id)
-        await executeDatabaseQuery(
-          queryDatabase(c)
-            .update(captureLots)
-            .set({ partSubjectId: change.part_subject_id })
-            .where(eq(captureLots.id, change.id)),
-        )
+        await setLotPart(c, change.id, change.part_subject_id)
       }
       if (change.context !== undefined) {
         await retainContext(change.id, change.context)
@@ -871,32 +699,15 @@ async function applyLockedCaptureEdit(
       if (change.stock !== undefined) {
         await applyLotStockEdit(c, owner, change.id, change.stock, nextRevision)
       }
-      await executeDatabaseQuery(
-        queryDatabase(c)
-          .update(captureSubjects)
-          .set({
-            label: sql`coalesce(${change.label ?? null}, ${captureSubjects.label})`,
-            revision: sql`${captureSubjects.revision}+1`,
-          })
-          .where(eq(captureSubjects.id, change.id)),
-      )
+      await reviseSubject(c, change.id, change.label ?? null)
       break
     case 'lot_exclusion':
       subject(change.lot_id, 'lot')
       // An approval may already be importing the lot, so it can no longer be excluded.
       if (change.reason !== null) {
-        const [lot] = await executeDatabaseQuery(
-          queryDatabase(c)
-            .select({ key: captureLots.contributionKey })
-            .from(captureLots)
-            .where(eq(captureLots.id, change.lot_id)),
-        )
+        const [lot] = await selectContributionKey(c, change.lot_id)
         // A deployment that cannot read the executor's history has no executor, so no approvals.
-        const privilege = await executeDatabaseQuery(
-          queryDatabase(c).execute<{ executor: boolean }>(
-            sql`SELECT has_table_privilege('executor_run', 'SELECT') AS executor`,
-          ),
-        )
+        const privilege = await canReadExecutorRuns(c)
         const executor = privilege.rows[0]?.executor === true
         if (executor) {
           // Loaded on use: execution depends on capture, so capture must not import it eagerly.
@@ -911,30 +722,17 @@ async function applyLockedCaptureEdit(
           }
         }
       }
-      await executeDatabaseQuery(
-        queryDatabase(c)
-          .update(captureLots)
-          .set(
-            change.reason === null
-              ? { excludedReason: null, excludedAt: null }
-              : { excludedReason: change.reason, excludedAt: sql`now()` },
-          )
-          .where(eq(captureLots.id, change.lot_id)),
-      )
+      if (change.reason === null) {
+        await includeLot(c, change.lot_id)
+      } else {
+        await excludeLot(c, change.lot_id, change.reason)
+      }
       break
     case 'part':
       subject(change.id, 'part')
       await select(change.id, 'choice', change.choice)
       await select(change.id, 'location', change.location)
-      await executeDatabaseQuery(
-        queryDatabase(c)
-          .update(captureSubjects)
-          .set({
-            label: sql`coalesce(${change.label ?? null}, ${captureSubjects.label})`,
-            revision: sql`${captureSubjects.revision}+1`,
-          })
-          .where(eq(captureSubjects.id, change.id)),
-      )
+      await reviseSubject(c, change.id, change.label ?? null)
       break
     case 'group_location':
       await applyGroupLocation(c, b, change.group_id, change.location, nextRevision)
@@ -990,12 +788,7 @@ async function applyLockedCaptureEdit(
     await requireStockCurrency(c, id, retired)
   }
   b.revision = nextRevision
-  await executeDatabaseQuery(
-    queryDatabase(c)
-      .update(captureBatches)
-      .set({ revision: BigInt(b.revision), updatedAt: sql`now()` })
-      .where(eq(captureBatches.id, id)),
-  )
+  await setBatchRevision(c, id, b.revision)
   await retainRevision(c, b, input, false)
 }
 
@@ -1008,12 +801,7 @@ async function effectiveLotQuantity(c: PoolClient, batchId: string, lotId: strin
   if (own.mode !== 'inherit') {
     return own
   }
-  const lots = await executeDatabaseQuery(
-    queryDatabase(c)
-      .select({ origin: captureLots.origin })
-      .from(captureLots)
-      .where(eq(captureLots.id, lotId)),
-  )
+  const lots = await selectLotOrigin(c, lotId)
   return lots[0]?.origin === 'operator' ? await quantitySelection(c, batchId, null, unset) : own
 }
 
@@ -1024,22 +812,7 @@ async function quantitySelection(
   subjectId: string | null,
   absent: Selection,
 ): Promise<Selection> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(c)
-      .select({ value: captureSelections.value })
-      .from(captureSelections)
-      .where(
-        and(
-          eq(captureSelections.batchId, batchId),
-          subjectId === null
-            ? isNull(captureSelections.subjectId)
-            : eq(captureSelections.subjectId, subjectId),
-          eq(captureSelections.field, 'quantity'),
-        ),
-      )
-      .orderBy(desc(captureSelections.version))
-      .limit(1),
-  )
+  const rows = await selectLatestSelection(c, batchId, subjectId, 'quantity')
   return (rows[0]?.value as Selection | undefined) ?? absent
 }
 
@@ -1082,12 +855,7 @@ async function applyRecordEdit(
       nextRevision,
       current.observations,
     )
-    await executeDatabaseQuery(
-      queryDatabase(c)
-        .update(captureSubjects)
-        .set({ revision: sql`${captureSubjects.revision}+1` })
-        .where(eq(captureSubjects.id, partId)),
-    )
+    await touchSubject(c, partId)
   }
 }
 
@@ -1141,12 +909,7 @@ async function applyBatchSettings(
     targetContextId: b.target_context_id,
   }
   const current = await snapshot(c, binding, b.id)
-  await executeDatabaseQuery(
-    queryDatabase(c)
-      .update(captureBatches)
-      .set({ title: change.title })
-      .where(eq(captureBatches.id, b.id)),
-  )
+  await setBatchTitle(c, b.id, change.title)
 
   const requested = change.default_location
   const selection: Selection = requested.mode === 'draft' ? unset : requested
@@ -1191,18 +954,17 @@ async function observeDefault(
     observed_at: new Date().toISOString(),
   }
   validate('CaptureObservation', value)
-  await executeDatabaseQuery(
-    queryDatabase(c)
-      .insert(captureObservations)
-      .values({
-        ...value,
-        batchId: b.id,
-        targetId: b.target_id,
-        targetContextId: b.target_context_id,
-        mapping: mapping ?? null,
-        observedAt: sql`${value.observed_at}::timestamptz`,
-      }),
-  )
+  await insertObservation(c, {
+    id: value.id,
+    batchId: b.id,
+    targetId: b.target_id,
+    targetContextId: b.target_context_id,
+    model: value.model,
+    pk: value.pk,
+    label: value.label,
+    observedAt: value.observed_at,
+    mapping: mapping ?? null,
+  })
   return { observation_id: value.id, target_context_id: b.target_context_id, pk: record.pk }
 }
 
@@ -1254,18 +1016,13 @@ async function applyCreationDefaults(c: PoolClient, b: Batch, defaults: Creation
     )
   }
   if (defaults.instructions) {
-    await executeDatabaseQuery(
-      queryDatabase(c)
-        .insert(captureInstructions)
-        .values({
-          id: randomUUID(),
-          batchId: b.id,
-          groupId: null,
-          version: BigInt(b.revision),
-          text: defaults.instructions,
-          actorId: b.actor_id,
-        }),
-    )
+    await insertInstruction(c, {
+      batchId: b.id,
+      groupId: null,
+      version: BigInt(b.revision),
+      text: defaults.instructions,
+      actorId: b.actor_id,
+    })
   }
 }
 
@@ -1336,9 +1093,7 @@ export async function lockCaptureForEdit(
       }
       await applyLockedCaptureEdit(client, retained, subjects, input)
     }
-    await executeDatabaseQuery(
-      queryDatabase(client).insert(captureEditPublications).values({ id: publicationId, batchId }),
-    )
+    await insertEditPublication(client, publicationId, batchId)
     phase = 'applied'
     return snapshot(client, config, batchId)
   }
@@ -1358,11 +1113,7 @@ export async function lockCaptureForEdit(
         batch_id: batchId,
         revision: retained.revision,
       })
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .delete(captureEditPublications)
-          .where(eq(captureEditPublications.id, publicationId)),
-      )
+      await deleteEditPublication(client, publicationId)
       phase = 'published'
     },
 
@@ -1408,12 +1159,7 @@ export async function lockCaptureForAgentWrite(
     nextRevision,
     subjects,
     async finish(payload, sessionId) {
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .update(captureBatches)
-          .set({ revision: BigInt(nextRevision), updatedAt: sql`now()` })
-          .where(eq(captureBatches.id, batchId)),
-      )
+      await setBatchRevision(client, batchId, nextRevision)
       // The same projection and size check as operator edits: a write that would make the
       // batch unreadable is refused and rolls back.
       try {
@@ -1427,18 +1173,14 @@ export async function lockCaptureForAgentWrite(
         throw error
       }
       const bytes = Buffer.from(canonicalRecord(payload))
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .insert(captureRevisions)
-          .values({
-            batchId,
-            revision: BigInt(nextRevision),
-            actorId: retained.actor_id,
-            agentSessionId: sessionId,
-            commandBytes: bytes,
-            commandDigest: sha256(bytes),
-          }),
-      )
+      await insertRevision(client, {
+        batchId,
+        revision: nextRevision,
+        actorId: retained.actor_id,
+        agentSessionId: sessionId,
+        commandBytes: bytes,
+        commandDigest: sha256(bytes),
+      })
       await appendEvent(client, retained.stream_id, 'capture_changed', {
         batch_id: batchId,
         revision: nextRevision,
@@ -1507,12 +1249,7 @@ export async function lockCaptureForOperatorCommand(
     fail('batch_archived', 409)
   }
   const subjects = await lockCaptureSubjectHeads(client, batchId)
-  const retiredResult = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ lot_id: captureLotRetirements.lotId })
-      .from(captureLotRetirements)
-      .where(eq(captureLotRetirements.batchId, batchId)),
-  )
+  const retiredResult = await selectRetiredLotIds(client, batchId)
   const nextRevision = (BigInt(retained.revision) + 1n).toString()
   let subjectCount = subjects.length
   const initial = await snapshot(client, config, batchId)
@@ -1522,9 +1259,7 @@ export async function lockCaptureForOperatorCommand(
       fail('capture_capacity', 409)
     }
     const id = randomUUID()
-    await executeDatabaseQuery(
-      queryDatabase(client).insert(captureSubjects).values({ batchId, id, kind, label }),
-    )
+    await insertSubject(client, { batchId, id, kind, label })
     subjectCount += 1
     return id
   }
@@ -1546,21 +1281,19 @@ export async function lockCaptureForOperatorCommand(
 
     async addLot(label, partSubjectId) {
       const id = await addSubject('lot', label)
-      await executeDatabaseQuery(
-        queryDatabase(client).insert(captureLots).values({
-          batchId,
-          id,
-          sourceId: retained.source_id,
-          contributionKey: randomUUID(),
-          partSubjectId,
-        }),
-      )
+      await insertLot(client, {
+        batchId,
+        id,
+        sourceId: retained.source_id,
+        contributionKey: randomUUID(),
+        partSubjectId,
+      })
       return id
     },
 
     async addPart(label) {
       const id = await addSubject('part', label)
-      await executeDatabaseQuery(queryDatabase(client).insert(captureParts).values({ batchId, id }))
+      await insertPart(client, batchId, id)
       return id
     },
 
@@ -1582,21 +1315,11 @@ export async function lockCaptureForOperatorCommand(
       retainLotStock(client, { batchId, actorId: retained.actor_id }, lotId, value, nextRevision),
 
     async setLotPart(lotId, partSubjectId) {
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .update(captureLots)
-          .set({ partSubjectId })
-          .where(and(eq(captureLots.id, lotId), eq(captureLots.batchId, batchId))),
-      )
+      await setBatchLotPart(client, batchId, lotId, partSubjectId)
     },
 
     async touchSubject(subjectId) {
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .update(captureSubjects)
-          .set({ revision: sql`${captureSubjects.revision}+1` })
-          .where(and(eq(captureSubjects.id, subjectId), eq(captureSubjects.batchId, batchId))),
-      )
+      await touchBatchSubject(client, batchId, subjectId)
       // Every operator command that changes a lot also keeps the lead session to suggestions.
       await markLotEdited(client, subjectId, BigInt(nextRevision))
     },
@@ -1606,40 +1329,26 @@ export async function lockCaptureForOperatorCommand(
     },
 
     async retainObservation(observation) {
-      const count = await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({ count: sql<string>`count(*)::text` })
-          .from(captureObservations)
-          .where(eq(captureObservations.batchId, batchId)),
-      )
+      const count = await countObservations(client, batchId)
       if (BigInt(count[0].count) >= 100n) {
         fail('capture_capacity', 409)
       }
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .insert(captureObservations)
-          .values({
-            id: observation.id,
-            batchId,
-            targetId: retained.target_id,
-            targetContextId: retained.target_context_id,
-            model: observation.model,
-            pk: observation.pk,
-            label: observation.label,
-            observedAt: sql`${observation.observed_at}::timestamptz`,
-            mapping: observation.mapping ?? null,
-          }),
-      )
+      await insertObservation(client, {
+        id: observation.id,
+        batchId,
+        targetId: retained.target_id,
+        targetContextId: retained.target_context_id,
+        model: observation.model,
+        pk: observation.pk,
+        label: observation.label,
+        observedAt: observation.observed_at,
+        mapping: observation.mapping ?? null,
+      })
     },
 
     async commit(command, { tell = true, publish = true } = {}) {
       retained.revision = nextRevision
-      await executeDatabaseQuery(
-        queryDatabase(client)
-          .update(captureBatches)
-          .set({ revision: BigInt(nextRevision), updatedAt: sql`now()` })
-          .where(eq(captureBatches.id, batchId)),
-      )
+      await setBatchRevision(client, batchId, nextRevision)
       // Notices take job locks, so they come before the revision takes the stream head.
       if (tell) {
         await tellChangedLots(client, batchId, initial, await snapshot(client, config, batchId))
@@ -1847,7 +1556,7 @@ export interface CaptureHooks {
   ): Promise<void>
 }
 
-export function captureRepository(pool: Pool, config: Binding, hooks?: CaptureHooks) {
+export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
   const command = (
     action: string,
     resource: string,
@@ -1897,34 +1606,23 @@ export function captureRepository(pool: Pool, config: Binding, hooks?: CaptureHo
         const id = randomUUID()
         const source = randomUUID()
         const stream = randomUUID()
-        await executeDatabaseQuery(
-          queryDatabase(c)
-            .insert(captureSources)
-            .values({
-              id: source,
-              namespaceKey: `native_batch:${source}`,
-              createdBy: config.actorId,
-            }),
-        )
-        await executeDatabaseQuery(
-          queryDatabase(c)
-            .insert(streams)
-            .values({ id: stream, streamKey: `capture:${id}` }),
-        )
-        await executeDatabaseQuery(
-          queryDatabase(c)
-            .insert(captureBatches)
-            .values({
-              id,
-              sourceId: source,
-              actorId: config.actorId,
-              targetId: config.targetId,
-              targetContextId: config.targetContextId,
-              streamId: stream,
-              title: input.title,
-              creationNotices: defaults?.notices.length ? defaults.notices : null,
-            }),
-        )
+        await insertSource(c, {
+          id: source,
+          namespaceKey: `native_batch:${source}`,
+          createdBy: config.actorId,
+        })
+        // The batch's event stream; its key names the batch.
+        await insertStream(c, { id: stream, streamKey: `capture:${id}` })
+        await insertBatch(c, {
+          id,
+          sourceId: source,
+          actorId: config.actorId,
+          targetId: config.targetId,
+          targetContextId: config.targetContextId,
+          streamId: stream,
+          title: input.title,
+          creationNotices: defaults?.notices.length ? defaults.notices : null,
+        })
         const b = await batch(c, config, id)
         await note(c, b, null, input.note)
         if (defaults) {
@@ -1981,30 +1679,21 @@ export function captureRepository(pool: Pool, config: Binding, hooks?: CaptureHo
           if (b.archived) {
             fail('batch_archived', 409)
           }
-          const count = await executeDatabaseQuery(
-            queryDatabase(c)
-              .select({ count: sql<string>`count(*)::text` })
-              .from(captureObservations)
-              .where(eq(captureObservations.batchId, id)),
-          )
+          const count = await countObservations(c, id)
           if (BigInt(count[0].count) >= 100n) {
             fail('capture_capacity', 409)
           }
-          await executeDatabaseQuery(
-            queryDatabase(c)
-              .insert(captureObservations)
-              .values({
-                id: observation.id,
-                batchId: id,
-                targetId: b.target_id,
-                targetContextId: b.target_context_id,
-                model: observation.model,
-                pk: observation.pk,
-                label: observation.label,
-                observedAt: sql`${observation.observed_at}::timestamptz`,
-                mapping: observation.mapping ?? null,
-              }),
-          )
+          await insertObservation(c, {
+            id: observation.id,
+            batchId: id,
+            targetId: b.target_id,
+            targetContextId: b.target_context_id,
+            model: observation.model,
+            pk: observation.pk,
+            label: observation.label,
+            observedAt: observation.observed_at,
+            mapping: observation.mapping ?? null,
+          })
           await appendEvent(c, b.stream_id, 'capture_observation', {
             batch_id: id,
             observation_id: observation.id,
@@ -2024,24 +1713,11 @@ export async function listCaptureBatches(
   options: CaptureListQueryDto = {},
   limit = 100,
 ) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select(batchColumns)
-      .from(captureBatches)
-      .where(
-        and(
-          eq(captureBatches.actorId, config.actorId),
-          eq(captureBatches.targetId, config.targetId),
-          eq(captureBatches.targetContextId, config.targetContextId),
-          options.archived === 'exclude' ? eq(captureBatches.archived, false) : undefined,
-          options.q
-            ? sql`strpos(lower(${captureBatches.title}), lower(${options.q})) > 0`
-            : undefined,
-        ),
-      )
-      .orderBy(desc(captureBatches.updatedAt), captureBatches.id)
-      .offset(Number(options.offset ?? 0))
-      .limit(limit + 1),
-  )
+  const rows = await selectBatches(client, config, {
+    excludeArchived: options.archived === 'exclude',
+    q: options.q,
+    offset: Number(options.offset ?? 0),
+    limit: limit + 1,
+  })
   return { batches: rows.slice(0, limit).map(summary), truncated: rows.length > limit }
 }

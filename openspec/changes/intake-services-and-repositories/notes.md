@@ -799,3 +799,108 @@ The review loop stops here.
 ### PR-C: gates
 
 On `f99e2c8bb`, CI passed, including the full PostgreSQL and process tiers. The tier-baseline comparison of `main` (`53d71950b`, run 49296969722) with the head (run 49306823608) gives 2131 cases each, across 7 shards. PostgreSQL has 1011 cases and process parallel 1111 (19 skipped on both sides). Process serial has 9. No test failed on either side, and no case was added or lost.
+
+### PR-D: placement decisions (2026-12-15)
+
+- **Aggregates.** Capture's repositories: `batch` (batches, sources, notes, revisions and edit publications), `subjects` (subjects and Parts), `lots`, `lot-evidence` (lot memberships), `lot-history` (lineage, retirements and reexamine reasons), `observations`, `evidence-observations` (evidence observations and their corrections), `selections` (selections, contexts, group locations and fill confirmations), `instructions` (instructions and issue dispositions), `catalogue-drafts` and `settings` (settings intents, notes, reference drafts and `batch_defaults`). `privileges` holds the two `has_table_privilege` reads.
+- **Services.** `capture/repository.ts` became `capture.service.ts`, and its factory `captureRepository` became `captureService`. The eleven other capture files that ran SQL became services under their own names: `batch-defaults`, `catalogue-drafts`, `context`, `evidence-observation-read`, `evidence-observations`, `locations`, `operator-commands`, `review-context`, `settings-intent`, `stock-details` and `target-context`. The five caller-facing lock functions keep their names in `capture.service.ts`; only their statements moved.
+- **Other modules.** `capture/reads.service.ts` has 40 pass-through functions, each running on the caller's client, for the 45 single-owner capture statements in `agents`, `media`, `processing`, `records` and `review`. Several sites that ran the same statement now share one function. Where a caller had a local function with a pass-through's name (`currentInstructions`, `reexamineReasons`, `templateLabels`), the import is aliased and the local function kept.
+- **Joined statements.** Two legacy entries became joined: the visible-observations read over `media_version` (`af79ce9d887da698`, in `evidence-observations.repository.ts`) and the agent settings and batch defaults read (`ca197be54bda61cf`, in `settings.repository.ts`). Joined reads of capture tables in other modules' files wait for their consumers' PRs.
+- **Storage shape.** Capture writes the transaction time with `now()` (`capture_batch.updated_at`, `capture_lot.excluded_at`) and updates titles, archive flags and labels with `coalesce(<parameter>, <column>)`. Both now count as storage shape in the guideline and in PR-I's policy check. Passing an application time instead would change the clock and lose the transaction's single time, which option B does not allow; `coalesce` writes the parameter or leaves the column as it is. A `coalesce` that supplies a default value, as in PR-C round 4, is still a domain value.
+- **Tests.** `repository.{builder-parity,intent,locks}.integration.test.ts` are now `capture.service.*`. `capture-boundaries.policy.test.ts` scans every `*.service.ts` and `*.repository.ts` under `capture/`, recursively. It asserts that `capture.service.ts`, which holds both the record-edit dispatch and its handler, is in the set, and that each file has imports. Adding an operator-review import to `lots.repository.ts` made it fail.
+
+### PR-D: adversarial pass before round 1 (2026-12-15)
+
+What the change does: moves every statement on Capture's tables into Capture's repositories, renames Capture's SQL-running files to services, switches the other modules' single-owner capture statements to `capture/reads.service.ts`, lists two joined statements and marks `capture` migrated.
+
+What I tried, and what I found:
+
+- **Statement set.** The base has 1103 statements and the head 1061. 106 base fingerprints have no twin and 63 head fingerprints are new. Pairing them by tables, columns, operations and literals left 73 pairs that differ. Of these, 59 differ only in literals and computed values the callers now pass. I compared the risky ones by hand, the evidence-observation inserts and the lot estimate update among them: the values are the same expressions, moved into the call. I checked the other 14 by hand as well:
+  - the pause locks inline the scope that `inScope` built;
+  - the `captureParts` inserts use shorthand keys;
+  - the subject revision bumps map to `touchSubject` and `relabelSubject`;
+  - the observation count is `countObservations`;
+  - the raw `FOR SHARE` reads in `session-runner.ts` now use Drizzle builders, which take the same lock;
+  - the stream and revision reads are `selectBatchStream` and `selectBatchRevision`.
+
+  The 43 fewer statements are duplicates merged into one function.
+- **Statement order.** For each base function, I compared the sequence of tables, writes and locks with the same-named head function, expanding repository calls and pass-throughs. 159 functions match and 23 differ. Every difference is one of these:
+  - a local wrapper that shares a repository function's name (`lockLots`, `bumpObservationSet`, `insertSelection`, `currentInstructions`);
+  - a same-named function in another module (`snapshot`, `selectRetirements`);
+  - the raw and Drizzle spellings of `FOR SHARE`;
+  - the lot include/exclude ternary, now an `if` with one statement per branch;
+  - a function that moved into a repository.
+- **Written values.** The literal sweep over the capture repositories finds only the `coalesce` and `now()` shapes above.
+- **No SQL in services.** No capture service has SQL apart from `transaction` and the repeatable-read `SET TRANSACTION`.
+- **Connections.** Within `capture`, only `routes.ts` passes a pool to services. Other modules' files that call `reads.service.ts` are renamed in their own owners' PRs.
+- **Connection and role.** Each pass-through runs on the caller's client, so the Examine writer's statements still run under `agent_writer`. The revision checks (412 and 409) stay in the services, before the writes they guard.
+- **Paths and cites.** A search for every renamed capture path found the live docs, test comments and two active plans. They now name the new files. Line-number cites into the old files were replaced with function names, since most had already drifted. Archived plans and notes of past rounds are left as written. The rename also rewrote the frontend's own `capture/context.ts` entry in the unused-code baseline; that entry is restored.
+- **Unused exports.** `lint:unused` passes with the baseline's renamed entry, so every new repository export has a caller.
+- Fixes: the baseline entry, the cites, the recursive boundary scan and the guideline's storage-shape list.
+
+### PR-D: review round 1 (2026-12-15)
+
+GPT-6.2 Sol on `848004492`. Three blocking findings, one Low:
+
+1. **The send gate's statement text changed.** `session-runner.ts`'s send gate ran a raw `SELECT archived FROM public.capture_batch WHERE id=$1 FOR SHARE`. I had pointed it at the Drizzle read the claim uses, which takes the same lock with different text. Fixed: `shareBatchArchivedForSend` in `batch.repository.ts` keeps the raw statement, through `lockBatchArchivedSharedForSend` in `reads.service.ts`. The claim keeps the Drizzle read.
+2. **Pause and Resume lost their nested scope `and`.** `pause.ts`'s `inScope` grouped the actor, target and context predicates in their own `and`, which shows in the SQL's parentheses. Fixed: `lockScopedBatch` and `lockLiveScopedBatches` nest them again, written inline. A shared helper would be a new fragment, which `entries-shrink` counts as an exception. A fake-client trace of `setBatchPause` and `setAllPause` gives the base's SQL exactly.
+3. **Atomic `+ 1` on revision and version columns.** `subjects.repository.ts` (four functions) and `lots.repository.ts` (`observation_set_version`) increment in place. Moving the increment to a service would need a read first and change both the statement and its concurrency. The service decides when to call them. The guideline's storage-shape list and the PR-I policy task now allow an atomic `+ 1` on the row's own version or revision column, and nothing else. PR-C's approval round, a `count(*) + 1`, still fails.
+4. (Low) `frontend/src/test/capture-history.ts` cited `touchBatchSubject` for lot and part edits. It now cites `reviseSubject` in `applyLockedCaptureEdit`'s `lot` and `part` cases.
+
+Findings 1 and 2 were in the 14 differences my adversarial pass checked by hand and judged equivalent. Equivalent SQL is not enough: the rule is the same text. So the class is a statement whose text changes while its meaning does not. Two mechanical checks now cover it:
+
+- **Runtime trace.** A `pg` hook logs every statement text during the 18 PostgreSQL files listed in the PR body, on the base and on the head. After normalising IDs, strings and numbers, the sets differ by one more case and two test-only statements. The extra case is `settings-intent.service.ts`'s location check, which I had merged into `selectReferencedObservation`. That function orders its predicates `batch_id, id, …` where the base had `id, batch_id, …`. Fixed: `selectOwnedLocationObservation` keeps the base's order. The two test-only statements are an unordered catalogue `LOCK TABLE` in `agent-hints.integration.test.ts`, and that file's retry on random IDs. On the fixed head, only those two remain.
+- **Static strict shape.** Every statement's analyser shape is compared with order and nesting kept. Literals, field accesses and `values()`/`set()` arguments are blanked: Drizzle builds `INSERT` and `UPDATE SET` columns in table order, as `buildUpdateSet` and `buildInsertQuery` show. Every head statement matches a base statement except seven pairs:
+  - five differ only by a value the service passes in (`limit + 1`, `Number(offset)`, `String(quantity)`, `!reexamine`, `BigInt(revision)`), or by the inbox lock's `rows[0].batch_id`, or by the batch list's archived ternary, whose condition is now a boolean;
+  - the two Pause locks spell the nested `and` inline instead of `inScope(…)`, with the same SQL.
+
+  `sql` template texts were compared too. They are the same, apart from `native_batch:${…}`, a JS value the service now builds.
+
+Impact check of the fixes:
+
+- **Readers.**
+  - `lockBatchArchivedShared` is still called by the claim (`session-runner.ts`); the send gate calls the new `...ForSend` and reads `.rows[0]`.
+  - `lockScopedBatch`'s callers are `pause.ts` `setBatchPause`. `lockLiveScopedBatches`' caller is `setAllPause`. `instructions.ts` uses `shareScopedBatch`, which was flat in the base and stays flat.
+  - `selectReferencedObservation` keeps its two callers, `capture.service.ts` and `locations.service.ts`, both batch-first in the base.
+- **Siblings.** The searches were the two traces above, over every statement. Each match is listed there.
+- **Order.** No statement moved: the fixes change text only.
+- **State.** None.
+
+Checks on the fixes: typecheck (intake-server, frontend), eslint, prettier, ownership check (0), entries-shrink (did not grow), `lint:unused`, `lint:markdown`, `test:policy`, and the 18 PostgreSQL files (121 passed).
+
+### PR-D: review round 2 (2026-12-15)
+
+GPT-6.2 Sol on `121271b52`. Two blocking findings, one Low:
+
+1. **Four raw strings lost two spaces of indentation inside the SQL.** These were the batch titles and subject labels reads (from `sessions.ts`), the instruction relay's batch read (from `instructions.ts`) and the correction insert (from `evidence-observations.ts`). Moving them out one level re-indented the text inside the string. It is the same class as round 1, and the round-1 checks could not see it: the runtime trace and the analyser both collapse whitespace. Fixed: each string is copied byte for byte from the base. The class now has an exact check, `rawsql2`. It takes every string or template literal in `intake-server/src` (tests excluded) that starts with a SQL keyword, plus every `sql` template, and compares the multisets byte for byte. Base and head now match: 845 base texts and 832 head texts, the difference being merged duplicates.
+2. **The repository built the stream key.** `insertBatchStream` wrote `capture:${id}`, a domain key. Fixed: `insertStream` in `db/stream.repository.ts` takes `{ id, streamKey }` (design exception 1 lets any module call `db`'s repositories). `captureService.create` passes `capture:${id}` at the same call point, on the same client. Drizzle builds the same `INSERT`. The carry-over's legacy entry `de09ed8c95da9a0c` is removed.
+3. (Low) `intake-server/ARCHITECTURE.md` named `repository.ts` for record edits. It now names `applyRecordEdit` in `capture/capture.service.ts`. A search for bare `` `repository.ts` `` mentions in live docs found no other.
+
+Impact check of the fixes:
+
+- **Readers.** `insertStream`'s only caller is `create`. `insertBatchStream` had no other caller.
+- **Siblings.** A search for composed keys (`` `name:${` ``) in every `*.repository.ts` found three:
+  - `execution/runs.repository.ts` `stock:` and `review/dispatches.repository.ts` `manual-recovery:` are pinned carry-overs, already listed for PR-I;
+  - `execution/writer-lock.repository.ts` `bench-stock-writer:` is the advisory lock's own name, kept in its lock function as the guideline says.
+- **Order.** The stream insert runs at the same point; the string fixes change no order.
+- **State.** None.
+
+Checks on the fixes: typecheck, eslint, `format:check`, ownership check (0), entries-shrink (did not grow), `lint:unused`, `lint:markdown`, `test:policy`, the exact text comparison above, and the 18 PostgreSQL files (121 passed).
+
+### PR-D: review round 3 (2026-12-15)
+
+GPT-6.2 Sol on `4ed137027`. No blocking findings. The three Low findings were all about plan wording, and all are fixed:
+
+- **Merge rule.** The design's merge rule and the "diff reads as a move" rule still allowed whitespace to be normalised inside SQL. Both now require the text sent to PostgreSQL to match byte for byte. Only the TypeScript around a literal may be re-indented.
+- **Task 4.6.** It was ticked before the exact-head tier comparison had run. It is unticked until that comparison is recorded.
+- **Plain-module example.** The design kept `capture/stock-details.ts` as an example of a plain module, but PR-D moved that file whole into `stock-details.service.ts`. The design now says so.
+
+Tier baseline for `848004492` against `13a432bac` (runs 49324840393 and 49324849084): every shard manifest names its SHA. Each side ran 7 shards and 2251 cases, and the per-tier names and outcomes match:
+
+- `test:pg`: 1011 cases, 0 failed, 0 skipped;
+- `test:process:parallel`: 1231 cases, 0 failed, 19 skipped;
+- `test:process:serial`: 9 cases, 0 failed, 0 skipped.
+
+The commits after it change SQL string whitespace, the stream insert and docs, so the comparison is dispatched again for the final head.
+
+Tier baseline on the final head, `1ea89b2ed` against `13a432bac` (runs 49324840393 and 49335319162): every shard manifest names its SHA. Each side ran 7 shards and 2251 cases, and the per-tier names and outcomes match. `test:pg` ran 1011 cases, `test:process:parallel` 1231 (19 skipped) and `test:process:serial` 9, with no failures. PR CI on `1ea89b2ed` passed, intake database jobs included. Task 4.6 is ticked on this evidence.

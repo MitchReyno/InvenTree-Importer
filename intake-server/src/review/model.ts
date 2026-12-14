@@ -18,7 +18,7 @@ import {
   EMPTY_REVIEW_CONTEXT,
   type CaptureReviewContext,
   type IssueDispositionRecord,
-} from '#/capture/review-context.ts'
+} from '#/capture/review-context.service.ts'
 
 export interface SubjectDependency {
   subjectId: string

@@ -34,6 +34,11 @@ import { fail, sealed, unseal } from './model.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { effectiveJobStates, staleOpenQuestion } from './job-state.ts'
 import { catalogueVocabulary } from './vocabulary.ts'
+import {
+  readingCorrections,
+  reexamineReasons as captureReexamineReasons,
+  unkeptCorrections,
+} from '#/capture/reads.service.ts'
 
 /** A lot edit's id carries this many hex digits of its facts' digest: enough to tell states apart. */
 const LOT_EDIT_ID_HEX = 16
@@ -276,23 +281,7 @@ export async function readAnswers(client: PoolClient, questions: readonly Stored
 
 /** Every kept correction of the batch, with its author and time from its capture revision. */
 async function readCorrections(client: PoolClient, batchId: string) {
-  const rows = await client.query<{
-    observation_id: string
-    revision: string
-    before_readings: EvidenceReadingsDto
-    after_readings: EvidenceReadingsDto
-    actor_id: string
-    created_at: Date
-    by_agent: boolean
-  }>(
-    `SELECT c.observation_id,c.revision::text AS revision,c.before_readings,c.after_readings,
-       r.actor_id,r.created_at,r.agent_session_id IS NOT NULL AS by_agent
-     FROM public.capture_evidence_observation_correction c
-     JOIN public.capture_revision r ON r.batch_id=c.batch_id AND r.revision=c.revision
-     WHERE c.batch_id=$1
-     ORDER BY c.revision,c.observation_id`,
-    [batchId],
-  )
+  const rows = await readingCorrections(client, batchId)
   return rows.rows.map((row) => {
     validate('EvidenceReadings', row.before_readings)
     validate('EvidenceReadings', row.after_readings)
@@ -310,31 +299,13 @@ async function readCorrections(client: PoolClient, batchId: string) {
 
 /** Agent observations the operator edited before corrections kept the earlier reading. */
 async function readUnkeptCorrections(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ observation_id: string }>(
-    `SELECT u.observation_id FROM public.capture_evidence_observation_unkept_correction u
-     JOIN public.capture_evidence_observation o ON o.id=u.observation_id
-     WHERE o.batch_id=$1`,
-    [batchId],
-  )
+  const rows = await unkeptCorrections(client, batchId)
   return new Set(rows.rows.map((row) => row.observation_id))
 }
 
 /** Each lot's flagging edits since the lead last looked at it, oldest first. */
 async function readReexamineReasons(client: PoolClient, batchId: string) {
-  const rows = await client.query<{
-    lot_id: string
-    event: ReexamineReason['reason']
-    observation_id: string
-    revision: string
-  }>(
-    `SELECT r.lot_id,r.event,r.observation_id,r.revision::text AS revision
-     FROM public.capture_lot_reexamine r
-     WHERE r.batch_id=$1 AND r.event<>'looked_again'
-       AND NOT EXISTS (SELECT 1 FROM public.capture_lot_reexamine l
-         WHERE l.lot_id=r.lot_id AND l.event='looked_again' AND l.recorded_at>=r.recorded_at)
-     ORDER BY r.recorded_at,r.id`,
-    [batchId],
-  )
+  const rows = await captureReexamineReasons<ReexamineReason['reason']>(client, batchId)
   return rows.rows.map((row) => ({
     lotId: row.lot_id,
     reason: row.event,

@@ -13,16 +13,19 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { idempotent, type CommandScope } from '#/db/authority.ts'
-import { lockCaptureForOperatorCommand, type OperatorCommandScope } from '#/capture/repository.ts'
+import {
+  lockCaptureForOperatorCommand,
+  type OperatorCommandScope,
+} from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
-import { loadReviewContext } from '#/capture/review-context.ts'
+import { loadReviewContext } from '#/capture/review-context.service.ts'
 import {
   applyBulkEdit,
   applyRestructure,
   recordDisposition,
   recordInstruction,
   type StructuralOutcome,
-} from '#/capture/operator-commands.ts'
+} from '#/capture/operator-commands.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media-material.service.ts'
 import { unresolvedWarnings, WARNING_CODES, type ReviewWarningCode } from '#/review/model.ts'

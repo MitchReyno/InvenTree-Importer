@@ -13,14 +13,14 @@ import {
   type RestructureDto,
 } from '@invimport/contracts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { captureRepository, lockCaptureForOperatorCommand } from '#/capture/repository.ts'
-import { applyRestructure } from '#/capture/operator-commands.ts'
+import { captureService, lockCaptureForOperatorCommand } from '#/capture/capture.service.ts'
+import { applyRestructure } from '#/capture/operator-commands.service.ts'
 import { transaction } from '#/db/database.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { describe } from 'node:test'
 
 describe('capture-stock-details', () => {
-  type Repo = ReturnType<typeof captureRepository>
+  type Repo = ReturnType<typeof captureService>
 
   async function checked(value: Promise<unknown>): Promise<CaptureSnapshotDto> {
     const result = await value
@@ -36,7 +36,7 @@ describe('capture-stock-details', () => {
       targetId: identity.target,
       targetContextId: identity.context,
     }
-    const repo = captureRepository(db.pool, binding)
+    const repo = captureService(db.pool, binding)
     let batch = await checked(repo.create(randomUUID(), { title: 'Stock details', note: '' }))
     for (const label of ['Tube A', 'Tube B']) {
       batch = await checked(

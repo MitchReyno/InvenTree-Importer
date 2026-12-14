@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { materialize } from '#/review/model.ts'
-import type { CaptureReviewContext } from '#/capture/review-context.ts'
+import type { CaptureReviewContext } from '#/capture/review-context.service.ts'
 import {
   reviewVectorSnapshot,
   VECTOR_LOT_A,

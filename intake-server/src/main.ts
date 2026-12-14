@@ -23,7 +23,7 @@ import { database } from './db/database.ts'
 import type { Pool } from 'pg'
 import { readMediaStoreIdentity } from './media/store-identity.ts'
 import { registerCapture } from './capture/routes.ts'
-import { lockCaptureForEdit } from './capture/repository.ts'
+import { lockCaptureForEdit } from './capture/capture.service.ts'
 import { matchCaptureHooks } from './processing/match/commands.ts'
 import { registerMatchSweep } from './processing/match/sweep.ts'
 import { matchReader } from './inventory/match-reads.ts'
@@ -39,7 +39,7 @@ import { attentionReader } from './attention/reader.ts'
 import { registerRecords } from './records/routes.ts'
 import { recordsReader } from './records/reader.ts'
 import { existingValuesReader } from './records/existing.ts'
-import { requireCurrentTargetContext } from './capture/target-context.ts'
+import { requireCurrentTargetContext } from './capture/target-context.service.ts'
 import {
   inventoryTransport,
   type ListOperation,

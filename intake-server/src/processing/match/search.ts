@@ -18,7 +18,7 @@ import {
 import { transaction } from '#/db/database.ts'
 import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 import { proveCompleteList, type ListScope } from '#/inventory/complete-list.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { PART_ATTACHMENT_MODEL, PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type {
   MatchCategory,

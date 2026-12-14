@@ -6,7 +6,7 @@ import {
   type CaptureListQueryDto,
   type InboxListDto,
 } from '@invimport/contracts'
-import { captureInTransaction, listCaptureBatches } from '#/capture/repository.ts'
+import { captureInTransaction, listCaptureBatches } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
 import { operatorReview } from '#/operator-review/projection.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'

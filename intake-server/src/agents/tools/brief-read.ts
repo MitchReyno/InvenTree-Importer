@@ -6,7 +6,7 @@ import type {
   SessionBriefDto,
   SessionBriefPageDto,
 } from '@invimport/contracts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { MediaInputContextDto } from '@invimport/contracts/media'
 import { readBatchMediaInputResult, readMediaInputScopeResults } from '#/media/inputs.ts'
 import { removedVersionIds } from '#/media/removal.ts'

@@ -16,8 +16,8 @@ import {
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import { lockCaptureForInputSettlement } from '#/capture/repository.ts'
-import { recordLotLabel } from '#/capture/evidence-observations.ts'
+import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
+import { recordLotLabel } from '#/capture/evidence-observations.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { notifyRevision } from '#/processing/currentness.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
@@ -53,6 +53,7 @@ import {
   sameBinding,
   type MatchRow,
 } from './state.ts'
+import { lockLot } from '#/capture/reads.service.ts'
 
 /** A lot's identity takes in at most this many noted proposals, as its contract bounds. */
 const MAX_IDENTITY_PROPOSALS = 32
@@ -599,7 +600,7 @@ export async function applyIdentityWork(
   const capture = await lockCaptureForInputSettlement(client, config, work.batchId)
   const snapshot = capture.snapshot
   // The lot row with the other Capture heads, before any job lock a notice takes.
-  await client.query('SELECT 1 FROM public.capture_lot WHERE id=$1 FOR UPDATE', [work.lotId])
+  await lockLot(client, work.lotId)
   const row = await lockMatch(client, work.lotId)
   const settled = await executeDatabaseQuery(
     queryDatabase(client)

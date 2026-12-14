@@ -12,7 +12,7 @@ export type CaptureNoteDto = CaptureSnapshotDto['notes'][number]
 
 /**
  * A note as the repository writes one. `create` and `add_lot` always write one, even with empty
- * text (`note` in `capture/repository.ts`); the default is the batch's creation note.
+ * text (`note` in `capture/capture.service.ts`); the default is the batch's creation note.
  */
 export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNoteDto {
   checkedArgument('CaptureNote', overrides)
@@ -33,7 +33,7 @@ export function captureNote(overrides: Partial<CaptureNoteDto> = {}): CaptureNot
 
 /**
  * The path and value of the first time field (`at` or `*_at`, at any depth) that the repository would not
- * write; it writes every one with `toISOString()` (`capture/repository.ts`, `capture/context.ts`).
+ * write; it writes every one with `toISOString()` (`capture/capture.service.ts`, `capture/context.service.ts`).
  */
 function unparsedTime(value: unknown, path = ''): string | undefined {
   if (Array.isArray(value)) {
@@ -102,7 +102,7 @@ export function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
   // The contract first, so a malformed field is named before the rules below read it.
   checked('CaptureSnapshot', value)
   refuseRepeatedRows(value)
-  // A batch is created empty at revision 1; adding a lot or Part raises it (`capture/repository.ts`).
+  // A batch is created empty at revision 1; adding a lot or Part raises it (`capture/capture.service.ts`).
   if (value.revision === '1' && (value.lots.length > 0 || value.parts.length > 0)) {
     throw new Error('CaptureSnapshot refuses the built value: /revision holds subjects at creation')
   }
@@ -110,7 +110,7 @@ export function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
   if (unparsed !== undefined) {
     throw new Error(`CaptureSnapshot refuses the built value: ${unparsed} is not an ISO time`)
   }
-  // The repository writes every note as the batch's actor (`note` in `capture/repository.ts`).
+  // The repository writes every note as the batch's actor (`note` in `capture/capture.service.ts`).
   const stranger = value.notes.find((each) => each.actor_id !== value.actor_id)
   if (stranger) {
     throw new Error(`CaptureSnapshot refuses the built value: /notes ${stranger.id} actor_id`)
@@ -129,7 +129,7 @@ export function checkedCapture(value: CaptureSnapshotDto): CaptureSnapshotDto {
 /**
  * A Capture read the contract accepts; overrides replace whole top-level fields. By default it is
  * the read `create` returns for an empty batch with no creation defaults: revision 1, the creation
- * event, its note, and both defaults unset (`snapshot` in `capture/repository.ts`).
+ * event, its note, and both defaults unset (`snapshot` in `capture/capture.service.ts`).
  */
 // TODO(#791): a `notes` override can drop the creation note the repository always writes.
 export function captureSnapshot(overrides: Partial<CaptureSnapshotDto> = {}): CaptureSnapshotDto {
@@ -192,7 +192,7 @@ function sortedJson(value: unknown): string {
  * The read without the counters a step raises (the batch's, each lot's and Part's revision and
  * the cursor) or inventory observations, which raise no revision: what only a revisioned edit
  * changes. An evidence observation's revision stays, as its edit raises the batch
- * (`capture/evidence-observations.ts`).
+ * (`capture/evidence-observations.service.ts`).
  */
 function contentOf(read: CaptureSnapshotDto): string {
   const { revision: _batch, cursor: _cursor, observations: _observations, ...rest } = read
@@ -211,7 +211,7 @@ function contentOf(read: CaptureSnapshotDto): string {
  * What one step commits on the batch's stream. The step names its events and revision raises;
  * neither is worked out from the other, because the server moves them separately:
  * - every committed event raises the stream head by one (`appendEvent`, `intake-server/src/db/authority.ts`),
- *   and the read's cursor is that head (`snapshot` in `capture/repository.ts`);
+ *   and the read's cursor is that head (`snapshot` in `capture/capture.service.ts`);
  * - a Capture edit raises the batch revision by one under one event, and several edits applied
  *   together still publish one event (`applyInOrder`, then one `publish`);
  * - `start_part` with `lot_ids` also raises each listed lot's revision under that event, and a
@@ -298,12 +298,12 @@ export function nextCapture(
     throw new Error('capture_step_owns_revisions: set revisions and the cursor through the step')
   }
   // Every edit to the batch's content raises its revision under an event; an observation moves
-  // only the cursor (`capture/repository.ts`).
+  // only the cursor (`capture/capture.service.ts`).
   if (!step.batch && contentOf(after) !== contentOf(before)) {
     throw new Error('capture_step_edit_unraised: an edit to the batch needs a batch raise')
   }
   // Each inventory observation appends its own `capture_observation` (`observe`), and an edit
-  // publishes its own event besides; an evidence observation is an edit (`evidence-observations.ts`,
+  // publishes its own event besides; an evidence observation is an edit (`capture/evidence-observations.service.ts`,
   // then `locked.finish`).
   // Notes and inventory observations are rows the database never updates or deletes
   // (`capture_note_immutable` and `capture_observation_immutable` in `migrations/0002_capture.sql`).
@@ -327,7 +327,7 @@ export function nextCapture(
     throw new Error(`capture_step_observation_unpublished: the step needs ${needed} events`)
   }
   // A note shares its transaction's `now()` with that transaction's `updated_at` (`note` and the
-  // revision update in `capture/repository.ts`). A one-event step is one transaction; over several,
+  // revision update in `capture/capture.service.ts`). A one-event step is one transaction; over several,
   // each note falls between the two reads.
   const earlier = new Set(before.notes.map((each) => each.id))
 

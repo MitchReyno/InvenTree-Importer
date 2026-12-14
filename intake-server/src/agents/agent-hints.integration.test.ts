@@ -10,7 +10,7 @@ import { lotSession } from '#test/support/sessions.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { processingRepository } from '#/processing/repository.ts'
-import { captureInTransaction, lockCaptureForEdit } from '#/capture/repository.ts'
+import { captureInTransaction, lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
 import { recoverHeldCapacity, type HeldCapacityChecks } from '#/agents/held-capacity.ts'
 import {
