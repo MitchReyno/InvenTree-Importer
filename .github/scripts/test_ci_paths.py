@@ -475,6 +475,14 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake")
 
+    def test_the_clock_list_and_its_check_select_intake(self) -> None:
+        for path in (
+            "intake-server/clock-rule.json",
+            "tooling/clock/legacy-shrinks.cjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake")
+
     def test_empty_unrelated_mixed_and_unavailable(self):
         self.assert_checks([])
         self.assert_formatting([], False)

@@ -35,6 +35,25 @@ Modules move to this layout one owner at a time. Until a module is in the map's 
 
 `tests/db/table-ownership.policy.test.ts` enforces the ownership rules, and `pnpm lint:readability` reports the layer import rules in the editor. `node tooling/data-layer/ownership.cjs check` lists the ownership failures, `report <module>` lists the legacy entries in the module or naming its tables, including some that wait for later PRs: a joined read waits for its consumer's PR, a joined write for its written table's owner's, a fragment producer for its own module's, and a carry-over in a repository for its table owner's, and `generate` rewrites the map's generated lists after a move.
 
+## Time
+
+Read the time through a `Clock` (`src/time/clock.ts`) that the caller passes in, never from the global. A test then controls it without patching `Date` or `performance`.
+
+| To read | Call | Never write |
+| --- | --- | --- |
+| A date to store or show | `clock.wallNow()` | `new Date()` |
+| Epoch milliseconds, for a time another process or a later run compares | `clock.epochMs()` | `Date.now()` |
+| Monotonic milliseconds, for an interval or a deadline inside one process | `clock.now()` | `performance.now()` |
+
+- **No default.** A function that needs time takes its clock as a required argument, and only an entry point imports `systemClock`. Take `Pick<Clock, 'wallNow'>` (or `'epochMs'`, `'now'`) where one reading is enough, so the signature says which. A helper that only calculates takes the reading as a value from its caller.
+- **Where the clock goes.** Put it in the function's options or dependencies object, or make it the last parameter. Never put it before an existing positional parameter, and never make an argument a caller may omit become present to carry it: the deployment smoke tests call this code against a previous image.
+- **Converting an existing read keeps it exact.** Replace the expression with the member in the table and change nothing else: not which clock it is, not where in the function it is read, not its rounding. A function that already takes a time and also reads a global has two inputs; keep them separate.
+- **Timers are outside the rule.** `setTimeout`, `setInterval` and `AbortSignal.timeout` are still called directly, so a manual clock controls readings, not when a timer fires.
+- **Real time on purpose.** Code that must measure real work keeps the direct call under `// eslint-disable-next-line <rule> -- real time: <reason>`, and `intake-server/clock-rule.json` lists its file under `realTime` with the number of such reads.
+- **A process that uses `rawOutputEvents` attaches a logger at start.** Nothing can hand that module a clock when it loads.
+
+`pnpm lint:readability` refuses `Date.now`, `new Date()`, `Date()`, `performance.now` and `performance.timeOrigin` outside `src/time/clock.ts`, and an import of `systemClock` outside the entry points `clock-rule.json` lists. Files not yet converted are listed there under `legacy`; CI refuses a new path on that list (`tooling/clock/legacy-shrinks.cjs`), and a tooling test refuses a listed file that no longer reads time, so converting a file takes it off. Never add to the list. Lint cannot see an aliased global (`const D = Date`), `globalThis.Date` or an inline `/* eslint ...: off */` comment, and does not stop a listed file gaining a read; review does.
+
 ## Read queries and formatted code
 
 Separate awaited query results from selection/projection when combining them obscures behavior. Use descriptive row/operation names across substantial scopes.

@@ -1,6 +1,7 @@
 import type { EventLog } from '#/events/log.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
+import { systemClock } from '#/time/clock.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
 import { access } from 'node:fs/promises'
@@ -205,7 +206,14 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
       registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
-        registerMatchSweep(app, api.url, config, web.matchSweep.reader, web.matchSweep.log)
+        registerMatchSweep(
+          app,
+          api.url,
+          config,
+          web.matchSweep.reader,
+          web.matchSweep.log,
+          systemClock,
+        )
       }
       registerAgents(app, api.pool, config)
       if (web.live) {

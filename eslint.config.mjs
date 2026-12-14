@@ -5,6 +5,7 @@ import tseslint from 'typescript-eslint'
 import readability from './tooling/eslint/readability.mjs'
 import typedRules from './tooling/eslint/typed-rules.mjs'
 import dataLayerConfig from './tooling/eslint/data-layer.mjs'
+import clockConfig from './tooling/eslint/clock.mjs'
 import {
   intakeUnitFiles,
   intakeUnitRule,
@@ -29,6 +30,16 @@ const packageSources = [
 ]
 
 const intakeTests = ['intake-server/src/**/*.test.ts']
+// The app image excludes test support and fixtures, so only the dev fake may import them.
+export const testSupportAllowed = ['intake-server/src/dev/fake-main.ts']
+export const testSupportImports = { patterns: [{ regex: '^#test/' }] }
+export const testSupportSyntax = [
+  {
+    selector:
+      'ImportExpression[source.value=/^#test\\u002f/], ImportExpression[source.quasis.0.value.cooked=/^#test\\u002f/]',
+    message: 'The app image excludes test support and fixtures.',
+  },
+]
 export default [
   {
     ignores: [
@@ -62,19 +73,18 @@ export default [
   })),
   {
     files: ['intake-server/src/**/*.ts'],
-    ignores: [...intakeTests, 'intake-server/src/dev/fake-main.ts'],
+    ignores: [...intakeTests, ...testSupportAllowed],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [{ regex: '^#test/' }] }],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            'ImportExpression[source.value=/^#test\\u002f/], ImportExpression[source.quasis.0.value.cooked=/^#test\\u002f/]',
-          message: 'The app image excludes test support and fixtures.',
-        },
-      ],
+      'no-restricted-imports': ['error', testSupportImports],
+      'no-restricted-syntax': ['error', ...testSupportSyntax],
     },
   },
+  // Time is read through the injected clock: intake-server/clock-rule.json lists the exceptions.
+  ...clockConfig(import.meta.dirname, {
+    imports: testSupportImports,
+    syntax: testSupportSyntax,
+    withoutThem: testSupportAllowed,
+  }),
   {
     files: packageSources,
     ignores: intakeTests,

@@ -50,6 +50,17 @@ Import helpers and fixtures via `#test/support/` and `#test/fixtures/`. Support 
 
 Shared helpers that are not particular to this server come from [`@invimport/test-kit`](../test-kit/README.md): `sha256Hex`, `deferred`, `freePort`, `until`, `ownedResources` and the fake pool. The seeded harnesses (turn errors, child lifecycle, the child differential, raw-output redaction and storage, the synthetic lead and continuation) read their counts from the [run profile](../TESTING.md#run-profiles-and-the-test-kit). Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's, so a harness CI runs fewer than 5 times runs its CI count. Set `TEST_PROFILE=ci` to run CI's. The synthetic lead's sequence runs as one top-level test per variant and chunk of 25 seeds, so each chunk has the runner's 60 s deadline to itself.
 
+### Time in tests
+
+Code that takes a `Clock` gets one from the test (see the [code guidelines](CODE_GUIDELINES.md#time)):
+
+- **`systemClock`** keeps a test as it was. Each member reads its global when called, so `t.mock.timers`, or a mock of `Date.now` or `performance.now`, still controls what the code reads. Test files may import it.
+- **`manualClock()`** (`tests/support/clocks.ts`) moves only when the test calls `advance`. `stepWall` moves its wall readings alone, as a clock change does. Prefer it in new tests.
+- **`fastClock(speed)`** runs real time faster for a process under test.
+- **`capturedClock()`** stays on real time after a later mock. Use it for a subject that the test builds before it mocks `Date`, where the old code captured `Date.now` by reference.
+
+Give a value's producer and its readers the same clock: a deadline made on a manual clock and compared on the real one is meaningless. A manual clock does not fire `setTimeout`; a test that must control timers too still mocks them with `t.mock.timers`.
+
 ## Distinct test tiers
 
 Every intake-server test script runs with a default test-runner timeout of 60 seconds. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
