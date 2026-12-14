@@ -128,6 +128,16 @@ describe('claude-token-check', () => {
       { event: 'claude_token_check_unavailable', error: { code: 'malformed' } },
     ])
     assert.equal(log.records.length, 5)
+    // A JSON page that isn't a models list is kept too.
+    const { fetcher } = scriptedFetch([json(200, {})])
+    assert.deepEqual(
+      await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000), log }),
+      { outcome: 'unavailable' },
+    )
+    assert.partialDeepStrictEqual(log.records[5], {
+      event: 'claude_token_check_unavailable',
+      error: { code: 'malformed', context: { models_page: 'no_data_list' } },
+    })
   })
 
   test('a check past its deadline reads as unavailable', async () => {

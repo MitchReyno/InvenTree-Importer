@@ -48,6 +48,9 @@ export async function checkClaudeToken(
   }
   const modelCount = countModels(pages)
   if (modelCount === undefined) {
+    options.log?.write('claude_token_check_unavailable', {
+      error: new CatalogReadError('malformed', { context: { models_page: 'no_data_list' } }),
+    })
     return { outcome: 'unavailable' }
   }
   return { outcome: 'accepted', modelCount }

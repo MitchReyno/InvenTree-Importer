@@ -95,6 +95,10 @@ async function guestDefaultVersion(catalog: GuestCatalog, provider: CatalogProvi
   if (answer.outcome === 'versions') {
     return answer.default.version_id
   }
+  // A credential command already running defers the read: the guest's own answer.
+  if (answer.outcome === 'busy') {
+    throw new CatalogReadError('unavailable')
+  }
   const context = { credential_list: answer.outcome }
   if (answer.outcome === 'timeout') {
     throw new CatalogReadError('timeout', { context })

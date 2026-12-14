@@ -1856,3 +1856,14 @@ Round 4 found three more cases of the reader class, so the loop was still not co
 - A relay `timeout` on the credential `list`: now logged with `credential_list`. Before this fix it was a context-free `timeout` that the round 3 rule would also have logged.
 - A JSON parse failure: the cause is kept.
 - An empty `msg.error` object: still truthy, so it is kept as `{}`.
+
+### PR-C review round 5 (GPT-6.2 Sol, on `371d996b9`)
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The host Claude CLI's offline alias-only list became a context-free `unavailable`, which `isProviderAnswer` treated as expected, so an outage left no record. | Blocking (no record), fixed: the normaliser's `unavailable` carries `claude_cli_models` (`aliases_only` or `none`). The VM setup token's `not_listed` is unchanged. Test in `model-catalog-normalise`. |
+| 2 | A token check whose 200 page has no `data` list answered `unavailable` with no record. | Blocking (no record), fixed: it writes `claude_token_check_unavailable` with a `malformed` error. Test beside the invalid-JSON case. |
+| 3 | A `busy` credential `list` gained context and opened the worker's failure run. | Low, fixed: `busy` is the guest's own deferral, with no context. |
+| 4 | A host CLI deadline dropped the child's `agent_cancelled`. | Low, fixed: kept as the cause. |
+
+Impact check: `isProviderAnswer`'s callers are unchanged. The only code-free `unavailable` errors left are the Codex busy refusals and the `busy` list. Search: `rg -n "new CatalogReadError\('unavailable'\)" src`. The 13 reader files pass (292 tests). Adversarial pass (by hand): a host CLI with no entries at all reads as `none` and is logged; a page list where one page lacks `data` makes `countModels` undefined, so it is logged; a `busy` answer followed by a failure gets a warning from the failure.

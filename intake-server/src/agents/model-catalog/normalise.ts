@@ -197,7 +197,10 @@ export function claudeCliModels(
     groups.set(entry.id, group)
   }
   if (exactEntries === 0 && (aliasesOnly === 'unavailable' || entries.length === 0)) {
-    throw new CatalogReadError('unavailable')
+    // The CLI's offline fallback lists only aliases; either way the read found no usable list.
+    throw new CatalogReadError('unavailable', {
+      context: { claude_cli_models: entries.length === 0 ? 'none' : 'aliases_only' },
+    })
   }
   const folded = [...groups.entries()].map(([id, entries]) => {
     const chosen = representative(entries)

@@ -52,7 +52,7 @@ function unavailableCli(error: unknown): never {
     throw error
   }
   if (error instanceof NativeSessionError && error.message === 'agent_cancelled') {
-    throw new CatalogReadError('timeout')
+    throw new CatalogReadError('timeout', { cause: error })
   }
   if (
     error instanceof NativeSessionError &&
