@@ -101,6 +101,7 @@ async function freePort(requested = 0) {
   return port
 }
 
+// TODO(#860): setup output is inherited, so it skips redaction and the saved run.
 async function run(command, args, env, cwd = repository, signal, options = {}) {
   signal?.throwIfAborted()
   const child = spawn(command, args, { cwd, env, stdio: 'inherit', shell: false, detached: true })

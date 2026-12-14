@@ -4,9 +4,9 @@
 
 - Change: `structured-intake-logging`. Every branch and commit/PR subject includes it.
 - Plan: [proposal](proposal.md) (problem, evidence, reuse assessment recommending an in-house writer behind a typed facade), [design](design.md) (with its three plan-wide rules) and the [`server-logging` spec](specs/server-logging/spec.md).
-- BI item: [BI-056](../../../docs/PLANNED_FUNCTIONALITY.md#bi-056--structured-intake-server-logging). The index owns its status.
+- BI item: [BI-056](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-056--structured-intake-server-logging). The index owns its status.
 - Known issues: planned fix for [#507](https://github.com/MitchReyno/InvenTree-Importer/issues/507). Related: [#443](https://github.com/MitchReyno/InvenTree-Importer/issues/443), [#441](https://github.com/MitchReyno/InvenTree-Importer/issues/441) and [#631](https://github.com/MitchReyno/InvenTree-Importer/issues/631).
-- Before any code change, read the [shared](../../../CODE_GUIDELINES.md) and [intake-server](../../../intake-server/CODE_GUIDELINES.md) code guidelines, `intake-server/ARCHITECTURE.md` and `intake-server/TESTING.md`.
+- Before any code change, read the [shared](../../../../CODE_GUIDELINES.md) and [intake-server](../../../../intake-server/CODE_GUIDELINES.md) code guidelines, `intake-server/ARCHITECTURE.md` and `intake-server/TESTING.md`.
 
 ## Completion and commit ordering
 
@@ -113,7 +113,7 @@ Tasks 4, 5 and 6 each need only PR-A, apart from task 5's reuse of task 3's wiri
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 - Risks and decisions: if `logController` doesn't behave as its source reads, use the `onResponse` fallback and record it.
 
-- [x] 3.1 Baseline: run the web API's HTTP tests and `startup.functional.test.ts`.
+- [x] 3.1 Baseline: run the web API's HTTP tests and `tests/functional/local/app/startup.test.ts` (from `intake-server/`).
 - [x] 3.2 RED:
   - [x] 3.2.1 A route throwing a database error answers 500, and exactly one `request_failed` shares its `correlation_id`.
   - [x] 3.2.2 A 409 refusal writes only `request_completed`.
