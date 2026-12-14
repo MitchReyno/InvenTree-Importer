@@ -25,7 +25,7 @@ describe('dbos', () => {
       [
         '--import',
         'tsx',
-        fileURLToPath(new URL('../support/workers/dbos-worker.ts', import.meta.url)),
+        fileURLToPath(new URL('../../tests/support/workers/dbos-worker.ts', import.meta.url)),
       ],
       {
         env: {

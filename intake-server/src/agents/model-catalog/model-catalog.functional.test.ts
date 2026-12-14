@@ -36,7 +36,7 @@ import { recordingLog, type EventLog } from '#/events/log.ts'
 describe('model-catalog', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
-  const fakeCli = resolve(import.meta.dirname, '../../tests/fixtures/model-catalog-cli.cjs')
+  const fakeCli = resolve(import.meta.dirname, '../../../tests/fixtures/model-catalog-cli.cjs')
 
   const opus: AgentCatalogModelDto = {
     id: 'claude-opus-5-5',
@@ -310,7 +310,7 @@ describe('model-catalog', () => {
     return (
       JSON.parse(
         readFileSync(
-          new URL(`../../tests/fixtures/model-catalog/${name}`, import.meta.url),
+          new URL(`../../../tests/fixtures/model-catalog/${name}`, import.meta.url),
           'utf8',
         ),
       ) as { models: unknown }

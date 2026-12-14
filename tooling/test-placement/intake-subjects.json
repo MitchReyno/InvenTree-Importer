@@ -895,6 +895,13 @@
     "to": "src/dev/target.test.ts"
   },
   {
+    "from": "src/drain-deadline.test.ts",
+    "rule": 1,
+    "subjects": ["src/drain-deadline.ts"],
+    "why": "both cases call the drain deadline and assert the record it logs, the exit code, and that its timer does not hold the process open",
+    "to": "src/drain-deadline.test.ts"
+  },
+  {
     "from": "src/execution/apply-child-log.functional.test.ts",
     "rule": 2,
     "subjects": ["src/execution/supervisor.ts", "src/execution/worker-main.ts"],
@@ -1208,6 +1215,34 @@
     ],
     "why": "cases call the Match key, identity, outcome, correction and question rules and assert their results; one case calls jobsAfter in src/processing, so the closest directory is src/processing",
     "to": "src/processing/match-rules.test.ts"
+  },
+  {
+    "from": "src/processing/match/drift-memory.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/drift-memory.ts"],
+    "why": "every case calls driftMemory and asserts which lots it skips, orders and drops, and the query it builds",
+    "to": "src/processing/match/drift-memory.test.ts"
+  },
+  {
+    "from": "src/processing/match/sweep-schedule.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/sweep-schedule.ts"],
+    "why": "every case drives the sweep schedule with scripted passes, notifications and listener changes and asserts when it runs a pass, listens and stops",
+    "to": "src/processing/match/sweep-schedule.test.ts"
+  },
+  {
+    "from": "src/processing/match/sweep.integration.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/sweep.ts"],
+    "why": "the one case listens on the channel sweep.ts names and asserts the wake-up its subscription relies on: one notification per committed transaction that appends events, none for a rollback. appendEvent is how the events are written",
+    "to": "src/processing/match/sweep.integration.test.ts"
+  },
+  {
+    "from": "src/processing/match/sweep.test.ts",
+    "rule": 1,
+    "subjects": ["src/processing/match/sweep.ts"],
+    "why": "every case calls the commit subscription with a scripted connection and asserts how a LISTEN is refused, stopped or answered",
+    "to": "src/processing/match/sweep.test.ts"
   },
   {
     "from": "src/processing/match/work.test.ts",
@@ -2279,7 +2314,7 @@
     "from": "tests/events/event-log.test.ts",
     "rule": 3,
     "subjects": ["src/events/log.ts", "src/redaction/log-redaction.ts"],
-    "why": "24 cases call processLog/recordingLog, errorRecord, failureRun/keyedFailureRun and fastifyLogger and assert the records; 4 cases call only LogRedactor.redact and share no setup with them. The many error classes are inputs to errorRecord. Doubt: the events cases often use log.ts and error-record.ts together, so that part is rule 2 rather than one subject per case",
+    "why": "25 cases call processLog/recordingLog, errorRecord, failureRun/keyedFailureRun and fastifyLogger and assert the records; 4 cases call only LogRedactor.redact and share no setup with them. The many error classes are inputs to errorRecord. Doubt: the events cases often use log.ts and error-record.ts together, so that part is rule 2 rather than one subject per case",
     "register": {
       "reason": "cross-area",
       "areas": ["events", "redaction"]
@@ -2290,6 +2325,7 @@
         "cases": [
           "a record is one JSON line holding the envelope and its declared fields",
           "records below the minimum level are not written; lifecycle records always are",
+          "drain progress is written at the highest minimum, as the cutover waits on it",
           "a lower level for one record is filtered like any other",
           "INTAKE_LOG_LEVEL names one of the four levels, defaulting to info only when unset",
           "a child binds its fields to every record, and only declared bindings",
@@ -2346,11 +2382,11 @@
   },
   {
     "from": "tests/events/log-writing.functional.test.ts",
-    "rule": 1,
-    "subjects": ["src/events/log.ts"],
-    "why": "every case runs the child and asserts its log lines reach a stalled reader whole, and before process.exit or an uncaught throw",
+    "rule": 2,
+    "subjects": ["src/events/log.ts", "src/events/interface-lines.ts", "src/events/entrypoint.ts"],
+    "why": "the cases run the child and assert its log lines reach a stalled reader whole and before process.exit or an uncaught throw (log.ts), that a marker is written as its own line (interface-lines.ts), and that a service whose startup fails exits while a listener holds it open (entrypoint.ts)",
     "drives": "spawns tests/fixtures/log-child.ts, which writes through processLog",
-    "to": "src/events/log.process-writes.functional.test.ts"
+    "to": "src/events/log-writing.functional.test.ts"
   },
   {
     "from": "tests/events/request-recorder-sequence.test.ts",
@@ -3011,6 +3047,18 @@
       "areas": ["processing", "agents"]
     },
     "to": "tests/processing/identify.integration.test.ts"
+  },
+  {
+    "from": "tests/processing/match-drift.integration.test.ts",
+    "rule": 2,
+    "subjects": [
+      "src/processing/match/commands.ts",
+      "src/processing/match/drift-memory.ts",
+      "src/processing/match/sweep.ts",
+      "src/processing/match/settle.ts"
+    ],
+    "why": "every case calls requestDriftedSearches with a drift memory, most through the running sweep, and asserts which lots are locked, skipped and reached; settle.ts settles the searches it requests",
+    "to": "src/processing/match/match-drift.integration.test.ts"
   },
   {
     "from": "tests/processing/match-validation.integration.test.ts",

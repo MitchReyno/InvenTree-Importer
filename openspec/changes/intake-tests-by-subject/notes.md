@@ -4,6 +4,68 @@
 
 None. This change fixes no known issue. Related: #634, #635 and #643.
 
+## PR-B: the move
+
+### Scope and bar
+
+- Scope: every row of the table applied, the readers of test paths rewritten, the register written, both checks switched on, the guides rewritten, and one command to run named integration and functional files locally. Non-goals: any change to a case, the splits (PR-C), the CI job names (PR-A2).
+- Bar for a blocking finding: a case that no longer runs or runs with a different outcome, a file where the checks then refuse it, a reader left on an old path that a script, a workflow or a check follows, or a rule that fails or passes the wrong real file now that it is on. Wording, a row whose subject could be read another way, and speed do not block.
+
+### Departures from the plan
+
+- **372 rows.** `main` gained six test files from the Match sweep work after the table was reviewed. Five were already beside their subject. `tests/processing/match-drift.integration.test.ts` moves to `src/processing/match/` under rule 2: its cases call `requestDriftedSearches` with a drift memory, most through the running sweep, and its subjects are all in that directory.
+- **`log-writing` keeps its name.** PR-A's last review round found that it now covers `interface-lines.ts` and `entrypoint.ts` as well as `log.ts`. Its row is rule 2 with the three subjects, so it moves to `src/events/` unrenamed.
+- **A new action, `pnpm db:intake test:files <file>...`.** Task 3.4 asks for the command that runs one integration file against the test server. There was none: `pnpm db:intake test` takes no file, and earlier changes used local scripts. The action starts the test server and runs the named integration and functional files with the tiers' runner flags. It sweeps stale test databases first, as the tiers do, and runs one file at a time when any named file is serial. It refuses anything else, and a path that is not a file of the package, before it touches Docker. It is listed with the other runners in `intake-runners.test.mjs`, with the 60 s deadline.
+- **The table test after the move.** It now checks every row whose file is still where the table put it, and that no moved file's old path has come back. A test added or removed later has no row, and the placement check covers it. The table and this test go in PR-C.
+- **This PR was built before PR-A2 merged.** PR-A2 was waiting on a ruleset change, and nothing here depends on it. Whichever merges second takes a merge of `main`.
+
+### What the move did
+
+- 153 files change path: 116 from `tests/` into `src/`, 8 from `src/` out to `tests/`, 29 within a root. After it, 276 test files are beside the code and 96 are under `tests/`, each listed in `tests/placement.json` (61 `cross-area`, 26 `outside-src`, 9 `vm-mounted`).
+- Eight files become integration tests, as planned. None reads the run profile, so `deep.yml` gains no entry (task 3.5). Its one edit is the new path of the continuation test it already ran.
+- The script listed no non-literal path to fix. The hand edits were the four the rehearsal found: the glob in `test_ci_paths.py`, the test that pins the switch, and two comments naming a renamed test.
+- Readers rewritten by the script: `run-media-pg.cjs`, `deep.yml`, `test_ci_paths.py`, `allow.json`, `test-scripts.test.mjs`, two guides, an architecture note and 20 files of other active changes.
+- Old paths (task 3.7): each of the 152 old paths that no row takes was searched for outside archives, the table and this change. None remains. The one path a row leaves and another takes, `src/agents/shared-vm-raw-output.functional.test.ts`, has one reader, `capture-agent-raw-output/notes.md`, and it names the file its text describes.
+
+### Checks on the moved tree
+
+- `checkTable` on all 372 rows: no problem. `check.cjs` with the rules on: ok.
+- `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm test:openspec`, `pnpm test:deployment` and `pnpm test` (1,244 intake unit cases; 1,955 Python) pass.
+- The eight files that became integration tests pass through `pnpm db:intake test:files`: 50 cases.
+- The case comparison (task 3.6): `tier-baseline.yml` ran twice at the base `37eb8fc92` and once at the move commit `3232584f6`, each with eight shard reports naming its commit. The two base runs agree on all 3,390 cases. With base files mapped through the table, every one of them is at the head with the same outcome, in 372 files on both sides. The head has three more cases, the new ones for `test:files`. The two commits after `3232584f6` change that one test file and no moved file; CI runs the tiers at the final head.
+
+### Adversarial pass before round 1
+
+Made by the author on the commit under review.
+
+- **A moved test that finds a file from its own location.** Typecheck cannot see these, and most are in the tiers CI runs. Every `new URL(..., import.meta.url)` and every join on `import.meta.dirname` in a moved file was resolved from the new place: 42 paths, all present but one. That one is the optional artefact directory of the decoder resource test, at the repository root, which is the same distance from the old and the new place. Three other uses only resolve a package. Nothing to fix.
+- **A file its runner no longer selects.** The scripts select by suffix under both roots, and each of the eight kind changes was run by name. The baseline comparison is the full check.
+- **A reader left on an old path.** The search above, by set difference, with the chained path read by hand.
+- **The rules, now on, against the real tree.** `check.cjs` passes, and so do `lint` and `lint:tests`, which carry the ban on a unit file assembling the app.
+- **The new action.** Tried: no file, a unit file, a missing file, a path that leaves the package, a flag in place of a file. All refused before Docker. Found and fixed: two serial files named together ran two at a time, so any serial file now makes the run one at a time; and the run skipped the stale-database sweep that both tiers do first, so a stopped local run would leave databases that no local command removes. It now runs the same global setup.
+- **Formatting.** The rewritten import paths changed line lengths in seven moved files, which `format:check` caught. They were formatted; no case changed.
+
+### Round 1 (GPT-6.2 Sol, on `3232584f6`)
+
+- **Blocking: `test:files` refused a path written with a leading `./`.** The check compared the argument with its normalised form. Fixed: each argument is normalised to its path in the package first, then must be an integration or functional file that exists there, and the normalised path goes to the runner. Tests cover `./` and a path with `..` that stays inside, and refuse a real file outside the package by both an absolute and a relative path, and a directory.
+- **Minor: two task files of other changes named renamed tests by bare file name.** The move script rewrites paths, not bare names. Fixed as a class: every renamed file's old name was searched for as a bare name in active files. Nine mentions in six files, each with one new name, were rewritten; none is left.
+- **Minor: the root guide still said every `pg` file reaches database support.** Fixed: an intake integration file reaches database support or assembles the app.
+
+Impact check before round 2:
+
+- Readers of `testFiles`: `main` only. It now passes normalised paths to `runTestFiles`, whose serial test reads the same names.
+- Siblings: the tier actions take no file argument. `e2e` forwards its arguments to Playwright unchanged, which is its contract.
+- Newly accepted: `../intake-server/src/x` from the package now resolves to the file in the package and runs, which is correct. Newly refused: a directory whose name matches the pattern.
+- Search for the bare-name class: old file names from the table, as whole names not inside a longer path, outside archives, the table and this change. Matches: `explicit-agent-turn-state` design, proposal and tasks, `name-agent-failure-causes` design and notes, `prepared-vm-guests` draft design. All rewritten.
+
+### Round 2 (GPT-6.2 Sol, on `879dce893`)
+
+No blocking finding. Three minor ones, all fixed:
+
+- The refusal case for a directory failed on its name before the regular-file check. It now uses a directory in the package whose name matches. Removing the check makes the case fail.
+- The root guide's command table called the integration command PostgreSQL tests. It now says PostgreSQL or the assembled app.
+- These notes said `deep.yml` was unchanged. It gains no entry; its one edit is a path.
+
 ## PR-A: rules, table and move tooling
 
 ### Departures from the plan

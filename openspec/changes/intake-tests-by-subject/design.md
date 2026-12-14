@@ -228,7 +228,7 @@ Each PR can be reverted on its own until the next merges. A revert of PR-B resto
 ## Risks and open decisions
 
 - **Subject judgement.** 363 rows are decided by reading cases. The consistency test catches slips. A wrong call misplaces a test without losing it, and a later move is one `git mv`.
-- **Local runs of route tests need the test database server.** The files that become integration tests no longer run in `pnpm test`. `pnpm db:intake test` forwards no file argument and runs the whole tier, so the intake guide gains the command that runs one integration file against the test server (task 3.4).
+- **Local runs of route tests need the test database server.** The files that become integration tests no longer run in `pnpm test`. `pnpm db:intake test` forwards no file argument and runs the whole tier, so PR-B adds `pnpm db:intake test:files <file>...`, which runs named integration and functional files against the test server, and the intake guide gives it (task 3.4).
 - **Lost fast-suite coverage.** The route tests include the contract examples in `api.test.ts`. CI's integration job runs them on every pull request that selects the intake checks.
 - **Open branches.** #576, #813, #822 and #828 touch files under `tests/`. Each takes a merge of `main` after PR-B; the move PR's body lists the mapping.
 - **BI-052.** An owner PR open when PR-B merges takes a merge of `main`. If an owner PR merges first, PR-B regenerates the table.

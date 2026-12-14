@@ -21,7 +21,7 @@ describe('child-lifecycle', () => {
   /**
    * The `AgentChild` lifecycle without a process or timers: each event in each reachable state, the
    * read and send decisions, stdout framing, and seeded random sequences of the events a real process
-   * and its timers can deliver, checked against the invariants after every step. `agent-child-lifecycle.functional.test.ts` drives the same orderings
+   * and its timers can deliver, checked against the invariants after every step. `child.lifecycle.functional.test.ts` drives the same orderings
    * through real processes.
    */
 
