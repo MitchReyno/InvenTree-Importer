@@ -300,9 +300,16 @@ async function work(waitForDelivery, opening) {
     const socket = require('node:net').connect(Number(proxy.port), proxy.hostname)
     try {
       socket.setTimeout(3000, () => socket.destroy(new Error('proxy timeout')))
-      socket.write('ping')
-      const [reply] = await require('node:events').once(socket, 'data')
-      if (String(reply) !== 'pong') throw new Error('proxy reply')
+      const host = process.env.OPENAI_API_KEY ? 'api.openai.com' : 'api.anthropic.com'
+      const request = settings.connectProvider ? 'CONNECT ' + host + ':443 HTTP/1.1\r\n\r\n' : 'ping'
+      const expected = settings.connectProvider ? 'HTTP/1.1 200 Connection Established\r\n\r\n' : 'pong'
+      socket.write(request)
+      let reply = ''
+      for await (const chunk of socket) {
+        reply += chunk
+        if (!expected.startsWith(reply) || reply === expected) break
+      }
+      if (reply !== expected) throw new Error('proxy reply')
     } finally {
       socket.destroy()
     }

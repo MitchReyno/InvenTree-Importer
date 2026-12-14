@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { createServer, connect as netConnect } from 'node:net'
+import { spawn } from 'node:child_process'
+import { connect as netConnect } from 'node:net'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -94,6 +95,7 @@ describe('shared-vm-lanes', () => {
               tools: ['status'],
               toolProfile: profile === 'tools',
               proxyPort: port,
+              connectProvider: true,
             }),
           )
           await writeFile(join(root, 'run/api-key/secret'), 'fixture-worker', { mode: 0o600 })
@@ -116,17 +118,6 @@ describe('shared-vm-lanes', () => {
               else process.env[key] = previous
             })
           }
-          const requests: string[] = []
-          const upstream = createServer((socket) => {
-            socket.on('data', (bytes) => {
-              requests.push(String(bytes))
-              socket.write('pong')
-            })
-            socket.on('error', () => socket.destroy())
-          })
-          upstream.listen(join(root, 'run/egress', provider + '.sock'))
-          await once(upstream, 'listening')
-          t.after(() => upstream.close())
           world.keeper.versions.add(V1)
           await world.offer(provider === 'claude' ? 'claude-key' : 'codex-key', profile)
           const running = settledWith(
@@ -137,6 +128,28 @@ describe('shared-vm-lanes', () => {
           )
           const started = await world.started()
           assert.equal(started.binding.version_id, V1)
+          const deployment = join(import.meta.dirname, '../../../../tooling/deployment')
+          const policy = join(root, 'policy-' + started.binding.run_id + '.json')
+          if (profile === 'plain') {
+            const specs = await import(join(deployment, 'keeper/container-specs.mjs'))
+            await writeFile(policy, JSON.stringify(specs.plainKeyPolicy(started.binding.route)))
+          }
+          // On tool profiles only the paired supervisor publishes this file.
+          const sidecar = spawn(
+            'python3',
+            ['-B', join(deployment, 'tests/dispatch/controlled-egress.py'), root, policy],
+            {
+              env: { PATH: process.env.PATH, INTAKE_VM_API_KEY_PROVIDER: provider },
+              stdio: ['ignore', 'pipe', 'inherit'],
+            },
+          )
+          const closed = once(sidecar, 'close')
+          t.after(async () => {
+            sidecar.kill()
+            await closed
+          })
+          const ready = await Promise.race([once(sidecar.stdout, 'data'), closed])
+          assert.equal(String(ready[0]).trim(), 'ready')
           if (profile === 'plain') {
             const { proxy } = await startGuestProvider(process.env, {
               port,
@@ -159,7 +172,10 @@ describe('shared-vm-lanes', () => {
             ])
           }
           assert.equal(await running, undefined)
-          assert.deepEqual(requests, ['ping'])
+          assert.equal(
+            await readFile(join(root, 'resolved'), 'utf8'),
+            provider === 'codex' ? 'api.openai.com.' : 'api.anthropic.com.',
+          )
         },
       )
     }

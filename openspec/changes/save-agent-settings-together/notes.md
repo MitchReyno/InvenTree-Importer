@@ -1428,3 +1428,9 @@ Review of f5a69e97b found no blocker. The agent architecture still described sub
 Review of e8c1bc461 found one blocker and no unrelated findings. The default dispatch smoke still counted four completed journals under the shared root. With isolated mounts only the two synthetic journals are there.
 
 The guest check now requires two completed synthetic journals and one in each provider’s plain key directory before checking launch records. The fixture takes the actual mount sources from the plain launch specs and runs the same shell check over temporary journals. A failed provider journal cannot be replaced by unrelated CLI output containing done or an extra synthetic completion. Checked the host and app image invocation paths and the separate controlled lifecycle branch.
+
+### PR-B review 21 and impact before review 22
+
+Review of 9151a95ec found a test gap and no unrelated findings. A ping to the selected socket did not establish that the provider request passed through the sidecar under the published policy.
+
+The four admitted key cases now send a provider CONNECT from the controlled CLI through the real listener and Python sidecar. The fixture substitutes DNS and the outbound dial with a local socket pair. The plain test calls the keeper’s policy builder. The tool test reads the file published by the paired supervisor. Checked the shared session fixture’s original ping path for the rotation suite. An in-memory control forced the Codex tool policy to the subscription route while keeping the admitted lane unchanged. The turn failed. No file mutation was needed.

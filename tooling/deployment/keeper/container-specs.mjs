@@ -27,6 +27,10 @@ export function containerNames(runId, kind, route) {
   return route?.endsWith('-key') ? { turn, egress: turn + '-egress' } : { turn }
 }
 
+export function plainKeyPolicy(route) {
+  return { version: 2, route, public_pages: false, protected_hosts: [] }
+}
+
 function providerFlag(route) {
   if (route.endsWith('-key')) return 'INTAKE_VM_API_KEY_PROVIDER=' + route.slice(0, -4)
   return route === 'codex' ? 'INTAKE_VM_CODEX_SUBSCRIPTION=1' : 'INTAKE_VM_CLAUDE_SUBSCRIPTION=1'

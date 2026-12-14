@@ -18,6 +18,7 @@ import {
   codexThreadStore,
   containerNames,
   laneSelector,
+  plainKeyPolicy,
   plainTurn,
   sessionDirectory,
   toolTurn,
@@ -406,7 +407,7 @@ export class TurnKeeper {
     if (spec.egress && entry.version_id) {
       // Plain guests run the provider themselves. Keep the policy outside that container
       // so the provider cannot enable public pages by editing it.
-      const policy = { version: 2, route: entry.route, public_pages: false, protected_hosts: [] }
+      const policy = plainKeyPolicy(entry.route)
       const policyPath = join(entry.turn_dir, 'policy', 'policy.json')
       await writeFile(policyPath, JSON.stringify(policy), { mode: 0o444, flag: 'wx' })
       if (this.ownsGuestFiles) await chown(policyPath, GUEST_USER, GUEST_USER)
