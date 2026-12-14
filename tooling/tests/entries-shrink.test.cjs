@@ -211,6 +211,21 @@ test('the ownership exceptions may only shrink', async (t) => {
       [`fragment producer agents:${producerOf('l2')} (agents:removed): 0 -> 1 consumer(s)`],
     ],
     [
+      "a removed legacy statement does not raise a listed producer's consumers",
+      map({
+        ...base,
+        owners: { media: { tables: ['t'] } },
+        legacy: [legacy('src/a.ts', 'l1')],
+        fragments: [
+          fragment(producerOf('l2'), [
+            ['src/review/x.ts', 'f', 'c1'],
+            ['src/review/x.ts', 'g', 'c2'],
+          ]),
+        ],
+      }),
+      [`fragment producer media:${producerOf('l2')} (media:removed): 1 -> 2 consumer(s)`],
+    ],
+    [
       'a legacy statement extracted unchanged into a fragment producer passes',
       map({
         ...base,

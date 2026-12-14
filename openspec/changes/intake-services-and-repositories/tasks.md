@@ -247,6 +247,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Risks and decisions:
   - The supervisor fence and held-capacity writes depend on the order of their locks. Each moved call is compared.
   - Raw output storage has its own bounds from BI-029. Those statements move unchanged.
+  - Left by PR-F for this PR: the carry-overs `insertJobSession` and `insertLineageSession` in `processing/attempts.repository.ts` write `'queued'`, so the agents service passes it instead; `session-execution.ts` builds `workerRunsColumn` over `processing_attempt.profile_id` inline, which moves to processing's `attemptProfileIn`/`attemptProfileNotIn` as `queuedAhead` does; and `agents/tools/brief-read.ts` takes the brief-view advisory lock inline, which becomes a named lock function.
 
 - [ ] 8.1 Inventory agents' SQL across all modules and group its tables (sessions and lineage, inbox, cursors and acks, outbox, slots and pauses, settings, raw output, failures, model catalogue).
 - [ ] 8.2 Move the statements into repositories and the use cases into services.

@@ -1040,3 +1040,11 @@ Impact check of the round 1 fixes, before round 2:
 - Shrink rule: the owner comes from the head map's `owners`, which the ownership check keeps complete; a statement on tables of two owners is never eligible.
 - Checks after the fixes: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, shrink tests 33/33, ownership check 0 failures, `entries-shrink.cjs 5f033a69e` passes, rawsql shows only the thirteen declared changes, and 8 PG/process files (stable identity, four stale/successor stage-output files, the three VM-agent drain files) 91/91.
 - Sibling found by `pnpm impact report`: `agents/session/session-execution.ts` builds the same `workerRunsColumn(config.profileId, processingAttempts.profileId)` inline, inside an agents joined statement that keeps its legacy entry until PR-H. It moves with that statement there.
+
+### PR-F: review round 2 (2026-12-15, GPT-6.2 Sol, `cc8a753a1`)
+
+1. Blocking, fixed: the extraction allowance also applied to a producer the base already listed (or one replacing a removed producer), so moving a listed producer and adding a consumer passed. The allowance now applies only to new producers. Added a mutation-checked test.
+2. Low, fixed: the `clock_timestamp()` wording described repeated writes in one transaction. The brief view is written once per transaction after a per-attempt advisory lock, so the guideline now says writes that must order by when they ran, such as a write after a serialising lock.
+3. Out of scope, PR-H: the brief-view advisory lock still runs inline in `agents/tools/brief-read.ts`. It becomes a named lock function when agents moves.
+
+Impact check of the fixes: the only reader of the allowance is the producer loop. A producer whose key the base lists, or that replaces a removed one, keeps the cap it had before round 1. `SESSION_PEER_LOTS` is a new producer, so the real map still passes. The guideline and design changes are wording only.

@@ -105,11 +105,13 @@ function compare(base, head) {
     if (!producersHead.has(key)) replaceable.set(name, (replaceable.get(name) ?? 0) + count)
   for (const [key, { name, count }] of producersHead) {
     let was = producersBase.get(key)?.count
+    // Only a new producer can be an extracted statement; a listed one keeps its base cap.
+    const fresh = was === undefined && !replaceable.has(name)
     if (was === undefined) {
       was = replaceable.get(name) ?? 0
       replaceable.set(name, 0)
     }
-    const statement = legacyBehind.get(key)
+    const statement = fresh ? legacyBehind.get(key) : undefined
     if (count > was && statement !== undefined) {
       const moved = Math.min(removed.get(statement), count - was)
       removed.set(statement, removed.get(statement) - moved)
