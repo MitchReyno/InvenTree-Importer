@@ -965,3 +965,9 @@ No blocking findings. Two Low findings and one out-of-scope finding, all fixed:
 - (Out of scope) Running Prettier over `src` and `tests` had reformatted 23 recorded InvenTree JSON fixtures and three fixture scripts, which the repository leaves unformatted. They are restored from the base. The three fixture scripts that import renamed media files keep only their import changes. No other changed file differs from the base in whitespace alone.
 
 The fixes change a comment, a doc paragraph and formatting-only fixture files, so the round counts as clean and the loop stops here.
+
+### PR-E: tier baseline and task 5.6
+
+The tier-baseline run on `9e63626bb` (run 49385484257) matches the base run on `338f4dbae` (run 49373355800): 2251 cases in 7 shards on both sides. `test:pg` 1011 passed; `test:process:parallel` 1231 with 19 skipped; `test:process:serial` 9. No case changed outcome.
+
+`media/local-dispatcher-main.ts` is unchanged. `media/figure-render-consumer.ts` changed only its imports: `FIGURE_RENDER_CHANNEL` now comes from the figure-renders repository and the rest from the service. Its listen, unsubscribe-and-release and discard paths are untouched. The `pg_notify` statement is byte-identical and runs on the caller's client at the same point in the enqueue transaction.
