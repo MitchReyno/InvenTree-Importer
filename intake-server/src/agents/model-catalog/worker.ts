@@ -18,6 +18,8 @@ import {
   type CatalogKey,
   type CatalogRow,
 } from './store.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { keyedFailureRun } from '#/events/failure-run.ts'
 
 /** How often a fenced reader's sign-in generation is checked: the stated detection window. */
 export const CATALOG_GENERATION_POLL_MS = 60_000
@@ -33,6 +35,8 @@ export interface CatalogProviderSetting extends CatalogKey {
 }
 
 export interface CatalogWorkerOptions {
+  /** Where the worker's records go; none are kept by default. */
+  log?: EventLog
   pool: Pool
   scope: CaptureBinding
   /** The reader for a key, or undefined where that mode has no route to its sign-in. */
@@ -65,6 +69,10 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   const now = options.now ?? (() => new Date())
   const pollMs = options.generationPollMs ?? CATALOG_GENERATION_POLL_MS
   const stopping = new AbortController()
+  const readRuns = keyedFailureRun(options.log ?? discardLog(), {
+    failed: 'model_catalog_read_retrying',
+    recovered: 'model_catalog_read_recovered',
+  })
   const initial = new Set<CatalogProvider>(['claude', 'codex'])
   const lastPoll = new Map<string, number>()
   const running = new Map<CatalogProvider, Promise<void>>()
@@ -181,11 +189,13 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       if (running.has(setting.provider)) {
         continue
       }
+      const provider = setting.provider
       const work = serveProvider(setting, rows, polled)
-        .catch(() => {
-          process.stderr.write(`${JSON.stringify({ event: 'model_catalog_read_retrying' })}\n`)
-        })
-        .finally(() => running.delete(setting.provider))
+        .then(
+          () => readRuns.succeeded(provider, { provider }),
+          (error: unknown) => readRuns.failed(provider, { provider, error }),
+        )
+        .finally(() => running.delete(provider))
       running.set(setting.provider, work)
     }
   }

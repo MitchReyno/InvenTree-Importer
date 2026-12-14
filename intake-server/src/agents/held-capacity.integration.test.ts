@@ -8,6 +8,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { interruptRunningSessions, runSessionTurn } from '#/agents/session/session-runner.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
+import { requireTurnOwned, SlotLockBusy } from '#/agents/session/slots.ts'
 import {
   acquireAgentSupervisor,
   lockAgentSupervisor,
@@ -16,6 +17,7 @@ import {
 import type { PoolClient } from 'pg'
 import { randomUUID } from 'node:crypto'
 import { describe } from 'node:test'
+import { recordingLog, type EventLog } from '#/events/log.ts'
 
 describe('held-capacity', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -70,19 +72,14 @@ describe('held-capacity', () => {
     }
   }
 
-  /** Captures the worker's log lines while `run` runs. */
-  async function logged<T>(run: () => Promise<T>) {
-    const lines: string[] = []
-    const write = process.stderr.write.bind(process.stderr)
-    process.stderr.write = ((chunk: string | Uint8Array) => {
-      lines.push(chunk.toString())
-      return true
-    }) as typeof process.stderr.write
-    try {
-      return { result: await run().catch((error: unknown) => error), lines }
-    } finally {
-      process.stderr.write = write
-    }
+  /** Runs `run` with a recording log, and returns its records without their envelope. */
+  async function logged<T>(run: (log: EventLog) => Promise<T>) {
+    const log = recordingLog()
+    const result = await run(log).catch((error: unknown) => error)
+    const lines = log.records.map(({ time: _time, level: _level, role: _role, ...fields }) =>
+      JSON.stringify(fields),
+    )
+    return { result, lines }
   }
 
   test('a claim records its turn, a VM driver its command, and settlement clears both', async (t) => {
@@ -170,8 +167,9 @@ describe('held-capacity', () => {
     await heldSlot(fixture, 0, inProcess.attempt, 'none')
     await heldSlot(fixture, 1, vm.attempt, 'vm', '{"command":"b"}')
     const asked: string[] = []
-    const { result, lines } = await logged(() =>
+    const { result, lines } = await logged((log) =>
       acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+        log,
         confirmVmReaped: async (command) => {
           asked.push(command)
           return command === '{"command":"b"}'
@@ -244,8 +242,9 @@ describe('held-capacity', () => {
       fixture.identity.actor,
       lane.attempt,
     ])
-    const { result, lines } = await logged(() =>
+    const { result, lines } = await logged((log) =>
       acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+        log,
         confirmVmReaped: async () => false,
       }),
     )
@@ -481,8 +480,8 @@ describe('held-capacity', () => {
       "UPDATE agent_session SET capability_sha256=decode(repeat('ab',32),'hex') WHERE attempt_id=ANY($1::uuid[])",
       [[gone.attempt, host.attempt]],
     )
-    const { result } = await logged(() =>
-      acquireAgentSupervisor(fixture.runner.pool, fixture.config),
+    const { result } = await logged((log) =>
+      acquireAgentSupervisor(fixture.runner.pool, fixture.config, { log }),
     )
     assert.ok(result instanceof Error && result.message === 'agent_reap_confirmation_required')
     assert.equal(await slotOf(fixture, gone.attempt), undefined)
@@ -578,5 +577,33 @@ describe('held-capacity', () => {
       outcomes.map((outcome) => outcome.released),
       [true, true],
     )
+  })
+
+  test('a turn whose slot row another change holds is refused as busy, keeping the lock error', async (t) => {
+    const fixture = await processingFixture()
+    t.after(() => fixture.dispose())
+    const capture = await fixture.seedCapture()
+    const session = await lotSession(fixture, capture, capture.packetA)
+    await heldSlot(fixture, 0, session.attempt, 'none')
+    // Released before the fixture is disposed, which waits for every connection.
+    const holder = await fixture.db.pool.connect()
+    const client = await fixture.runner.pool.connect()
+    try {
+      await holder.query('BEGIN')
+      await holder.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1 FOR UPDATE', [
+        session.attempt,
+      ])
+      await client.query('BEGIN')
+      await assert.rejects(requireTurnOwned(client, session.attempt, 1n, undefined), (error) => {
+        assert.ok(error instanceof SlotLockBusy, String(error))
+        assert.equal((error.cause as { code?: string }).code, '55P03')
+        return true
+      })
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined)
+      await holder.query('ROLLBACK').catch(() => undefined)
+      client.release()
+      holder.release()
+    }
   })
 })

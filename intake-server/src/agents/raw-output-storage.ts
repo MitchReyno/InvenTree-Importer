@@ -6,7 +6,7 @@ import {
   type SessionStateDto,
 } from '@invimport/contracts'
 import type { RawOutputProvider } from '#/agents/raw-output.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { rawOutputEvents, type RawOutputEvent } from '#/agents/raw-output-events.ts'
 import { nextCaptureUnit } from '#/agents/raw-output.ts'
 import {
   DEFAULT_POOL_CONNECTIONS,
@@ -85,10 +85,10 @@ export type RawOutputStoreResult =
 const utf8 = new TextEncoder()
 
 /** Only fixed events and a SQLSTATE: never a message, detail or value. */
-function report(event: string, error?: unknown) {
+function report(event: RawOutputEvent, error?: unknown) {
   const code = (error as { code?: unknown } | undefined)?.code
   const sqlstate = typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : undefined
-  rawOutputEvents.emit(sqlstate ? { event, sqlstate } : { event })
+  rawOutputEvents.emit(event, { sqlstate })
 }
 
 const STORED_PROVIDERS = new Set<string>(['claude', 'codex'])
@@ -847,7 +847,7 @@ export function startRawOutputWriter(
   const drop = () => {
     if (dropped++ === 0) {
       setImmediate(() => {
-        rawOutputEvents.emit({ event: 'raw_output_queue_full', dropped })
+        rawOutputEvents.emit('raw_output_queue_full', { dropped })
         dropped = 0
       })
     }

@@ -38,6 +38,11 @@ export interface EventLog {
   write<E extends EventCode>(event: E, fields?: FieldsOf<E>, options?: WriteOptions): void
   /** A logger whose records also carry these bindings. */
   child(bindings: Partial<Record<Binding, string>>): EventLog
+  /**
+   * This logger with each formatted line handed to `sink` instead of written, for records a
+   * process writes off the event loop.
+   */
+  redirect(sink: (line: string) => void): EventLog
   enabled(level: Level): boolean
 }
 
@@ -313,6 +318,9 @@ function logger(formatter: Formatter, bindings: LogRecord, emit: (line: string) 
     },
     child(childBindings) {
       return logger(formatter, { ...bindings, ...onlyBindings(childBindings) }, emit)
+    },
+    redirect(sink) {
+      return logger(formatter, bindings, sink)
     },
     enabled(level) {
       return rank(level) >= rank(formatter.level)

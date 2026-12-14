@@ -21,7 +21,8 @@ import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
 import { nativeTurn } from './native-turn.ts'
-import { isolatedToolTurn } from './tool-client.ts'
+import { isolatedToolTurnAt, TOOL_WORKER_SOCKET } from './tool-client.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
 import {
   commandCredential,
@@ -58,6 +59,8 @@ export interface GuestTurnOptions {
   lane: LaneBinding
   /** On a probe lane, the keeper's removal records, read-only and opened by run. */
   removalRecords?: string
+  /** Where the turn's records go; none are kept by default. */
+  log?: EventLog
 }
 
 /** How long a reap probe waits for its proof to appear. */
@@ -323,7 +326,11 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         // The egress proxy allows only provider hosts until this file exists.
         publishPolicy: policy ? () => writeTurnPolicy(options.policyPath, policy) : undefined,
         run: async () => {
-          const runNative = options.runNative ?? (isolated ? isolatedToolTurn : nativeTurn)
+          const runNative =
+            options.runNative ??
+            (isolated
+              ? isolatedToolTurnAt(TOOL_WORKER_SOCKET, options.log ?? discardLog())
+              : nativeTurn)
           await runNative(
             {
               manifest,

@@ -6,6 +6,7 @@ import type { VersionStore } from './credential-versions.ts'
 import { pairing } from './pair.ts'
 import { serveModelCatalog, type GuestCatalogReader } from './model-catalog.ts'
 import type { StatusProvider } from './provider-status.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 
 /**
  * Claude's list from Anthropic's models endpoint, read with the named token version through the
@@ -76,12 +77,13 @@ export async function startCatalogService(
   reader: GuestCatalogReader,
   pairDirectory: string,
   socketPath: string,
+  log: EventLog = discardLog(),
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {
     identity = await pairing(pairDirectory)
-  } catch {
-    process.stderr.write('model_catalog_unavailable\n')
+  } catch (error) {
+    log.write('model_catalog_unavailable', { error })
     return undefined
   }
   return serveModelCatalog({ provider, pairing: identity, socketPath, reader })

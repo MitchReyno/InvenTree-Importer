@@ -27,6 +27,7 @@ import {
   type CommandRunner,
 } from '#/agents/shared-vm/credential-command.ts'
 import { describe } from 'node:test'
+import { recordingLog } from '#/events/log.ts'
 
 describe('shared-vm-credential-command', () => {
   const token = 'sk-ant-oat01-credential-command-sentinel'
@@ -49,9 +50,13 @@ describe('shared-vm-credential-command', () => {
   async function coordinator(t: TestContext, root: string) {
     await pairedCertificates(root)
     const port = await freePort()
-    const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+    const log = recordingLog()
+    const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+      log,
+      protectedHosts: [],
+    })
     t.after(() => bridge.close())
-    return { bridge, port }
+    return { bridge, port, log }
   }
 
   /** The relay's byte pump: the command socket's bytes to `port` and back. */
@@ -99,7 +104,9 @@ describe('shared-vm-credential-command', () => {
   async function claudeStore(_t: TestContext, root: string) {
     const directory = join(root, 'claude-versions', 'token')
     const versions = new VersionStore(directory)
+    const log = recordingLog()
     const runner = claudeVersionRunner({
+      log,
       store: versions,
       check: async () => ({ outcome: 'accepted', modelCount: 1 }),
       keeper: { retire: async () => 'retired', release: async () => {} },
@@ -108,6 +115,7 @@ describe('shared-vm-credential-command', () => {
       directory,
       versions,
       runner,
+      log,
       async revision() {
         return legacyRevision(await versions.list())
       },
@@ -238,7 +246,7 @@ describe('shared-vm-credential-command', () => {
 
   test('a remove the store fails is unavailable: the revision stays and no output names the error', async (t) => {
     const root = await scratch(t, 'cmd-fail-')
-    const { bridge, port } = await coordinator(t, root)
+    const { bridge, port, log } = await coordinator(t, root)
     const { directory, store } = await claudeStore(t, root)
     await store.save(token)
     const revision = await store.revision()
@@ -265,6 +273,7 @@ describe('shared-vm-credential-command', () => {
     assert.equal(await store.revision(), revision)
     assert.equal(await store.token(), token)
     assert.equal(output.includes(token), false)
+    assert.equal([...log.lines, ...store.log.lines].join('').includes(token), false)
 
     // The failed write left nothing open: the same remove now succeeds.
     const removed = await bridge.credentialCommand(
@@ -324,8 +333,7 @@ describe('shared-vm-credential-command', () => {
 
   test('a current offer between outdated offers does not repeat the route warning', async (t) => {
     const root = await scratch(t, 'cmd-warning-')
-    const { port } = await coordinator(t, root)
-    const writes = t.mock.method(process.stderr, 'write')
+    const { port, log } = await coordinator(t, root)
     async function outdatedOffer() {
       const socket = connectNet(port, '127.0.0.1')
       t.after(() => socket.destroy())
@@ -335,9 +343,7 @@ describe('shared-vm-credential-command', () => {
     await outdatedOffer()
     await laneOffer(t, port, 'claude')
     await outdatedOffer()
-    const warnings = writes.mock.calls.filter(({ arguments: args }) =>
-      String(args[0]).includes('vm_lane_outdated'),
-    )
+    const warnings = log.records.filter((record) => record.event === 'vm_lane_outdated')
     assert.equal(warnings.length, 1)
   })
 

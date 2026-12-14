@@ -20,6 +20,7 @@ import { providerProxy } from '#/agents/shared-vm/provider-proxy.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+import { recordingLog } from '#/events/log.ts'
 import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 import { DEFAULT_VERSION as FIXTURE_VERSION, FakeKeeper, laneRelay } from './vm-lanes.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
@@ -308,10 +309,11 @@ export async function bridgeFixture(t: TestContext) {
   keeper.defaults.claude = FIXTURE_VERSION
   keeper.defaults.codex = FIXTURE_VERSION
   const port = await freePort()
+  const log = recordingLog()
   const bridge = await startSessionBridge(
     join(root, 'bench-coordinator'),
     port,
-    { protectedHosts: [] },
+    { log, protectedHosts: [] },
     undefined,
     undefined,
     TIMING,
@@ -348,7 +350,7 @@ export async function bridgeFixture(t: TestContext) {
     return { greeted }
   }
 
-  return { bridge, guest }
+  return { bridge, guest, log }
 }
 
 export const coordinatorTurn = {

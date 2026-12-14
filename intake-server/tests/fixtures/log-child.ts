@@ -1,5 +1,7 @@
 import { IntakeError } from '#/errors/intake-error.ts'
 import { processLog } from '#/events/log.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 
 /** A child that logs, then ends the way its first argument names. Used by the log process tests. */
@@ -24,6 +26,11 @@ if (mode === 'large' || mode === 'large-nonblocking') {
   for (let index = 0; index < count; index += 1) {
     log.write('match_scan_failed', { error })
   }
+  log.write('web_draining')
+} else if (mode === 'marker') {
+  // A claim report between two records, as a guest writes it.
+  log.write('web_draining')
+  writeMarker('stderr', TURN_CLAIMED_MARKER)
   log.write('web_draining')
 } else if (mode === 'exit') {
   log.write('match_scan_failed', { error: new ChildFailure('before exit') })

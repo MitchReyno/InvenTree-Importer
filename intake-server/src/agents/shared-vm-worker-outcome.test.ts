@@ -8,7 +8,7 @@ import { describe } from 'node:test'
 describe('shared-vm-worker-outcome', () => {
   /** The error the supervisor rebuilds from a worker frame, or undefined for any other frame. */
   function workerOutcomeError(message: Record<string, unknown>, provider: 'claude' | 'codex') {
-    const end = readWorkerFrame(message, provider)
+    const end = readWorkerFrame(message, provider, () => {})
     return end && turnEndError(end)
   }
 

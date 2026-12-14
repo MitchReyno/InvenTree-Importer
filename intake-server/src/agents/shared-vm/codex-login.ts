@@ -23,6 +23,7 @@ import {
   type RemovalEffects,
 } from './credential-intent.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
 /**
@@ -226,6 +227,8 @@ const NO_KEEPER: RetireClient = {
 export interface CodexAccountOptions {
   status?: Partial<CodexStatusOptions>
   keeper?: RetireClient
+  /** Where the account's records go; none are kept by default. */
+  log?: EventLog
 }
 
 /**
@@ -257,6 +260,8 @@ export class CodexAccount {
   /** Bumped by each sign-in change, so a check that started before it is never reported. */
   private generation = 0
 
+  private readonly log: EventLog
+
   constructor(
     private readonly store: VersionStore,
     private readonly rpc: (home: string) => AccountRpc = (home) => new LoginRpc(home),
@@ -264,6 +269,7 @@ export class CodexAccount {
   ) {
     this.status = { ...CODEX_STATUS_OPTIONS, ...options.status }
     this.keeper = options.keeper ?? NO_KEEPER
+    this.log = options.log ?? discardLog()
   }
 
   /** The default sign-in's version, or undefined for none. */
@@ -350,7 +356,7 @@ export class CodexAccount {
     }
     this.busy = true
     try {
-      await finishAtStart(this.store, this.removalEffects(), retry)
+      await finishAtStart(this.store, this.removalEffects(), retry, this.log)
     } finally {
       this.busy = false
     }
@@ -812,8 +818,8 @@ export class CodexAccount {
   private async removeReplaced() {
     try {
       await finishRecordedChange(this.store, this.removalEffects())
-    } catch {
-      process.stderr.write('codex_replaced_removal_unfinished\n')
+    } catch (error) {
+      this.log.write('codex_replaced_removal_unfinished', { error })
     }
   }
 

@@ -1689,3 +1689,63 @@ Rounds 4 to 7 each found one more backfill case of the same class: a failure rec
 - **Docs, fixed:** the design now says the settle-first helper covers read failures, render failures and skips. A failed publication transaction rolls back, records once, and leaves the claim for expiry.
 
 The follow-up commit changes only a TODO comment, the design wording and these notes. Its pre-review check: none of them is read by code. The adversarial pass is not applicable, since no behaviour changed.
+
+## 2026-12-14 — PR-C (task 5): agents, the VM and the session tool server
+
+### 5.1 Catch and credential-source searches
+
+- Catch search: `rg -n "catch|settled\(|'error'" intake-server/src/agents -g '!*.test.ts'`, each hit read and classed (read-only subagent sweep, checked by hand at the sites this change touches). 252 sites: absorbed work 56, propagated 39, converted to a public refusal 43, deliberately silent 38, deliberate refusal 49, cleanup 27. 78 of them drop a foreign error with no record and no cause.
+  - Fixed here: `coordinator.ts`'s release-commit `.catch` (#507, now `vm_view_release_failed` with the error), `guest-main.ts`'s refusal (#443's guest half, now `guest_turn_refused` with the error), the tool server's capability lookup and `server.connect` (now `tool_request_failed`), `session_tool_failed` (now the error record, not a message-as-code), the five pairing failures and two replaced-removal catches in the VM credential services (now records with the error), the session diagnostic and settlement-fence catches (`session_diagnostic_unavailable`, `settlement_fence_refused`), the raw-output stores' catches (now `{error}` or `{sqlstate}` records) and the eight retry lines (failure runs with causes).
+  - `coordinator.ts`'s `ResearchReapPendingError` now keeps the caught error as its cause, as task 5.3 asks while `name-agent-failure-causes` is unmerged, and the runner logs it once as `session_reap_pending` with the attempt ID. #441's other half (the session's failure names the cause and known transport errors map to codes) stays open; its TODO now says so.
+  - Left for follow-up: the other unbound handlers. `rg -n "catch \{|\.catch\(\(\) =>" intake-server/src/agents -g '!*.test.ts'` finds 111, most of them cleanup or a deliberate refusal. Filed as #829 (Low), listing the files.
+  - Raw-code decisions: `ENOENT` at many file reads, `ESRCH` in `child.ts`'s `groupAlive`, `EEXIST` (`journal.ts`), `EXDEV` (`credential-import.ts`), `42501` in both supervisor mains' stop codes, `55P03` in `supervisor-fence.ts` and `session-runner.ts`'s match-row lock. Message matching: both mains' `safeCodes`, `runner.ts`, `session-adapters.ts`, `guest-turn.ts`, `coordinator.ts` and `cli-readers.ts`.
+- `ESRCH` decision: `groupAlive` reads `process.kill`'s own error where it is thrown and returns a boolean; nothing leaves the module, so it stays as it is and `child.ts`'s tests run unchanged.
+- `requireTurnOwned` callers: `session-runner.ts` only. It now throws `SlotLockBusy` with the `55P03` error as its cause, and the runner checks the type. `requireSupervisorFence` handles its own lock errors, so the slot query was the only `55P03` the runner saw there. `lockMatchRows`' own `55P03` check stays: it rolls back to a savepoint and reports busy, and nothing else reads the error.
+- Credential sources and where each is registered:
+  - The session capability: when `issueSessionCapability` mints it, and when the tool server parses a `Bearer` header shaped like one, before its lookup; any other value is refused unregistered.
+  - The guest MCP proxy's per-turn capability: when `startMcpProxy` makes it.
+  - Provider keys, tokens and sign-ins: already registered where they are read (PR-A, `redaction/credential-sources`); the VM credential services read them through the same stores.
+  - Registration keeps every capability for the process's life (`LogRedactor` has no removal), so a long-running worker's list grows by one per turn. Context redaction already catches a `Bearer` value, so this only widens coverage; the growth is #830 (Low).
+- `name-agent-failure-causes` has not merged, so it adopts the layer; nothing of its is declared here.
+
+### Departures from the plan
+
+- Raw-output events are formatted by the attached process log (`EventLog.redirect`), so they carry the envelope and a line below the level is never queued. `rawOutputEvents.emit` takes a catalogue event and its fields.
+- Drain progress (`vm_agent_drain_waiting`, `vm_agent_drain_complete`) is a record on standard error, not a stdout line; `held_capacity_checked` and the ready markers stay stdout interface lines (`writeResult`, `writeMarker`).
+- `requireDrainComplete` throws `DrainIncomplete` with the counts and the setting as its context, instead of writing them to stderr first.
+- The relay holds every line starting with `{` whole up to 65,536 characters, the intake log's record limit.
+- The PR-B open item (log `LocalDecoderOwnerFailed`'s cause from the agents' image tools) needs no new site: the rejection reaches the tool server's tool-call catch, which writes `session_tool_failed` with the whole error record.
+- 5.2.2 is two tests: a process test that writes `bench-turn-claimed` between two records and checks it is its own exact line (`log-writing.functional`), and a guest process test for the refusal record (`guest-main.functional`). The relay tests check the marker is consumed once.
+- 5.4 ran the bundled guest on its own, not under the relay test: the relay test drives a fake lane that writes the marker and records, and the bundled guest needs a coordinator to get past its refusal. Its refusal record and the claimed-marker line are covered by the process tests above.
+- 5.2.3 (retry lines recover once) is `failureRun`'s behaviour, tested with PR-B; this change only wires the session worker's loops to it.
+
+### Verification at the PR-C working tree
+
+- `npx tsc --noEmit -p .` (intake-server): clean.
+- New or changed unit and process files: `raw-output-events.functional` (11 passed), `shared-vm-turn-end-codec`, `shared-vm-worker-outcome`, `tools/server` (2 passed), `shared-vm/guest-main.functional` (1 passed).
+- `node --test tooling/tests/relay-turns.test.cjs`: 22 passed, the new long-record case failing first.
+- Bundled guest (`scripts/build-guest.cjs`): `guest-main.mjs` and `rollback-main.mjs` write enveloped refusal records with their causes.
+- Deployed-VM qualification: not run; unverified.
+- PostgreSQL and process files for the change, run file by file, not the full tiers. The first runs found tests that still read records from stderr which now go through an injected log: raw-output events (no log attached, so nothing was queued), `settlement_fence_refused` and `turn_end_field_dropped`. Fixed in the tests: `rawOutputEvents.attach` now returns a restore function, and those tests attach or pass a recording log. The new busy-slot test hung its file's teardown by disposing the fixture while it still held two connections; it releases them first now. Every one of those files then passed.
+
+### Open items from PR-C
+
+- #829 (Low): agent catch handlers that bind no error keep no record of an unexpected failure.
+- #830 (Low): per-turn session capabilities registered for redaction are never removed.
+- #441: the session's failure still has no causes for an unconfirmed reap; the log now keeps the cause (`Related: #441`).
+- #443: the guest half is fixed here; the coordinator half remains.
+- #631: Hono's own output at the tool server's transport boundary, left by the plan.
+
+### Adversarial pass before review round 1 (by hand, on the PR-C working tree)
+
+What the change does: moves `agents/` onto the record layer (entrypoints, the VM services, the coordinator, the session runner and worker, raw-output events), gives the tool server the PR-A adapter, request recorder and a failure boundary before `handleRequest`, registers session capabilities for redaction, types the slot lock's `55P03` as `SlotLockBusy`, gives `ResearchReapPendingError` its cause, and holds the relay's `{` lines whole up to 65,536 characters.
+
+What was tried, and what was found:
+
+- A client sending its own `Bearer` value. **Found:** the tool server registered every parsed value before the lookup, so `Bearer error` would have masked the word `error` in every later record of that worker, and the list grew by one per request. Fixed: only a value shaped like a minted capability (43 base64url characters) is registered or looked up; anything else is refused 401 at once. New unit test: `Bearer request_failed` is refused, the failing lookup is not called, and the text is not redacted afterwards.
+- A capability lookup that rejects quoting the token, and a fault inside the transport after a good lookup, on a kept-alive connection: one `tool_request_failed` for the first, one `tool_request_completed` with the client's status for both; the token is redacted (unit and integration tests).
+- A slot row another transaction holds: `requireTurnOwned` throws `SlotLockBusy` with the `55P03` error as its cause, and the runner takes the capacity path by type; no other caller checked the raw code (new integration test).
+- A reap left pending by a frame over its limit: the error keeps the frame error as its cause, and the runner writes one `session_reap_pending` with the attempt ID. Every other `instanceof ResearchReapPendingError` reader (`runner.ts`, `worker-turn.ts`, `native-outcome.ts`, `provider-status.ts`, `model-catalog.ts`, `model-catalog/worker.ts`, `codex-login.ts`, `delivery.ts`) branches on the type only; none serializes the cause. `child.ts`'s own throw has no foreign error and keeps none.
+- A prose line starting with `{` on the relay: held whole up to 65,536 characters instead of 4,096, then cut as before; the marker line is unaffected.
+- The claimed marker between two records: its own exact line (new process test).
+- Raw-output records below the level: never queued (unit test); a stalled reader with 40 records in flight: one write at a time.

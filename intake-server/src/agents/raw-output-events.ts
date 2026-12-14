@@ -1,7 +1,12 @@
 import { write } from 'node:fs'
+import type { EventCode, FieldsOf } from '#/events/catalogue.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 
 /** Raw output events held for stderr at most; past it, events are dropped and counted. */
 export const RAW_OUTPUT_EVENT_CAPACITY = 64
+
+/** The events raw output writes through this queue. */
+export type RawOutputEvent = Extract<EventCode, `raw_output_${string}`>
 
 /** Writes one line and calls `done` when it has finished, saying whether all of it was written. */
 export type EventWriter = (line: string, done: (written: boolean) => void) => void
@@ -30,9 +35,24 @@ export class RawOutputEvents {
   private lastWritten = true
   private lastWasReport = false
 
-  constructor(private writer: EventWriter = threadPoolWriter) {}
+  constructor(
+    private writer: EventWriter = threadPoolWriter,
+    private log: EventLog = discardLog(),
+  ) {}
 
-  emit(event: Record<string, unknown>) {
+  /**
+   * Formats later events as `log` does; each entrypoint attaches its root logger first. Returns a
+   * function that puts the previous logger back, for tests.
+   */
+  attach(log: EventLog) {
+    const previous = this.log
+    this.log = log
+    return () => {
+      this.log = previous
+    }
+  }
+
+  emit<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
     if (this.closed) {
       return
     }
@@ -42,8 +62,23 @@ export class RawOutputEvents {
       this.dropped += 1
       return
     }
-    this.queue.push(JSON.stringify(event) + '\n')
+    const line = this.record(event, fields)
+    if (line === undefined) {
+      return
+    }
+    this.queue.push(line)
     this.pump()
+  }
+
+  /** The event's record line, formatted as the process's logger formats it; none below its level. */
+  private record<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
+    let line: string | undefined
+    this.log
+      .redirect((formatted) => {
+        line = formatted
+      })
+      .write(event, fields)
+    return line
   }
 
   /** Drops what is queued; nothing more is written. */
@@ -97,10 +132,8 @@ export class RawOutputEvents {
     const dropped = this.dropped
     this.dropped = 0
     // A report that fails gives its count back, to be reported with the next.
-    return {
-      line: JSON.stringify({ event: 'raw_output_events_dropped', dropped }) + '\n',
-      counts: dropped,
-    }
+    const line = this.record('raw_output_events_dropped', { dropped })
+    return line === undefined ? undefined : { line, counts: dropped }
   }
 }
 

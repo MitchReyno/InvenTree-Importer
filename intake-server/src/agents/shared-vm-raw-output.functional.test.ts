@@ -44,6 +44,7 @@ import {
   wire,
 } from '#test/support/vm-hops.ts'
 import { describe } from 'node:test'
+import { recordingLog } from '#/events/log.ts'
 
 describe('shared-vm-raw-output', () => {
   function capture(text = 'hello'): RawOutputCaptureDto {
@@ -80,12 +81,19 @@ describe('shared-vm-raw-output', () => {
     process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
       const text = String(chunk)
       if (text.includes('"raw_output_dropped"')) {
-        events.push(JSON.parse(text) as Record<string, unknown>)
+        const {
+          time: _time,
+          level: _level,
+          role: _role,
+          ...fields
+        } = JSON.parse(text) as Record<string, unknown>
+        events.push(fields)
         return true
       }
       return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
+    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)
@@ -94,6 +102,7 @@ describe('shared-vm-raw-output', () => {
       await run()
     } finally {
       restoreWriter()
+      restoreLog()
       process.stderr.write = write
     }
     return events
