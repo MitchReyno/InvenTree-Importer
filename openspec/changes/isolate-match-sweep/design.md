@@ -76,7 +76,7 @@ Rejected: in-process wake calls (they miss the processing worker) and a narrower
 
 The scheduler is a small loop, separate from the database so it can be tested with injected timers. It runs a pass:
 
-- At start, once LISTEN succeeds. LISTEN comes first, so nothing committed between the first pass's reads and the subscription is missed.
+- At start, immediately, in 1 s polling mode while the first LISTEN is pending. Once LISTEN succeeds the sweep switches to waking on notifications and runs a catch-up pass, so nothing committed before the subscription is missed and a slow LISTEN doesn't hold back restart catch-up.
 - When a notification arrives.
 - When the fallback timer fires: 15 s, or sooner when a failed request's `retry_after` comes due.
 - Every 1 s while the listener is lost, as today.
@@ -115,7 +115,7 @@ The head is the transaction's first read, before `lockCaptureForInputs` and the 
 The skip has two separate jobs, each with its own rule:
 
 - **Whether to look again.** The drift query passes the sweep's memory as a jsonb array (lot, recorded head, expiry, and when it was last looked at) and joins the batch's stream. It leaves a lot out only while the entry is unexpired and the stream's head still equals the recorded `head`. Any event on the batch brings the lot back in the same pass.
-- **Which lots fill the page.** The page is ordered by when the sweep last looked at each lot, lots it has never looked at first, then `m.updated_at, m.lot_id`. "Looked at" means locked and decided, whether or not a search was requested. This is today's rotation, which the `updated_at` bump gave, kept in memory with no write. Re-qualified lots, however often their batch commits, go behind lots not yet looked at. So every drifted lot is reached within ⌈N/50⌉ passes of becoming drifted, whatever events arrive.
+- **Which lots fill the page.** The page is ordered by `COALESCE(last_looked_at, m.updated_at), m.lot_id`, where `last_looked_at` comes from the memory. "Looked at" means locked and decided, whether or not a search was requested. This is exactly today's rotation: the old bump set `updated_at` to the time the sweep looked. Now that time is kept in memory instead of written. Re-qualified lots, however often their batch commits, go behind lots that have waited longer. So each lot in a fixed set of N eligible lots is reached within ⌈N/50⌉ passes, whatever events arrive. A lot drifting later doesn't overtake one that has waited longer. A caller that passes no memory gets one page in `updated_at` order and no rotation. The direct callers are test helpers that call once per step.
 
 The `updated_at` bump goes: its only reader was the drift query's order, and the memory's last-looked-at time now gives that order.
 
@@ -164,7 +164,7 @@ Authority: the trigger runs as whichever role inserts the event, and `pg_notify`
   - Listener loss switches to 1 s polling and logs once; re-LISTEN recovers, logs once and runs a pass.
   - `stop()` during a wait and during a pass.
   - A seeded random sequence of these events checks the invariants in the table after every step, with the seed printed on failure.
-- **Drift sequence test** (PostgreSQL, seeded): random steps over two batches, with up to 120 drifted lots. Steps are: make a lot unsearchable, make it searchable through a draft or identity change, commit an unrelated event to either batch, settle, and run a pass. After each pass it checks two things. Every lot that has been searchable and drifted for ⌈N/50⌉ passes has had a search requested. A lot whose batch committed nothing since it was looked at was not locked again within 60 s. Events can also be injected between the head read and the snapshot read.
+- **Drift sequence test** (PostgreSQL, seeded): random steps over two batches, with up to 120 drifted lots. Steps are: make a lot unsearchable, make it searchable through a draft or identity change, commit an unrelated event to either batch, settle, and run a pass. After each pass it checks two things. Every lot in a fixed eligible cohort that has been searchable and drifted for ⌈|cohort|/50⌉ passes has had a search requested, and no lot is overtaken by one that drifted later. A lot whose batch committed nothing since it was looked at was not locked again within 60 s. Events can also be injected between the head read and the snapshot read.
 - **PostgreSQL tests** (`match.integration.test.ts`):
   - A drifted lot with no identity is locked once and then skipped, with no `updated_at` write. It is searched again in the same pass once its binding changes, and rechecked after expiry.
   - More than 50 such lots don't starve a searchable one.

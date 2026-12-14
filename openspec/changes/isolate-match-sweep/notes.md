@@ -78,6 +78,17 @@ Pre-review impact check for round 4:
 - Set and clear: set for every lot looked at, cleared when the lot leaves the drifted set or after 60 s unseen.
 - Ordering: lots looked at and searched leave the drifted set, because `requestSearch` sets the binding and the generation goes pending. So the memory mainly holds unsearchable lots.
 
+### Plan round 4 (GPT-6.2 Sol, c543ebfbc)
+
+1. Blocking: never-looked-at-first ordering let a bulk Review move's newcomers push back a lot that had just become searchable, about 2 s. Fixed: the order is now `COALESCE(last_looked_at, m.updated_at), m.lot_id`, which is exactly today's rotation, and task 2.3a has a deterministic test. The seeded test's bound is scoped to a fixed cohort.
+2. Non-blocking: a slow first LISTEN delayed restart catch-up. Fixed: the sweep starts in 1 s polling and runs a catch-up pass once LISTEN succeeds (design, task 3.1).
+3. Non-blocking: callers that pass no memory get no rotation. Stated in the design and task 2.3.6; the direct callers are single-shot test helpers.
+
+Pre-review impact check for round 5:
+
+- The order now uses the same timestamp the old bump wrote, so it reads the same as today.
+- The start-up change affects only the scheduler's first state.
+
 ## Open items
 
 None yet.
