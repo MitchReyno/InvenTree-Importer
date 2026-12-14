@@ -32,9 +32,9 @@ Tasks 1 and 2 are independent. Task 3 uses both. Task 3.5.5 needs the processing
 
 Outcome: each committed transaction that appends `ui_event` rows sends one `bench_ui_event` notification. Type: migration. Acceptance: design, "Waking on committed events".
 
-- [ ] 1.1 RED: in a PostgreSQL test, a listener on one connection receives exactly one notification for a transaction that inserts two events as the app role, and none for a rolled-back one. It fails for lack of the trigger.
-- [ ] 1.2 GREEN: add `migrations/0076_ui_event_notify.sql`, with the function, `REVOKE ALL … FROM PUBLIC` and the statement-level trigger. Confirm the app role's insert commits with `EXECUTE` revoked.
-- [ ] 1.3 Update any schema, grant or migration-list checks that enumerate functions or triggers, and run those test files individually.
+- [x] 1.1 RED: in a PostgreSQL test, a listener on one connection receives exactly one notification for a transaction that inserts two events as the app role, and none for a rolled-back one. It fails for lack of the trigger.
+- [x] 1.2 GREEN: add `migrations/0076_ui_event_notify.sql`, with the function, `REVOKE ALL … FROM PUBLIC` and the statement-level trigger. Confirm the app role's insert commits with `EXECUTE` revoked.
+- [x] 1.3 Update any schema, grant or migration-list checks that enumerate functions or triggers, and run those test files individually.
 
 ## 2. Skip lots already found unsearchable
 
@@ -94,12 +94,12 @@ Outcome: every setup that runs the API gives the web role 8 connections, and the
 
 - [x] 5.1 Run `pnpm test`, the intake typecheck and lint, and the individual PostgreSQL and process files from tasks 1–4. Record the commands, results and SHA in the PR body.
 - [x] 5.2 Manual: on a `pnpm dev` stack, `pg_stat_activity` shows two `intake-match-sweep` connections, and no sweep queries on the HTTP pool while idle. Put the output in the PR body.
-- [ ] 5.3 Impact analysis per commit. Push a draft PR, run review rounds on the exact head until a round finds nothing new, then mark it ready.
-- [ ] 5.4 Green CI, including the intake database jobs. Merge.
+- [x] 5.3 Impact analysis per commit. Push a draft PR, run review rounds on the exact head until a round finds nothing new, then mark it ready.
+- [x] 5.4 Green CI, including the intake database jobs. Merge.
 
 ## 6. Sync and archive
 
-- [ ] 6.1 Reconcile `tasks.md` so every box outside this task is checked, finishing or asking about any that are not.
-- [ ] 6.2 Run the overlap check. There are no delta specs to sync (`skip_specs`).
-- [ ] 6.3 Record final open items in `notes.md`, each with its known issue where it concerns merged behaviour.
-- [ ] 6.4 Archive the change and update links to it.
+- [x] 6.1 Reconcile `tasks.md` so every box outside this task is checked, finishing or asking about any that are not.
+- [x] 6.2 Run the overlap check. There are no delta specs to sync (`skip_specs`).
+- [x] 6.3 Record final open items in `notes.md`, each with its known issue where it concerns merged behaviour.
+- [x] 6.4 Archive the change and update links to it.

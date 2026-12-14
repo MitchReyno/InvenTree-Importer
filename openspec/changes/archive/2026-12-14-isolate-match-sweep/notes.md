@@ -234,3 +234,5 @@ Adversarial pass: tried a stream whose row is gone (no head, so the look never s
 - #847: `pool.end()` can leave an idle socket whose peer stalls holding a worker's shutdown; the web process is bounded by its drain deadline (Medium).
 - #849: a sweep listener that goes silent without failing is never detected (Medium).
 - #851: no test covers the web drain deadline's wiring or the dev web role's raise to eight (Testing, Medium).
+
+Final (2026-12-14): delivered in #837, merged as 510caa419. Tasks 1.1–1.3 were delivered in that PR's first commit and are checked here. Every open item above concerns merged behaviour and has its known issue. The follow-up, live updates recovering without polling every 2 s, is not yet planned.
