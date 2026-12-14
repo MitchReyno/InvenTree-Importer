@@ -1412,3 +1412,9 @@ The keeper now skips the key sidecar entirely without a selected version. Checke
 Management and catalogue take an exclusive filesystem lock on the same checks directory for publication and status. The guest image already provides Python. Its isolated lock helper receives an open descriptor and an empty environment. The parent keeps the lock through sync, withdrawal or pruning, and closing its descriptor releases it. HTTP and sequence reservation remain outside. Paused publication after rename, started a concurrent read through another store instance, then failed the sync. Both that read and the next returned the prior refusal. A retry succeeded.
 
 The unit guard correctly refused the lock helper. Moved the key tests to the functional tier where the real child runs under the placement guard. The keeper fixtures use a fake engine and need no VM.
+
+### PR-B review 18 and impact before review 19
+
+Review of ddbb41ce9 found one blocker and no unrelated findings. Provider output could persist in the writable working directory even with correctly isolated key mounts. The mount comparison failed on the shared plain and tool roots. Related to #447, which covers existing subscription paths.
+
+Key routes now separate their session roots by provider and role. The keeper prepares the same directories the launch specs bind, and resolves reap claims under the tool peer’s journal root. Probes retain the route and role of that journal. Rotation does not change the session root or the Codex thread home. Checked the two providers across rotation, including parent and child bind overlap with subscription, synthetic, other provider, peer and egress containers. Tested the digest-bound receipt after launcher loss on the isolated peer mount. No existing subscription directories are moved.

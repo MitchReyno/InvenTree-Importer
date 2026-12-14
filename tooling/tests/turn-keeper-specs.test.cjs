@@ -379,3 +379,24 @@ test('only the provider container mounts the named API key across rotations', as
     }
   }
 })
+
+test('retained key output stays with the provider and role across rotation', async () => {
+  for (const route of ['claude-key', 'codex-key']) {
+    const providers = await credentialContainers(route, VERSION)
+    const rotated = await credentialContainers(route, 'a'.repeat(32))
+    const excluded = [(await plainTurn('none', null)).create]
+    for (const other of ['claude', 'codex', 'claude-key', 'codex-key']) {
+      const tool = await toolTurnWith(other, VERSION)
+      excluded.push(tool.peer.args, tool.egress.args)
+      if (other !== route) excluded.push(...(await credentialContainers(other, VERSION)))
+    }
+    for (const [index, args] of providers.entries()) {
+      const retained = mountsByTarget(args)['/home/node/sessions'].src
+      assert.equal(mountsByTarget(rotated[index])['/home/node/sessions'].src, retained)
+      // Include parents and children of the writable tree, not just identical binds.
+      for (const other of [...excluded, providers[1 - index]]) {
+        assert.ok(!bindSources(other).some((source) => exposes(source, retained)), retained)
+      }
+    }
+  }
+})

@@ -19,6 +19,7 @@ import {
   containerNames,
   laneSelector,
   plainTurn,
+  sessionDirectory,
   toolTurn,
   toolTurnDirectories,
   versionKind,
@@ -366,6 +367,13 @@ export class TurnKeeper {
     }
     await this.journal.write(entry)
     await this.prepareCodexMounts(entry)
+    if (entry.route.endsWith('-key')) {
+      const role = entry.kind === 'tools' ? 'peer' : 'plain'
+      await guestDirectory(
+        sessionDirectory(entry.guest_dir, entry.route, role),
+        this.ownsGuestFiles,
+      )
+    }
     const attach =
       entry.kind === 'tools' ? await this.createToolTurn(run) : await this.createPlainTurn(run)
     entry.phase = 'running'
@@ -423,7 +431,10 @@ export class TurnKeeper {
   async createToolTurn(run) {
     const { entry } = run
     await this.prepareTurnDirectory(entry)
-    await guestDirectory(join(entry.guest_dir, 'tool-sessions'), this.ownsGuestFiles)
+    await guestDirectory(
+      sessionDirectory(entry.guest_dir, entry.route, 'worker'),
+      this.ownsGuestFiles,
+    )
     const seccompPath = join(entry.guest_dir, 'browser-seccomp.json')
     const { id, handshake } = await this.inspectImage(entry.image)
     const spec = toolTurn({
@@ -813,7 +824,7 @@ export class TurnKeeper {
     if (!DIGEST.test(digest ?? '') || !SESSION_RELATIVE.test(relative ?? '')) {
       return 'claim_invalid'
     }
-    const session = join(entry.guest_dir, 'sessions', relative)
+    const session = join(sessionDirectory(entry.guest_dir, entry.route, 'peer'), relative)
     const contents = await readIfPresent(session)
     if (contents === null) {
       return 'session_missing'

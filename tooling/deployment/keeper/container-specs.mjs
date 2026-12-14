@@ -77,6 +77,14 @@ function removalRecordMounts(selector, removalRecords) {
   return ['--mount', `type=bind,src=${removalRecords},dst=${REMOVAL_RECORDS_MOUNT},readonly`]
 }
 
+// CLIs can retain output anywhere in their working tree. Key routes must
+// never share that mount with a peer, another provider or a subscription.
+// Keep it stable across rotations so the same route can resume and probe.
+export function sessionDirectory(guestDir, route, role) {
+  if (route.endsWith('-key')) return `${guestDir}/${route}-${role}-sessions`
+  return role === 'worker' ? `${guestDir}/tool-sessions` : `${guestDir}/sessions`
+}
+
 /** The paths a Codex turn's thread store covers inside its `CODEX_HOME` (design decision 7). */
 export const CODEX_THREAD_PATHS = ['sessions', 'archived_sessions', 'thread-writer-locks']
 
@@ -208,7 +216,7 @@ export function plainTurn({
       '--mount',
       `type=bind,src=${guestDir}/guest,dst=/run/bench-pair,readonly`,
       '--mount',
-      `type=bind,src=${guestDir}/sessions,dst=/home/node/sessions`,
+      `type=bind,src=${sessionDirectory(guestDir, route, 'plain')},dst=/home/node/sessions`,
       ...laneEnvironment('-e', lane),
       ...removalRecordMounts(selector, removalRecords),
       ...providerMounts,
@@ -294,7 +302,7 @@ export function toolTurn({
     '--volume',
     `${dirs.rpc}:/run/turn`,
     '--volume',
-    `${guestDir}/tool-sessions:/home/node/sessions`,
+    `${sessionDirectory(guestDir, route, 'worker')}:/home/node/sessions`,
     image,
     ...WORKER_ENTRY,
   ]
@@ -326,7 +334,7 @@ export function toolTurn({
     '--volume',
     `${guestDir}/guest:/run/bench-pair:ro`,
     '--volume',
-    `${guestDir}/sessions:/home/node/sessions`,
+    `${sessionDirectory(guestDir, route, 'peer')}:/home/node/sessions`,
     image,
     ...GUEST_ENTRY,
   ]

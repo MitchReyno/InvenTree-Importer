@@ -487,13 +487,13 @@ test('a failed removal is retried until Docker lists none of the run', async (t)
   assert.ok((await w.calls()).filter((args) => args[0] === 'rm').length >= 4)
 })
 
-async function writeReapClaim(w, id, { matching = true } = {}) {
+async function writeReapClaim(w, id, { matching = true, sessions = 'sessions' } = {}) {
   const digest = 'c'.repeat(64)
   const relative = `${'1'.repeat(36)}/${'2'.repeat(36)}-1`
-  await mkdir(join(w.guestDir, 'sessions', '1'.repeat(36)), { recursive: true })
-  await writeFile(join(w.guestDir, 'sessions', relative), `${matching ? digest : 'd'.repeat(64)}\n`)
+  await mkdir(join(w.guestDir, sessions, '1'.repeat(36)), { recursive: true })
+  await writeFile(join(w.guestDir, sessions, relative), `${matching ? digest : 'd'.repeat(64)}\n`)
   await writeFile(join(w.turns, id, 'reap/turn'), `${digest} ${relative}\n`)
-  return join(w.guestDir, 'sessions', `${relative}.reaped`)
+  return join(w.guestDir, sessions, `${relative}.reaped`)
 }
 
 test('a tool launch makes egress, worker and peer, and writes the reap receipt once the worker is gone', async (t) => {
@@ -889,8 +889,14 @@ test('a key tool turn waits for delayed egress before starting the peer', async 
   socket.listen(join(w.turns, id, 'egress', 'claude.sock'))
   await once(socket, 'listening')
   await w.until(async () => (await w.containers()).includes(peer), 'peer after egress')
+  const sessions = 'claude-key-peer-sessions'
+  for (const name of [sessions, 'claude-key-worker-sessions']) {
+    assert.ok((await stat(join(w.guestDir, name))).isDirectory())
+  }
+  const receipt = await writeReapClaim(w, id, { sessions })
   launch.kill('SIGKILL')
   await w.until(() => w.removed(id), 'removal')
+  assert.equal(await readFile(receipt, 'utf8'), 'c'.repeat(64) + '\n')
 })
 
 test('a plain key turn owns its sidecar until removal, including after launcher loss', async (t) => {

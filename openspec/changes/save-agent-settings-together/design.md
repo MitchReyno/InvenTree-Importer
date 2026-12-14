@@ -301,7 +301,7 @@ The specs name these uses, so "supplied only to …" stays true.
 
 **Isolation**
 
-- The plain guest runs the provider on plain profiles. The tool worker runs it on tool profiles. Only that container mounts the selected version read-only. Its paired supervisor on tool profiles, the egress sidecar, subscription turns and the other provider receive no key. Key turns with a mounted version wait for the provider socket before the paired guest starts. A probe or missing-key greeting needs only local state and starts without the provider sidecar. Task 3 checks the mount layout separately from the provider child environment (compare #447).
+- The plain guest runs the provider on plain profiles. The tool worker runs it on tool profiles. Only that container mounts the selected version read-only. Its paired supervisor on tool profiles, the egress sidecar, subscription turns and the other provider receive no key. CLI output and transcripts can persist in the working tree. Under the installation directory each key route mounts a separate `<route>-<role>-sessions` directory per role (plain, worker, peer), stable across version changes. The peer’s journal and keeper receipt share its directory. No subscription or other provider mounts these trees. Key turns with a mounted version wait for the provider socket before the paired guest starts. A probe or missing-key greeting needs only local state and starts without the provider sidecar. Task 3 checks the mount layout separately from the provider child environment (compare #447).
 
 **Model lists**
 

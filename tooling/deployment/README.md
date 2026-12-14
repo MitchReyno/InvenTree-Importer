@@ -202,7 +202,9 @@ The session worker reads each signed-in provider's model list in the guest, with
 
 Neither read sends a user message or starts a paid turn. For an API key the request names its provider and key version. Claude uses the same endpoint with the key and writes only the last check result under `claude-versions/key/checks`. Codex marks its built-in list with the IDs returned by OpenAI. A missing version reads as signed out. Checking a key only holds it. Choosing a version in Settings is a later delivery.
 
-For standalone key turns run a separate relay with `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex` and neither subscription flag. Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only. A plain key turn has a private egress sidecar just like a tool turn. Only a Codex key policy on a matching lane or the private Codex management socket permits the OpenAI API host. The two Codex methods keep separate thread homes, each shared across credential rotations.
+For standalone key turns run a separate relay with `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex` and neither subscription flag. Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only. Each provider’s key route keeps separate session directories for its plain guest, tool worker and paired supervisor. These directories persist across key rotations. The supervisor keeps its journal and removal receipt together. No subscription lane mounts a key session directory.
+
+A key turn with a mounted version has a private egress sidecar. Probes and missing-key greetings use local state and skip that sidecar. Only a Codex key policy on a matching lane or the private Codex management socket permits the OpenAI API host. The two Codex methods keep separate thread homes, each shared across credential rotations.
 
 ### Credential commands from the guest
 
@@ -264,7 +266,7 @@ Managed `pnpm dev` already does steps 2–4 when it restarts; the order matters 
 **Launch records.** Each launcher writes a `guest_launch` JSON line to its standard error, never its standard output, which carries a turn's TLS stream:
 
 - `relay.mjs` writes one per guest it asks the keeper for, `role: dispatch`, with `run_id` and its lane's `lane_port`, and no container command.
-- `bench-turn launch` writes one per container the keeper creates for the run, under the relay's `run_id`, as the keeper sends it just before its Docker call: `supervisor` on the plain route with a separate `egress` for a key turn, `egress`, `worker` and `supervisor` on a tool route. Each has `name`, `image` and `args`, the `docker` arguments from `create` or `run` on. The keeper also writes each record to its own log. The relay forwards them into its own log. Join them to the dispatch record by `run_id`.
+- `bench-turn launch` writes one per container the keeper creates for the run, under the relay's `run_id`, as the keeper sends it just before its Docker call: `supervisor` on the plain route with a separate `egress` for a key turn, `egress`, `worker` and `supervisor` on a tool route. Key probes and missing-key greetings omit `egress`. Each has `name`, `image` and `args`, the `docker` arguments from `create` or `run` on. The keeper also writes each record to its own log. The relay forwards them into its own log. Join them to the dispatch record by `run_id`.
 - `personal-claude.sh` and `personal-codex.sh` write one per provider service, under one `run_id` per run: `egress`, `credential` and, for Claude, `catalog`.
 
 `launch-record.sh` builds the lines with shell built-ins only, since the VM has no Python, Node or `jq`.
