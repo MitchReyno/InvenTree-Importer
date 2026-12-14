@@ -639,12 +639,12 @@ describe('evidence-observations', () => {
       )
       assert.ok(lot.ok)
       // The processing fixture serves no operator-review routes, so call the repository itself.
-      const { operatorRepository } = await import('#/operator-review/repository.ts')
+      const { operatorReviewService } = await import('#/operator-review/operator-review.service.ts')
       const { grantManual } = await import('#/review/grants.ts')
       await grantManual(fixture.db.pool, fixture.api.name, 'api')
       const restructure = async (change: Record<string, unknown>) => {
         try {
-          const value = await operatorRepository(fixture.api.pool, fixture.config).restructure(
+          const value = await operatorReviewService(fixture.api.pool, fixture.config).restructure(
             batchId,
             randomUUID(),
             { expected_revision: (await read()).revision, preview: false, change } as never,
@@ -745,10 +745,10 @@ describe('evidence-observations', () => {
 
   test('operator moves, bulk edits and splits mark lots edited, so the lead session only suggests', async () => {
     await withLead(async ({ fixture, batchId, writer, photo, write, read }) => {
-      const { operatorRepository } = await import('#/operator-review/repository.ts')
+      const { operatorReviewService } = await import('#/operator-review/operator-review.service.ts')
       const { grantManual } = await import('#/review/grants.ts')
       await grantManual(fixture.db.pool, fixture.api.name, 'api')
-      const operator = operatorRepository(fixture.api.pool, fixture.config)
+      const operator = operatorReviewService(fixture.api.pool, fixture.config)
       const observe = async (x: number, marking: string) => {
         const base = (await read()).revision
         const result = await write((client) =>
@@ -1130,7 +1130,7 @@ describe('evidence-observations', () => {
       )
       assert.ok(lot.ok)
       const second = await observe(100, 'A again')
-      const { operatorRepository } = await import('#/operator-review/repository.ts')
+      const { operatorReviewService } = await import('#/operator-review/operator-review.service.ts')
       const { grantManual } = await import('#/review/grants.ts')
       await grantManual(fixture.db.pool, fixture.api.name, 'api')
       await fixture.db.pool.query('UPDATE capture_lot SET operator_edited=true WHERE id=$1', [
@@ -1145,7 +1145,7 @@ describe('evidence-observations', () => {
         }),
       )
       assert.ok(suggestion.ok && suggestion.suggested)
-      await operatorRepository(fixture.api.pool, fixture.config).restructure(
+      await operatorReviewService(fixture.api.pool, fixture.config).restructure(
         batchId,
         randomUUID(),
         {

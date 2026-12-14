@@ -1,7 +1,7 @@
 import type { Pool } from 'pg'
 import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.service.ts'
 import { selectRetainedRunnerTarget } from '#/execution/deployments.service.ts'
-import { bindManualClaimLocation } from '#/review/cutover.ts'
+import { bindManualClaimLocation } from '#/review/cutover.service.ts'
 import { refreshApplyGrants } from '#/operations/retained-apply.service.ts'
 import type { DevState } from './state.ts'
 

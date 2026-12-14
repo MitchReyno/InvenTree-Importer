@@ -1226,3 +1226,303 @@ No blocker under the agreed task 14 bar. The reviewer confirmed the plain and to
 No review blocker. CI's first functional shard found a sign-in refusal test still connecting its guest directly to the turn bridge. The coordinator correctly refused that unbound guest. Reproduced the disconnect at the first command read. The fixture now offers a Claude plain lane before starting the session, waits for its start and greets with its binding. The same provider refusal now reaches the original waiting-for-login and last-session assertions.
 
 Pre-review impact traced the fixture's offer, start, greeting, command, refusal and socket cleanup. Checked sibling turn greetings for lane binding and distinguished service connections from turn guests. The test uses the real session runner and retains its provider and attempt assertions. No production admission rule changed.
+
+## 2026-12-14 — PR-B, task 3.0
+
+Mitch approved PM-6. The tool worker runs the provider. Its paired supervisor and the egress sidecar need no credential. Check the read-only mount and the child environment separately for each route. Decision 6 carries the selected version on the turn command alongside the sealed manifest. Corrected the task 14 acceptance reference to the main spec's current heading.
+
+PR-B starts at 5f760219f after #803. Review blocks on task 3 failures, exposure or fallback, wrong route or version, widened egress, broken thread continuity, regressions and missing required tests.
+
+Task 3.1 confirmed the subscription-only offers and tool worker, the missing API-key catalogue route and the shared Codex management and subscription socket. Keep a separate management socket for API access. Plain key turns need their own egress sidecar. Both launchers will bind the same codex-threads/api_key directory at /run/codex-api so thread paths survive rotation.
+
+### Task 3 implementation
+
+The key lanes initially selected the general relay, guest environments accepted ambient keys and the egress policy lacked a route. The new HTTP fixture belongs to the unit tier because it starts only a loopback server. Real guest admission tests exercise both profiles and both providers, with a controlled socket behind the loopback proxy. The Codex thread test replaces the key and deletes its predecessor before the second app-server process resumes.
+
+The keeper writes the plain key policy outside the provider container. The tool supervisor publishes its policy after checking the manifest. Both use policy version 2, with the provider and method checked against the sidecar route. The Codex management process uses a second loopback port for key requests. Sign-in processes retain the existing proxy. Claude catalogue reads update a per-version check file through a writable checks mount while the versions themselves stay read-only.
+
+Controlled CLI failures showed both adapters reporting a generic failure for refused API keys. Classify a final authentication rejection as login required without retrying another method. A retryable Codex frame and non-authentication errors retain their existing handling. PR-C owns in-use resolution and page saves. A held version alone cannot enable turns or refreshes.
+
+### PR-B pre-review impact check
+
+Fast-forwarded to 78a743382 for the merged logging changes. Traced credential commands through the coordinator, guest stores, check results and catalogue replies. Checked both launchers, the keeper, relay offers, terminal probes, Docker mounts, smoke fixtures and operator guidance. The app still needs PR-C to resolve the version in use.
+
+Tried a mismatched lane, missing mount, ambient key, provider refusal, a late check during replacement, public-page access to the API host and thread resume after deleting the original key. Corrected rejection reporting, kept plain policy writes outside the provider container, restricted API access even with public pages enabled and moved the remaining session and smoke fixtures onto explicit key lanes. Checked that smoke cleanup tracks the new plain guests and sidecars. The general synthetic guest remains covered by #478.
+
+The fast suite passed before the fast-forward. Selected intake runs passed 256 and 21 tests. Deployment passed 106 tests and the smoke and launch fixtures passed 16. Intake typecheck, guest build, known-issue checks, strict OpenSpec validation and lint for readability, tests, tooling, unused code and Markdown passed. No live provider, VM or inventory run. Full database and process tiers stay in CI.
+
+A concurrent run failed the raw-output gap, sign-in expiry and installer alarm tests. Repeating the suites sequentially without changing timeouts passed all 1,799 intake and 480 development cases.
+
+### PR-B review 1 and impact before review 2
+
+Read-only review of 03434da68 blocked on lost Claude key transcripts, a missing plain key relay classified as missing login, older results overwriting newer checks on the same version and a Codex resume test that supplied its own home. No unrelated findings.
+
+Reproduced the first three failures. Both controlled providers now go through nativeTurn and their real adapters. The test removes the transient Claude directory and the first key before resuming, and checks the actual rollout or transcript location. The plain relay test supplies a concrete version with no relay. Only an explicit missing credential on a key lane requires login.
+
+Traced guest paths through the provider environment, both launchers, the fixture guest and the session driver. Kept the production root fixed at the container root. Checked overlapping catalogue and recheck calls in both provider stores by holding an older refusal until the next success was visible. A marker ordered before the HTTP request keeps the latest status even if delivery or file publication is delayed. The marker itself carries the result so concurrent pruning cannot remove data a status reader still needs. The state table records the new format.
+
+All 37 selected tests passed after the fixes, along with the guest build, typecheck, formatting, strict validation and readability, test and tooling lint.
+
+### PR-B review 2
+
+Read-only review of 739c2dbfe blocked on reflected model metadata, a public DNS alias of the API host on subscription lanes, ordering across clock changes and a missing test of requests from the provider child through its configured proxy. No unrelated findings.
+
+A controlled model echo reached the guest callback on both providers. Reject reflected keys before storing the admission or forwarding the model and session ID. A simulated public alias reached the API address. Subscription public requests now include the API host in the protected set. The 107 deployment and four thread tests passed after the fixes.
+
+Two classes recurred. Check order must survive concurrency, restarts and wall-clock changes. Provider tests must observe the actual child using its supplied environment and persistent state. Asked Mitch about an atomic per-version sequence and child requests through the configured proxy on both profiles.
+
+### PR-B impact before review 3
+
+Mitch approved the two rules above and authorised recommended fixes for recurring findings. Replaced wall-clock ordering with exclusive per-version sequence reservations. Traced the management writer and separate catalogue process through concurrent reservations, a stopped writer, publication, pruning and deletion. A stale writer retries after pruning. Exhausting retries cannot report an earlier success as the new result. The state table records the sequence and completed markers.
+
+Reproduced stale acceptance after clock rollback for both providers. Tested concurrent requests and delayed refusals. Exercised the real adapter and controlled child on plain and tool profiles for both providers. The child checks the configured proxy against the test listener before sending a request over the real proxy and controlled Unix socket. All four combinations failed with the wrong port and passed with the configured listener. Production still defaults to port 14316.
+
+Checked the shared adapter, metadata readers, admission records, environment allowlist and public and provider egress branches. The child cannot echo its key into a model or session ID. The protected API address applies to subscription public pages without blocking an explicit provider on a shared address.
+
+All 83 selected intake tests passed. The guest build, intake typecheck, strict validation, formatting, test, tooling, unused and Markdown checks passed. Corrected the missing braces caught by readability lint.
+
+### PR-B review 3 and impact before review 4
+
+Read-only review of e1ebedcc8 blocked on key reflection in tool calls, an accepted status left behind by a lost secret file and missing seeded coverage of check order. No unrelated findings.
+
+Applied the same rule to both provider outputs. The provider-running guest rejects key material before sending metadata or a tool call to its peer. Checked the proxy's forwarding, evidence staging and receipt order, both profile launch paths and callers without keys. A controlled status call reflected its key before the fix. The tests send the literal key and a JSON escape and require refusal at the local proxy.
+
+Removing only the secret reproduced an accepted status after recheck. Both status and recheck now report missing when the mounted material is gone. Four deterministic schedules alternate management and catalogue requests, reopen the store, hold requests after reservation and vary completion order and deletion. Check after each event that the greatest completed sequence wins and delayed replies cannot restore a deleted version.
+
+The wider proxy run passed 128 cases. Two stage-profile assertions still expected a version 1 egress policy. Checked the actual /4 Claude subscription manifest, updated both web settings to require the version 2 route and searched for other old policy assertions. Intake typecheck, guest build, formatting, strict validation and readability and test lint passed.
+
+All eight stage-profile cases passed on repeat. Updated malformed-policy fixtures to isolate each invalid field on version 2 and retained a separate old-version refusal. All 107 deployment tests passed.
+
+### PR-B review 4 and impact before review 5
+
+Read-only review of 9652dab73 raised CLI version reflection, clock reset and proxy wiring. No unrelated findings. The first claim did not reproduce. Claude's init frame must pass requireClaudeSessionConfig before the adapter reads its version. A controlled version echo was refused by the existing pinned-version check on both profiles without forwarding. Kept that regression.
+
+At timestamp zero both providers incorrectly reported the old acceptance. The marker now accepts the full millisecond width of a Date, including times before the epoch. The sequence alone orders published results.
+
+Traced both entrypoints, the keeper flags, synthetic and paired supervisor paths, socket cleanup and the fixture's egress root. Both production entrypoints and the controlled children now use startGuestProvider to select and start the listener from the keeper flags. Only the test socket directory and port differ. A negative control swapped the selected provider socket in memory for one test process. All four key child cases failed, and the two subscription thread controls passed. No source mutation was applied to the checkout.
+
+All 60 selected tests passed on the actual implementation. Typecheck, readability and test lint, guest build and strict validation passed.
+
+### PR-B review 5 and impact before review 6
+
+Read-only review of ea7defb9a found an escaped key in an overwritten JSON member, an active subscription tunnel revoked by public-only API address protection and a missing paired Codex management test. No unrelated findings.
+
+Reproduced ambiguous tool input reaching the callback. Key turns now use the contracts parser to reject duplicate members before forwarding. Checked the frame bound and the other MCP callers. Reproduced a held subscription stream closing on a public lookup with a shared address. Kept explicit protected names and their revocations in force. Only the public API alias rule exempts an approved subscription stream.
+
+Traced the launcher environment through the Codex management listener, key command and catalogue services, pinned CLI and worker reader. The management listener derives its port from the same loopback URL as Node fetch and refuses the account port. A disposable paired test sends both requests through that listener to a local TLS fixture in place of the models endpoint. It checks the selected key on both requests, with independent model IDs and CLI fixtures. No provider or VM is involved.
+
+All 108 simulated deployment and 31 selected intake tests passed. The seven credential-process tests passed again with the portable fixture directory. Typecheck, lint for tests and readability, formatting, guest build and strict validation passed.
+
+### PR-B review 6 and impact before review 7
+
+Read-only review of 93ca4df15 found one missing control at the deployed tool worker call site. No unrelated findings. Followed the approved rule to exercise the actual child using its production listener after paired admission. The tool entrypoint now calls openToolWorker and runToolWorker. Both tests use those functions with a temporary mount root and free port. The plain cases start the guest listener and use the real guest turn path too.
+
+Traced the worker command through the paired supervisor, worker socket, manifest checks, child environment and API egress. Checked proxy closure on a failed listen and the existing shutdown path after turn settlement. All four controlled children reached their own provider socket. A process-local negative control changed the worker startup egress directory only. Both tool cases failed with a child failure while both plain cases still passed.
+
+All 64 selected intake and 12 launch-record tests, guest build, typecheck, formatting, strict validation and readability, test and unused-code lint passed.
+
+### PR-B review 7 and impact before review 8
+
+Read-only review of 8a90b3873 found the keeper still selected a version when the directory survived loss of the secret. No unrelated findings. Both launch profiles reproduced a present credential in the journal when the named file had been removed. The keeper now checks for a nonempty regular file without reading its contents. The subscription, synthetic and terminal probe paths are unchanged.
+
+Checked the selector before journal publication, the read-only mounts, guest greeting, dispatch gate and absence of an automatic fallback. The fixture holds a usable default and explicitly requests a different version whose file has disappeared. The keeper tests check the journal and mount arguments. The paired tests require the guest to see EOF without a command and the coordinator to have no child record.
+
+The raw test greeting initially omitted the key provider and reported the VM unavailable. Matched the production guest greeting. All 30 lane and 482 dev cases passed, with typecheck, test and tooling lint.
+
+### PR-B review 8 and impact before review 9
+
+Review of 0e3df5797 found that nested JSON escapes could carry a reflected key past the guest checks and that unrelated OpenAI IDs could fill the catalogue frame. Both reproduced in three failing cases. No unrelated findings.
+
+Checked the provider reply, CLI pages and version, admission metadata and tool request before forwarding. All use the same bounded JSON unquoting rule and refuse unresolved quoting. The tool proxy still checks the original body and rejects duplicate members. Tried literal, interior and chained escapes, a chain beyond the decoding bound and benign quoted text. Checked that the guest uses the same visible CLI models as the catalogue reader and returns only matching IDs. The paired fixture includes 1,500 unrelated IDs alongside a usable model and verifies both availability marks.
+
+All 24 selected credential, proxy and thread cases passed, including both providers and launch profiles. The guest build, typecheck, test lint and strict validation passed.
+
+### PR-B review 9
+
+The independent review of 9b386331a found two blockers and no unrelated findings. The guest used the storage limit to judge a Claude key and awaited response cleanup before classifying an HTTP refusal. Both reproduced. The provider check now counts model IDs across pages. The catalogue still applies its own row limits after recording the provider result. A received status determines the outcome even if cancelling the body fails.
+
+Checked the host and guest models readers, Claude token path, version checks and catalogue normalisation. A list of 201 models now holds and rechecks the key, fails catalogue validation and leaves its check accepted. Both providers refuse 401 and 403 responses with an errored body on initial check and recheck. The earlier revision passed the normal fast suite. The focused catalogue run needed the isolated test database for the functional cases.
+
+### PR-B impact before review 10
+
+All 96 selected catalogue and credential cases passed at 68e67b475 with the test database configured. Merged main at abeae536c after its logging changes reached the same entry points. Kept the log bindings and recovery messages, the guest's route and version checks, the worker's provider proxy and the separate management socket. Checked the HTTP error context against response cancellation and the paired method against both reader branches. The catalogue reports recovery only after the named read succeeds.
+
+Traced the keeper offer through guest startup, the paired tool supervisor, the worker socket and provider admission. Checked wrong-method reads, loss of a key, proxy shutdown and a failed guest startup. The two sides still agree on the claim marker and the relay preserves complete records across concurrent launches. The architecture now describes both key and token reads.
+
+### PR-B review 10 and impact before review 11
+
+Review of 6d65a20f4 found four blockers. The merged log path needed registration of the mounted key, an unknown ID could reach global retirement, Claude key public requests omitted the API address check and the probe tests used only subscription turns. No unrelated findings.
+
+Reproduced disclosure in a diagnostic with a prefix adjoining the credential, retirement of an ID from the token store, and the public request reaching an API address in simulated DNS. Registered the command key, mounted key and version-store reads before use. The shared read also fixes #838 for Claude tokens. The log redactor retains registered values for the process lifetime as tracked by #830.
+
+Checked deletion against the key store before retirement. Its checks directory stays until release succeeds. Tried a retry after an interrupted release, missing metadata with the secret still present, a repeated delete and a foreign ID. Checked that the public DNS comparison covers every route without OpenAI API permission. Two lookup assertions now require exactly one refresh of each protected name. The four key recovery cases compare the recorded command byte for byte and exercise the actual removal record after losing the original version on each profile. The probe mounts nothing and keeps the original route.
+
+All 247 selected intake and 108 deployment tests passed. After adding the interrupted metadata removal case, all eight key cases passed again. Typecheck, test and readability lint, Python lint, guest build, formatting and strict validation passed.
+
+### PR-B review 11 and impact before review 12
+
+Review of 109cfcd07 found that a paired disconnect replaced an accepted check with unavailable and that the negative tests covered only one direction of an authentication mismatch. No unrelated findings. Both providers reproduced the status and timestamp change. The guest now distinguishes closing the connection from reaching the provider deadline. Only the latter records a timeout. An HTTP refusal remains authoritative.
+
+Checked cancellation during fetch and body reads, reservation ordering and persisted status. Tested a subscription manifest on a key lane with the correct provider, version and run, and directly at the isolated worker with the matching key case as a control. Neither refusal may run the provider. Folded in main at 5904ce140. CI's closing-reference job found the logging archive repeated the old issue marker for #838. Kept its historical issue link and removed the marker.
+
+### PR-B review 12 and impact before review 13
+
+Review of f6e22d107 found that a checks directory did not prove an earlier retirement. A held key whose metadata disappeared could still be mounted. The new control reproduced deletion while the keeper reported a live run. No unrelated findings.
+
+A directory, record or surviving check identifies the key store that owns the ID. Every removal and retry still asks the keeper to retire it before touching a placed key. Checked the same rule at startup. The sweep collects placed IDs under the store lock and hands them to the guarded removal path after releasing the lock. Unplaced temporary files and subscription login completion keep their prior handling.
+
+Tried both startup and explicit deletion with missing metadata and a busy keeper. The secret survived until retirement was granted. Verified idempotent keeper retirement, replay after a failed release, refusal of an active default and no keeper call for an unknown ID.
+
+### PR-B review 13 and impact before review 14
+
+Review of 4f18bcb9b found two blockers and no unrelated findings. The version record could outlive unsynced secret bytes. A deeply nested Claude models response could also throw during the output check, leaving the previous status in place.
+
+Injected failures at the secret file and directory sync boundaries. Both cases published a version before the fix. The store now uses its durable replacement helper for the secret and syncs the parent of the initial check directory. Checked the order through the staging rename and the record write that syncs the store directory. Failed writes leave no listed version after reopening.
+
+A response with 50,000 nested arrays reproduced the stale status. Provider model reads now use the shared strict JSON reader with the same byte budget so excessive depth fails inside the provider read. A malformed recheck records unavailable and a malformed initial check holds nothing. Checked the shared host, subscription and key callers.
+
+### PR-B review 14 and impact before review 15
+
+Review of 0ed0881bb found one blocker and no unrelated findings. Failing the store directory sync just after the record rename returned unavailable while a reopened store listed an accepted key. Reproduced with a single failed sync on the store inode after the record appeared.
+
+Creation now withdraws the new record, temporary record and secret under the store lock on publication failure and syncs the withdrawal before letting the next list proceed. The check command clears its prepared result. Confirmed a reopened store lists no version and has no secret or check for that ID, then a retry creates exactly one version. Checked that the completed-record crash hook stays after successful publication and that adoption and imports still keep their existing recovery points.
+
+### PR-B review 15 and impact before review 16
+
+Review of f8a722b21 found two blockers and no unrelated findings. A failed store directory sync after removal could not prevent keeper release because the sync was missing. A key that lost its secret still appeared as provider-checked and consumed one of the 32 slots. Both regressions failed before the fixes.
+
+Removal now syncs the store even on a retry with both entries absent. The checks directory identifies the retry until release, then its parent is synced. Exercised a failed removal sync followed by a failed keeper release, reopening between attempts. Checked the shared removal path, interrupted publication, default protection and startup cleanup.
+
+Key listing, status, reads and capacity require a nonempty regular secret file. Tried missing, empty and directory entries at the limit, replacing one missing key and refusing another addition. No default changes or removal follow from missing material. Token capacity and Codex sign-in directory handling stay unchanged.
+
+### PR-B review 16 and impact before review 17
+
+Review of 4dd0ad630 found two blockers. The worker socket appeared before the egress sidecar bound its socket, allowing a tool peer to start too soon. A failed directory sync after a successful recheck left an accepted marker visible over a refusal. Both failed their new regressions before the fixes.
+
+Plain and tool key turns now use the same bounded provider socket check. Tool turns wait for both sockets concurrently. Checked both provider names against the sidecar, which binds before reading the policy on a request. Delaying the bind after worker readiness withheld the peer, and publishing the socket let it start. Subscription and synthetic launch requirements stay unchanged.
+
+A failed result write withdraws its own marker and temporary file and syncs the directory. Each successful writer prunes only results it supersedes so a slower writer cannot discard its own result on the strength of an unconfirmed newer rename. Checked both recheck and catalogue publication against an earlier refusal, then retried successfully.
+
+### PR-B review 17 and impact before review 18
+
+Review of 091273034 found two blockers and no unrelated findings. With no egress socket, plain and tool probes and missing-key greetings all timed out before guest creation. A status read during a catalogue marker sync saw acceptance that the failed publication then withdrew.
+
+The keeper now skips the key sidecar entirely without a selected version. Checked both local paths through guest creation, including the probe removal mount, and retained the delayed-bind test with an actual selected version. Checked journal cleanup and the subscription and synthetic paths.
+
+Management and catalogue take an exclusive filesystem lock on the same checks directory for publication and status. The guest image already provides Python. Its isolated lock helper receives an open descriptor and an empty environment. The parent keeps the lock through sync, withdrawal or pruning, and closing its descriptor releases it. HTTP and sequence reservation remain outside. Paused publication after rename, started a concurrent read through another store instance, then failed the sync. Both that read and the next returned the prior refusal. A retry succeeded.
+
+The unit guard correctly refused the lock helper. Moved the key tests to the functional tier where the real child runs under the placement guard. The keeper fixtures use a fake engine and need no VM.
+
+### PR-B review 18 and impact before review 19
+
+Review of ddbb41ce9 found one blocker and no unrelated findings. Provider output could persist in the writable working directory even with correctly isolated key mounts. The mount comparison failed on the shared plain and tool roots. Related to #447, which covers existing subscription paths.
+
+Key routes now separate their session roots by provider and role. The keeper prepares the same directories the launch specs bind, and resolves reap claims under the tool peer’s journal root. Probes retain the route and role of that journal. Rotation does not change the session root or the Codex thread home. Checked the two providers across rotation, including parent and child bind overlap with subscription, synthetic, other provider, peer and egress containers. Tested the digest-bound receipt after launcher loss on the isolated peer mount. No existing subscription directories are moved.
+
+### PR-B review 19 and impact before review 20
+
+Review of f5a69e97b found no blocker. The agent architecture still described subscription-only offers and omitted the provider mounts. Corrected both descriptions. Compared the offer grammar with the parser and the plain and tool layouts with the keeper specs, including the synthetic route, probe records, missing credentials and key rotation. No runtime change.
+
+### PR-B review 20 and impact before review 21
+
+Review of e8c1bc461 found one blocker and no unrelated findings. The default dispatch smoke still counted four completed journals under the shared root. With isolated mounts only the two synthetic journals are there.
+
+The guest check now requires two completed synthetic journals and one in each provider’s plain key directory before checking launch records. The fixture takes the actual mount sources from the plain launch specs and runs the same shell check over temporary journals. A failed provider journal cannot be replaced by unrelated CLI output containing done or an extra synthetic completion. Checked the host and app image invocation paths and the separate controlled lifecycle branch.
+
+### PR-B review 21 and impact before review 22
+
+Review of 9151a95ec found a test gap and no unrelated findings. A ping to the selected socket did not establish that the provider request passed through the sidecar under the published policy.
+
+The four admitted key cases now send a provider CONNECT from the controlled CLI through the real listener and Python sidecar. The fixture substitutes DNS and the outbound dial with a local socket pair. The plain test calls the keeper’s policy builder. The tool test reads the file published by the paired supervisor. Checked the shared session fixture’s original ping path for the rotation suite. An in-memory control forced the Codex tool policy to the subscription route while keeping the admitted lane unchanged. The turn failed. No file mutation was needed.
+
+### PR-B review 22 and impact before review 23
+
+Review of 9f7f57bd1 identified nested quoting in retained stderr. The reproduction retained key characters separated by backslashes after Unicode-only decoding. The normal quoting decoder did not reconstruct the original key from that transformed output, but retaining those characters is still a disclosure.
+
+Redaction now checks the original quoting before that information is lost. When it reveals a known credential or pattern, replacement uses that mapped view. The recorder regression preserves an ordinary diagnostic and replaces the complete nested key. The controlled provider fixture emits the same form through raw capture, with a stored-record assertion after the guest boundary.
+
+The first capture rerun exposed a formatting regression and then a mixed-block case where an ordinary credential masked a nested one. Kept the existing view for ordinary redaction and checked each known secret against the original quoting. The regression now runs through the guest’s stored capture as well as the recorder. The shared fixture uses a separate nested-output mode.
+
+### PR-B review 23
+
+Review of 3b6cd11e3 found that a literal copy of the same key masked its nested copy. Added the literal copy to both regressions. Selection now uses the quoting view whenever it differs and reveals a secret, without treating another occurrence as evidence that the whole block is safe.
+
+### Main integration before review 24
+
+Merged main through #864. Its subject-based test moves conflicted with the guest raw-output regression. Kept the full regression under the new source-area path and removed the old path. The placement check passes. Reviewed the two updated testing guides and the automatic merges in the session effort and shared-VM policy tests.
+
+### PR-B review 24 and impact before review 25
+
+Review of b5f65821f found two catalogue blockers. A complete-key substring check permitted a key split across model fields. Pagination fields were retained after paging and could exceed the paired frame budget.
+
+Guest output checks now use the existing redactor's credential-fragment check in both raw and unquoted views. Claude pages retain only the fields normalization consumes. The paired catalogue fixture first supplies a large unused cursor with a valid list, then splits a synthetic key across id and display name. The former failed before removing pagination fields. Both cases now pass with the correct outcomes.
+
+### PR-B review 25 and impact before review 26
+
+Review of e54e5cd8b found that diagnostic pattern heuristics rejected valid tool text containing bearer. Guest output now checks only known credential fragments, while raw diagnostic redaction retains its pattern checks. Added the ordinary LTE bearer phrase as a forwarded control beside the reflected-key refusal.
+
+A second finding concerned cleanup after a committed recheck. Pruning failure now leaves the committed result authoritative, with cleanup retried on a later check. Injected unlink failure on an older accepted marker after a refusal was synced and asserted the same refusal from recheck and status.
+
+### PR-B review 26 and impact before review 27
+
+Review of 30d48e9a3 found that the supervisor dropped its validated credential from the tool-worker frame, and the paired credential client accepted a reply naming a different version. The worker now receives the keeper's lane identity at startup and refuses missing or mismatched command credentials before creating a session or starting the provider. The supervisor forwards the binding it validated. A named credential operation discards a reply naming another version as lost, since the guest may already have performed an effect.
+
+The impact and adversarial pass followed the keeper's mount and environment into worker startup, the supervisor's journaled command into the worker frame, and the reply into coordinator reuse. Checked version, run, route, missing binding and wrong method for both methods, with matching controls; checked same-provider wrong-version recheck, status and delete answers for both providers. Existing terminal outcomes and raw-output trailers use explicit fixture bindings. The first functional run exposed a misplaced fixture parameter; corrected it and reran the affected files. No mutation is retained.
+
+### PR-B review 27 and impact before review 28
+
+Review of 3f7f953b4 found a startup regression in the new worker guard: the keeper waits for its socket before launching the supervisor, including for probes and missing-credential greetings. Rejecting those lanes at worker startup prevented the supervisor from greeting or reading its journal. The worker now opens the control socket on those lanes but refuses to execute any turn without a mounted version.
+
+The new seam regression feeds the keeper's actual worker environment into the production worker startup. Before the fix, all eight probe/missing cases failed with invalid_lane and the four ordinary selected-version controls passed. The impact pass checked keeper socket readiness, supervisor greeting/probe handling, absent sidecar behavior, worker admission before session creation and cleanup. No credential is manufactured or silently selected; null-version workers cannot execute. The missing-credential and recovery lane scenarios still cover the supervisor's final handling.
+
+### PR-B review 28 and impact before review 29
+
+Review of 61e952359 found that matching a reply's provider and version did not bind its kind or operation: a sign-in deletion reply could acknowledge a key deletion. The paired client now checks key-kind and action-specific outcomes as well as version, while preserving service-level busy/unavailable and uncertainty after dispatch. Regressions send wrong-kind and wrong-operation replies for every key command and both providers, alongside service-failure and matching controls.
+
+Management and subscription CONNECTs also shared the provider DNS pool. Management now owns a separate bounded pool, leaving all four subscription slots available. The concurrency regression holds one management lookup and three subscription lookups while a fourth subscription destination resolves successfully. It uses the production handler and synthetic DNS/dial seams. The impact pass checks resolver lifetime, refusal/cancellation slot release, production listener routing, command decoders and their channel callers; no persisted state changes.
+
+### PR-B review 29 and impact before review 30
+
+Review of c6ae8a81c found that a credential split into model names shorter than the redactor's fragment threshold crossed the paired catalogue boundary. The regression reproduced the leak with nine-character chunks. Guest output now checks string values joined in wire order and by field across records, in addition to the wire/quoted forms, so punctuation and unrelated model IDs do not hide those pieces. The paired test covers nine-character and single-character chunks beside the ordinary catalogue controls.
+
+The impact pass checks all callers: catalogue pages, session metadata and MCP replies. The walk is iterative and creates linear-size views; the existing known-credential matcher still controls refusal. No new stored state or network authority is introduced.
+
+Open item: #869 tracks the pre-existing Claude subscription catalogue token-reflection defect, High priority and Backlog. It predates this PR on main and is outside the agreed API-key task 3 scope; the owning reader has its TODO. It is not fixed by this PR.
+
+### PR-B review 30 and impact before review 31
+
+Review of 1c25acb13 found two Codex catalogue boundary defects. RPC error diagnostics could reach guest logs with key fragments, and unused CLI descriptions could overflow the paired frame despite a valid, small normalized list. Both reproduced through the real credential process and paired catalogue socket with the fixture CLI.
+
+API-key CLI failures now retain a fixed code and operation marker without arbitrary CLI text, causes or context; unconfirmed reap remains an unconfirmed reap with no borrowed diagnostic content. Successful Codex lists are normalized and projected to the fields the receiver consumes before the output guard and paired-frame check. The regression compares model/effort/default/availability data with the ordinary control after adding a 70 KB unused description, and checks the emitted guest log after a fragmented-key RPC error.
+
+The impact pass checks the shared CLI reader's host/subscription callers, key-only error sanitization, cleanup and reap semantics, catalogue normalization and availability marks, and unchanged fixture defaults. No key reaches a host environment and no diagnostic text is retained to explain a key-based CLI failure.
+
+### PR-B review 31 and impact before review 32
+
+Review of 95eb86bf9 found that replacement decoding let malformed UTF-8 count as a successful provider check, and Claude effort-level descriptions survived projection into the paired frame. Both key providers reproduced the invalid-byte acceptance through the actual HTTP reader. The paired Claude read reproduced the oversized unused effort description failure.
+
+The bounded HTTP reader now uses fatal UTF-8 decoding before strict JSON parsing, preserving BOM handling. The HTTP regressions cover invalid lead bytes, truncated sequences, overlong encoding and surrogate encoding, with the ordinary successful check afterwards. Claude effort projection keeps supported level names and flags, drops unused level metadata and unsupported levels, and preserves malformed level shapes for the normalizer to reject. The large-description reply must produce the same catalogue as the ordinary control.
+
+The impact pass checks both models endpoints and host/guest callers of the shared body reader, byte limits and cancellation, Claude subscription and key projection callers, and normalizer semantics. No migration or new stored state is involved.
+
+### PR-B review 32 and impact before review 33
+
+Review of 0fc7a6db0 found three paired-boundary failures, all reproduced with disposable fixtures: ordinary rows interrupted the joined key-fragment views; deletion during an HTTP catalogue read became unavailable; malformed Claude capabilities were dropped before validation.
+
+Guest output now detects a key formed by ordered whole string values while skipping unrelated metadata, keeping a bounded set of matched key-prefix positions. Existing literal/quoted/column views remain. The paired regression intersperses ordinary rows among nine-character and single-character fragments. Malformed capability arrays/scalars now reach the normalizer and are refused.
+
+A named-key read now verifies the credential remains present after work or a failed publication. A concurrent delete gives signed_out for catalogue reads and missing for recheck status, without recreating the removed check directory. The paired Codex test deletes through the real command endpoint while HTTP is held; the seeded ordering test now asserts the exact missing-credential outcomes instead of accepting any rejection. The impact pass follows deletion/publication order, cancellation and HTTP failures, all output-guard callers, and malformed capability propagation.
+
+### PR-B review 33 and impact before review 34
+
+Review of 86479b840 found deletion could occur after the HTTP phase while the Codex CLI list was pending. The paired regression holds model/list in the real fixture child, deletes through the credential command, then releases the reply; it returned success before the fix. The reader now checks existence after CLI success and ordinary CLI failure. Unconfirmed reap retains its owning cleanup outcome. The regressions cover successful and failed CLI replies after deletion.
+
+The other finding proposes reconstructing short substrings embedded within ordinary valid model names. The existing guard covers literal and quoted known values, the redactor's contiguous-fragment threshold, joined field/column values and ordered whole-value fragments. It is not proof against arbitrary encoding by a malicious provider or CLI that already receives the key. Treating arbitrary characters separated by arbitrary text as disclosure would also reject ordinary metadata that happens to contain that subsequence. We retain the bounded checks and do not claim general covert-channel prevention. This is a review-scope assessment for independent review, not a claim that every possible encoding is filtered; mounts, route isolation, diagnostic suppression and actual secret serialization remain blocking requirements.
+
+The impact pass follows key existence through both HTTP and CLI awaits, error classification and unconfirmed child reaping, paired retry behavior, fixture gate defaults and all fixture callers. The optional method-specific fixture gate leaves existing callers unchanged. No migration or new persisted application state is involved.
+
+### PR-B review 34 and impact before review 35
+
+Review of 4c3322b92 accepted the bounded-filtering assessment but found the shared Claude projection newly copied malformed capabilities into subscription replies. The paired regression reproduced a literal synthetic token in the raw reply. Subscription reads now run the same catalogue normalizer in the guest before framing. Capability, effort and effort-level scalars are refused with only malformed; valid subscription lists still pass. This fixes the newly introduced projection regression; pre-existing reflection through valid subscription metadata remains #869.
+
+The impact pass follows shared trimming into both key and subscription readers and their paired response framing. The normalizer is reused rather than duplicating field rules; missing/null capabilities and ordinary supported effort levels keep their established meaning. The adversarial pass supplies the token at each malformed nesting level and checks the actual bridge answer, not a later host normalization error.

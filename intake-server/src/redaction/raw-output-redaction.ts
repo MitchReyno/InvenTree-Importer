@@ -471,9 +471,19 @@ export class Redactor {
    */
   redact(text: string): string {
     // Escapes undone first, so a value written as `\uXXXX` runs is still found.
-    const kept = decodedWithStarts(text)
+    let kept = decodedWithStarts(text)
     if (kept === undefined) {
       return tooDeeplyEscaped(text)
+    }
+    const unquoted = quotingUndone(text)
+    if (!unquoted) {
+      return tooDeeplyEscaped(text)
+    }
+    // Inspect quoting before the Unicode-only view loses its original escapes.
+    // Use that mapped view when it reveals a credential, so replacement removes
+    // the whole value while preserving surrounding diagnostics.
+    if (unquoted.text !== kept.text && this.leaks(unquoted.text)) {
+      kept = unquoted
     }
     return this.withoutHome(this.replaced(kept.text, this.spans(text, kept)))
   }
@@ -539,6 +549,11 @@ export class Redactor {
     if (this.patternRemains(text)) {
       return true
     }
+    return this.leaksKnownValue(text)
+  }
+
+  /** Known credential fragments only, without diagnostic pattern heuristics. */
+  leaksKnownValue(text: string): boolean {
     const pieces = this.leakPieces()
     if (!pieces.size) {
       return false

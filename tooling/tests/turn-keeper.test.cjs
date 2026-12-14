@@ -13,6 +13,7 @@ const {
   rm,
   stat,
   utimes,
+  unlink,
   writeFile,
 } = require('node:fs/promises')
 const { connect } = require('node:net')
@@ -74,6 +75,12 @@ switch (args[0]) {
     fs.rmSync(inflight, { force: true })
     if (counter('create-failures')) process.exit(1)
     fs.writeFileSync(path.join(containers, name()), JSON.stringify(args))
+    if (args.includes('/opt/guest-tools/guest-egress.py') && args.some(a=>a.startsWith('INTAKE_VM_API_KEY_PROVIDER=')) && !process.env.FAKE_DELAY_EGRESS) {
+      const mount=args.find(a=>a.endsWith(':/run/egress')).split(':')[0]
+      const provider=args.find(a=>a.startsWith('INTAKE_VM_API_KEY_PROVIDER=')).split('=')[1]
+      require('node:net').createServer().listen(path.join(mount,provider+'.sock'),()=>process.exit(0))
+      break
+    }
     if (args.includes('dist/guest/tool-worker.mjs')) {
       const rpc = args.find((a) => a.endsWith(':/run/turn')).split(':')[0]
       require('node:net').createServer().listen(path.join(rpc, 'worker.sock'), () => process.exit(0))
@@ -480,13 +487,13 @@ test('a failed removal is retried until Docker lists none of the run', async (t)
   assert.ok((await w.calls()).filter((args) => args[0] === 'rm').length >= 4)
 })
 
-async function writeReapClaim(w, id, { matching = true } = {}) {
+async function writeReapClaim(w, id, { matching = true, sessions = 'sessions' } = {}) {
   const digest = 'c'.repeat(64)
   const relative = `${'1'.repeat(36)}/${'2'.repeat(36)}-1`
-  await mkdir(join(w.guestDir, 'sessions', '1'.repeat(36)), { recursive: true })
-  await writeFile(join(w.guestDir, 'sessions', relative), `${matching ? digest : 'd'.repeat(64)}\n`)
+  await mkdir(join(w.guestDir, sessions, '1'.repeat(36)), { recursive: true })
+  await writeFile(join(w.guestDir, sessions, relative), `${matching ? digest : 'd'.repeat(64)}\n`)
   await writeFile(join(w.turns, id, 'reap/turn'), `${digest} ${relative}\n`)
-  return join(w.guestDir, 'sessions', `${relative}.reaped`)
+  return join(w.guestDir, sessions, `${relative}.reaped`)
 }
 
 test('a tool launch makes egress, worker and peer, and writes the reap receipt once the worker is gone', async (t) => {
@@ -804,10 +811,16 @@ const VERSION_B = 'b'.repeat(32)
 
 /** A guest versions store for `route` with `versions`, as the management process writes it. */
 async function versionsStore(w, route, versions, chosen) {
-  const kind = route === 'codex' ? 'codex-versions/signin' : 'claude-versions/token'
+  const kind = route.endsWith('-key')
+    ? route.slice(0, -4) + '-versions/key'
+    : route === 'codex'
+      ? 'codex-versions/signin'
+      : 'claude-versions/token'
   const directory = join(w.guestDir, kind)
   for (const id of versions) {
     await mkdir(join(directory, id), { recursive: true })
+    if (route.endsWith('-key'))
+      await writeFile(join(directory, id, 'secret'), 'fixture-key', { mode: 0o600 })
   }
   await writeFile(
     join(directory, 'store.json'),
@@ -827,6 +840,97 @@ async function retireRequest(w, body) {
 
 const mountOf = (args, destination) =>
   args.find((arg) => arg.startsWith('type=bind,') && arg.includes(`,dst=${destination}`))
+
+for (const kind of ['plain', 'tools']) {
+  test('a key probe reads local proof without an egress socket on ' + kind, async (t) => {
+    const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
+    const id = runId(85)
+    const launch = w.launch(id, { kind, route: 'codex-key', selector: 'probe' })
+    const guest = await guestCreate(w, id)
+    assert.equal(environmentOf(guest).INTAKE_VM_LANE_SELECTOR, 'probe')
+    assert.ok(mountOf(guest, '/run/keeper-runs'))
+    assert.ok(!(await w.calls()).flat().includes('/opt/guest-tools/guest-egress.py'))
+    launch.kill('SIGKILL')
+    await w.until(() => w.removed(id), 'removal')
+  })
+  test('a lost key file is missing before launch on ' + kind, async (t) => {
+    const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
+    await versionsStore(w, 'codex-key', [VERSION_A, VERSION_B], VERSION_A)
+    await unlink(join(w.guestDir, 'codex-versions/key', VERSION_B, 'secret'))
+    const id = runId(81)
+    const launch = w.launch(id, { kind, route: 'codex-key', selector: VERSION_B })
+    const entry = await journaled(w, id)
+    assert.equal(entry.credential_missing, true)
+    assert.equal(entry.version_id, null)
+    const guest = await guestCreate(w, id)
+    assert.equal(environmentOf(guest).INTAKE_VM_CREDENTIAL_MISSING, '1')
+    assert.ok(!(await w.calls()).flat().includes('/opt/guest-tools/guest-egress.py'))
+    assert.ok(!(await w.calls()).flat().some((arg) => arg.includes('/run/api-key')))
+    launch.kill('SIGKILL')
+    await w.until(() => w.removed(id), 'removal')
+  })
+}
+
+test('a key tool turn waits for delayed egress before starting the peer', async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
+  await versionsStore(w, 'claude-key', [VERSION_A], VERSION_A)
+  const id = runId(86)
+  const launch = w.launch(id, { kind: 'tools', route: 'claude-key', selector: VERSION_A })
+  const peer = 'bench-tool-' + id + '-peer'
+  await w.until(
+    async () => (await stat(join(w.turns, id, 'rpc', 'worker.sock')).catch(() => null))?.isSocket(),
+    'worker ready',
+  )
+  // The worker can listen before its upstream does. The peer must still be gated.
+  await delay(400)
+  assert.ok(!(await w.containers()).includes(peer))
+  const socket = require('node:net').createServer()
+  t.after(() => socket.close())
+  socket.listen(join(w.turns, id, 'egress', 'claude.sock'))
+  await once(socket, 'listening')
+  await w.until(async () => (await w.containers()).includes(peer), 'peer after egress')
+  const sessions = 'claude-key-peer-sessions'
+  for (const name of [sessions, 'claude-key-worker-sessions']) {
+    assert.ok((await stat(join(w.guestDir, name))).isDirectory())
+  }
+  const receipt = await writeReapClaim(w, id, { sessions })
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+  assert.equal(await readFile(receipt, 'utf8'), 'c'.repeat(64) + '\n')
+})
+
+test('a plain key turn owns its sidecar until removal, including after launcher loss', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'codex-key', [VERSION_A, VERSION_B], VERSION_A)
+  const id = runId(80)
+  const launch = w.launch(id, { route: 'codex-key', selector: VERSION_B })
+  await w.until(async () => (await w.containers()).includes('bench-turn-' + id), 'plain key turn')
+  assert.deepEqual((await w.containers()).sort(), [
+    'bench-turn-' + id,
+    'bench-turn-' + id + '-egress',
+  ])
+  const create = (await w.calls()).find((args) => args[0] === 'create')
+  assert.equal(
+    mountOf(create, '/run/api-key'),
+    'type=bind,src=' +
+      w.guestDir +
+      '/codex-versions/key/' +
+      VERSION_B +
+      ',dst=/run/api-key,readonly',
+  )
+  assert.ok((await stat(join(w.guestDir, 'codex-threads/api_key'))).isDirectory())
+  assert.equal(mountOf(create, '/run/policy'), undefined)
+  assert.deepEqual(JSON.parse(await readFile(join(w.turns, id, 'policy', 'policy.json'), 'utf8')), {
+    version: 2,
+    route: 'codex-key',
+    public_pages: false,
+    protected_hosts: [],
+  })
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+  assert.deepEqual(await w.containers(), [])
+  await assert.rejects(stat(join(w.turns, id)), { code: 'ENOENT' })
+})
 
 test('a turn mounts its route default, resolved and journaled when the keeper starts it', async (t) => {
   const w = await openWorld(t)

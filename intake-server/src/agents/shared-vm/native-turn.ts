@@ -1,5 +1,5 @@
+import { registerSecret } from '#/redaction/secrets.ts'
 import { readFile, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { containerOomKills } from '#/agents/container-memory.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
@@ -52,6 +52,8 @@ export async function nativeTurn(
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
   guestTools = false,
   delivery: EvidenceDelivery = 'file',
+  guestRoot = '/',
+  proxyPort?: number,
 ) {
   const delivered = new AcceptedDeliveries()
   let version: string | undefined
@@ -81,12 +83,26 @@ export async function nativeTurn(
       throw new NativeSessionError('agent_login_required')
     }
   }
-  const proxy = await startMcpProxy(request, guestTools, delivery)
+  const host = nativeAgentHost({
+    ...process.env,
+    HOME: join(guestRoot, 'home/node'),
+    INTAKE_AGENT_STATE_ROOT: join(guestRoot, 'home/node/sessions/provider'),
+  })
+  host.guest = true
+  host.guestRoot = guestRoot
+  host.guestProxyPort = proxyPort
+  if (
+    selection.authentication === 'api_key' &&
+    selection.provider === process.env.INTAKE_VM_API_KEY_PROVIDER
+  ) {
+    const key = await readFile(join(guestRoot, 'run/api-key/secret'), 'utf8').catch(() => undefined)
+    if (!key) {
+      throw new NativeSessionError('agent_login_required')
+    }
+    host.guestKey = { provider: selection.provider, key: registerSecret(key, 'api key') }
+  }
+  const proxy = await startMcpProxy(request, guestTools, delivery, host.guestKey?.key)
   try {
-    const host = nativeAgentHost({
-      ...process.env,
-      INTAKE_AGENT_STATE_ROOT: '/home/node/sessions/provider',
-    })
     host.guestTools = guestTools
     // A guest tool worker runs in its own memory-limited container.
     host.containerOomKills = guestTools ? containerOomKills : undefined
@@ -95,8 +111,8 @@ export async function nativeTurn(
     // The raw output recorder reads the mounted version's token again at the end, under its own
     // deadline; a token saved during the turn is in a later version it does not see.
     host.claudeTokenDirectory = guestClaudeToken ? CLAUDE_TOKEN_MOUNT : undefined
-    if (guestClaudeToken) {
-      await keepClaudeTranscripts(host.stateRoot, homedir())
+    if (selection.provider === 'claude') {
+      await keepClaudeTranscripts(host.stateRoot, host.env.HOME!)
     }
     await nativeDriver(host, selection)(
       {

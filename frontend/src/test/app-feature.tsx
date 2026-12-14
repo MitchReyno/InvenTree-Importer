@@ -243,7 +243,7 @@ export function manualWorkspace(read: CaptureSnapshotDto = fixture): ManualWorks
 /**
  * The issues materialization gives a lot (`materialize` in `review/model.ts`): only an unchosen
  * Part, as the fake's batches set nothing else that raises one. The manual workspace carries them
- * through (`review/repository.ts`) and the operator projection marks them blocking.
+ * through (`review/manual.service.ts`) and the operator projection marks them blocking.
  */
 function lotIssues(read: CaptureSnapshotDto, lot: CaptureSnapshotDto['lots'][number]) {
   const part = read.parts.find((candidate) => candidate.id === lot.part_subject_id)
@@ -261,7 +261,7 @@ function lotIssues(read: CaptureSnapshotDto, lot: CaptureSnapshotDto['lots'][num
 }
 
 /**
- * The operator projection of the shared batch (`operator-review/projection.ts`): each lot's
+ * The operator projection of the shared batch (`operator-review/projection.service.ts`): each lot's
  * materialization issues are blocking, and nothing is reviewed or approved.
  */
 export function operatorReviewOf(read: CaptureSnapshotDto): OperatorReviewDto {

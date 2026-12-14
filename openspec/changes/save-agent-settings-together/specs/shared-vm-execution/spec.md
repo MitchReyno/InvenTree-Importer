@@ -134,7 +134,7 @@ A page save SHALL choose which version each credential kind uses, or none, in th
 
 ### Requirement: API keys kept in the guest
 
-For a shared-VM profile, a Claude and an OpenAI API key SHALL be kept privately in the guest, put in use only by a page save choosing a checked version, and never readable back. A key SHALL be used only for its check, its provider's API-key model-list reads and API-key turns, never by a subscription turn, the other provider, tool workers, logs or answers. Codex egress SHALL allow OpenAI's API host only for those uses.
+The guest SHALL keep Claude and OpenAI API keys private and never return or log them. Only a page save SHALL put a checked version in use. A key SHALL serve only its own provider's checks, API-key lists and API-key turns. Only the turn container running that provider SHALL mount its selected key version read-only. Codex egress SHALL allow OpenAI's API host only for those uses.
 
 #### Scenario: An API-key turn
 
@@ -148,11 +148,17 @@ For a shared-VM profile, a Claude and an OpenAI API key SHALL be kept privately 
 - **WHEN** a Codex turn starts
 - **THEN** it starts on an API-key lane with only that key mounted into the provider's turn container, and a manifest naming another route is refused
 
+#### Scenario: A tool-profile API-key turn
+
+- **GIVEN** a tool turn dispatched with a checked key version
+- **WHEN** the keeper starts the worker, paired supervisor and egress sidecar
+- **THEN** only the tool worker mounts that version, and only its selected provider child receives the matching API key in its environment
+
 #### Scenario: A subscription turn can't read the key
 
 - **GIVEN** a Claude API key and an OpenAI API key in the guest
 - **WHEN** a Claude or Codex subscription turn runs, or a Codex API-key turn runs
-- **THEN** a subscription turn's container mounts no API key and a Codex subscription turn's egress refuses OpenAI's API host, even with public pages on; a Codex API-key turn mounts only the OpenAI key version its manifest names, never the Claude key
+- **THEN** a subscription turn's container mounts no API key and a Codex subscription turn's egress refuses OpenAI's API host, even with public pages on; a Codex API-key turn mounts only the OpenAI key version its turn command names, never the Claude key
 
 #### Scenario: Key absent
 

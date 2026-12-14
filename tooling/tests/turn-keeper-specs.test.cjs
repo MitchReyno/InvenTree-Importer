@@ -167,7 +167,14 @@ const VERSION = '0123456789abcdef0123456789abcdef'
 
 async function plainTurn(route, versionId) {
   const { plainTurn } = await import(SPECS)
-  return plainTurn({ runId: RUN, route, guestDir: GUEST, image: 'runner:test', versionId })
+  return plainTurn({
+    runId: RUN,
+    route,
+    guestDir: GUEST,
+    image: 'runner:test',
+    versionId,
+    turnDir: TURN,
+  })
 }
 
 async function toolTurnWith(route, versionId) {
@@ -335,6 +342,76 @@ test("only a probe's paired guest binds the keeper's removal records, read-only"
     const turn = await boundLaunch(kind, { selector: 'default', versionId: VERSION })
     for (const args of [turn.guest, ...turn.others]) {
       assert.ok(!bindSources(args).some((source) => exposes(source, RECORDS)), kind)
+    }
+  }
+})
+
+test('only the provider container mounts the named API key across rotations', async () => {
+  for (const provider of ['claude', 'codex']) {
+    const route = provider + '-key'
+    for (const version of [VERSION, 'a'.repeat(32)]) {
+      for (const args of await credentialContainers(route, version)) {
+        const mounts = mountsByTarget(args)
+        const src = GUEST + '/' + provider + '-versions/key/' + version
+        assert.deepEqual(mounts['/run/api-key'], { src, readonly: true })
+        assert.deepEqual(
+          bindSources(args).filter((s) => s.includes('-versions')),
+          [src],
+        )
+        if (provider === 'codex') {
+          assert.deepEqual(mounts['/run/codex-api'], {
+            src: GUEST + '/codex-threads/api_key',
+            readonly: false,
+          })
+        }
+      }
+      const tool = await toolTurnWith(route, version)
+      const plain = await plainTurn(route, version)
+      for (const args of [tool.peer.args, tool.egress.args, plain.egress.args]) {
+        assert.ok(!bindSources(args).some((s) => s.includes('-versions')))
+      }
+    }
+    for (const args of [
+      ...(await credentialContainers(provider, VERSION)),
+      ...(await credentialContainers(route, null)),
+    ]) {
+      assert.ok(!bindSources(args).some((s) => s.includes('/key/')))
+    }
+  }
+})
+
+test('retained key output stays with the provider and role across rotation', async () => {
+  for (const route of ['claude-key', 'codex-key']) {
+    const providers = await credentialContainers(route, VERSION)
+    const rotated = await credentialContainers(route, 'a'.repeat(32))
+    const excluded = [(await plainTurn('none', null)).create]
+    for (const other of ['claude', 'codex', 'claude-key', 'codex-key']) {
+      const tool = await toolTurnWith(other, VERSION)
+      excluded.push(tool.peer.args, tool.egress.args)
+      if (other !== route) excluded.push(...(await credentialContainers(other, VERSION)))
+    }
+    for (const [index, args] of providers.entries()) {
+      const retained = mountsByTarget(args)['/home/node/sessions'].src
+      assert.equal(mountsByTarget(rotated[index])['/home/node/sessions'].src, retained)
+      // Include parents and children of the writable tree, not just identical binds.
+      for (const other of [...excluded, providers[1 - index]]) {
+        assert.ok(!bindSources(other).some((source) => exposes(source, retained)), retained)
+      }
+    }
+  }
+})
+
+test('the worker and supervisor receive the identity of the mounted version and run', async () => {
+  for (const route of ['claude', 'codex', 'claude-key', 'codex-key']) {
+    const spec = await toolTurnWith(route, VERSION)
+    for (const container of [spec.worker, spec.peer]) {
+      for (const entry of [
+        'INTAKE_VM_RUN_ID=' + RUN,
+        'INTAKE_VM_LANE_SELECTOR=default',
+        'INTAKE_VM_CREDENTIAL_VERSION=' + VERSION,
+        'INTAKE_VM_CREDENTIAL_MISSING=0',
+      ])
+        assert.ok(container.args.includes(entry), route + ' ' + container.name + ' ' + entry)
     }
   }
 })

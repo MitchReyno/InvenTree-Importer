@@ -14,7 +14,7 @@ import { sentCreateBody } from '#/execution/effects/effects-sent-body.service.ts
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { effectStepKey } from '#/execution/effects/effects-step.ts'
 import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.service.ts'
-import { executeManualDispatch } from '#/review/runner.ts'
+import { executeManualDispatch } from '#/review/runner.service.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'

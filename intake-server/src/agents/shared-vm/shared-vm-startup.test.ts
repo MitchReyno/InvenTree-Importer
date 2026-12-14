@@ -39,10 +39,11 @@ describe('shared-vm-startup', () => {
     assert.equal(offerRoute('bench-lane/2 claude subscription tools'), 'claude:tools')
     assert.equal(offerRoute('bench-lane/2 codex subscription plain'), 'codex:plain')
     assert.equal(offerRoute('bench-lane/2 none none plain'), 'none:plain')
+    assert.equal(offerRoute('bench-lane/2 claude api_key plain'), 'claude-key:plain')
+    assert.equal(offerRoute('bench-lane/2 codex api_key tools'), 'codex-key:tools')
     for (const line of [
       'bench-lane/1 claude tools',
       'bench-lane/2 claude tools',
-      'bench-lane/2 claude api_key plain',
       'bench-lane/2 none none tools',
       'bench-lane/2 none subscription plain',
       'bench-lane/2 x subscription tools',

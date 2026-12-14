@@ -1,42 +1,16 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import type { HeaderWorkDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import type { ManualConfig } from '#/review/authority.ts'
-import {
-  manualApprovals,
-  manualPreparations,
-  manualPrepareCommands,
-  manualRuns,
-} from '#/review/schema.ts'
-import { manualRunSnapshot } from '#/review/runs.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
+import { importHeaderRuns } from '#/review/reads.service.ts'
+import { manualRunSnapshot } from '#/review/runs.service.ts'
+
+/** Runs listed as import work; one more is read to tell whether the list is truncated. */
+const IMPORT_RUNS = 100
 
 export async function importHeaderWork(client: PoolClient, config: ManualConfig, batchId?: string) {
   const work: HeaderWorkDto['work'] = []
-  const runs = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: manualRuns.id, batchId: manualRuns.batchId })
-      .from(manualRuns)
-      .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
-      .innerJoin(manualPreparations, eq(manualPreparations.id, manualApprovals.preparationId))
-      .innerJoin(
-        manualPrepareCommands,
-        eq(manualPrepareCommands.id, manualPreparations.prepareCommandId),
-      )
-      .where(
-        and(
-          eq(manualApprovals.actorId, config.actorId),
-          eq(manualPrepareCommands.targetId, config.targetId),
-          eq(manualPrepareCommands.contextId, config.targetContextId),
-        ),
-      )
-      .orderBy(
-        desc(sql`CASE WHEN ${manualRuns.batchId} = ${batchId ?? null} THEN 1 ELSE 0 END`),
-        manualRuns.id,
-      )
-      .limit(101),
-  )
-  for (const row of runs.slice(0, 100)) {
+  const runs = await importHeaderRuns(client, config, IMPORT_RUNS + 1, batchId)
+  for (const row of runs.slice(0, IMPORT_RUNS)) {
     const run = await manualRunSnapshot(client, config, row.id)
     if (run.state === 'settled_complete' && row.batchId !== batchId) {
       continue
@@ -55,5 +29,5 @@ export async function importHeaderWork(client: PoolClient, config: ManualConfig,
       steps_complete: false,
     })
   }
-  return { work, truncated: runs.length > 100 }
+  return { work, truncated: runs.length > IMPORT_RUNS }
 }

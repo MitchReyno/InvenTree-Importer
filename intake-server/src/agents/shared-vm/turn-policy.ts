@@ -1,3 +1,4 @@
+import { providerRoute, type LaneRoute } from './lane-binding.ts'
 import { rename, writeFile } from 'node:fs/promises'
 import type { SessionInputDto } from '@invimport/contracts'
 import { vmToolProfile } from '#/processing/session-policy.ts'
@@ -9,11 +10,10 @@ export const TURN_POLICY_PATH = '/run/policy/policy.json'
 /** The egress proxy ignores a larger file, so a larger policy is refused before it is written. */
 export const MAX_TURN_POLICY_BYTES = 16384
 
-/** Profiles whose sealed web setting may open public pages. */
-
-/** What the guest egress proxy allows for one tool turn; version 1 of its file format. */
+/** What the guest egress proxy allows for one tool turn; version 2 of its file format. */
 export interface TurnPolicy {
-  version: 1
+  version: 2
+  route: LaneRoute
   public_pages: boolean
   protected_hosts: string[]
 }
@@ -37,7 +37,10 @@ export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): 
   }
   const webProfile = vmToolProfile(manifest.profile_id)
   const policy: TurnPolicy = {
-    version: 1,
+    version: 2,
+    route: manifest.agent
+      ? providerRoute(manifest.agent.provider, manifest.agent.authentication)
+      : 'none',
     public_pages: webProfile && manifest.web?.public_pages === true,
     protected_hosts: protectedHosts,
   }

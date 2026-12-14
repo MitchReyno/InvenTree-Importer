@@ -246,6 +246,18 @@ function claudeApiEfforts(capabilities: unknown) {
   return efforts(supported.map(([level]) => level))
 }
 
+// Credential checks need a provider list, even when the app cannot store it.
+export function anthropicModelCount(pages: unknown[]): number {
+  let count = 0
+  for (const page of pages) {
+    for (const entry of list(record(page).data)) {
+      text(record(entry).id)
+      count += 1
+    }
+  }
+  return count
+}
+
 /** Anthropic's `GET /v1/models` pages: names without "Claude ", efforts from `capabilities`. */
 export function claudeApiModels(pages: unknown[]): AgentCatalogModelDto[] {
   const models = pages.flatMap((page) =>

@@ -13,6 +13,7 @@ import { Frames } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { claudeStatusReader, startStatusService } from '#/agents/shared-vm/credential-status.ts'
+import { catalogByMethod, keyCatalogReader, keyRunner } from './api-key.ts'
 import { claudeCatalogReader, startCatalogService } from '#/agents/shared-vm/credential-catalog.ts'
 import {
   CATALOG_PROTOCOL,
@@ -101,6 +102,7 @@ exec sleep 600
       endpoint.seen.push(headers)
       return endpoint.answer(headers, init!.signal!)
     }
+    const keys = new VersionStore(join(root, 'claude-versions', 'key'))
     const guestPair = join(root, 'bench-guest')
     const status = await startStatusService(
       'claude',
@@ -110,7 +112,10 @@ exec sleep 600
     )
     const catalog = await startCatalogService(
       'claude',
-      claudeCatalogReader(tokens, fetcher),
+      catalogByMethod(
+        claudeCatalogReader(tokens, fetcher),
+        keyCatalogReader('claude', keys, fetcher),
+      ),
       guestPair,
       join(sockets, 'bench-claude-catalog.catalog.sock'),
     )
@@ -141,6 +146,118 @@ exec sleep 600
     endpoint.seen.length = 0
     return { root, port, bridge, tokens, versionId, endpoint }
   }
+
+  test('malformed subscription capabilities are refused before the paired reply', async (t) => {
+    const world = await topology(t)
+    for (const capabilities of [
+      token,
+      { effort: token },
+      { effort: { supported: true, high: token } },
+    ]) {
+      world.endpoint.answer = async () =>
+        Response.json({
+          data: [{ id: MODEL_IDS[0], display_name: 'Claude Opus', capabilities }],
+          has_more: false,
+        })
+      const answer = await world.bridge.modelCatalog(
+        'claude',
+        world.versionId,
+        undefined,
+        'subscription',
+      )
+      assert.deepEqual(answer, { kind: 'failure', failure: 'malformed' })
+      assert.ok(!JSON.stringify(answer).includes(token))
+    }
+  })
+
+  test('a paired catalogue read carries the key method and cannot use a token version', async (t) => {
+    const world = await topology(t)
+    const keys = new VersionStore(join(world.root, 'claude-versions', 'key'))
+    const run = keyRunner(
+      'claude',
+      keys,
+      { retire: async () => 'retired', release: async () => {} },
+      async () => Response.json(modelsPage(MODEL_IDS)),
+    )
+    const key = 'sk-ant-api03-synthetic-claude-key'
+    const held = await run({ provider: 'claude', kind: 'key', action: 'check', key })
+    assert.ok(held.outcome === 'held')
+    const read = await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key')
+    assert.ok(read.kind === 'read')
+    assert.equal(read.read.versionId, held.version_id)
+    assert.equal(world.endpoint.seen[0]?.get('x-api-key'), key)
+    assert.equal(world.endpoint.seen[0]?.get('authorization'), null)
+    assert.deepEqual(
+      await world.bridge.modelCatalog('claude', world.versionId, undefined, 'api_key'),
+      { kind: 'failure', failure: 'signed_out' },
+    )
+    assert.deepEqual(await world.bridge.modelCatalog('claude', held.version_id), {
+      kind: 'failure',
+      failure: 'signed_out',
+    })
+    assert.equal(world.endpoint.seen.length, 1)
+    world.endpoint.answer = async () =>
+      Response.json({
+        ...modelsPage(MODEL_IDS),
+        last_id: 'x'.repeat(70000),
+        data: modelsPage(MODEL_IDS).data.map((entry) => ({
+          ...entry,
+          capabilities: {
+            effort: { supported: true, low: { supported: true, description: 'x'.repeat(70000) } },
+          },
+        })),
+      })
+    const withoutCursor = await world.bridge.modelCatalog(
+      'claude',
+      held.version_id,
+      undefined,
+      'api_key',
+    )
+    assert.ok(withoutCursor.kind === 'read')
+    assert.deepEqual(withoutCursor.read, read.read)
+    world.endpoint.answer = async () =>
+      Response.json({
+        data: [{ id: key.slice(0, 16), display_name: key.slice(16) }],
+        has_more: false,
+      })
+    assert.deepEqual(
+      await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
+      { kind: 'failure', failure: 'malformed' },
+    )
+
+    for (const width of [9, 1]) {
+      await t.test('key fragments interspersed with ordinary names: ' + width, async () => {
+        const chunks = Array.from({ length: Math.ceil(key.length / width) }, (_, i) =>
+          key.slice(i * width, (i + 1) * width),
+        )
+        world.endpoint.answer = async () =>
+          Response.json({
+            data: chunks.flatMap((display_name, i) => [
+              { id: 'model-' + i, display_name },
+              { id: 'ordinary-' + i, display_name: 'Ordinary model ' + i },
+            ]),
+            has_more: false,
+          })
+        assert.deepEqual(
+          await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
+          { kind: 'failure', failure: 'malformed' },
+        )
+      })
+    }
+    for (const capabilities of [[], 'invalid', 1]) {
+      await t.test('malformed capabilities: ' + JSON.stringify(capabilities), async () => {
+        world.endpoint.answer = async () =>
+          Response.json({
+            data: [{ id: MODEL_IDS[0], display_name: 'Claude Opus', capabilities }],
+            has_more: false,
+          })
+        assert.deepEqual(
+          await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
+          { kind: 'failure', failure: 'malformed' },
+        )
+      })
+    }
+  })
 
   /** An answer held until `release`, which ends with the request's signal like a real fetch. */
   function heldAnswer() {
@@ -299,7 +416,7 @@ exec sleep 600
       await once(older, 'secureConnect')
       await new Frames(older).send({ ready: LEGACY_CATALOG_PROTOCOL, provider: 'codex' })
       await once(older, 'close')
-      assert.deepEqual(await bridge.modelCatalog('codex', versionId), {
+      assert.deepEqual(await bridge.modelCatalog('codex', versionId, undefined, 'api_key'), {
         kind: 'failure',
         failure: 'guest_outdated',
       })

@@ -27,6 +27,7 @@ import {
   guestManifest,
   guestOptions,
   GUEST_CREDENTIAL,
+  guestCredential,
   guestRoot,
   pairedGuestSocket,
   toolWorker,
@@ -482,11 +483,11 @@ describe('shared-vm-turn-end', () => {
       signal: AbortSignal.timeout(5000),
       identity: { attemptId: 'a', turn: '1', lineage: 'l' },
     } satisfies SessionDriverContext
-    const settled = await isolatedToolTurnAt(socketPath, log)(
-      context,
-      { text: 'Opening', instructions: 'Rules', tools: [] },
-      async () => ({}),
-    ).then(
+    const settled = await isolatedToolTurnAt(
+      socketPath,
+      { route: provider, version_id: '1'.repeat(32), run_id: randomUUID() },
+      log,
+    )(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async () => ({})).then(
       () => undefined,
       (error: unknown) => error,
     )
@@ -635,10 +636,9 @@ describe('shared-vm-turn-end', () => {
     const root = await guestRoot(t)
     const turn = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(turn.socket, {
-      ...guestOptions(root),
-      provider: 'codex',
+      ...guestOptions(root, 'codex'),
       isolated: true,
-      runNative: isolatedToolTurnAt(worker.socketPath),
+      runNative: isolatedToolTurnAt(worker.socketPath, worker.credential),
     })
     assert.equal((await turn.coordinator.frame()).ready, protocol)
     // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).
@@ -653,7 +653,7 @@ describe('shared-vm-turn-end', () => {
       tools: [],
       protected_hosts: [],
       evidenceRelease: 1,
-      credential: GUEST_CREDENTIAL,
+      credential: guestCredential('codex'),
     })
     assert.deepEqual(await turn.coordinator.frame(), {
       failure: 'agent_turn_failed',
@@ -687,6 +687,7 @@ describe('shared-vm-turn-end', () => {
     profile: 'shared-vm-agent/1' | 'synthetic-session/1',
     error: unknown,
   ) {
+    const route = profile === 'synthetic-session/1' ? 'none' : 'claude-key'
     const command = {
       protocol,
       attemptId: randomUUID(),
@@ -696,7 +697,7 @@ describe('shared-vm-turn-end', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
-      credential: GUEST_CREDENTIAL,
+      credential: guestCredential(route),
     }
 
     const end = async () => {
@@ -707,7 +708,7 @@ describe('shared-vm-turn-end', () => {
 
     const turn = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(turn.socket, {
-      ...guestOptions(root),
+      ...guestOptions(root, route),
       runNative: end,
       runSynthetic: async () => {
         await end()
@@ -726,7 +727,7 @@ describe('shared-vm-turn-end', () => {
     await serving
 
     const probe = await pairedGuestSocket(t, root)
-    const probing = serveGuestTurn(probe.socket, guestOptions(root))
+    const probing = serveGuestTurn(probe.socket, guestOptions(root, route))
     assert.equal((await probe.coordinator.frame()).ready, protocol)
     probe.coordinator.send({ inspectTerminal: command })
     const answer = await probe.coordinator.frame()

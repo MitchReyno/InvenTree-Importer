@@ -8,7 +8,7 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
-import { executeManualDispatch } from '#/review/runner.ts'
+import { executeManualDispatch } from '#/review/runner.service.ts'
 import { describe } from 'node:test'
 
 describe('manual', () => {

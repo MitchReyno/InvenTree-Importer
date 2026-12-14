@@ -41,8 +41,8 @@ import {
 } from './activation-lock.repository.ts'
 import { readTargetContext } from './targets.repository.ts'
 import { manualGrantPlan } from '#/review/grants.ts'
-import { switchManualEffectsDeployment } from '#/review/cutover.ts'
-import type { ManualRunnerConfig } from '#/review/runner.ts'
+import { switchManualEffectsDeployment } from '#/review/cutover.service.ts'
+import type { ManualRunnerConfig } from '#/review/runner.service.ts'
 import { parseRunnerConfig, readRunnerConfig } from '#/review/runner-config.ts'
 
 /**

@@ -724,3 +724,12 @@ export function materialize(
 export function unresolvedWarnings(material: ManualMaterial): ReviewWarning[] {
   return material.warnings.filter((warning) => warning.disposition === null)
 }
+
+/** One Match list read's retained receipt, as its validation's read digest covers it. */
+export interface MatchReadReceipt {
+  id: string
+  sequence: number
+  intent: string
+  outcome: string
+  result: string
+}

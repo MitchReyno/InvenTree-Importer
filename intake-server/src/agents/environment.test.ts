@@ -28,4 +28,36 @@ describe('environment', () => {
       assert.equal(agentEnvironment(host, other, '/tmp').CLAUDE_CODE_OAUTH_TOKEN, undefined)
     }
   })
+
+  for (const provider of ['claude', 'codex'] as const) {
+    test(provider + ' guest accepts only its mounted key and forwards its loopback proxy', () => {
+      const host = nativeAgentHost({
+        INTAKE_AGENT_STATE_ROOT: '/private-agent',
+        OPENAI_API_KEY: 'ambient',
+        ANTHROPIC_API_KEY: 'ambient',
+      })
+      const selection = { provider, authentication: 'api_key', model: 'test' } as const
+      const name = provider === 'claude' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'
+      assert.equal(agentEnvironment(host, selection, '/tmp')[name], 'ambient')
+      host.guest = true
+      assert.throws(() => agentEnvironment(host, selection, '/tmp'))
+      host.guestKey = { provider, key: 'mounted' }
+      const env = agentEnvironment(host, selection, '/tmp')
+      assert.equal(env[name], 'mounted')
+      assert.equal(env.HTTPS_PROXY, 'http://127.0.0.1:14316')
+      assert.equal(env[provider === 'claude' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'], undefined)
+      if (provider === 'codex') assert.equal(env.CODEX_HOME, '/run/codex-api')
+      assert.throws(() =>
+        agentEnvironment(
+          host,
+          { ...selection, provider: provider === 'claude' ? 'codex' : 'claude' },
+          '/tmp',
+        ),
+      )
+      assert.equal(
+        agentEnvironment(host, { ...selection, authentication: 'subscription' }, '/tmp')[name],
+        undefined,
+      )
+    })
+  }
 })

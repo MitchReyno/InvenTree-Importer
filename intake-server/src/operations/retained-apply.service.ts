@@ -1,8 +1,8 @@
 import type { Pool } from 'pg'
 import { selectRetainedConfigDeployment } from '#/execution/deployments.service.ts'
-import { bindManualClaimLocation } from '#/review/cutover.ts'
+import { bindManualClaimLocation } from '#/review/cutover.service.ts'
 import { grantManual } from '#/review/grants.ts'
-import type { ManualRunnerConfig } from '#/review/runner.ts'
+import type { ManualRunnerConfig } from '#/review/runner.service.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
 
 /**

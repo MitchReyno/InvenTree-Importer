@@ -48,7 +48,12 @@ test("Claude's catalogue reads the versions read-only, and nothing of Codex's", 
   const command = startCommand('personal-claude.sh', 'bench-claude-catalog')
   assert.match(command, /--network=none/)
   const sources = mounts(command).map((mount) => mount.src)
-  assert.deepEqual(sources.sort(), ['claude-versions', 'egress', 'guest'])
+  assert.deepEqual(sources.sort(), [
+    'claude-versions',
+    'claude-versions/key/checks',
+    'egress',
+    'guest',
+  ])
   assert.ok(mounts(command).find((mount) => mount.src === 'claude-versions').readonly)
 })
 
@@ -58,6 +63,7 @@ test('Codex management mounts its versions and thread store by name, never Claud
   assert.deepEqual(mounts(command), [
     { src: 'guest', dst: '/run/bench-pair', readonly: true },
     { src: 'codex-egress', dst: '/run/egress', readonly: true },
+    { src: 'codex-management-egress', dst: '/run/management-egress', readonly: true },
     { src: 'codex-state', dst: '/run/codex-state', readonly: false },
     { src: 'codex-versions', dst: '/run/codex-versions', readonly: false },
     { src: 'codex-threads/subscription', dst: '/run/codex-threads', readonly: false },

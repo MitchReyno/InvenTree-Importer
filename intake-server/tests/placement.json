@@ -372,7 +372,7 @@
     "file": "tests/media/media-executor.functional.test.ts",
     "reason": "cross-area",
     "areas": ["review", "execution"],
-    "why": "both cases prepare and approve a media attachment over HTTP, run executeManualDispatch and recovery, and assert the run's attachment certainty, the verification rows and the fake's requests. Doubt: the attachment effects asserted are execution's but are reached only through review's runner; rule 1 beside src/review/runner.ts is the alternative"
+    "why": "both cases prepare and approve a media attachment over HTTP, run executeManualDispatch and recovery, and assert the run's attachment certainty, the verification rows and the fake's requests. Doubt: the attachment effects asserted are execution's but are reached only through review's runner; rule 1 beside src/review/runner.service.ts is the alternative"
   },
   {
     "file": "tests/media/media-removal-processing.integration.test.ts",
