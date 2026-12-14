@@ -1,7 +1,7 @@
 // The turn keeper: the only caller that creates or removes turn containers on the VM. Each run is
 // journaled before Docker is asked for anything, and a run leaves the journal only once Docker
 // reports every container of it gone and its removal record is written.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { chown, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -24,6 +24,19 @@ import {
   versionKind,
   versionPath,
 } from './container-specs.mjs'
+
+// A key directory can survive loss of its material. Check metadata before
+// journaling the selected version, without reading the credential into the keeper.
+function availableVersion(guestDir, route, id) {
+  const path = versionPath(guestDir, route, id)
+  if (!route.endsWith('-key')) return existsSync(path)
+  try {
+    const secret = lstatSync(join(path, 'secret'))
+    return secret.isFile() && secret.size > 0
+  } catch {
+    return false
+  }
+}
 
 /** Bounds on single Docker calls; a create pulls nothing, the runner image is already loaded. */
 const REMOVE_TIMEOUT_MS = 30_000
@@ -288,7 +301,7 @@ export class TurnKeeper {
       typeof wanted === 'string' &&
       VERSION_ID.test(wanted) &&
       !this.retired.has(wanted) &&
-      existsSync(versionPath(guestDir, route, wanted))
+      availableVersion(guestDir, route, wanted)
     return { selector, version_id: usable ? wanted : null, credential_missing: !usable }
   }
 

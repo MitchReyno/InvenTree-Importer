@@ -209,6 +209,23 @@ describe('shared-vm-lanes', () => {
   }
 
   for (const kind of ['plain', 'tools'] as const) {
+    test('a lost key file on ' + kind + ' sends no command for the named version', async (t) => {
+      const world = await laneWorld(t)
+      world.keeper.versions.add(V1).add(V2)
+      world.keeper.defaults['codex-key'] = V1
+      world.keeper.lostKeys.add(V2)
+      await world.offer('codex-key', kind)
+      const turn = laneContext(laneManifest('codex', kind, 'api_key'), { credentialVersion: V2 })
+      const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+      const started = await world.started()
+      assert.equal(started.binding.credential_missing, true)
+      assert.equal(started.binding.version_id, null)
+      const frames = await rawGuest(started)
+      await assert.rejects(frames.read())
+      assert.equal(failureCode(await running), 'agent_login_required')
+      assert.deepEqual(turn.children, [])
+    })
+
     test('a missing key on ' + kind + ' starts no turn even with a subscription', async (t) => {
       const world = await laneWorld(t)
       world.keeper.versions.add(V1)

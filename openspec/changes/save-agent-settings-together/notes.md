@@ -1320,3 +1320,11 @@ Read-only review of 93ca4df15 found one missing control at the deployed tool wor
 Traced the worker command through the paired supervisor, worker socket, manifest checks, child environment and API egress. Checked proxy closure on a failed listen and the existing shutdown path after turn settlement. All four controlled children reached their own provider socket. A process-local negative control changed the worker startup egress directory only. Both tool cases failed with a child failure while both plain cases still passed.
 
 All 64 selected intake and 12 launch-record tests, guest build, typecheck, formatting, strict validation and readability, test and unused-code lint passed.
+
+### PR-B review 7 and impact before review 8
+
+Read-only review of 8a90b3873 found the keeper still selected a version when the directory survived loss of the secret. No unrelated findings. Both launch profiles reproduced a present credential in the journal when the named file had been removed. The keeper now checks for a nonempty regular file without reading its contents. The subscription, synthetic and terminal probe paths are unchanged.
+
+Checked the selector before journal publication, the read-only mounts, guest greeting, dispatch gate and absence of an automatic fallback. The fixture holds a usable default and explicitly requests a different version whose file has disappeared. The keeper tests check the journal and mount arguments. The paired tests require the guest to see EOF without a command and the coordinator to have no child record.
+
+The raw test greeting initially omitted the key provider and reported the VM unavailable. Matched the production guest greeting. All 30 lane and 482 dev cases passed, with typecheck, test and tooling lint.

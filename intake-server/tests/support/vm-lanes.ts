@@ -78,6 +78,7 @@ export class FakeKeeper {
   }
   readonly versions = new Set<string>()
   readonly retired = new Set<string>()
+  readonly lostKeys = new Set<string>()
   /** Every run the keeper journaled, by `run_id`, with what it mounted. */
   readonly runs = new Map<string, LaneBinding>()
   /** While set, runs keep their containers when their connection ends: no record is written. */
@@ -92,7 +93,11 @@ export class FakeKeeper {
     let missing = false
     if (selector !== 'probe' && route !== 'none') {
       const wanted = selector === 'default' ? this.defaults[route] : selector
-      const usable = wanted !== null && this.versions.has(wanted) && !this.retired.has(wanted)
+      const usable =
+        wanted !== null &&
+        this.versions.has(wanted) &&
+        !this.retired.has(wanted) &&
+        !(route.endsWith('-key') && this.lostKeys.has(wanted))
       version = usable ? wanted : null
       missing = !usable
     }
@@ -382,6 +387,9 @@ export function laneGreeting(started: StartedLane, extra: Record<string, unknown
     ...(tools ? { evidenceRelease: 1 } : {}),
     turnPolicy: tools,
     claudeSubscription: started.binding.route === 'claude',
+    apiKeyProvider: started.binding.route.endsWith('-key')
+      ? started.binding.route.slice(0, -4)
+      : undefined,
     codexSubscription: started.binding.route === 'codex',
     lane: started.binding,
     ...extra,

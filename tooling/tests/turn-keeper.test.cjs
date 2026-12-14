@@ -13,6 +13,7 @@ const {
   rm,
   stat,
   utimes,
+  unlink,
   writeFile,
 } = require('node:fs/promises')
 const { connect } = require('node:net')
@@ -818,6 +819,8 @@ async function versionsStore(w, route, versions, chosen) {
   const directory = join(w.guestDir, kind)
   for (const id of versions) {
     await mkdir(join(directory, id), { recursive: true })
+    if (route.endsWith('-key'))
+      await writeFile(join(directory, id, 'secret'), 'fixture-key', { mode: 0o600 })
   }
   await writeFile(
     join(directory, 'store.json'),
@@ -837,6 +840,24 @@ async function retireRequest(w, body) {
 
 const mountOf = (args, destination) =>
   args.find((arg) => arg.startsWith('type=bind,') && arg.includes(`,dst=${destination}`))
+
+for (const kind of ['plain', 'tools']) {
+  test('a lost key file is missing before launch on ' + kind, async (t) => {
+    const w = await openWorld(t)
+    await versionsStore(w, 'codex-key', [VERSION_A, VERSION_B], VERSION_A)
+    await unlink(join(w.guestDir, 'codex-versions/key', VERSION_B, 'secret'))
+    const id = runId(81)
+    const launch = w.launch(id, { kind, route: 'codex-key', selector: VERSION_B })
+    const entry = await journaled(w, id)
+    assert.equal(entry.credential_missing, true)
+    assert.equal(entry.version_id, null)
+    const guest = await guestCreate(w, id)
+    assert.equal(environmentOf(guest).INTAKE_VM_CREDENTIAL_MISSING, '1')
+    assert.ok(!(await w.calls()).flat().some((arg) => arg.includes('/run/api-key')))
+    launch.kill('SIGKILL')
+    await w.until(() => w.removed(id), 'removal')
+  })
+}
 
 test('a plain key turn owns its sidecar until removal, including after launcher loss', async (t) => {
   const w = await openWorld(t)
