@@ -6,7 +6,7 @@ import { registerSecret } from '#/redaction/secrets.ts'
 // keeper reads only `default` from `store.json`.
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { IntakeError } from '#/errors/intake-error.ts'
 
@@ -126,6 +126,7 @@ export interface VersionList extends StoreState {
 }
 
 export interface NewSecretVersion {
+  kind?: 'key' | 'token'
   secret: string
   checked: CheckedBy
   modelCount: number | null
@@ -462,12 +463,25 @@ export class VersionStore {
     return join(this.directory, versionId)
   }
 
+  private async hasSecret(versionId: string) {
+    try {
+      const file = await lstat(join(this.path(versionId), SECRET_FILE))
+      return file.isFile() && file.size > 0
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        return false
+      }
+      throw error
+    }
+  }
+
   /**
    * A token or key version's secret, read without writing anything, so a read-only mount can be
    * read. Undefined when the version doesn't exist.
    */
   async readSecret(versionId: string): Promise<string | undefined> {
-    if (!VERSION_ID_PATTERN.test(versionId)) {
+    if (!VERSION_ID_PATTERN.test(versionId) || !(await this.hasSecret(versionId))) {
       return undefined
     }
     try {
@@ -483,10 +497,12 @@ export class VersionStore {
     }
   }
 
-  async list(): Promise<VersionList> {
+  async list(material: 'directory' | 'secret' = 'directory'): Promise<VersionList> {
     return this.serially(async () => {
       const state = publicState(await this.readState())
-      const versions = (await this.records()).map(({ content_hash: _hash, ...facts }) => facts)
+      const versions = (await this.records(material)).map(
+        ({ content_hash: _hash, ...facts }) => facts,
+      )
       return { ...state, versions }
     })
   }
@@ -532,6 +548,7 @@ export class VersionStore {
         modelCount: version.modelCount,
         contentHash: version.contentHash ?? contentHash(version.secret),
       },
+      version.kind === 'key' ? 'secret' : 'directory',
     )
   }
 
@@ -542,10 +559,11 @@ export class VersionStore {
   async create(
     fill: (incoming: string, id: string) => Promise<void>,
     facts: { checked: CheckedBy; modelCount: number | null; contentHash: string },
+    material: 'directory' | 'secret' = 'directory',
   ): Promise<string> {
     return this.serially(async () => {
       await this.readState()
-      if ((await this.records()).length >= MAX_VERSIONS_PER_KIND) {
+      if ((await this.records(material)).length >= MAX_VERSIONS_PER_KIND) {
         throw new VersionLimitError()
       }
       const versionId = newVersionId()
@@ -711,6 +729,8 @@ export class VersionStore {
     await rm(join(this.directory, `${versionId}.json`), { force: true })
     this.checkpoint('unrecord')
     await rm(this.path(versionId), { recursive: true, force: true })
+    // Even a retry that found neither entry must persist removal before keeper release.
+    await syncDirectory(this.directory)
     this.checkpoint('unplace')
   }
 
@@ -759,13 +779,16 @@ export class VersionStore {
   }
 
   /** Every whole version, oldest first; a version without a readable record isn't listed. */
-  private async records(): Promise<VersionRecord[]> {
+  private async records(material: 'directory' | 'secret' = 'directory'): Promise<VersionRecord[]> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
     const names = await readdir(this.directory)
     const present = new Set(names)
     const records: VersionRecord[] = []
     for (const name of names) {
       if (!VERSION_ID_PATTERN.test(name) || !present.has(`${name}.json`)) {
+        continue
+      }
+      if (material === 'secret' && !(await this.hasSecret(name))) {
         continue
       }
       const text = await readFile(join(this.directory, `${name}.json`), 'utf8')

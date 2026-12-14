@@ -2,11 +2,20 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { type FileHandle, mkdtemp, open, readdir, rm, stat } from 'node:fs/promises'
+import {
+  type FileHandle,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deferred } from '@invimport/test-kit'
-import { VersionStore } from './credential-versions.ts'
+import { MAX_VERSIONS_PER_KIND, VersionStore } from './credential-versions.ts'
 import { credentialCommand, guestCommandAnswer } from './credential-command.ts'
 import { keyRunner, keyCatalogReader, sweepIncompleteKeys } from './api-key.ts'
 
@@ -111,6 +120,48 @@ describe('shared-vm-api-key', () => {
     assert.equal((await store.list()).versions.length, 1)
   })
 
+  test('only usable keys occupy list slots, including at the version limit', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'key-limit-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const store = new VersionStore(root)
+    const base = { provider: 'codex', kind: 'key' } as const
+    const run = keyRunner(
+      'codex',
+      store,
+      { retire: async () => 'retired', release: async () => {} },
+      async () => Response.json({ data: [] }),
+    )
+    const check = () => run({ ...base, action: 'check', key: 'sk-proj-capacity-fixture' })
+    const ids = new Set<string>()
+    for (let index = 0; index < MAX_VERSIONS_PER_KIND; index++) {
+      const held = await check()
+      assert.equal(held.outcome, 'held')
+      ids.add(held.version_id)
+    }
+    assert.equal((await check()).outcome, 'version_limit')
+    const [id] = ids
+    ids.delete(id)
+    const path = join(store.path(id), 'secret')
+    await rm(path)
+    for (const shape of ['absent', 'empty', 'directory']) {
+      if (shape === 'empty') await writeFile(path, '')
+      if (shape === 'directory') {
+        await rm(path)
+        await mkdir(path)
+      }
+      const list = await run({ ...base, action: 'list' })
+      assert.equal(list.outcome, 'versions')
+      assert.deepEqual(new Set(list.versions.map((item) => item.version_id)), ids)
+      for (const action of ['status', 'recheck'] as const) {
+        const result = await run({ ...base, action, version_id: id })
+        assert.ok(result.outcome === 'checked' && result.result === 'missing')
+      }
+    }
+    await rm(path, { recursive: true })
+    assert.equal((await check()).outcome, 'held')
+    assert.equal((await check()).outcome, 'version_limit')
+  })
+
   test('a key delete only retires its own version and can finish an interrupted release', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'guest-delete-'))
     t.after(() => rm(root, { recursive: true, force: true }))
@@ -146,6 +197,25 @@ describe('shared-vm-api-key', () => {
     const held = await runner()({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
     assert.equal(held.outcome, 'held')
     const id = held.version_id
+    const directory = join(root, 'key')
+    const handle = await open(directory, 'r')
+    const prototype = Object.getPrototypeOf(handle) as FileHandle
+    await handle.close()
+    const parent = await stat(directory)
+    const sync = prototype.sync
+    let failSync = true
+    t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+      if (failSync && (await this.stat()).ino === parent.ino) {
+        failSync = false
+        const entries = await readdir(directory)
+        assert.ok(!entries.includes(id) && !entries.includes(id + '.json'))
+        throw new Error('delete sync failed')
+      }
+      await sync.call(this)
+    })
+    await assert.rejects(remove(id), /delete sync failed/)
+    assert.deepEqual(calls, ['retire ' + id])
+    calls.length = 0
     await assert.rejects(remove(id), /release interrupted/)
     fail = false
     assert.equal((await remove(id)).outcome, 'deleted')

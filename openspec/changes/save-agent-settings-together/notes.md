@@ -1386,3 +1386,11 @@ A response with 50,000 nested arrays reproduced the stale status. Provider model
 Review of 0ed0881bb found one blocker and no unrelated findings. Failing the store directory sync just after the record rename returned unavailable while a reopened store listed an accepted key. Reproduced with a single failed sync on the store inode after the record appeared.
 
 Creation now withdraws the new record, temporary record and secret under the store lock on publication failure and syncs the withdrawal before letting the next list proceed. The check command clears its prepared result. Confirmed a reopened store lists no version and has no secret or check for that ID, then a retry creates exactly one version. Checked that the completed-record crash hook stays after successful publication and that adoption and imports still keep their existing recovery points.
+
+### PR-B review 15 and impact before review 16
+
+Review of f8a722b21 found two blockers and no unrelated findings. A failed store directory sync after removal could not prevent keeper release because the sync was missing. A key that lost its secret still appeared as provider-checked and consumed one of the 32 slots. Both regressions failed before the fixes.
+
+Removal now syncs the store even on a retry with both entries absent. The checks directory identifies the retry until release, then its parent is synced. Exercised a failed removal sync followed by a failed keeper release, reopening between attempts. Checked the shared removal path, interrupted publication, default protection and startup cleanup.
+
+Key listing, status, reads and capacity require a nonempty regular secret file. Tried missing, empty and directory entries at the limit, replacing one missing key and refusing another addition. No default changes or removal follow from missing material. Token capacity and Codex sign-in directory handling stay unchanged.

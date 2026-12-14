@@ -154,9 +154,11 @@ async function status(
   store: VersionStore,
   version_id: string,
 ): Promise<GuestCommandAnswer> {
-  const version = (await store.list()).versions.find((item) => item.version_id === version_id)
+  const version = (await store.list('secret')).versions.find(
+    (item) => item.version_id === version_id,
+  )
   const base = { provider, kind: 'key', outcome: 'checked', version_id } as const
-  if (!version || !(await store.readSecret(version_id))) {
+  if (!version) {
     return { ...base, result: 'missing', checked_at: null, saved_at: null }
   }
   const last = (await results(checks(store, version_id))).at(-1)
@@ -196,6 +198,9 @@ async function deleteKey(
     return outcome
   }
   await rm(directory, { recursive: true, force: true })
+  if (files.includes('checks')) {
+    await syncDirectory(join(store.directory, 'checks'))
+  }
   return 'deleted'
 }
 
@@ -218,7 +223,7 @@ export function keyRunner(
     const base = { provider, kind: 'key' } as const
     const signal = AbortSignal.timeout(CREDENTIAL_COMMAND_BUDGET_MS[provider] - 3000)
     if (command.action === 'list') {
-      const list = await store.list()
+      const list = await store.list('secret')
       const versions = list.versions.map(({ version_id, created_at, checked, model_count }) => ({
         version_id,
         age_ms: Math.max(0, Date.now() - Date.parse(created_at)),
@@ -233,6 +238,7 @@ export function keyRunner(
         const { count } = await models(provider, command.key, fetcher, signal)
         let checked_at = ''
         const version_id = await store.createSecret({
+          kind: 'key',
           secret: command.key,
           checked: 'provider',
           modelCount: count,
