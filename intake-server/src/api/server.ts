@@ -6,7 +6,7 @@ import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
 import { fastifyLogger } from '#/events/fastify-logger.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
-import { SilentLogController } from './log-controller.ts'
+import { SilentLogController } from '#/events/log-controller.ts'
 import {
   hasMismatchedHistory,
   markOutdatedWrite,

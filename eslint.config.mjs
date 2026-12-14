@@ -4,6 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 import readability from './tooling/eslint/readability.mjs'
 import typedRules from './tooling/eslint/typed-rules.mjs'
+import dataLayerConfig from './tooling/eslint/data-layer.mjs'
 import {
   intakeUnitFiles,
   intakeUnitRule,
@@ -90,6 +91,8 @@ export default [
       ],
     },
   },
+  // Services and repositories: which layer may import which, from intake-server/table-ownership.json.
+  ...dataLayerConfig(import.meta.dirname),
   // An undefined name in plain JavaScript only fails when that line runs, so catch it here.
   {
     files: toolingScripts,

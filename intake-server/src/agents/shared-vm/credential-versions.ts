@@ -464,6 +464,7 @@ export class VersionStore {
    * A token or key version's secret, read without writing anything, so a read-only mount can be
    * read. Undefined when the version doesn't exist.
    */
+  // TODO(#838): the secret read here is not registered with the process redactor.
   async readSecret(versionId: string): Promise<string | undefined> {
     if (!VERSION_ID_PATTERN.test(versionId)) {
       return undefined

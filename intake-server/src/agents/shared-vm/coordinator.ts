@@ -12,7 +12,8 @@ import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
-import { readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
+import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
 import {
   LaneOffers,
@@ -71,7 +72,8 @@ import {
 } from './model-catalog.ts'
 
 export interface SessionBridgeOptions {
-  /** Hosts each tool turn's egress proxy refuses; see `bridgeProtectedHosts`. */
+  /** Where the bridge's records go; none are kept by default. */
+  log?: EventLog
   /** Grants a confirmed release: the version to the job, and its page to the attempt that saw it. */
   confirmEvidence?: (
     job: string,
@@ -80,6 +82,7 @@ export interface SessionBridgeOptions {
   ) => void
   /** `INTAKE_VM_EVIDENCE_IMAGE`; `original` lifts the evidence reply limit. */
   evidenceImage?: 'original' | 'preview'
+  /** Hosts each tool turn's egress proxy refuses; see `bridgeProtectedHosts`. */
   protectedHosts: readonly string[]
   /** How long a turn's next tool request waits for a `/7` photo release to commit. */
   releaseHoldMs?: number
@@ -246,6 +249,8 @@ export async function startSessionBridge(
     throw new Error('invalid_bridge_port')
   }
   const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
+  const log = options?.log ?? discardLog()
+  const reportDrop = dropReporter(log)
   const idle = new Map<TLSSocket, Frames>()
   // Guests that send a turn's raw output record after its final frame when asked.
   const trailerPeers = new WeakSet<TLSSocket>()
@@ -395,7 +400,7 @@ export async function startSessionBridge(
           const launch = launches.get(peer)
           if (launch) {
             turnLaunch.set(socket, launch)
-            timingEvent('vm_guest_greeted', launchFields(launch))
+            timingEvent(log, 'vm_guest_greeted', launchFields(launch))
           }
           offers.admitted(peer)
           // Nobody else may use it, so a guest whose waiter has gone is closed at once.
@@ -448,7 +453,7 @@ export async function startSessionBridge(
       return
     }
     outdatedLanes.add(route)
-    process.stderr.write(JSON.stringify({ event: 'vm_lane_outdated', route, seen }) + '\n')
+    log.write('vm_lane_outdated', { route, seen })
   }
 
   /** Keeps the latest turn greeting's memory report and logs a change in the VM's capacity. */
@@ -458,10 +463,7 @@ export async function startSessionBridge(
     if (capacity !== loggedCapacity) {
       loggedCapacity = capacity
       const memoryMib = vmMemory === undefined ? null : Math.round(vmMemory / 1024 / 1024)
-      process.stderr.write(
-        JSON.stringify({ event: 'vm_turn_capacity', memory_mib: memoryMib, turns: capacity }) +
-          '\n',
-      )
+      log.write('vm_turn_capacity', { memory_mib: memoryMib, turns: capacity })
     }
   }
 
@@ -921,7 +923,7 @@ export async function startSessionBridge(
     socket.removeAllListeners('data')
     socket.pause()
     socket.write(laneStart(waiter.selector))
-    timingEvent('vm_guest_go', launchFields(launch))
+    timingEvent(log, 'vm_guest_go', launchFields(launch))
     server.emit('connection', socket)
   }
 
@@ -1167,7 +1169,7 @@ export async function startSessionBridge(
     const deadline = Date.now() + waitMs
     const sampleId = newSampleId()
     const idleAtStart = new Set(idle.keys())
-    timingEvent('vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })
+    timingEvent(log, 'vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })
     const [socket, frames] = await turnConnection(
       route,
       context.manifest,
@@ -1191,7 +1193,7 @@ export async function startSessionBridge(
       if (!providerAdmitted) {
         providerAdmitted = true
         const launch = turnLaunch.get(socket)
-        timingEvent('vm_turn_admitted', {
+        timingEvent(log, 'vm_turn_admitted', {
           sample_id: sampleId,
           route: routeKey(route),
           peer: peerKey(socket),
@@ -1293,7 +1295,7 @@ export async function startSessionBridge(
       for (;;) {
         const msg = await frames.read()
         context.signal.throwIfAborted()
-        const end = readFinalFrame(msg, context.manifest.agent?.provider)
+        const end = readFinalFrame(msg, context.manifest.agent?.provider, reportDrop)
         if (end && end.outcome !== 'done') {
           dispatched = false
           handOff()
@@ -1340,8 +1342,12 @@ export async function startSessionBridge(
                 throw new Error('unexpected_evidence_release')
               }
               // Not awaited, so the frame loop goes on; a failed commit leaves the view uncitable.
-              // TODO(#507): a failed release write is dropped without a diagnostic.
-              releaseCommit = context.releaseView(release.viewSeq).catch(() => undefined)
+              releaseCommit = context.releaseView(release.viewSeq).catch((error: unknown) => {
+                log.write('vm_view_release_failed', {
+                  attempt_id: context.identity.attemptId,
+                  error,
+                })
+              })
               return
             }
             if (!options?.confirmEvidence) {
@@ -1490,7 +1496,7 @@ export async function startSessionBridge(
           if (answer?.terminalOutcome === 'worker_removed') {
             throw new NativeSessionError('agent_process_failed')
           }
-          const end = answer && readProbeAnswer(answer)
+          const end = answer && readProbeAnswer(answer, reportDrop)
           if (end?.outcome === 'done') {
             return
           }
@@ -1498,8 +1504,8 @@ export async function startSessionBridge(
             throw turnEndError(end)
           }
         }
-        // TODO(#441): the caught error is dropped, so the turn is recorded as an interruption without its cause.
-        throw new ResearchReapPendingError()
+        // TODO(#441): the session's failure is an interruption with no causes; only the log keeps this one.
+        throw new ResearchReapPendingError({ cause: error })
       }
       throw error
     } finally {

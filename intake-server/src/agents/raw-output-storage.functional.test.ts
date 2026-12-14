@@ -41,6 +41,7 @@ import {
   sweepRawOutput,
 } from '#/agents/raw-output-storage.ts'
 import { describe } from 'node:test'
+import { recordingLog } from '#/events/log.ts'
 
 describe('raw-output-storage', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -158,15 +159,15 @@ describe('raw-output-storage', () => {
   }
 
   /** Collects the fixed events a call writes to stderr, so a test can check none holds a value. */
-  async function capturingStderr<T>(action: () => Promise<T>, seen?: (text: string) => void) {
+  async function capturingStderr<T>(action: () => Promise<T>) {
     const written: string[] = []
     const write = process.stderr.write.bind(process.stderr)
     process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
       written.push(chunk.toString())
-      seen?.(chunk.toString())
       return write(chunk as never, ...(rest as []))
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
+    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)
@@ -175,6 +176,7 @@ describe('raw-output-storage', () => {
       return { result: await action(), written: written.join('') }
     } finally {
       restoreWriter()
+      restoreLog()
       process.stderr.write = write
     }
   }
@@ -328,10 +330,21 @@ describe('raw-output-storage', () => {
 
     const reaping = await session(fixture)
     const reapPending = frameDriver(() => {
-      throw new ResearchReapPendingError()
+      throw new ResearchReapPendingError({ cause: new Error('frame_over_limit') })
     })
-    await assert.rejects(runTurn(fixture, reaping, reapPending), ResearchReapPendingError)
+    const log = recordingLog()
+    await assert.rejects(
+      runTurn(fixture, reaping, reapPending, { deps: { log } }),
+      ResearchReapPendingError,
+    )
     assert.deepEqual(await storedRows(fixture, reaping), [])
+    const pending = log.records.filter((record) => record.event === 'session_reap_pending')
+    assert.equal(pending.length, 1)
+    assert.partialDeepStrictEqual(pending[0], {
+      level: 'warn',
+      attempt_id: reaping,
+      error: { code: 'research_reap_unconfirmed', cause: { message: 'frame_over_limit' } },
+    })
 
     const off = await session(fixture)
     const failing = frameDriver(() => {
@@ -440,18 +453,20 @@ describe('raw-output-storage', () => {
       throw new NativeSessionError('agent_turn_failed')
     })
 
+    // The runner's records go to its log, not stderr.
+    const refusals: string[] = []
+    const log = recordingLog().redirect((line) => {
+      if (line.includes('"event":"settlement_fence_refused"')) {
+        refusals.push(line)
+        refused()
+      }
+    })
     let outcome: { result: string; written: string }
     try {
-      outcome = await capturingStderr(
-        () =>
-          runTurn(fixture, attempt, holdsFence, {
-            deps: { fence: lock.fence, settlementFenceRetryMs: 5000 },
-          }),
-        (text) => {
-          if (text.includes('"event":"settlement_fence_refused"')) {
-            refused()
-          }
-        },
+      outcome = await capturingStderr(() =>
+        runTurn(fixture, attempt, holdsFence, {
+          deps: { fence: lock.fence, settlementFenceRetryMs: 5000, log },
+        }),
       )
     } finally {
       // Never refused: the barrier still goes back before the fixture is dropped.
@@ -461,7 +476,7 @@ describe('raw-output-storage', () => {
     }
 
     assert.equal(outcome.result, 'failed')
-    assert.match(outcome.written, /"event":"settlement_fence_refused"/)
+    assert.ok(refusals.length > 0, 'the settlement was never refused')
     const rows = await storedRows(fixture, attempt)
     assert.deepEqual(
       rows.map((row) => [row.turn_count, row.settled_state]),

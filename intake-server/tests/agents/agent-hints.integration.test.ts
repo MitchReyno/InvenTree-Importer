@@ -25,6 +25,7 @@ import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('agent-hints', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -198,12 +199,16 @@ describe('agent-hints', () => {
     const kinds = await eventsDuring(fixture, capture.batch.id, () =>
       assert.rejects(
         transaction(fixture.runner.pool, async (client) => {
-          const published = await interruptSession(client, {
-            attemptId: session.attempt,
-            jobId: session.job,
-            batchId: capture.batch.id,
-            turnCount: 0n,
-          })
+          const published = await interruptSession(
+            client,
+            {
+              attemptId: session.attempt,
+              jobId: session.job,
+              batchId: capture.batch.id,
+              turnCount: 0n,
+            },
+            discardLog(),
+          )
           assert.equal(published, true)
           throw new Error('rolled_back')
         }),

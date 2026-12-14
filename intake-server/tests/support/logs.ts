@@ -14,6 +14,7 @@ export function failOnWarnings(): EventLog {
     },
     child: () => checked,
     enabled: (level) => log.enabled(level),
+    redirect: (sink) => log.redirect(sink),
   }
   return checked
 }
