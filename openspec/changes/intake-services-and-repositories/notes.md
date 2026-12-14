@@ -1062,3 +1062,12 @@ The third round running with findings in the extraction allowance, so the loop i
 5. Low, fixed: the joined count in the placement notes now separates reads, locking reads and the write.
 
 Impact check of the fixes: `producers()` gains an `inRepository` flag read only by the producer loop. Base producers' flags are never read. The base-and-head owner comparison narrows eligibility only. The real map still passes, because `SESSION_PEER_LOTS` is in `processing/session-attempts.repository.ts` and `processing_attempt_lot` is processing's in both maps.
+
+### PR-F: review round 4 (2026-12-15, GPT-6.2 Sol, `11516ebdb`)
+
+No blocking findings; the loop has converged. Sol traced all thirteen declared changes to callers that supply the old values, confirmed the carry-overs and fragments byte for byte, and checked the drain filter's SQL and bindings for host, VM, retired and absent profiles.
+
+1. Low, left for a known issue after merge: the extraction allowance spends a removed legacy occurrence even when the same statement also stays as a standalone query in the owner's repository, so one removal can fund both. No current file or planned PR-G to PR-I task does this.
+2. Low, fixed: the lot-work state-machine comment had moved to `model.ts` with the types; it is back in `lot-work.service.ts` beside the transitions it describes. The fix commit changes comment lines only (checked by filtering the diff for non-comment lines), and tsc and ESLint pass on it.
+
+Open items to file as Low known issues once PR-F merges, against `tooling/data-layer/entries-shrink.cjs`: round 3 findings 1 (normalised fingerprint is not byte identity) and 2 (same-fingerprint producers grouped under the first name), and round 4 finding 1 (a standalone copy left beside the extracted producer). PR-Z deletes the file, which closes all three.

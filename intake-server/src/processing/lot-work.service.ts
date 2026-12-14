@@ -29,6 +29,21 @@ import { selectInForceLotProposal } from './proposals.repository.ts'
 import { selectPreviousMembershipFailed } from './attempt-lots.repository.ts'
 import { MembershipEnd, UnclaimedEnd } from './model.ts'
 
+/**
+ * The state machine of a `/7` Research or Images lot job (Mitch's decision, 2026-12-01). Every
+ * transition of a lot's work goes through here:
+ *
+ * - queue: the job waits `unclaimed`, with no attempt, under a new queue generation;
+ * - claim: a group's attempt takes the entry the claim read, by its generation;
+ * - release, finish, cancel, fail: the lot leaves the group holding it, which goes on with its
+ *   other lots;
+ * - end: an unclaimed entry ends (superseded, cancelled or failed) without ever running;
+ * - requeue: a released or failed lot waits unclaimed again, under a new generation.
+ *
+ * A transition that names a generation applies only while the job still has it, so an effect
+ * decided on one queue entry never changes a newer one.
+ */
+
 /** A lot job's queue generation when it is first queued. */
 const FIRST_QUEUE_GENERATION = 1
 
