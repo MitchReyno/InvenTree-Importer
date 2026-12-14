@@ -10,11 +10,12 @@ import {
 import { WORK_STATE } from '#/components/ui'
 import { AgentSessionTable } from '#/components/agents/AgentSessionTable'
 import { lotStepWord, lotSteps, stepSummary } from '#/processing/lot-steps'
-import { groupLots, listedSessions, retainedJobsSource } from '#/processing/source'
+import { groupLots, listedSessions, retainedJobsSource, shownLots } from '#/processing/source'
 import groupInterrupted from '#/test/fixtures/sessions/group-interrupted.json'
 import groupResumeUnavailable from '#/test/fixtures/sessions/group-resume_unavailable.json'
 import groupCrashLimited from '#/test/fixtures/sessions/group-crash-limited.json'
 import groupCrashLimitedHeld from '#/test/fixtures/sessions/group-crash-limited-held.json'
+import groupCrashLimitedHeldAlone from '#/test/fixtures/sessions/group-crash-limited-held-alone.json'
 import leadInterrupted from '#/test/fixtures/sessions/lead-interrupted.json'
 import leadCrashLimited from '#/test/fixtures/sessions/lead-crash-limited.json'
 import standingCrashLimited from '#/test/fixtures/sessions/group-standing-crash_limited.json'
@@ -201,6 +202,110 @@ it('a lot Match holds in a crash-limited group reads Waiting on Match in every v
   // The held lot's own history refuses Start fresh while Match holds it.
   expect(read.history.session.start_fresh).toEqual({ allowed: false, reason: 'match_waiting' })
 })
+
+it('a held lot left alone on a crash-limited group, after its peers start fresh, keeps Waiting on Match in every view', () => {
+  const captured = groupCrashLimitedHeldAlone as Captured
+  const read = reads(captured)
+  const heldLot = read.processing.jobs.find((job) => job.id === captured.ids.held)!.subject_id!
+  // The held lot is the only current job on the old attempt; its peers' jobs moved on.
+  expect(groupLotIds(read)).toEqual([heldLot])
+  const views = {
+    snapshot: retainedJobsSource(read.processing, read.subjects, read.live).sessions.find(
+      (session) => session.attemptId === captured.ids.attempt,
+    )!.lots,
+    list: listedSessions([read.row], read.subjects, read.live)[0].lots,
+    history: groupLots(read.attempt, (id) => read.subjects.get(id!) ?? ''),
+  }
+  for (const [view, lots] of Object.entries(views)) {
+    const shown = shownLots(lots)
+    expect(shown, view).toBeDefined()
+    for (const lot of shown!) {
+      const pill = render(<LotStatusPill status={lot.status} paused={false} />)
+      // The peers that started fresh are listed as having left; the held lot keeps its standing.
+      expect(pill.container, `${view} ${lot.lotId}`).toHaveTextContent(
+        lot.lotId === heldLot ? 'Waiting on Match' : 'Left this session',
+      )
+      pill.unmount()
+    }
+    expect(
+      shown!.map((lot) => lot.lotId),
+      view,
+    ).toContain(heldLot)
+  }
+})
+
+/**
+ * A captured read as a server before read level 3 sends it: no lot names how it left, and only a
+ * session a message or the queue continues names a lot's standing (`lot` on `message`, `queued`
+ * and `none`).
+ */
+function fromOlderServer(captured: Captured): Captured {
+  const strip = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      return value.map(strip)
+    }
+    if (value === null || typeof value !== 'object') {
+      return value
+    }
+    const entries = Object.entries(value).map(([key, item]) => [key, strip(item)] as const)
+    const object = Object.fromEntries(entries) as Record<string, unknown>
+    if (typeof object.action === 'string' && 'needs' in object) {
+      const lot = object.lot as Record<string, unknown> | undefined
+      if (lot && ['message', 'queued', 'none'].includes(object.action)) {
+        const { departure: _departure, ...older } = lot
+        object.lot = older
+      } else {
+        delete object.lot
+      }
+    }
+    return object
+  }
+
+  return strip(captured) as Captured
+}
+
+describe.each([
+  ['resume_unavailable', standingResumeUnavailable, true],
+  ['interrupted', standingInterrupted, false],
+  ['active', standingActive, false],
+] as const)(
+  'a live group whose session is %s, read from a server before read level 3',
+  (_, fixture, fresh) => {
+    it('reads the cancelled lot Cancelled, and each lot alike, in every view', () => {
+      const captured = fromOlderServer(fixture as Captured)
+      const read = reads(captured)
+      const cancelledLot = read.processing.jobs.find(
+        (job) => job.id === captured.ids.cancelled,
+      )!.subject_id!
+      const words = [
+        retainedJobsSource(read.processing, read.subjects, read.live).sessions.find(
+          (session) => session.attemptId === captured.ids.attempt,
+        )!.lots!,
+        listedSessions([read.row], read.subjects, read.live)[0].lots!,
+        groupLots(read.attempt, (id) => read.subjects.get(id!) ?? '')!,
+      ].map((lots) =>
+        Object.fromEntries(
+          lots.map((lot) => {
+            const pill = render(<LotStatusPill status={lot.status} paused={false} />)
+            const text = pill.container.textContent
+            pill.unmount()
+            return [lot.lotId, text]
+          }),
+        ),
+      )
+      // The list and the history name the cancelled lot from its retained membership, as those
+      // builds did. The Processing read has none, so it names the lot only where the continuation
+      // does (`queued` here); with `fresh` it reads the lot's own job, as those builds did.
+      expect(words[1][cancelledLot]).toContain('Cancelled')
+      expect(words[2], 'the history against the list').toEqual(words[1])
+      if (fresh) {
+        expect(words[0][cancelledLot]).toContain('Not started')
+      } else {
+        expect(words[0], 'the Processing read against the list').toEqual(words[1])
+      }
+    })
+  },
+)
 
 // Captured by `session-lot-standing.integration.test.ts`: a group with a lot it reads, one cancelled out of it
 // and one Match holds, for each outcome its session can have while those lots stay in it, in a live

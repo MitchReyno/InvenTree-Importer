@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
-import { listedSessions, retainedJobsSource, subjectStatuses } from './source'
+import { listedSessions, retainedJobsSource, shownLots, subjectStatuses } from './source'
 import { sessionRow, S } from '#/test/agent-sessions'
 
 const digest = 'a'.repeat(64)
@@ -481,6 +481,37 @@ describe('lot group sessions', () => {
       ['LED reel', { kind: 'held' }],
       ['Unknown subject', { kind: 'left', how: 'released' }],
     ])
+  })
+
+  it('lists a lone lot that has left its group, by how it left, and not a lone lot with no standing', () => {
+    const group = id(80)
+
+    const lone = (continuation: ProcessingSnapshotDto['jobs'][number]['continuation']) =>
+      retainedJobsSource(
+        snapshot([
+          job(1, 'research', 'cancelled', {
+            attempt_id: group,
+            session_state: 'interrupted',
+            continuation,
+          }),
+        ]),
+        names,
+        new Set([lot]),
+      ).sessions[0]
+
+    const departed = lone({
+      action: 'fresh',
+      needs: [],
+      stopped: 'crashed',
+      lot: { standing: 'departed', departure: 'cancelled', via: null },
+    })
+    expect(shownLots(departed.lots)).toEqual([
+      { lotId: lot, label: 'Packet A', status: { kind: 'left', how: 'cancelled' } },
+    ])
+    expect(shownLots(lone({ action: 'fresh', needs: [], stopped: 'crashed' }).lots)).toBeUndefined()
+    // A resumable session whose only current lot Match holds.
+    const held = lone({ action: 'none', needs: [], lot: { standing: 'held', via: null } })
+    expect(shownLots(held.lots)?.map((item) => item.status)).toEqual([{ kind: 'held' }])
   })
 
   it('keeps a one-lot group’s row as the lot’s own', () => {

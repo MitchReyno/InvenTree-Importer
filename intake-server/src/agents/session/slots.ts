@@ -12,7 +12,6 @@ import { processingAttempts, processingJobs, processingLanes } from '#/processin
 import { agentBatchPauses, agentSessions, agentSettings, agentSlots } from '#/agents/schema.ts'
 import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 
 export const MAX_SESSION_SLOTS = 8
 
@@ -38,6 +37,7 @@ async function sessionLimit(client: PoolClient, config: ProcessingConfig) {
  */
 export class SlotLockBusy extends IntakeError {
   readonly code = 'slot_lock_busy'
+
   constructor() {
     super('slot_lock_busy')
   }

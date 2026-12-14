@@ -984,6 +984,29 @@ describe('session-continuation-groups', () => {
           held ? { held: members[2].job_id } : {},
         ),
       )
+      if (held) {
+        // Every unheld lot starts fresh, so the held lot is the old attempt's only current job.
+        for (const peer of members.slice(0, 2)) {
+          assert.equal(
+            await replace(batch.fixture, batch.batchId, peer.job_id, attemptId),
+            'accepted',
+          )
+        }
+        const continuation = await readContinuation(
+          batch.fixture,
+          batch.batchId,
+          members[2].job_id,
+          attemptId,
+          'held lot alone',
+        )
+        assert.deepEqual(continuation.lot, { standing: 'held', via: null })
+        await checkSessionFixture(
+          'group-crash-limited-held-alone',
+          await captureReads(batch.fixture, batch.batchId, attemptId, members[2].job_id, {
+            held: members[2].job_id,
+          }),
+        )
+      }
     }
   })
 })

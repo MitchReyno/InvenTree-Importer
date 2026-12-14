@@ -504,6 +504,44 @@ describe('stale-slots', () => {
     },
   )
 
+  /**
+   * A running `/3` session holding slot 0 through a turn that started nothing outside the worker:
+   * startup recovery releases it and interrupts the session, so a worker that recovered before
+   * checking its grants leaves a trace.
+   */
+  async function recoverableSlot(fixture: Fixture) {
+    const capture = await fixture.seedCapture()
+    const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+      state: 'running',
+      profile: {
+        id: 'shared-vm-agent/3',
+        agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+        settingsRevision: '1',
+      },
+    })
+    await fixture.db.pool.query(
+      `INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at,turn,turn_child)
+       VALUES($1,0,$2,now(),1,'none')`,
+      [fixture.identity.actor, attempt],
+    )
+    return attempt
+  }
+
+  /** The slot and session a refused start must leave as they were. */
+  async function slotAndSession(fixture: Fixture, attemptId: string) {
+    const rows = await fixture.db.pool.query<{
+      attempt_id: string | null
+      turn_child: string | null
+      session_state: string
+    }>(
+      `SELECT s.attempt_id,s.turn_child,a.session_state
+         FROM agent_session a LEFT JOIN agent_slot s ON s.attempt_id=a.attempt_id
+        WHERE a.attempt_id=$1`,
+      [attemptId],
+    )
+    return rows.rows
+  }
+
   test(
     'a worker whose role was granted before the crash streak refuses to start, naming why',
     { timeout: 120_000 },
@@ -517,6 +555,7 @@ describe('stale-slots', () => {
       const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
       own(() => fixture.dispose())
       // The grants a role provisioned before migration 0076 holds.
+      const attemptId = await recoverableSlot(fixture)
       await fixture.db.pool.query(
         `REVOKE UPDATE(crash_streak) ON agent_session FROM ${fixture.runner.name}`,
       )
@@ -525,6 +564,10 @@ describe('stale-slots', () => {
       assert.equal(code, 1, worker.output())
       assert.deepEqual(stoppedEvents(worker.output(), 'session_agent_stopped'), [
         { event: 'session_agent_stopped', code: 'session_role_grants_stale' },
+      ])
+      // Refused before recovery: the slot is still held and its session still running.
+      assert.deepEqual(await slotAndSession(fixture, attemptId), [
+        { attempt_id: attemptId, turn_child: 'none', session_state: 'running' },
       ])
     },
   )
@@ -539,16 +582,26 @@ describe('stale-slots', () => {
       const own = ownedResources(t)
       const fixture = await processingFixture({ profileId: nativeProfileId })
       own(() => fixture.dispose())
+      // `/1` recovers the actor's shared session slots too.
+      const attemptId = await recoverableSlot(fixture)
       await fixture.db.pool.query(
         `REVOKE UPDATE(crash_streak) ON agent_session FROM ${fixture.runner.name}`,
       )
       const worker = startNativeWorker(own, fixture, root)
       // A worker that passed the check would recover held capacity and stay up.
-      const exited = await Promise.race([worker.exited, delay(60_000).then(() => null)])
+      const timer = new AbortController()
+      const exited = await Promise.race([
+        worker.exited,
+        delay(60_000, null, { signal: timer.signal }).catch(() => null),
+      ])
+      timer.abort()
       assert.ok(exited, `the worker kept running: ${worker.output()}`)
       assert.equal(exited[0], 1, worker.output())
       assert.deepEqual(stoppedEvents(worker.output(), 'native_agent_stopped'), [
         { event: 'native_agent_stopped', code: 'session_role_grants_stale' },
+      ])
+      assert.deepEqual(await slotAndSession(fixture, attemptId), [
+        { attempt_id: attemptId, turn_child: 'none', session_state: 'running' },
       ])
     },
   )

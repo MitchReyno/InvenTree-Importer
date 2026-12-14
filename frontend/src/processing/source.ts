@@ -9,6 +9,7 @@ import {
   type SessionFailureSummaryDto,
   type SessionGroupLotDto,
   type SessionHistoryAttemptDto,
+  type SessionContinuationDto,
   type SessionLotDeparture,
   type SessionStateDto,
 } from '@invimport/contracts'
@@ -123,9 +124,9 @@ export function questionsInSessions(
     .filter((job) => job.questions.length > 0)
 }
 
-/** The lots a row lists: a group's, or a lone lot's while Match holds it, which its title can't say. */
+/** The lots a row lists: a group's, or a lone lot's while it has a standing (held or left), which its title can't say. */
 export function shownLots(lots: readonly SessionLot[] | undefined) {
-  return lots && (lots.length > 1 || lots.some((lot) => lot.status.kind === 'held'))
+  return lots && (lots.length > 1 || lots.some((lot) => lot.status.kind !== 'job'))
     ? lots
     : undefined
 }
@@ -256,9 +257,10 @@ export function retainedJobsSource(
 
   const sessions: SourceSession[] = sessionJobs(snapshot.jobs).map((members) => {
     const [job] = members
-    // A group's lots share its attempt; each lot's continuation says whether it reads it now.
+    // A group's lots share its attempt; each lot's continuation says whether it reads it now. A
+    // lot left alone on it still shows the standing its continuation names.
     const lots =
-      members.length > 1
+      members.length > 1 || members.some((member) => member.continuation?.lot)
         ? members.flatMap((member) =>
             member.subject_id === null
               ? []
@@ -383,30 +385,66 @@ export function groupLots(
   }))
 }
 
-/**
- * A group lot's pill, in the one order every view uses: a lot that left reads how it left, a lot
- * Match holds reads Waiting on Match (even when only Start fresh continues the session), and any
- * other reads its own job through the session's state and continuation.
- */
-function groupLotStatus(lot: {
-  left: Extract<SessionLotStatus, { kind: 'left' }>['how'] | null
-  held: boolean
+/** What a view knows of one group lot: the server's continuation, and what it retained. */
+type LotFacts = {
+  continuation: (ContinuationStop & { lot?: SessionContinuationDto['lot'] }) | undefined
   state: Job['state']
   sessionState: SessionStateDto | null | undefined
-  continuation: ContinuationStop | undefined
-}): SessionLotStatus {
-  if (lot.left) {
-    return { kind: 'left', how: lot.left }
+  /** The lot's membership and Match hold, where the payload carries them (the list and history). */
+  retained?: { membership: SessionGroupLotDto['membership']; held: boolean }
+}
+
+const LEFT_BY_JOB: Partial<Record<Job['state'], SessionLotDeparture>> = {
+  cancelled: 'cancelled',
+  failed: 'failed',
+  ready: 'finished',
+}
+
+/**
+ * A lot's outcome from what its payload retained, for the reads the server names no standing on:
+ * a lot whose continuation is `replaced` or `history` (an earlier attempt's lots, in the
+ * history), and a read from a server before level 3, which names a standing only with
+ * `message`, `queued` and `none`, and no departure. Its labels are those builds': the retained
+ * membership and hold where the payload has them (the list and history), else the job's state.
+ * A level-3 server names every current held or departed lot's standing, so for its current reads
+ * this only ever returns the lot's job.
+ */
+function retainedOutcome(lot: LotFacts, departed: boolean): SessionLotStatus | null {
+  const membership = lot.retained?.membership
+  if (membership && membership !== 'active') {
+    return { kind: 'left', how: membership }
   }
-  if (lot.held) {
-    return { kind: 'held' }
+  if (departed) {
+    return { kind: 'left', how: LEFT_BY_JOB[lot.state] ?? 'released' }
   }
-  return {
-    kind: 'job',
-    state: lot.state,
-    sessionState: lot.sessionState,
-    ...(lot.continuation ? { continuation: lot.continuation } : {}),
-  }
+  return lot.retained?.held ? { kind: 'held' } : null
+}
+
+/**
+ * A group lot's pill, the same in every view, from the standing the server names on the lot's
+ * current continuation: a lot that left reads how it left, a lot Match holds reads Waiting on
+ * Match, any other its own job.
+ */
+function groupLotStatus(lot: LotFacts): SessionLotStatus {
+  const current =
+    lot.continuation &&
+    lot.continuation.action !== 'replaced' &&
+    lot.continuation.action !== 'history'
+  const standing = current ? lot.continuation?.lot : undefined
+  const outcome =
+    standing?.standing === 'held'
+      ? { kind: 'held' as const }
+      : standing?.departure
+        ? { kind: 'left' as const, how: standing.departure }
+        : retainedOutcome(lot, standing?.standing === 'departed')
+  return (
+    outcome ?? {
+      kind: 'job',
+      state: lot.state,
+      sessionState: lot.sessionState,
+      ...(lot.continuation ? { continuation: lot.continuation } : {}),
+    }
+  )
 }
 
 /** Where a lot of the Processing read stands in its group's session, from its continuation. */
@@ -414,29 +452,19 @@ function snapshotLotStatus(
   member: Job,
   sessionState: SessionStateDto | undefined,
 ): SessionLotStatus {
-  const lot = member.continuation?.lot
-  return groupLotStatus({
-    // How it left is the server's, from its retained membership; a server from before read
-    // level 3 names none, so the lot reads only as having left.
-    left: lot?.standing === 'departed' ? (lot.departure ?? 'released') : null,
-    held: lot?.standing === 'held',
-    state: member.state,
-    sessionState,
-    continuation: member.continuation,
-  })
+  return groupLotStatus({ continuation: member.continuation, state: member.state, sessionState })
 }
 
-/** Where a listed lot stands in its session (`sessionState`), from its membership, Match and its own job. */
+/** Where a listed lot stands in its session (`sessionState`), from its continuation. */
 export function lotStatus(
   lot: SessionGroupLotDto,
   sessionState: SessionStateDto | null = null,
 ): SessionLotStatus {
   return groupLotStatus({
-    left: lot.membership !== 'active' ? lot.membership : null,
-    held: lot.held,
+    continuation: lot.continuation,
     state: lot.state,
     sessionState,
-    continuation: lot.continuation,
+    retained: { membership: lot.membership, held: lot.held },
   })
 }
 

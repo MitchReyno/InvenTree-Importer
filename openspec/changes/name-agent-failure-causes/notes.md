@@ -2171,3 +2171,111 @@ Round 28 found two blockers, both introduced. The first is the round-27 class ag
 
 - Unchanged: Fixes #699; re-check the migration number against `origin/main` immediately before the PR merges; Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
 - The archived reading-lot pill mismatch above, for the coordinator to file.
+
+## 2026-12-14 — #527 review round 29 (at 6532318e)
+
+The review is `r527-r29`. Mitch chose the structural fix for the standing class: one projection for every surface.
+
+### Merge of `origin/main` (fc27585f), committed alone as 2e5e9918
+
+- Main took migration `0075` (drain fence), so the crash streak is now `0076_crash_streak.sql`. It adds a column with a default and backfills nothing. References in `schema.ts`, `src/agents/ARCHITECTURE.md`, design.md, tasks.md, the deployment README and test comments now say `0076`.
+- Main moved the intake tests next to their code. Each of this change's test diffs was ported to its new path, and the four new files were moved to the layout (`src/agents/session-lot-standing.integration.test.ts`, `tests/agents/session-crash-wakes.integration.test.ts`, `tests/agents/session-lock-pairs.integration.test.ts`, `tests/support/session-fixtures.test.ts`), each with one outer `describe`.
+- Main's behaviour and tests are kept:
+  - its new groups test (a requeued research lot leaving a failed group);
+  - its `executedTuples` report;
+  - its cancel helper's current-revision change;
+  - its `wakeCandidates`;
+  - its `IntakeError` rule (`SlotLockBusy` now extends it);
+  - its continuation vector test (its facts gain `crashLimited: false`).
+- `queueSessionResume` keeps main's drain-fence check, before this change's attempt lock.
+- The merge left a duplicate `IntakeError` import in `slots.ts`; this round removes it.
+
+### Database contents rule
+
+The older-server fallback below is a read-level rule about what a response from an older server carries. It is not compatibility with stored rows: there is no backfill, no dual read and no shim for an old stored shape, and `0076` backfills nothing. AGENTS.md's stop on new compatibility work covers stored shapes, and read levels already exist on main, so the fallback was built.
+
+### 1. One projection for every lot pill
+
+- `groupLotStatus` in `frontend/src/processing/source.ts` is the one rule. The Processing read (`snapshotLotStatus`), the Agents list (`listedLots`) and the history (`groupLots`) all reach it through `lotStatus`:
+  - On a current continuation, the server's standing decides: `departed` with its `departure` reads how the lot left, `held` reads Waiting on Match, and anything else reads the lot's own job.
+  - `retainedOutcome` is the one place for everything else. A lot whose continuation is `replaced` or `history` reads its retained membership or hold, as the history keeps them. So does a payload from a level-1 or level-2 server, which names a standing only with `message`, `queued` and `none`, and no departure. Its labels are main's: membership in the list and history; `LEFT_BY_JOB` (cancelled, failed, finished, else released) on the Processing read.
+  - A level-3 server names every current held or departed lot's standing, so for its current reads `retainedOutcome` only returns the job.
+- Whether lots show:
+  - The Processing read builds lots for a session with more than one current member, or with a lone member whose continuation names a standing. This fixes the held lot left alone after its peers start fresh. It also fixes main's resumable lone held lot, which had no pill, by the same rule, so no known issue is needed.
+  - `shownLots` shows a lone lot whose pill is not its job's (held or left), not only a held one.
+- The client can't tell an older server's read apart per payload. `lot_group` is sent only with `stopped: 'crashed'`, so the fallback applies wherever a current continuation names no standing.
+- The search for every pill or standing derivation: `git grep -nE "\.membership|\.held\b|\.standing|departure|lotStatus\(|snapshotLotStatus|shownLots\(|kind: 'left'|kind: 'held'|LotStatusPill"` over `frontend/src`, without tests. Each match:
+  - `source.ts` `groupLotStatus`, `retainedOutcome`, `snapshotLotStatus` and `lotStatus`: the projection.
+  - `listedLots` and `groupLots`: call `lotStatus`.
+  - `shownLots` and its callers (`listedSessions`, `AgentSessionTable.tsx:85`, `SessionPage.tsx:145`, `SessionDrawerTop.tsx:45`): read the projected status.
+  - `SessionLots.tsx` and `LotStatusPill.tsx`: render it.
+  - `continuation.ts` `deliveryNote`: reads `lot.standing` for its sentence; it draws no pill.
+  - `useNavigationGuard.ts`: an unrelated "departure".
+- Vector table: not extended. The pills are checked against server-captured fixtures, and contracts/TESTING.md keeps lot-group cases hand-set in the frontend.
+- Tests:
+  - A new server-captured fixture, `group-crash-limited-held-alone`, comes from the groups PG test. It is a crash-limited group with one held lot, after Start fresh on both peers. The three-surface test shows Waiting on Match for the held lot on each surface, and Left this session for the peers where the list and history list them.
+  - Older-server cases use the live `group-standing-*` fixtures stripped to what a level-2 server sends. The list and history read the cancelled lot Cancelled, and the Processing read agrees where the continuation is `queued`. With `fresh`, main's Processing read showed the cancelled lot's own job ("Not started"), and so does this one.
+  - Source unit tests cover a lone departed lot (shown as Cancelled), a lone resumable held lot (shown), and a lone lot with no standing (not shown).
+  - The hand-built lots in `InterruptedSessionSurfaces.test.tsx` that were held or released with no standing now carry the standing a level-3 server sends with them.
+
+### 2. Grant tests
+
+- Both grant tests in `src/agents/stale-slots.functional.test.ts` now seed a running `/3` session holding slot 0 through a `none` turn. Startup recovery releases a slot like this, and `/1` recovers the actor's shared session slots too. Each test asserts that the worker exits 1 with `session_role_grants_stale` and leaves the slot and its running session unchanged.
+- The `/1` test now cancels its losing 60 s timer through an `AbortController`.
+
+### 3. Rollout guide
+
+Step 3 of the deployment README's rollout now names both workers' roles:
+
+- the session worker's `INTAKE_AGENT_DATABASE_URL` user, which needs the grant for settlement and worker-loss interruption;
+- the `/1` worker's own `INTAKE_AGENT_DATABASE_URL` user, which needs it for shared session-slot recovery.
+
+It grants each role when the two differ, and step 4 checks each. The `0076` paragraph says the same.
+
+### Mutations (each on the file, restored from a backup and confirmed with `cmp`)
+
+| Mutation | Caught by |
+| --- | --- |
+| M1: the Processing read builds lots only for more than one member | the held-alone three-surface test and the lone-lot unit test |
+| M2: `shownLots` shows a lone lot only when held | the lone-lot unit test |
+| M3: the projection ignores the standing | 14 tests, including the held-alone, crash-limited held and hand-built held tests |
+| M4: no `LEFT_BY_JOB` fallback for a departure the read doesn't name | the older-server `interrupted` and `active` cases |
+| M5: no retained membership | the held-alone test, the listed-group unit test and the older-server cases |
+| M6: both workers check grants after `requireFreeCapacity` | both grant tests, through the stopped event (`agent_database_permission_denied`) |
+
+In M6, recovery's own write is refused by the same missing grant and rolls back, so the slot assertion holds under the mutation; the event code is what fails.
+
+### Adversarial pass and impact check (my own)
+
+- **What the change does:** one projection for the lot pills on the three surfaces, presence of a lone lot from the standing, one legacy rule, the grant tests' recoverable slot, the README roles, and the duplicate import removed.
+- **Inputs tried:**
+  - each continuation action, with and without `lot`, with and without `departure`;
+  - with and without retained facts;
+  - a lone member with a null subject (lots empty, so nothing is shown and the title is the lot's own);
+  - `replaced` and `history` on the Processing read (no retained facts, so the job is shown);
+  - a departed standing whose retained membership is still active (`LEFT_BY_JOB`, as main's snapshot).
+- **Readers:**
+  - every pill and presence reader in the search above;
+  - `sessionSubject` (counts only more than one lot, unchanged);
+  - `deliveryNote` and `continuationAdvice` (read the continuation, unchanged).
+- **Ordering and gaps:** none new. This is a pure render of one response, and the server is unchanged this round apart from tests.
+- **Found and kept as a decision for the coordinator:**
+  - After Start fresh, the list and history list the peers that moved on as Left this session, through their `replaced` continuation's retained membership. The Processing read can't list them, since their jobs are on new attempts, so the held-alone session shows one lot there and three in the list.
+  - The session title differs in the same way ("Research · Packet C" against "3 lots"). Main does the same.
+  - The brief keeps a retained outcome for `replaced` lots in the history; the list follows the same rule. Dropping `replaced` lots from the list's pills would make the list match the Processing read, at the cost of the list's record of the group.
+
+### Checks (on the round's staged tree)
+
+- Each file run alone under `timeout 900`:
+  - `src/agents/session-continuation-groups.integration.test.ts`: 27 passed. It checks the new fixture against what the server reads.
+  - `tests/agents/session-slots.integration.test.ts`: 6 passed.
+  - `src/agents/stale-slots.functional.test.ts`: 9 passed.
+  - `tests/support/session-fixtures.test.ts`: 5 passed.
+- `pnpm test:frontend`: 301 files, 3299 tests passed (1 expected fail).
+- Static checks passed: `typecheck`, `lint:tests`, `lint:readability`, `lint:frontend`, `lint:unused`, `format:check`, `lint:markdown` and `contracts:check`. The merge's `SlotLockBusy` class-member spacing was fixed here.
+- Not run: the full PG and process tiers, which are left to CI.
+
+### Open items
+
+- Unchanged from round 28, including the archived reading-lot pill mismatch for the coordinator to file.
+- New: the `replaced` peers' presence in the list against the Processing read (above), for the coordinator to decide.

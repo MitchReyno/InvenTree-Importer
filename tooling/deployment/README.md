@@ -184,7 +184,7 @@ Migration `0075` adds `agent_vm_drain_fence`, which every database-backed start 
 
 Migration `0049` adds `agent_session.startup_timeouts`, which the coordinator's runner role updates in every turn's settlement. Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, every settlement is refused and its slot stays held. Deploy the relays, the coordinator and the runner image from the same build, since the relays' lane offers need this coordinator.
 
-Migration `0076` adds `agent_session.crash_streak`, which the coordinator's runner role updates when a turn settles and in each recovery of a lost worker's turn; the early requeues (a turn refused capacity before its work started, or an admission timeout with retries left) leave it untouched. The deployment provisioner refreshes only the API role's grants, so apply the migration, then grant the coordinator role the new column as step 3 of the [rollout steps](#verify-a-release-or-roll-back-the-image-pair) shows, before starting the new build's session worker. Without the grant, every such settlement and recovery would be refused, so both agent workers, the session worker and the `/1` native worker, refuse to start (`session_role_grants_stale`).
+Migration `0076` adds `agent_session.crash_streak`, which the coordinator's runner role updates when a turn settles and in each recovery of a lost worker's turn; the early requeues (a turn refused capacity before its work started, or an admission timeout with retries left) leave it untouched. The deployment provisioner refreshes only the API role's grants, so apply the migration, then grant the new column to the role of each agent worker you run (the session worker's, and the `/1` native worker's if it logs in as another role) as step 3 of the [rollout steps](#verify-a-release-or-roll-back-the-image-pair) shows, before starting the new build's session worker. Without the grant, every such settlement and recovery would be refused, so both agent workers, the session worker and the `/1` native worker, refuse to start (`session_role_grants_stale`).
 
 ### Model lists from the guest
 
@@ -286,15 +286,20 @@ To roll out a build with a migration:
 
 1. Drain and stop every process of the old build (API, coordinator and any other worker). Stop the coordinator while its relays are still running, so its turns can settle, and stop the relays once it has exited.
 2. Apply the migration.
-3. Refresh the grants of every role the migration's notes above name, the way each was provisioned. The deployment's provisioner refreshes only the API role. For `0076`, which adds `agent_session.crash_streak`, grant the coordinator's role the new column. Connect as the database owner (`$owner_url`) and name the role the session worker logs in as, the user in its `INTAKE_AGENT_DATABASE_URL`:
+3. Refresh the grants of every role the migration's notes above name, the way each was provisioned. The deployment's provisioner refreshes only the API role. For `0076`, which adds `agent_session.crash_streak`, grant the new column to the role of each agent worker you run:
+
+   - the session worker (the coordinator), the user in its `INTAKE_AGENT_DATABASE_URL`. It writes the column when a turn settles and when it interrupts a lost worker's turns;
+   - the `/1` native worker (`intake-server/src/agents/worker-main.ts`, `pnpm --filter @invimport/intake-server agents:run`), the user in its own `INTAKE_AGENT_DATABASE_URL`. It writes the column when it recovers the actor's held session slots at start, which it shares with the session worker.
+
+   When both workers log in as one role, one grant covers both; otherwise grant each role. Connect as the database owner (`$owner_url`) and run this once per role:
 
    ```sh
-   psql "$owner_url" -v ON_ERROR_STOP=1 -v role="$coordinator_role" <<'SQL'
+   psql "$owner_url" -v ON_ERROR_STOP=1 -v role="$worker_role" <<'SQL'
    GRANT UPDATE(crash_streak) ON public.agent_session TO :"role";
    SQL
    ```
 
-4. Check the grant as the coordinator's role before starting it. This prints `t`:
+4. Check the grant as each worker's role before starting it, with that worker's `INTAKE_AGENT_DATABASE_URL`. This prints `t`:
 
    ```sh
    psql "$INTAKE_AGENT_DATABASE_URL" -tAc \
