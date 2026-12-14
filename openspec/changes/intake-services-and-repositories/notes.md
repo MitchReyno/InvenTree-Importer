@@ -469,3 +469,14 @@ One blocking finding, fixed, and one non-blocking finding, fixed:
 - **Readers:** the fixture test reads only the shared fixture and the replay helper, and the real-tree replay is unchanged. A search of the tasks for table counts found three: media's 27 already matched, and the other two are fixed.
 - **Mutations:** refusing lock carry-overs in the analyser, and the replay's old due rule, each fail the new test.
 - **What was tried:** a carry-over still listed after its owner's PR, which fails both legacy rules as it should.
+
+### PR-A round 7 (GPT-6.2 Sol, 276d9a06a)
+
+One blocking finding, fixed:
+
+1. The producer test read `processing/match/held.ts` and `agents/pause.ts` from the real tree, so PR-G's correct move of match's producers would have failed it. The test is now a fixture: a review producer on capture's table keeps its legacy entry through capture's PR and fails at review's. This is the same class as round 6's finding, a test tied to source that a later PR moves. A search of the policy test for `loadTree` and real source paths found only the generic real-tree checks (the stage replay and the map match), which read whatever the tree holds.
+
+### PR-A: impact check and adversarial pass before round 8
+
+- **Readers:** the fixture reads the shared fixture, `generateFragments`, `generateLegacy` and the replay helper. A first edit removed the helper by mistake; it was restored from HEAD unchanged, and the diff holds only the swapped test.
+- **Mutation:** removing the producer exception fails the fixture and the real-tree replay.

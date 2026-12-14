@@ -682,30 +682,6 @@ export async function f(client: any) {
     )
   })
 
-  test("a fragment producer's legacy entries wait for the producer's module", () => {
-    const root = fileURLToPath(new URL('../..', import.meta.url))
-    const tree = ownership.loadTree(root)
-    const legacyIn = (migratedModules: string[], file: string) =>
-      ownership
-        .analyse({ ...tree, map: { ...tree.map, migratedModules } })
-        .failures.filter(
-          (failure) => failure.kind.startsWith('legacy-migrated') && failure.file === file,
-        )
-        .map((failure) => failure.message)
-    // PR-F migrates processing before PR-G moves match's producers; PR-C/D migrates capture first.
-    assert.deepEqual(legacyIn(['processing'], 'src/processing/match/held.ts'), [])
-    assert.deepEqual(
-      legacyIn(['capture'], 'src/agents/pause.ts').filter((message) =>
-        message.includes('9d011f6dca9ab654'),
-      ),
-      [],
-    )
-    assert.ok(
-      legacyIn(['processing', 'processing/match'], 'src/processing/match/held.ts').length >= 3,
-      "the producers fail once their own module's PR has merged",
-    )
-  })
-
   // The owner PRs in their planned merge order (tasks.md). PR-I takes every remaining module.
   const ownerStages = [
     ['execution', 'operations'],
@@ -816,6 +792,38 @@ export async function f(client: any) {
       assert.deepEqual(misplacedEntries(at(plain, [])), [])
       assert.deepEqual(misplacedEntries(at(repository, [])), [])
     }
+  })
+
+  test("a fragment producer's legacy entries wait for the producer's module", () => {
+    // Like match's held.ts producers on processing's tables, or agents/pause.ts's inScope.
+    const file = 'src/review/scope.ts'
+    const code = `export function liveBatch(alias: string) {
+  return \`EXISTS (SELECT 1 FROM capture_batch b WHERE b.id=\${alias}.batch_id)\`
+}
+export async function notes(client: any) {
+  await client.query(\`SELECT n.id FROM review_note n WHERE \${liveBatch('n')}\`)
+}
+`
+    const input = fixture({ files: { [file]: code } })
+    const fragments = ownership.generateFragments(input)
+    assert.deepEqual(
+      fragments.map((entry) => entry.producer.name),
+      ['liveBatch'],
+    )
+    const legacy = ownership.generateLegacy(
+      fixture({ files: { [file]: code }, map: { fragments } }),
+    )
+    const at = (migratedModules: string[]) =>
+      failures(fixture({ files: { [file]: code }, map: { fragments, legacy, migratedModules } }))
+        .filter((failure) => failure.kind.startsWith('legacy-migrated'))
+        .map((failure) => failure.kind)
+    assert.deepEqual(at([]), [])
+    assert.deepEqual(at(['capture']), [], "the producer waits through its table owner's PR")
+    assert.ok(at(['capture', 'review']).length > 0, "the producer fails at its own module's PR")
+    assert.deepEqual(
+      misplacedEntries(fixture({ files: { [file]: code }, map: { fragments, legacy } })),
+      [],
+    )
   })
 
   test('the intake server matches its ownership map', () => {
