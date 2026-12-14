@@ -72,9 +72,9 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Verification: `pnpm test:intake:unit`, `pnpm typecheck:intake`.
 - Risks and decisions: None.
 
-- [ ] 1.1 RED: unit tests that `manualClock`'s `wallNow()` and `epochMs()` start at its wall start and advance with the clock, that `stepWall` moves the wall readings and leaves `now()` and pending timers alone, that after a fractional advance `now()` keeps the fraction while `epochMs()` is a whole number equal to `wallNow().getTime()`, that `fastClock`'s wall members advance at its speed and are whole, and that a `capturedClock()` made before a mock keeps real time after it. Also that under `t.mock.method(Date, 'now')` `systemClock.epochMs()` follows the mock and `wallNow()` does not, that both follow `t.mock.timers` with `Date`, and that `now()` follows a mocked `performance.now`. They fail for lack of the members.
-- [ ] 1.2 GREEN: add `wallNow()` and `epochMs()` to `Clock` and `systemClock`, extend both doubles and add `capturedClock()`. `processStartedAt()` is added in task 8 with its caller, so no export is unused here.
-- [ ] 1.3 Give the hand-built `Clock` in `processing/match/sweep-schedule.test.ts` the wall members, keeping its early-firing `after`. Run the five Match test files and `pnpm typecheck:intake`, and confirm they pass with no other change.
+- [x] 1.1 RED: unit tests that `manualClock`'s `wallNow()` and `epochMs()` start at its wall start and advance with the clock, that `stepWall` moves the wall readings and leaves `now()` and pending timers alone, that after a fractional advance `now()` keeps the fraction while `epochMs()` is a whole number equal to `wallNow().getTime()`, that `fastClock`'s wall members advance at its speed and are whole, and that a `capturedClock()` made before a mock keeps real time after it. Also that under `t.mock.method(Date, 'now')` `systemClock.epochMs()` follows the mock and `wallNow()` does not, that both follow `t.mock.timers` with `Date`, and that `now()` follows a mocked `performance.now`. They fail for lack of the members.
+- [x] 1.2 GREEN: add `wallNow()` and `epochMs()` to `Clock` and `systemClock`, extend both doubles and add `capturedClock()`. `processStartedAt()` is added in task 8 with its caller, so no export is unused here.
+- [x] 1.3 Give the hand-built `Clock` in `processing/match/sweep-schedule.test.ts` the wall members, keeping its early-firing `after`. Run the five Match test files and `pnpm typecheck:intake`, and confirm they pass with no other change.
 
 ## 2. Rule, legacy list and checks
 
