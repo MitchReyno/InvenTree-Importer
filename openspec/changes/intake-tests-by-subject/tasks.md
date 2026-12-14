@@ -1,0 +1,126 @@
+# Implementation and delivery tasks
+
+## Plan context
+
+- [Proposal](proposal.md) and [design assessment](design.md). The reuse recommendation is a register of the tests under `tests/`, checked by the existing static check, with no new dependency.
+- No delta specs: the change declares `skip_specs: true`, because it changes test layout and tooling, not product behaviour.
+- Change name: `intake-tests-by-subject`. Every branch and commit or PR subject includes it.
+- Linked item: BI-061 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
+- Fixes no known issue. Every PR writes `Related: #634, #635, #643` and uses no closing keyword.
+
+## Completion and commit ordering
+
+Complete and verify a checkbox action, then check it before committing the work, and stage the `tasks.md` update in the same commit. Leave incomplete actions, and parents with unfinished subtasks, unchecked. Review, publication, CI and merge actions stay pending until they happen. The one later correction allowed is in the PR-Z sync-and-archive PR, which checks lines whose actions were done but left unticked.
+
+## Task map and dependencies
+
+| Task | Type | Prerequisites | Acceptance |
+| --- | --- | --- | --- |
+| 1. Register and app-assembly rules | Tooling | None | Design: the register; integration includes the assembled app. Verification: register and app-assembly rows |
+| 2. Subject table and move tooling | Tooling, test-only | Task 1 for the rules the table follows | Design: placed by subject; the subject table; moving the files. Verification: table and reader rows |
+| 3. The move | Test-only, docs | Tasks 1 and 2 merged | Design: moving the files; every reader. Verification: case, script, kind, harness and reference rows |
+| 4. The splits | Test-only | Task 3 merged | Design: splitting files. Verification: case row, keyed without file |
+| 5. Sync and archive | Docs | Tasks 1–4 merged | No unchecked box; overlap check; strict validation |
+
+## PR delivery map
+
+| Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
+| --- | --- | --- | --- | --- | --- | --- |
+| PR-A | The register findings and the app-assembly rule exist, switched off for the real tree; the reviewed subject table, its consistency test, the move script and its rehearsal. No test file moves | 1, 2 | Everything the move relies on is reviewed as tooling and as a table before any rename | None | `main`, `test/intake-tests-by-subject-rules`, `test(intake-tests-by-subject): add subject placement rules and table` | Tooling tests with RED evidence; the rehearsal's checks; `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`; independent review; CI green |
+| PR-B | Every row of the table applied: files renamed and moved, readers rewritten, the register written, both checks switched on, the guides rewritten | 3 | A rename-only diff keeps Git's rename detection and a mechanical review | PR-A merged; merge on the day it is green | `main`, `test/intake-tests-by-subject-move`, `test(intake-tests-by-subject): place intake tests by subject` | Case rows equal between the exact base and head through `tier-baseline.yml`; no old path outside the table; independent review; CI green, every tier included |
+| PR-C | The marked files split and each part placed; the table and one-off scripts deleted | 4 | Splits change file contents, so they stay out of the rename-only PR | PR-B merged | `main`, `test/intake-tests-by-subject-split`, `test(intake-tests-by-subject): split tests that cover several subjects` | Case rows equal keyed without file and outer `describe()`; independent review; CI green |
+| PR-Z | Reconcile tasks, record final open items, archive, update the index | 5 | Closes the change once its work has merged | PR-A, PR-B and PR-C merged | `main`, `docs/intake-tests-by-subject-archive`, `docs(intake-tests-by-subject): sync specs and archive` | Overlap check; strict validation; no unchecked box in the archived `tasks.md`; review; CI green |
+
+## 1. Register and app-assembly rules
+
+- PR delivery: PR-A.
+- Outcome: The static check knows the register's four findings and `unit-assembles-app`, and ESLint refuses the server and route modules in intake unit and policy files. Both are switched off for the real tree by one per-package option until PR-B.
+- Scope and approach:
+  - `tooling/test-placement/check.cjs`: read `tests/placement.json`; the findings `unlisted-tests-file`, `stale-placement-entry`, `invalid-placement-entry` and `unmounted-vm-entry`; `unit-assembles-app` for a run-time import of `src/api/server.ts` or a route module, directly or through a named list of support modules.
+  - `tooling/test-placement/eslint.mjs`: the same specifiers in the intake unit ban, type-only imports allowed.
+  - `tooling/tests/intake-placement.test.mjs`: fixture cases.
+- Prerequisites: None.
+- Acceptance: [The register](design.md#the-register-of-tests-under-tests), [integration includes the assembled app](design.md#integration-includes-the-assembled-app).
+- TDD approach: each finding is tooling behaviour. A fixture case is written first and seen failing against the current check (RED), then implemented (GREEN). Each refusal has a valid control beside it.
+- Verification: `pnpm test:tooling`, `pnpm lint:tests` and `pnpm test` on the unchanged real tree.
+- Risks and decisions: The option that switches the rules off must not be reachable from a fixture by accident; a test asserts the real intake package has it off in PR-A and on after PR-B.
+
+- [ ] 1.1 RED then GREEN: the four register findings, each with a valid control. The cases are: an unlisted file; an entry with no file; one area; an area that is not a directory of `src`; a subject under `intake-server/src/`; a missing subject; an unknown reason; a `vm-mounted` entry no smoke script names.
+- [ ] 1.2 RED then GREEN: `unit-assembles-app`. The cases are: a direct import of the server; a route module named `routes.ts`; one named `credential-routes.ts`; an import through a listed support module; a type-only import, which passes; Fastify alone, which passes; an integration file with the same imports, which passes.
+- [ ] 1.3 RED then GREEN: the ESLint specifiers, with the same passing and failing cases for a `src/` unit file and a `tests/` policy file.
+- [ ] 1.4 Add the per-package option, off for the intake server, with the test that reads the real package's setting.
+- [ ] 1.5 Run `pnpm test:tooling`, `pnpm lint:tests`, `pnpm test` and `pnpm typecheck`; record the results in the PR body.
+
+## 2. Subject table and move tooling
+
+- PR delivery: PR-A.
+- Outcome: A reviewed row for every test under `tests/`, a consistency test over the table, and a move script rehearsed on a copy of the real tree.
+- Scope and approach:
+  - `tooling/test-placement/intake-subjects.cjs`: the proposal script, using the TypeScript compiler already in the workspace.
+  - `tooling/test-placement/intake-subjects.json`: the table, reviewed by hand.
+  - `tooling/test-placement/intake-move.cjs`: restored from `de8f5e6ee^` and reduced.
+  - The support list for `unit-assembles-app`, filled from the support modules that import the server or a route module.
+- Prerequisites: Task 1.
+- Acceptance: [Placed by subject](design.md#a-test-is-placed-by-its-subject), [the subject table](design.md#the-subject-table), [moving the files](design.md#moving-the-files).
+- TDD approach: the consistency test and the move script are written against scratch trees, failing first. The table is data and is reviewed, not tested for judgement.
+- Verification: the consistency test; the rehearsal's checks; a second reading of every row marked as needing a look.
+- Risks and decisions: Reading 202 files is the bulk of the work. The reviewer reads the cases, not the imports. Where a file's subject is unclear after reading, it is placed by rule 2 or 3 and the row's `why` says what was unclear.
+
+- [ ] 2.1 Write the proposal script with tests on a scratch tree: run-time imports counted, type-only imports ignored, a file with no `src` import reported as such.
+- [ ] 2.2 Generate the table on the current `main` and review every row against the file's cases. Record each rule 3 row's reason and each `drives`.
+- [ ] 2.3 Mark the files to split by the design's three conditions, with each part's cases, subject and destination.
+- [ ] 2.4 Find every unit or policy file that reaches the server or a route module, directly or through support, set its new kind in the table and fill the check's support list. Check each against the guard's integration limits by reading what it starts and connects to.
+- [ ] 2.5 RED then GREEN: the table consistency test, with one failing fixture per rule in the design's list.
+- [ ] 2.6 Restore and reduce the move script, with tests on a scratch tree: a rename with a kind change; a literal relative import recomputed; a non-literal one listed; a duplicate destination refused; a `vm-mounted` source refused; each reader rewritten; the register written.
+- [ ] 2.7 Rehearse on a scratch copy of the real tree: run the move script, switch both checks on, then run `pnpm test`, `pnpm test:tooling`, `pnpm test:deployment`, `pnpm lint`, `pnpm typecheck`, `pnpm test:openspec` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`. Fix what fails in the script or the table, and record the results. The other dedicated CI checks and the database and process tiers run in PR-B's CI.
+- [ ] 2.8 Record the table's summary in the PR body: files per rule, files that stay with each reason, files that change kind and files to split.
+
+## 3. The move
+
+- PR delivery: PR-B.
+- Outcome: Every test sits where the table puts it, `tests/placement.json` lists what remains under `tests/`, and both checks are on.
+- Scope and approach: run the move script; switch the option on; rewrite the guides. No case changes.
+- Prerequisites: PR-A merged.
+- Acceptance: [Moving the files](design.md#moving-the-files), [every reader of test paths](design.md#every-reader-of-test-paths), and the [verification strategy](design.md#verification-strategy).
+- TDD approach: none new; the tooling was tested in PR-A. The gates are the case comparison and CI.
+- Verification: the case comparison through `tier-baseline.yml`; `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`, `pnpm test:policy`; every tier in CI.
+- Risks and decisions: Merge on the day it is green, to keep the window for conflicting branches short.
+
+- [ ] 3.1 Regenerate the table if `main` gained or lost test files since PR-A, review the difference, and run the move script.
+- [ ] 3.2 Fix by hand every non-literal relative path the script listed, and record each in the PR body.
+- [ ] 3.3 Switch the per-package option on, so the register findings and `unit-assembles-app` apply to the real tree.
+- [ ] 3.4 Rewrite the placement and kind rules in `intake-server/TESTING.md` and the intake paragraph of the root `TESTING.md`: the subject rules, the register, and integration including the assembled app.
+- [ ] 3.5 Add each seeded harness that leaves the fast suite to `deep.yml`'s named list with the 60 s deadline, and show from one dispatched Deep run that it still runs under `TEST_PROFILE=deep`.
+- [ ] 3.6 Compare the case rows: dispatch `tier-baseline.yml` twice at the exact base to find unstable names, then once at the exact head. With each file mapped through the table, the rows are equal as a multiset over all scripts together. Record the comparison and any excluded name in the PR body.
+- [ ] 3.7 Search for every `from` path outside archives and the table, and record that none remain.
+- [ ] 3.8 List in the PR body the old and new path of every moved file, and each file that changed kind.
+
+## 4. The splits
+
+- PR delivery: PR-C.
+- Outcome: Each file the table marked is split by subject and each part placed; the one-off table and scripts are gone.
+- Scope and approach: by hand, one file at a time, following the table's `split` rows. Each part gets an outer `describe()` named for its subject.
+- Prerequisites: PR-B merged.
+- Acceptance: [Splitting files with several subjects](design.md#splitting-files-with-several-subjects).
+- TDD approach: none new. The gate is that no case is lost or renamed.
+- Verification: the case comparison keyed without the file and the outer `describe()`; the register and consistency checks; every tier in CI.
+- Risks and decisions: A file that turns out not to split cleanly stays whole, and the PR body says why.
+
+- [ ] 4.1 Split each marked file, move shared helpers to `tests/support/`, and remove the register entries that awaited a split.
+- [ ] 4.2 Compare the case rows between the exact base and head through `tier-baseline.yml`, keyed without the file and the outer `describe()`. Record the comparison in the PR body.
+- [ ] 4.3 Delete `intake-subjects.json`, `intake-subjects.cjs`, `intake-move.cjs` and their tests, and confirm nothing else reads them.
+
+## 5. Sync and archive
+
+- PR delivery: PR-Z, the change's final PR.
+- Outcome: Every `tasks.md` box is checked, the final open items are in `notes.md`, the change is archived, and BI-061's index entry points to the archive.
+- Prerequisites: PR-A, PR-B and PR-C merged.
+- Verification: `pnpm openspec:overlap --change intake-tests-by-subject`, strict validation, and no unchecked box in `tasks.md`.
+
+- [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch.
+- [ ] 5.2 Run `pnpm openspec:overlap --change intake-tests-by-subject`. The change declares `skip_specs: true`, so there is nothing to sync.
+- [ ] 5.3 Record the final open items in `notes.md`, archive the change, and update BI-061's status and links in the functionality index.
+
+## Delivery evidence and lifecycle follow-up
+
+For each bundle, the PR body records the reviewed commit, the check results and the merge. Evidence (case comparisons, the table summary, the move mapping) goes in the PR body, not the repository. Each PR is reviewed on its exact head until a round finds nothing blocking, then marked ready and merged once CI is green. BI-061 becomes Done only after PR-C merges and its acceptance is shown.
