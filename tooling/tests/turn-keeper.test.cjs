@@ -75,7 +75,7 @@ switch (args[0]) {
     fs.rmSync(inflight, { force: true })
     if (counter('create-failures')) process.exit(1)
     fs.writeFileSync(path.join(containers, name()), JSON.stringify(args))
-    if (args.includes('/opt/guest-tools/guest-egress.py') && name().startsWith('bench-turn-')) {
+    if (args.includes('/opt/guest-tools/guest-egress.py') && args.some(a=>a.startsWith('INTAKE_VM_API_KEY_PROVIDER=')) && !process.env.FAKE_DELAY_EGRESS) {
       const mount=args.find(a=>a.endsWith(':/run/egress')).split(':')[0]
       const provider=args.find(a=>a.startsWith('INTAKE_VM_API_KEY_PROVIDER=')).split('=')[1]
       require('node:net').createServer().listen(path.join(mount,provider+'.sock'),()=>process.exit(0))
@@ -858,6 +858,28 @@ for (const kind of ['plain', 'tools']) {
     await w.until(() => w.removed(id), 'removal')
   })
 }
+
+test('a key tool turn waits for delayed egress before starting the peer', async (t) => {
+  const w = await openWorld(t, { env: { FAKE_DELAY_EGRESS: '1' } })
+  await versionsStore(w, 'claude-key', [VERSION_A], VERSION_A)
+  const id = runId(86)
+  const launch = w.launch(id, { kind: 'tools', route: 'claude-key', selector: VERSION_A })
+  const peer = 'bench-tool-' + id + '-peer'
+  await w.until(
+    async () => (await stat(join(w.turns, id, 'rpc', 'worker.sock')).catch(() => null))?.isSocket(),
+    'worker ready',
+  )
+  // The worker can listen before its upstream does. The peer must still be gated.
+  await delay(400)
+  assert.ok(!(await w.containers()).includes(peer))
+  const socket = require('node:net').createServer()
+  t.after(() => socket.close())
+  socket.listen(join(w.turns, id, 'egress', 'claude.sock'))
+  await once(socket, 'listening')
+  await w.until(async () => (await w.containers()).includes(peer), 'peer after egress')
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(id), 'removal')
+})
 
 test('a plain key turn owns its sidecar until removal, including after launcher loss', async (t) => {
   const w = await openWorld(t)

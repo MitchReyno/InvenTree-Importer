@@ -403,7 +403,7 @@ export class TurnKeeper {
       await writeFile(policyPath, JSON.stringify(policy), { mode: 0o444, flag: 'wx' })
       if (this.ownsGuestFiles) await chown(policyPath, GUEST_USER, GUEST_USER)
       await this.launch(run, { ...spec.egress, image })
-      await this.waitForSocket(join(entry.turn_dir, 'egress', entry.route.slice(0, -4) + '.sock'))
+      await this.waitForKeyEgress(entry)
     }
     await this.launch(run, { image, role: spec.role, name: spec.name, args: spec.create })
     return spec.attach
@@ -439,7 +439,12 @@ export class TurnKeeper {
     })
     await this.launch(run, { ...spec.egress, image: id })
     await this.launch(run, { ...spec.worker, image: id })
-    await this.waitForSocket(spec.workerSocket)
+    // The worker binds its local proxy without connecting to the upstream sidecar.
+    // Do not admit a provider request through the peer until both sockets exist.
+    await Promise.all([
+      this.waitForSocket(spec.workerSocket),
+      entry.route.endsWith('-key') ? this.waitForKeyEgress(entry) : undefined,
+    ])
     await this.launch(run, { ...spec.peer, image: id })
     return spec.attach
   }
@@ -495,6 +500,10 @@ export class TurnKeeper {
       throw new Error('image_inspect_failed')
     }
     return { id, handshake: label === '1' }
+  }
+
+  waitForKeyEgress(entry) {
+    return this.waitForSocket(join(entry.turn_dir, 'egress', entry.route.slice(0, -4) + '.sock'))
   }
 
   async waitForSocket(path) {

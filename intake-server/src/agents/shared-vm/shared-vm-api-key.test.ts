@@ -67,6 +67,62 @@ describe('shared-vm-api-key', () => {
     )
   })
 
+  test('a failed result sync cannot replace a refusal with acceptance', async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'key-result-'))
+    t.after(() => rm(directory, { recursive: true, force: true }))
+    const store = new VersionStore(directory)
+    const base = { provider: 'claude', kind: 'key' } as const
+    let refuse = false
+    const fetcher = async () =>
+      refuse ? new Response(null, { status: 403 }) : Response.json({ data: [] })
+    const run = keyRunner(
+      'claude',
+      store,
+      { retire: async () => 'retired', release: async () => {} },
+      fetcher,
+    )
+    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
+    assert.equal(held.outcome, 'held')
+    const version_id = held.version_id
+    const recheck = () => run({ ...base, action: 'recheck', version_id })
+    refuse = true
+    const refused = await recheck()
+    assert.ok(refused.outcome === 'checked' && refused.result === 'refused')
+    refuse = false
+    const checks = join(directory, 'checks', version_id)
+    const handle = await open(checks, 'r')
+    const prototype = Object.getPrototypeOf(handle) as FileHandle
+    await handle.close()
+    const parent = await stat(checks)
+    const sync = prototype.sync
+    let fail = true
+    t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+      if (
+        fail &&
+        (await this.stat()).ino === parent.ino &&
+        (await readdir(checks)).some((name) => name.includes('.accepted.'))
+      ) {
+        fail = false
+        throw new Error('result sync failed')
+      }
+      await sync.call(this)
+    })
+    await assert.rejects(recheck(), /result sync failed/)
+    assert.deepEqual(await run({ ...base, action: 'status', version_id }), refused)
+    fail = true
+    await assert.rejects(
+      keyCatalogReader('claude', store, fetcher).read(
+        AbortSignal.timeout(3000),
+        version_id,
+        'api_key',
+      ),
+      /result sync failed/,
+    )
+    assert.deepEqual(await run({ ...base, action: 'status', version_id }), refused)
+    const retry = await recheck()
+    assert.ok(retry.outcome === 'checked' && retry.result === 'accepted')
+  })
+
   test('Claude checks count provider models independently of catalogue storage', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'guest-count-'))
     t.after(() => rm(root, { recursive: true, force: true }))

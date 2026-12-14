@@ -109,10 +109,23 @@ async function record(
 ) {
   const directory = checks(store, id)
   const now = Date.now()
-  await replaceDurably(join(directory, order + '.' + result + '.' + now), '')
-  const published = await results(directory)
-  for (const older of published.slice(0, -1)) {
-    await rm(join(directory, older), { force: true })
+  const name = order + '.' + result + '.' + now
+  const path = join(directory, name)
+  try {
+    await replaceDurably(path, '')
+  } catch (error) {
+    // A failed directory sync can leave the renamed marker visible to status.
+    await rm(path, { force: true })
+    await rm(path + '.tmp', { force: true })
+    await syncDirectory(directory)
+    throw error
+  }
+  // A higher marker could still be awaiting its sync. Only prune what this
+  // successful request supersedes, even when requests finish out of order.
+  for (const older of await results(directory)) {
+    if (older < name) {
+      await rm(join(directory, older), { force: true })
+    }
   }
   return new Date(now).toISOString()
 }

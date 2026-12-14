@@ -1394,3 +1394,11 @@ Review of f8a722b21 found two blockers and no unrelated findings. A failed store
 Removal now syncs the store even on a retry with both entries absent. The checks directory identifies the retry until release, then its parent is synced. Exercised a failed removal sync followed by a failed keeper release, reopening between attempts. Checked the shared removal path, interrupted publication, default protection and startup cleanup.
 
 Key listing, status, reads and capacity require a nonempty regular secret file. Tried missing, empty and directory entries at the limit, replacing one missing key and refusing another addition. No default changes or removal follow from missing material. Token capacity and Codex sign-in directory handling stay unchanged.
+
+### PR-B review 16 and impact before review 17
+
+Review of 4dd0ad630 found two blockers. The worker socket appeared before the egress sidecar bound its socket, allowing a tool peer to start too soon. A failed directory sync after a successful recheck left an accepted marker visible over a refusal. Both failed their new regressions before the fixes.
+
+Plain and tool key turns now use the same bounded provider socket check. Tool turns wait for both sockets concurrently. Checked both provider names against the sidecar, which binds before reading the policy on a request. Delaying the bind after worker readiness withheld the peer, and publishing the socket let it start. Subscription and synthetic launch requirements stay unchanged.
+
+A failed result write withdraws its own marker and temporary file and syncs the directory. Each successful writer prunes only results it supersedes so a slower writer cannot discard its own result on the strength of an unconfirmed newer rename. Checked both recheck and catalogue publication against an earlier refusal, then retried successfully.
