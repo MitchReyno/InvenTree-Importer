@@ -371,7 +371,7 @@ rg -n "\.catch\(|catch \(|catch \{|settled\(|on\('error'" src/main.ts src/config
 | --- | --- | --- |
 | Absorbed work | `live/routes.ts` projection catch, `header/binding.ts` scope read, `operator-review/routes.ts` delivery, `processing/match/sweep.ts` | Each writes a `warn` record with the error (the scope read and the sweep as failure runs). |
 | Converted to a public refusal | `inventory/credential-routes.ts` `storing`, probe throw and `answersPartList`; `capture/catalogue.ts` `bounded`; `capture/read.ts`; `review/prepare-selection.ts` | Each writes a `warn` record naming the refusal or issue code, with the error. |
-| Propagated | `main.ts` startup catch and last-resort handler; `config.ts:125`; `review/runner.ts:232`; `inventory/credential-store.ts` (13 sites); `inventory/transport.ts:443`, `:449`; `processing/match/settle.ts` loop and backoff; `processing/match/identity-work.ts:773` | The startup catch keeps its error as `WebStartupRefused`'s cause; `config.ts:125` and `runner.ts:229` now keep theirs. |
+| Propagated | `main.ts` startup catch and last-resort handler; `config.ts:125`; `review/runner.ts:232`; `inventory/credential-store.ts` (13 sites); `inventory/transport.ts:443`, `:449`; `processing/match/settle.ts` loop and backoff; `processing/match/identity-work.ts:773` | The startup catch keeps its error as `WebStartupRefused`'s cause; `config.ts:125` and `review/runner.ts:232` now keep theirs. |
 | Converted to a typed result | `records/existing.ts:117`, `header/connection.ts:83`, `capture/catalogue.ts:265`, `inventory/match-reads.ts:398`, `:406`, `:454`, `:501`, `:525`, `review/part-attachments.ts:264`, `processing/match/search.ts:291`, `:669` | None. They run on every read, and their callers report the outcome. See the open item below. |
 | Deliberate refusal | `api/server.ts:63`, `:74`; `live/routes.ts:225`; `records/reader.ts:152`; `header/connection.ts:53`, `:121`; `inventory/credential-store.ts` (9 sites); `inventory/transport.ts:1029`; `capture/repository.ts:492`, `:1050`, `:1059`, `:1372`; `capture/stock-details.ts:94`; `capture/operator-commands.ts:302`; `review/part-attachments.ts:76`; `review/media-material.ts:142`; `review/model.ts:514`; `processing/match/settle.ts:397`, `:454` | None. |
 | Cleanup | `main.ts` teardown pair; `live/projection-gate.ts:125`; `live/routes.ts` socket error listener (cleanup only: `@fastify/websocket` logs the error as a `framework_error`); `header/connection.ts:69`; `inventory/credential-store.ts:634`, `:640`, `:664`; `inventory/credential-routes.ts` two body cancels; `inventory/match-reads.ts:376`; `records/existing.ts:60`; `review/match-gate.ts:241` | A one-line comment where one was missing. |
@@ -926,7 +926,7 @@ Conventions used:
 ##### execution/supervisor.ts
 | line | class | reason |
 | --- | --- | --- |
-| 47 | deliberately silent | early no-op handler so `completed` is never unhandled; the caller still awaits it |
+| 67 | deliberately silent | early no-op handler so `completed` is never unhandled; the caller still awaits it |
 
 ##### execution/worker-main.ts
 | line | class | reason |
@@ -1241,7 +1241,7 @@ Conventions used:
 ##### operations/effects-activation-main.ts
 | line | class | reason |
 | --- | --- | --- |
-| 66 | logging point | stderr JSON `effects_activation_refused` with code / blockers |
+| 83 | logging point | stderr JSON `effects_activation_refused` with code / blockers |
 
 ##### operations/designate-main.ts
 | line | class | reason |
@@ -1438,7 +1438,7 @@ Raw-code decisions flagged: 32 rows.
 | `media/gc-main.ts:34` | stderr, fixed line, error dropped |
 | `operations/retained-apply-main.ts:23` | stderr, `retained_apply_upgrade_refused <code>` |
 | `operations/deployment-provision.service.ts:35` | stderr, `deployment_provision_failed` |
-| `operations/effects-activation-main.ts:66` | stderr JSON `effects_activation_refused` |
+| `operations/effects-activation-main.ts:83` | stderr JSON `effects_activation_refused` |
 | `operations/designate-main.ts:62` | stderr JSON `designation_refused` |
 | `operations/main.ts:40` | stderr JSON `operations_refused` |
 | `processing/examine-trigger.ts:220` | stderr JSON `examine_trigger_skipped/retrying` (code only) |
@@ -1450,7 +1450,7 @@ Raw-code decisions flagged: 32 rows.
 Also: `media/dispatcher-main.ts:39` (drain failure at shutdown sets exitCode only) is classed cleanup but drops the error; consider a stop record.
 
 ##### Raw-code decisions
-- ENOENT: `dev/agent-writer.ts:24`, `dev/pg-identity.ts:58`, `dev/setup.ts:184`, `execution/cutover-policy.service.ts:138`, `:150`, `media/dispatcher-main.ts:20`, `media/blob-store.ts:174`, `:190`, `:300`, `media/local-dispatcher-main.ts:31`, `media/local-launcher.ts:27`, `:107` (+ECONNREFUSED, ECONNRESET), `media/region-crops.ts:36`, `operations/effects-activation.service.ts:744`, `operations/quiescence.ts:34`, `operations/archive.service.ts:77`, `operations/designate.service.ts:200`, `:433`.
+- ENOENT: `dev/agent-writer.ts:24`, `dev/pg-identity.ts:58`, `dev/setup.ts:184`, `execution/cutover-policy.service.ts:138`, `:150`, `media/dispatcher-main.ts:20`, `media/blob-store.ts:174`, `:190`, `:300`, `media/local-dispatcher-main.ts:31`, `media/local-launcher.ts:27`, `:107` (+ECONNREFUSED, ECONNRESET), `media/region-crops.ts:36`, `operations/effects-activation.service.ts:744`, `operations/quiescence.ts:34`, `operations/archive.service.ts:77`, `operations/designate.service.ts:200`, `:380`.
 - EEXIST: `media/blob-store.ts:80`, `:162`, `media/store-binding.ts:52`, `operations/effects-activation.service.ts:806`, `operations/designate.service.ts:431`.
 - EROFS/EACCES/EPERM: `operations/effects-activation.service.ts:660`.
 - EAGAIN: `events/log.ts:338`.
@@ -1463,7 +1463,7 @@ Also: `media/dispatcher-main.ts:39` (drain failure at shutdown sets exitCode onl
 Observations:
 - `execution/ownership.service.ts:94`: if the `unlink` in the catch throws, it replaces the rename error.
 - `dev/media-main.ts:36`: a close failure after a drain failure is dropped.
-- Several `.catch(() => null)` reads conflate I/O failure with absence (`execution/cutover-bind.service.ts:100`, `operations/effects-activation.service.ts:388, 596`, `operations/designate.service.ts:278`, `dev/local-writer.ts:34`).
+- Several `.catch(() => null)` reads conflate I/O failure with absence (`execution/cutover-bind.service.ts:100`, `operations/effects-activation.service.ts:388, 596`, `operations/designate.service.ts:278`), and `dev/local-writer.ts:34`'s `catch` returns `false` the same way.
 
 ### PR-B review round 1 (GPT-6.2 Sol, on `77d3f3abb`)
 

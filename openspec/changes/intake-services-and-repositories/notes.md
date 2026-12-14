@@ -649,3 +649,19 @@ Bar as round 1. No blocking finding: no behaviour, placement, runtime-path or te
 3. **The PR body said every statement on execution's tables moved.** It now says single-owner statements and PR-B's joined statements, with other modules' joined reads left to their PRs.
 
 Impact check: documentation and the PR body only; no code, test or configuration changed.
+
+### PR-B: review round 6 (2026-12-14, GPT-6.2 Sol, `a63aa4296`, documentation only)
+
+Bar: a citation that points at the wrong handler or file, or any change outside Markdown, blocks. Four blocking findings, all citations in `structured-intake-logging/notes.md`, and two Low:
+
+1. `review/runner.ts:229` in a row's explanation, which the row's own Sites column already cited as `:232`.
+2. `execution/supervisor.ts:47` for the no-op `completed` handler, which is `:67`. This was already wrong on `main`.
+3. `operations/effects-activation-main.ts:66`, twice, for the stderr refusal, which is the `main().catch` at `:83`. Also already wrong on `main`.
+4. The ENOENT list's bare `` `:433` `` after `designate.service.ts:200`, still main's number. It is `:380`.
+5. Low: `write-to-real-inventree/notes.md` named `cutover.service.ts` without its directory. Low: the `.catch(() => null)` list included `dev/local-writer.ts:34`, a `catch` that returns `false`. Both reworded.
+
+Round 5's remap read citations only on lines the branch had edited, and treated a bare `` `:N` `` as a continuation only within `path:N` lists, so it missed both these and citations into files this PR changed only through imports. A new audit reads every citation in active Markdown, including inventory rows, bare continuations and ranges, and pairs it with `main`'s. Where the cited file changed, it finds `main`'s cited code in the file the doc now names and reports any citation not on that line or on a `catch` within four lines of it. It checked 268 citations. Besides the four above, it found three more ranges into import-shifted files, all corrected: `review/authority.ts:92-100` in `docs/agent-sessions.md`, `review/runner.ts:189–204` in `push-agent-activity-live/design.md`, and `dev/local-writer.ts:76` in `structured-intake-logging`'s design and tasks. What it still reports are deliberate: statements that moved into repositories, the two rows placed by hand, and the corrections in items 2 and 3.
+
+Other citations in `structured-intake-logging/notes.md` that are wrong on `main` too, in files whose cited lines this PR did not move, are left to that change. Examples are `dev/setup.ts:184` and `capture/repository.ts:1059`.
+
+Impact check: documentation only.
