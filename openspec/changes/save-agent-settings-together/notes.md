@@ -1418,3 +1418,7 @@ The unit guard correctly refused the lock helper. Moved the key tests to the fun
 Review of ddbb41ce9 found one blocker and no unrelated findings. Provider output could persist in the writable working directory even with correctly isolated key mounts. The mount comparison failed on the shared plain and tool roots. Related to #447, which covers existing subscription paths.
 
 Key routes now separate their session roots by provider and role. The keeper prepares the same directories the launch specs bind, and resolves reap claims under the tool peer’s journal root. Probes retain the route and role of that journal. Rotation does not change the session root or the Codex thread home. Checked the two providers across rotation, including parent and child bind overlap with subscription, synthetic, other provider, peer and egress containers. Tested the digest-bound receipt after launcher loss on the isolated peer mount. No existing subscription directories are moved.
+
+### PR-B review 19 and impact before review 20
+
+Review of f5a69e97b found no blocker. The agent architecture still described subscription-only offers and omitted the provider mounts. Corrected both descriptions. Compared the offer grammar with the parser and the plain and tool layouts with the keeper specs, including the synthetic route, probe records, missing credentials and key rotation. No runtime change.
