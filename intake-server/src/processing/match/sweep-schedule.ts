@@ -26,12 +26,14 @@ export type SweepPass = () => Promise<SweepPassResult>
 export type CommitSubscription = { close(): Promise<void> }
 
 /**
- * Subscribes to commit notifications. It rejects if it cannot listen, and after resolving calls
- * `lost` at most once, when the connection fails, having released it.
+ * Subscribes to commit notifications. It rejects if it cannot listen within its deadline or
+ * `signal` aborts, and after resolving calls `lost` at most once, when the connection fails,
+ * having released it.
  */
 export type SubscribeToCommits = (handlers: {
   notified: () => void
   lost: (error: unknown) => void
+  signal: AbortSignal
 }) => Promise<CommitSubscription>
 
 type Listening = 'pending' | 'up' | 'down'
@@ -52,6 +54,7 @@ export function scheduleSweep(
     recovered: 'match_listen_recovered',
   })
   let stopped = false
+  const stopping = new AbortController()
   let running: Promise<void> | undefined
   let dirty = false
   let lastStart = Number.NEGATIVE_INFINITY
@@ -73,12 +76,18 @@ export function scheduleSweep(
     }
     cancelTimer?.()
     timerAt = due
-    cancelTimer = clock.after(Math.max(0, due - clock.now()), fire)
+    cancelTimer = clock.after(Math.max(0, Math.ceil(due - clock.now())), fire)
   }
 
   const fire = () => {
+    const due = timerAt
     cancelTimer = undefined
     timerAt = Number.POSITIVE_INFINITY
+    // A timer may fire a fraction of a millisecond early.
+    if (clock.now() < due) {
+      wakeAt(due)
+      return
+    }
     start()
   }
 
@@ -165,7 +174,7 @@ export function scheduleSweep(
   const subscribeOnce = async () => {
     let made: CommitSubscription
     try {
-      made = await subscribe({ notified, lost })
+      made = await subscribe({ notified, lost, signal: stopping.signal })
     } catch (error) {
       if (!stopped) {
         listenFailed(error)
@@ -187,9 +196,10 @@ export function scheduleSweep(
   start()
 
   return {
-    /** Stops waking, then waits for the running pass and any subscribe attempt, and unlistens. */
+    /** Stops waking, aborts any subscribe attempt, waits for it and the running pass, and unlistens. */
     async stop() {
       stopped = true
+      stopping.abort()
       cancelTimer?.()
       cancelTimer = undefined
       await attempt

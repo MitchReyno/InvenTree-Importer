@@ -32,6 +32,9 @@ export type SweepOptions = {
 /** The sweep's own pool: one connection listens, the other does the work. */
 export const MATCH_SWEEP_CONNECTIONS = 2
 
+/** How long LISTEN may take before the attempt is refused and its connection discarded. */
+export const MATCH_LISTEN_TIMEOUT_MS = 5000
+
 /** Labels the sweep's sessions in `pg_stat_activity`. */
 export const MATCH_SWEEP_APPLICATION = 'intake-match-sweep'
 
@@ -57,16 +60,17 @@ export function startMatchSweep(
 ) {
   const clock = options.clock ?? systemClock
   const { pass } = matchSweepRuns(pool, config, search, log, options)
-  return scheduleSweep(pass, subscribeToCommits(pool), log, clock)
+  return scheduleSweep(pass, subscribeToCommits(pool, clock), log, clock)
 }
 
 /**
  * Listens for commit notifications on a client of its own. A failed connection is released as
  * broken and reported once through `lost`; closing discards the connection rather than returning
- * a listening session to the pool.
+ * a listening session to the pool. A LISTEN that has not answered by its deadline, or when `signal`
+ * aborts, is refused and its connection discarded: a stalled socket gives no error of its own.
  */
-export function subscribeToCommits(pool: Pool): SubscribeToCommits {
-  return async ({ notified, lost }) => {
+export function subscribeToCommits(pool: Pool, clock: Clock): SubscribeToCommits {
+  return async ({ notified, lost, signal }) => {
     const client = await pool.connect()
     let listening = false
     let released = false
@@ -99,7 +103,7 @@ export function subscribeToCommits(pool: Pool): SubscribeToCommits {
       lost(error)
     })
     try {
-      await client.query(`LISTEN ${UI_EVENT_CHANNEL}`)
+      await answeredWithin(client.query(`LISTEN ${UI_EVENT_CHANNEL}`), clock, signal)
     } catch (error) {
       release()
       throw failure ?? error
@@ -118,6 +122,27 @@ export function subscribeToCommits(pool: Pool): SubscribeToCommits {
   }
 }
 
+/** `query`'s answer, or a refusal at `MATCH_LISTEN_TIMEOUT_MS` or when `signal` aborts. */
+function answeredWithin(query: Promise<unknown>, clock: Clock, signal: AbortSignal) {
+  let cancel = () => {}
+
+  let refuse = () => {}
+
+  return new Promise<void>((resolve, reject) => {
+    refuse = () => reject(signal.reason)
+    if (signal.aborted) {
+      refuse()
+      return
+    }
+    cancel = clock.after(MATCH_LISTEN_TIMEOUT_MS, () => reject(new Error('match_listen_timeout')))
+    signal.addEventListener('abort', refuse, { once: true })
+    void query.then(() => resolve(), reject)
+  }).finally(() => {
+    cancel()
+    signal.removeEventListener('abort', refuse)
+  })
+}
+
 /** One sweep pass at a time, with its two failure runs; `startMatchSweep` drives it on a timer. */
 export function matchSweepRuns(
   pool: Pool,
@@ -132,6 +157,7 @@ export function matchSweepRuns(
 
   const pass = async (): Promise<SweepPassResult> => {
     let reachedSettlement = false
+    let scanned = false
     let hurry = true
     let retryInMs: number | undefined
     try {
@@ -143,15 +169,23 @@ export function matchSweepRuns(
         reachedSettlement = true
         settle.outcome(outcome)
       })
-      retryInMs = await nextRetryInMs(pool, config)
       hurry = drift.pageFilled
-      scan.succeeded()
+      scanned = true
     } catch (error) {
       if (reachedSettlement && !(error instanceof MatchDeferFailed)) {
         // The pending list was read, so the scan worked; the failure was a request's.
-        scan.succeeded()
+        scanned = true
       } else {
         // A failed backoff save is a database failure, as a failed scan is.
+        scan.failed({ error })
+      }
+    }
+    if (scanned) {
+      try {
+        retryInMs = await nextRetryInMs(pool, config)
+        scan.succeeded()
+      } catch (error) {
+        hurry = true
         scan.failed({ error })
       }
     }

@@ -135,6 +135,23 @@ Tried, per part:
 - Connections: every HTTP connection held (the sweep settles on its own two); the dev web role made at 6 (raised on start); each fixture a web child runs under (task 4.2); a deployed role with a limit below 8 (README).
 - Found and fixed before review: the first pass waited on a 0 ms timer; the fixture API role had no room for the sweep; the full-page test passed without the hurry rule; the dev-environment test's own pool could exceed the read-only web role; the deployment README told operators of an unlimited role to set a limit.
 
+### Code round 1 (GPT-6.2 Sol, 579a318a4): 2 blocking, 4 non-blocking, all fixed
+
+1. Blocking: a LISTEN the socket never answers held the attempt, so the sweep never re-listened and `stop()` waited forever. Fixed: `answeredWithin` refuses it at `MATCH_LISTEN_TIMEOUT_MS` (5 s) or when `stop()` aborts the attempt's signal, and the client is discarded. Unit tests in `sweep.test.ts` (fake client); the scheduler test checks stop aborts the attempt.
+2. Blocking: nothing tested the retry deadline across PostgreSQL and the scheduler. Fixed: a PG test fails one search once under a listening, quiet sweep whose fallback timers never fire, and expects the retry after the 2 s backoff.
+3. A failed retry read after a settlement failure reported scan recovery. Fixed: the retry read has its own boundary, and recovery is reported only after it.
+4. A timer firing a fraction early could start a pass before the gap. Fixed: delays round up, and `fire` rechecks the deadline and rearms.
+5. The sequence oracle's two-attempt check could not fail. Fixed: it counts every unsettled attempt.
+6. The `main.ts` comment and the ledger mixed the API's 8 with the role's limit. Fixed: both now distinguish them (a fake namespace's role allows 12).
+
+Mutations: no deadline recheck, no abort on stop, no single-attempt guard, no LISTEN deadline, and `nextRetryInMs` returning nothing are each caught.
+
+Impact check of the fixes:
+- Readers of the changed `SubscribeToCommits` (now with `signal`) and `subscribeToCommits(pool, clock)`: searched `subscribeToCommits|SubscribeToCommits`; the scheduler and `startMatchSweep` are the only users, both updated.
+- Siblings (same rule: a LISTEN needs a client-side deadline): searched for `LISTEN` sends in `src`. `provider-status-channel.ts:308` already has one (`within`). `credential-command-channel.ts:384`, `provider-status-channel.ts:503/505` and `figure-render-consumer.ts:75` do not: merged code, filed as #840 (Medium) with `TODO(#840)` at each.
+- Order: `scan.succeeded()` now runs after the retry read, so a failure there reports `match_scan_failed` and runs the next pass at the gap; `settle.endOfPass()` still runs last. `stop()` aborts before awaiting the attempt, so a stalled attempt ends at once.
+- Set and clear: the deadline timer and abort listener are cleared when the attempt settles either way; a rearmed early timer goes through `wakeAt`, which does nothing once stopped.
+
 ## Open items
 
-None yet.
+- #840: three other listeners send LISTEN with no client-side deadline (Medium).

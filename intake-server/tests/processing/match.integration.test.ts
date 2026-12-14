@@ -512,13 +512,14 @@ describe('match', () => {
     reader: MatchReader,
     log: EventLog,
     options: SweepOptions = {},
+    wrap: (search: MatchSearch) => MatchSearch = (search) => search,
   ) {
     const db = database(fixture.api.url, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
     own(() => db.close())
     const sweep = startMatchSweep(
       db.pool,
       fixture.config,
-      matchSearch(db.pool, fixture.config, reader),
+      wrap(matchSearch(db.pool, fixture.config, reader)),
       log,
       options,
     )
@@ -580,6 +581,41 @@ describe('match', () => {
       { timeoutMs: 10_000, intervalMs: 100 },
     )
     assert.ok((await stageJobs(fixture, a.id)).length >= 2)
+  })
+
+  test('a failed search is retried at its backoff by the quiet sweep, without its fallback', async (t) => {
+    const own = ownedResources(t)
+    const { fixture, reader } = await matchFixture({ after: own })
+    const calls: number[] = []
+    const failOnce =
+      (search: MatchSearch): MatchSearch =>
+      async (request) => {
+        calls.push(performance.now())
+        if (calls.length === 1) {
+          throw new Error('search_failed')
+        }
+        return search(request)
+      }
+    // No timer further ahead than 5 s fires: the 2 s backoff can, the 15 s fallback can't.
+    ownSweep(own, fixture, reader, recordingLog(), { clock: fastClock(1, 5_000) }, failOnce)
+    await until(
+      'the sweep listens',
+      () => listenerPids(fixture),
+      (pids) => pids.length === 1,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 2 * MATCH_SWEEP_GAP_MS))
+    await operatorLots(fixture, '1N4148W-7-F')
+    await until(
+      'the failed request settles after its backoff',
+      () => unsettled(fixture),
+      (count) => count === 0,
+      { timeoutMs: 10_000, intervalMs: 100 },
+    )
+    const retried = calls.slice(1).find((at) => at - calls[0]! >= 1_500)
+    assert.ok(
+      retried !== undefined,
+      `searches at ${calls.map((at) => at - calls[0]!).join(', ')} ms`,
+    )
   })
 
   test('with every HTTP connection held, the sweep settles on its own two connections', async (t) => {

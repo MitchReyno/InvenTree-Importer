@@ -92,7 +92,7 @@ It keeps these rules:
 
 A productive pass appends `processing_changed` and wakes the sweep again. The next pass finds nothing new unless more work arrived, and a pass that requests and settles nothing appends no event. So self-wakes stop after one extra pass.
 
-Listener loss: an `error` event on the held client, or a failed `LISTEN`. `pg-pool` removes its idle error handler on checkout, so the handler goes on the client itself, attached before `LISTEN`, as in `figure-render-consumer.ts`. Loss and `stop()` share one release-once path. Reconnecting is one tracked background attempt, started on the fallback and never awaited by the scheduler, so 1 s polling carries on while a checkout or `LISTEN` is slow. `stop()` waits for that attempt and releases any client it acquired after the stop. The sweep:
+Listener loss: an `error` event on the held client, or a failed `LISTEN`, including one with no answer after 5 s (a stalled socket raises no error of its own). `pg-pool` removes its idle error handler on checkout, so the handler goes on the client itself, attached before `LISTEN`, as in `figure-render-consumer.ts`. Loss and `stop()` share one release-once path. Reconnecting is one tracked background attempt, started on the fallback and never awaited by the scheduler, so 1 s polling carries on while a checkout or `LISTEN` is slow. `stop()` waits for that attempt and releases any client it acquired after the stop. The sweep:
 
 1. Logs `match_listen_failed` once, through `failureRun`.
 2. Releases the client as broken.
@@ -100,7 +100,7 @@ Listener loss: an `error` event on the held client, or a failed `LISTEN`. `pg-po
 4. Tries to LISTEN again on each 15 s fallback.
 5. Once a LISTEN succeeds, logs `match_listen_recovered` and runs a pass.
 
-`stop()` cancels the timer, awaits the running pass and any listen attempt, and releases the listening client as broken, so a subscribed session never returns to the pool.
+`stop()` cancels the timer, aborts any listen attempt and awaits it and the running pass, and releases the listening client as broken, so a subscribed session never returns to the pool.
 
 Values: 15 s for the fallback covers a lost notification. Losing a notification without losing the connection is not expected, so this is a backstop. 1 s for the gap is today's interval, and 60 s for the skip expiry is below.
 

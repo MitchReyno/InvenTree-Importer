@@ -148,9 +148,10 @@ async function main(log: EventLog) {
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
-  // The web role's six connections, its whole limit: two for HTTP, one for live projections and,
-  // below, one for status fences, so neither a stalled projection nor a fence waits behind the
-  // other's work; then one for credential command replies and one holding their in-flight locks.
+  // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
+  // projections and, below, one for status fences, so neither a stalled projection nor a fence
+  // waits behind the other's work; then one for credential command replies and one holding their
+  // in-flight locks. The Match sweep's pool holds the other two.
   const db = process.env.INTAKE_DATABASE_URL
     ? database(process.env.INTAKE_DATABASE_URL, 2)
     : undefined

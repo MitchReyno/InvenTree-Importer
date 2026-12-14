@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { deferred, runs } from '@invimport/test-kit'
 import { recordingLog } from '#/events/log.ts'
 import { manualClock } from '#test/support/clocks.ts'
+import type { Clock } from '#/time/clock.ts'
 import {
   MATCH_SWEEP_FALLBACK_MS as FALLBACK,
   MATCH_SWEEP_GAP_MS as GAP,
@@ -17,14 +18,21 @@ const QUIET: SweepPassResult = { hurry: false, retryInMs: undefined }
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 type Attempt = {
-  handlers: { notified: () => void; lost: (error: unknown) => void }
+  handlers: { notified: () => void; lost: (error: unknown) => void; signal: AbortSignal }
   result: ReturnType<typeof deferred<CommitSubscription>>
   closed: boolean
 }
 
-/** A scheduler whose passes and subscribe attempts the test settles by hand. */
-function sweepHarness() {
+/**
+ * A scheduler whose passes and subscribe attempts the test settles by hand. With `earlyMs`, every
+ * timer fires that much before its delay, as a truncated `setTimeout` delay can.
+ */
+function sweepHarness({ earlyMs = 0 } = {}) {
   const time = manualClock()
+  const clock: Clock = {
+    now: time.clock.now,
+    after: (ms, fire) => time.clock.after(Math.max(0, ms - earlyMs), fire),
+  }
   const log = recordingLog()
   const starts: number[] = []
   const passes: Array<ReturnType<typeof deferred<SweepPassResult>>> = []
@@ -46,7 +54,7 @@ function sweepHarness() {
       return attempt.result.promise
     },
     log,
-    time.clock,
+    clock,
   )
 
   const pendingAttempt = () =>
@@ -94,6 +102,8 @@ function sweepHarness() {
       await flush()
     },
     pendingAttempt,
+    /** Attempts not yet settled by the test. */
+    outstanding: () => attempts.filter((attempt) => !settled.has(attempt)).length,
     /** The subscription currently held, if any: resolved, not lost and not closed. */
     held: () =>
       attempts.find((attempt) => settled.has(attempt) && attempt.handlers && !attempt.closed),
@@ -207,6 +217,18 @@ describe('Match sweep schedule', () => {
     await h.sweep.stop()
   })
 
+  test('a timer that fires early waits out the rest of the gap', async () => {
+    const h = sweepHarness({ earlyMs: 0.5 })
+    await h.finish()
+    h.time.advance(GAP - 0.5)
+    assert.deepEqual(h.starts, [0], 'no pass before the gap')
+    h.time.advance(0.5)
+    assert.deepEqual(h.starts, [0, GAP])
+    await h.finish()
+    await h.listen()
+    await h.sweep.stop()
+  })
+
   test('a refused first listen is a failure, and the sweep keeps polling', async () => {
     const h = sweepHarness()
     await h.listen(new Error('LISTEN refused'))
@@ -226,6 +248,7 @@ describe('Match sweep schedule', () => {
     })
     await flush()
     assert.equal(stopped, false)
+    assert.equal(h.attempts[0]!.handlers.signal.aborted, true, 'stop aborts the attempt')
     await h.listen()
     assert.equal(stopped, false)
     await h.finish()
@@ -312,7 +335,7 @@ async function scheduleSequence(seed: number) {
     if (owed && !h.running && now > owed.by) {
       fail(`a pass owed by ${owed.by} had not started at ${now}`)
     }
-    if (h.attempts.filter((attempt) => attempt === h.pendingAttempt()).length > 1) {
+    if (h.outstanding() > 1) {
       fail('two subscribe attempts at once')
     }
     const events = h.events()
