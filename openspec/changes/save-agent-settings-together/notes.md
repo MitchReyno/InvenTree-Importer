@@ -1209,3 +1209,9 @@ Pre-review impact checked the isolated fake guest override, the coordinator's of
 No blocker. The reviewer found that the relay instructions did not say when the unclaimed guest timer starts. The guide now separates the turn's wait for a peer, idle time after greeting and cleanup after a disconnect before greeting.
 
 Pre-review impact checked the start of the peer deadline in the turn driver, greeting admission, the idle timer, the cleanup hold and the separate journal budget. A tool guest greeting 35 seconds into acquisition can still be claimed. Its idle timer cannot expire before it greets. The same delay exceeds a plain turn's wait. Guide references and code are unchanged.
+
+## 2026-12-14 — PR-A2 review round 15 (GPT-6.2 Sol, 355b7f060)
+
+No blocker. The relay guide named only the tool prefix. At the five-round check-in Mitch approved correcting the guide and using the agreed task 14 blocking bar. Check route-specific claims against plain and tool branches separately.
+
+Pre-review impact checked the launch record, keeper container names, cleanup and operator instructions. Looking up a plain run under the tool prefix misses its container. Verified both mappings with a synthetic run ID and checked the worker, peer and egress suffixes against the keeper. All 14 keeper spec tests passed. No runtime change.
