@@ -43,12 +43,6 @@ class ShardRollupTests(unittest.TestCase):
         ):
             with self.subTest(shard_job=shard_job):
                 self.assertIn(f"needs: {shard_job}\n", workflow)
-                self.assertIn(
-                    "always() && !cancelled() && needs."
-                    + shard_job
-                    + ".result != 'skipped'",
-                    workflow,
-                )
                 self.assertIn(f"name: {rollup_name}\n", workflow)
         self.assertEqual(workflow.count("fail-fast: false"), 2)
         self.assertIn("python3 .github/scripts/shard_report.py", workflow)
@@ -62,17 +56,51 @@ class ShardRollupTests(unittest.TestCase):
         self.assertIn("pattern: intake-shard-pg-*", workflow)
         self.assertIn("pattern: intake-shard-process-*", workflow)
 
-    def test_each_rollup_expects_a_report_from_every_matrix_row(self) -> None:
+    def test_a_selected_rollup_always_gives_its_verdict(self) -> None:
+        # A skipped required check passes. So a rollup skips only on the condition that
+        # skips its shards; otherwise it runs whatever happened to them, and the report
+        # step runs whatever happened before it and decides the job's result.
         workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
-        for group, title in (("pg", "integration"), ("process", "functional")):
-            with self.subTest(group=group):
-                rows = workflow.count(f"group: '{group}' }}")
-                self.assertGreater(rows, 1)
+        jobs = dict(
+            zip(
+                *[iter(re.split(r"^  ([a-z][\w-]*):\n", workflow, flags=re.M)[1:])] * 2,
+                strict=True,
+            )
+        )
+        for shard_job, group in (("integration", "pg"), ("functional", "process")):
+            with self.subTest(shard_job=shard_job):
+                shards, rollup = jobs[shard_job], jobs[shard_job + "-report"]
+                self.assertIn("    if: ${{ inputs.intake && !inputs.draft }}\n", shards)
                 self.assertIn(
-                    f"REPORT_TITLE: Intake {title}\n"
-                    f"          EXPECTED_SHARDS: {rows}\n",
-                    workflow,
+                    "    if: ${{ always() && inputs.intake && !inputs.draft }}\n",
+                    rollup,
                 )
+                self.assertNotIn("needs." + shard_job + ".result !=", rollup)
+                rows = shards.count(f"group: '{group}' }}")
+                self.assertGreater(rows, 1)
+                steps = rollup.split("\n      - ")[1:]
+                publish = [step for step in steps if "shard_report.py" in step]
+                self.assertEqual(len(publish), 1)
+                self.assertEqual(
+                    publish[0],
+                    "name: Publish the combined report\n"
+                    "        if: ${{ always() }}\n"
+                    "        env:\n"
+                    "          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports\n"
+                    f"          SHARD_RESULT: ${{{{ needs.{shard_job}.result }}}}\n"
+                    f"          REPORT_TITLE: Intake {shard_job}\n"
+                    f"          EXPECTED_SHARDS: {rows}\n"
+                    "        run: python3 .github/scripts/shard_report.py",
+                )
+                # Nothing before the verdict can stop it from running.
+                before = steps[: steps.index(publish[0])]
+                self.assertEqual(len(before), 2)
+                for step in before:
+                    self.assertIn(
+                        "if: ${{ always() }}",
+                        [line.strip() for line in step.splitlines()],
+                    )
+                self.assertNotIn("continue-on-error", publish[0])
 
     def test_unit_and_policy_get_a_read_only_token(self) -> None:
         workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")

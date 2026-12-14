@@ -204,6 +204,7 @@ Added with PR-A2. Before it, the intake server's tests reported under two groups
 | `Test / Packages and tooling` | Contracts, tooling, test kit and media decoder |
 
 - **One reusable workflow, always called.** `ci.yml` calls `intake-tests.yml` on every run and each job skips itself. A required check inside a workflow that was not called would never report, and would block the merge.
+- **A selected rollup always gives its verdict.** A skipped required check passes, so a rollup skips only on the condition that skips its shards: intake not selected, or a draft. Otherwise it runs whatever happened to them, and its report step runs whatever happened before it. A cancelled or half-run group then fails the required check instead of skipping it.
 - **A rollup counts its shards.** It is told how many rows its matrix has and fails unless that many reports arrived. GitHub can give the shard jobs a combined result of success when one leg never ran, so the combined result alone is not enough.
 - **A rollup only where there are shards.** A shard's name changes with the shard count, so the required name is the rollup's. Unit and Policy are required directly; the summary job that stood in for them is removed. A skipped job counts as passed for a required check, as before.
 - **Shard count follows the time.** A shard that passes ten minutes is split. The two parallel functional shards took about 15 minutes each, so there are four. Integration's slowest shard takes about nine, and stays at four.

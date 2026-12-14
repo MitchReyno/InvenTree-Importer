@@ -133,6 +133,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [x] 6.1 RED then GREEN: the workflow tests expect `intake-tests.yml` with jobs `unit`, `policy`, `integration` and `functional`, the shard names, no summary job in `test.yml`, and four parallel functional shards in the tier baseline.
 - [x] 6.2 Move and rename the jobs, shard functional in four, add the time limits, and update every reader and guide.
 - [x] 6.4 RED then GREEN, from review: a rollup fails when a shard uploaded no report, whatever the combined job result says; each rollup is told its matrix's row count, and a test ties the two. Unit and Policy get a read-only token.
+- [x] 6.5 RED then GREEN, from review: a rollup skips only on the condition that skips its shards and otherwise always runs, with its report step always run and deciding the result. The test reads each rollup job on its own.
 - [ ] 6.3 CI on the ready PR reports every new check name. Then replace the three old required names in the ruleset with `Test / Packages and tooling` and `Intake Tests / Unit`, `Policy`, `Integration` and `Functional`, and merge.
 
 ## 5. Sync and archive

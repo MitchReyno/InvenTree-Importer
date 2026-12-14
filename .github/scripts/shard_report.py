@@ -2,8 +2,8 @@
 
 The rollup job runs this after every shard in the group has finished. Exit 0
 only when that job result is success, every expected shard uploaded a report,
-and every report parsed with no failing test. The workflow skips the rollup, and therefore this program, when
-the shard jobs were skipped.
+and every report parsed with no failing test. The workflow skips the rollup, and therefore this program, only
+on the condition that skips the shard jobs.
 """
 
 from __future__ import annotations

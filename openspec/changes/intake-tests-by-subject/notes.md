@@ -44,6 +44,20 @@ Mitch asked for this on 2026-12-14, while PR-A was in CI: one group, `Intake Tes
 - Tried: three of four reports with a combined result of success (fails, and says 3 of 4); four of four (passes); five where four are expected (fails); a count of nothing, zero or a word (exit 2). Whether a job-level `permissions` block is allowed in a called workflow when it does not exceed the caller's: it is, and `contents: read` is within the caller's grant. Uploading an artifact needs no `actions` permission.
 - Not shown locally: a rerun of only the failed shards. A run keeps the artifacts of its earlier attempts, so the count should still hold. If it does not, the rollup fails where it should have passed, and rerunning every job clears it. CI on the PR shows the ordinary case.
 
+### Round 2 (2026-12-14, GPT-6.2 Sol, reviewed `9f0b783f8`)
+
+- **Blocking, fixed by rule: a cancelled run could skip a selected rollup.** The rollups excluded a cancelled run and a skipped shard result, and a skipped required check passes. This is the class round 1 found: selected shard work must be accounted for before the required check can pass. Two rounds, one class, so the rule is now stated and tested instead of patching the case. **Rule: a rollup skips only on the condition that skips its shards; otherwise it always runs, and its report step always runs and decides the result.** The job condition is now `always()` with the two selection inputs and nothing about the shards' result; the checkout, download and report steps each run `always()`; the script already fails on any shard result but success and on a wrong report count.
+- **Minor, fixed: the workflow test read the whole file,** so one rollup's report step could be removed while the other's text satisfied the assertion. The test now reads each rollup job on its own and compares its report step whole.
+
+### Impact check before round 3 (on the round 2 fixes)
+
+- Readers of the rollups' condition: `test_shard_rollups.py` and the draft count in `test_changes_code.py`, both updated; the guides that said a rollup is skipped with its shards, updated.
+- What now runs that did not: on a cancelled run, and on a run a newer push replaced, each selected rollup runs for a few seconds and fails. A replaced run's checks belong to an old commit, so nothing reads them.
+- A tier baseline passes `intake` and no draft, so its rollups run as before.
+- Tried: the two selection inputs each false (skipped, as the shards are); shards cancelled, skipped or failed (the script exits 1 on any result but success); a checkout that fails (the report step still runs, finds no script and fails); the download failing (it may, by design; the count then fails).
+- Unit, Policy and Packages and tooling have no dependency, so a cancelled run leaves them cancelled, not skipped, and a cancelled required check does not pass.
+- Not shown locally: GitHub's conclusions on a real cancelled run. The rule does not depend on which of cancelled or failed GitHub reports, only on it not being skipped.
+
 ## PR-A: rules, table and move tooling
 
 ### Departures from the plan

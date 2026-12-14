@@ -181,8 +181,8 @@ class WorkflowStepTests(unittest.TestCase):
         # Backend, frontend, packages and tooling, and end-to-end.
         self.assertEqual(suites.count("!inputs.draft"), 4)
         intake = workflows.joinpath("intake-tests.yml").read_text(encoding="utf-8")
-        # Unit, policy, and the integration and functional shards.
-        self.assertEqual(intake.count("!inputs.draft"), 4)
+        # Unit, policy, the integration and functional shards, and their two rollups.
+        self.assertEqual(intake.count("!inputs.draft"), 6)
         direct = "github.event.pull_request.draft == false"
         for name in ("deep.yml", "tier-baseline.yml"):
             self.assertIn(

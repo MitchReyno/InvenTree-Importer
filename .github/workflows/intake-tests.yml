@@ -227,24 +227,28 @@ jobs:
     env: *intake-shard-env
     steps: *intake-shard-steps
 
-  # Require "Intake Tests / Integration". Skipped with the shards; a skipped
-  # required check does not block a merge, and this job fails when any shard
-  # failed or was cancelled.
+  # Require "Intake Tests / Integration". A skipped required check does not block a
+  # merge, so this skips only on the condition that skips the shards. Otherwise it
+  # runs whatever happened to them, a cancelled run included, and the report step
+  # fails unless every shard passed and uploaded its report.
   integration-report:
     name: Integration
     needs: integration
-    if: ${{ always() && !cancelled() && needs.integration.result != 'skipped' }}
+    if: ${{ always() && inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       # Reporting scripts come from the workflow's commit, not the measured one.
       - uses: actions/checkout@v5
+        if: ${{ always() }}
       - uses: actions/download-artifact@v7
+        if: ${{ always() }}
         continue-on-error: true
         with:
           pattern: intake-shard-pg-*
           path: .temp/ci-shard-reports
       - name: Publish the combined report
+        if: ${{ always() }}
         env:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
           SHARD_RESULT: ${{ needs.integration.result }}
@@ -277,17 +281,20 @@ jobs:
   functional-report:
     name: Functional
     needs: functional
-    if: ${{ always() && !cancelled() && needs.functional.result != 'skipped' }}
+    if: ${{ always() && inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        if: ${{ always() }}
       - uses: actions/download-artifact@v7
+        if: ${{ always() }}
         continue-on-error: true
         with:
           pattern: intake-shard-process-*
           path: .temp/ci-shard-reports
       - name: Publish the combined report
+        if: ${{ always() }}
         env:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
           SHARD_RESULT: ${{ needs.functional.result }}
