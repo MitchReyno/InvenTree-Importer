@@ -1960,7 +1960,7 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 
 - **No blocking findings.** Round 7's archive check holds; nothing from the second `main` merge (turn-state and failure-cause changes) breaks the send gate, VM profile, delivery or decoder routing; every `TODO(#n)` names its open issue and the open items match.
 - **Fixed — a peer lost while the gate checked the database failed as `agent_unknown`.** The send's own socket check threw a plain error; it now throws `agent_vm_unavailable`, as the check before the gate does, so the operator gets the VM recovery guidance. Test in `shared-vm-deliveries.test.ts` (red before).
-- **Fixed — the release-write catch had no `TODO(#507)`.** Added at the site.
+- **Fixed — the release-write catch had no TODO comment for #507.** Added at the site.
 - **Fixed — design drift:** the release paragraph in `design.md` names task 14 and says what the release tests cover and what they bypass (#509, #499).
 
 ### PR-G2a post-merge review (Codex gpt-6.2-sol, squash commit `35462ccd`, 2026-12-09)
