@@ -58,6 +58,8 @@ function trimModel(entry: unknown): unknown {
   const trimmed: Record<string, unknown> = { id: entry.id, display_name: entry.display_name }
   if (isRecord(entry.capabilities)) {
     trimmed.capabilities = { effort: trimEffort(entry.capabilities.effort) }
+  } else if (entry.capabilities !== undefined) {
+    trimmed.capabilities = entry.capabilities
   }
   return trimmed
 }

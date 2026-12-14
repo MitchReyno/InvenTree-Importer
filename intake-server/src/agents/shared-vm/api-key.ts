@@ -168,6 +168,14 @@ async function publishResult(
   return new Date(now).toISOString()
 }
 
+async function requiredKey(store: VersionStore, id: string) {
+  const key = await store.readSecret(id)
+  if (!key) {
+    throw new CatalogReadError('signed_out')
+  }
+  return key
+}
+
 async function checkedModels(
   provider: StatusProvider,
   store: VersionStore,
@@ -175,10 +183,27 @@ async function checkedModels(
   fetcher: typeof fetch,
   signal: AbortSignal,
 ) {
-  const key = await store.readSecret(id)
-  if (!key) {
-    throw new CatalogReadError('signed_out')
-  }
+  const key = await requiredKey(store, id)
+  const answer = await checkModelsForKey(provider, store, id, key, fetcher, signal).catch(
+    async (error: unknown) => {
+      // Deletion can remove the checks directory during HTTP or publication. Distinguish
+      // that from a failed read of a still-present credential; never recreate its state.
+      await requiredKey(store, id)
+      throw error
+    },
+  )
+  await requiredKey(store, id)
+  return answer
+}
+
+async function checkModelsForKey(
+  provider: StatusProvider,
+  store: VersionStore,
+  id: string,
+  key: string,
+  fetcher: typeof fetch,
+  signal: AbortSignal,
+) {
   const order = await checkOrder(checks(store, id))
   const answer = await models(provider, key, fetcher, signal).catch(async (error: unknown) => {
     // readWithin combines peer closure with the provider deadline. Only the

@@ -7,7 +7,11 @@ export function safeGuestOutput(value: unknown, key: string): boolean {
     return false
   }
   const redactor = new Redactor([{ value: key, label: 'provider credential' }])
-  return [raw, ...stringViews(value)].every((text) => {
+  const strings = stringViews(value)
+  if (joinedFragments(strings.values, key)) {
+    return false
+  }
+  return [raw, ...strings.views].every((text) => {
     if (redactor.leaksKnownValue(text)) {
       return false
     }
@@ -24,7 +28,7 @@ export function safeGuestOutput(value: unknown, key: string): boolean {
  * Check all values in wire order, and each field's values across rows (such as display_name).
  * The iterative walk keeps one copy of each string in each view, without a recursion limit.
  */
-function stringViews(value: unknown): string[] {
+function stringViews(value: unknown) {
   const values: string[] = []
   const fields = new Map<string, string[]>()
   const pending = [{ field: '', value }]
@@ -45,5 +49,29 @@ function stringViews(value: unknown): string[] {
       }
     }
   }
-  return [values.join(''), ...Array.from(fields.values(), (column) => column.join(''))]
+  return {
+    values,
+    views: [values.join(''), ...Array.from(fields.values(), (column) => column.join(''))],
+  }
+}
+
+/** Whole reflected values can be separated by ordinary metadata without ceasing to reveal a key. */
+function joinedFragments(values: string[], key: string): boolean {
+  const prefixes = new Set([0])
+  for (const value of values) {
+    if (!value || value.length > key.length) {
+      continue
+    }
+    // Snapshot so one field is never consumed twice. Unrelated fields leave each prefix intact.
+    for (const offset of [...prefixes]) {
+      if (key.startsWith(value, offset)) {
+        const end = offset + value.length
+        if (end === key.length) {
+          return true
+        }
+        prefixes.add(end)
+      }
+    }
+  }
+  return false
 }

@@ -1504,3 +1504,11 @@ Review of 95eb86bf9 found that replacement decoding let malformed UTF-8 count as
 The bounded HTTP reader now uses fatal UTF-8 decoding before strict JSON parsing, preserving BOM handling. The HTTP regressions cover invalid lead bytes, truncated sequences, overlong encoding and surrogate encoding, with the ordinary successful check afterwards. Claude effort projection keeps supported level names and flags, drops unused level metadata and unsupported levels, and preserves malformed level shapes for the normalizer to reject. The large-description reply must produce the same catalogue as the ordinary control.
 
 The impact pass checks both models endpoints and host/guest callers of the shared body reader, byte limits and cancellation, Claude subscription and key projection callers, and normalizer semantics. No migration or new stored state is involved.
+
+### PR-B review 32 and impact before review 33
+
+Review of 0fc7a6db0 found three paired-boundary failures, all reproduced with disposable fixtures: ordinary rows interrupted the joined key-fragment views; deletion during an HTTP catalogue read became unavailable; malformed Claude capabilities were dropped before validation.
+
+Guest output now detects a key formed by ordered whole string values while skipping unrelated metadata, keeping a bounded set of matched key-prefix positions. Existing literal/quoted/column views remain. The paired regression intersperses ordinary rows among nine-character and single-character fragments. Malformed capability arrays/scalars now reach the normalizer and are refused.
+
+A named-key read now verifies the credential remains present after work or a failed publication. A concurrent delete gives signed_out for catalogue reads and missing for recheck status, without recreating the removed check directory. The paired Codex test deletes through the real command endpoint while HTTP is held; the seeded ordering test now asserts the exact missing-credential outcomes instead of accepting any rejection. The impact pass follows deletion/publication order, cancellation and HTTP failures, all output-guard callers, and malformed capability propagation.

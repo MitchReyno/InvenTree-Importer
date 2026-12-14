@@ -665,8 +665,18 @@ describe('shared-vm-api-key', () => {
           refused,
           finish: async () => {
             waiting.resolve(refused ? new Response(null, { status: 403 }) : ok())
-            if (deleted || (catalog && refused)) await assert.rejects(operation)
-            else await operation
+            if (catalog && (deleted || refused)) {
+              await assert.rejects(operation, { code: 'signed_out' })
+            } else {
+              const result = await operation
+              if (deleted) {
+                assert.ok(
+                  'outcome' in result &&
+                    result.outcome === 'checked' &&
+                    result.result === 'missing',
+                )
+              }
+            }
           },
         })
         if (pending.length > 2 && pick(2)) await release()

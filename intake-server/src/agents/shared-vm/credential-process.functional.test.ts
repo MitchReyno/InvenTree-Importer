@@ -1,3 +1,4 @@
+import { deferred } from '@invimport/test-kit'
 import { recordingLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -113,6 +114,9 @@ describe('shared-vm-credential-process', () => {
     const where = paths(root)
     const key = 'sk-proj-controlled-fixture'
     const received: boolean[] = []
+    let heldHttp = false
+    const requested = deferred<void>()
+    const releaseHttp = deferred<void>()
     const api = httpsServer(
       {
         cert: await readFile(join(where.pairDirectory, 'cert.pem')),
@@ -132,12 +136,16 @@ describe('shared-vm-credential-process', () => {
           id: 'other-' + String(i).padStart(54, '0'),
           object: 'model',
         }))
-        res.end(
-          JSON.stringify({
-            object: 'list',
-            data: [{ id: 'gpt-6.2-sol', object: 'model' }, ...others],
-          }),
-        )
+        const body = JSON.stringify({
+          object: 'list',
+          data: [{ id: 'gpt-6.2-sol', object: 'model' }, ...others],
+        })
+        if (heldHttp) {
+          requested.resolve()
+          void releaseHttp.promise.then(() => res.end(body))
+        } else {
+          res.end(body)
+        }
       },
     )
     // Terminate CONNECT locally on the management Unix socket. No DNS or upstream dial.
@@ -229,6 +237,33 @@ describe('shared-vm-credential-process', () => {
       assert.ok(!output.includes(key.slice(9, 18)))
       assert.ok(!output.includes('cli_error'))
       assert.ok(output.includes('key_catalogue_cli'))
+    })
+    await t.test('deletion while the HTTP read is pending reports signed_out', async () => {
+      await cliMode('answer')
+      await new VersionStore(join(where.codexVersions, 'key')).setDefault(null)
+      heldHttp = true
+      const reading = bridge.modelCatalog('codex', check.version_id, undefined, 'api_key')
+      await requested.promise
+      try {
+        assert.equal(
+          (
+            await bridge.credentialCommand(
+              {
+                provider: 'codex',
+                kind: 'key',
+                action: 'delete',
+                version_id: check.version_id,
+                in_use_row_exists: false,
+              },
+              10000,
+            )
+          ).outcome,
+          'deleted',
+        )
+      } finally {
+        releaseHttp.resolve()
+      }
+      assert.deepEqual(await reading, { kind: 'failure', failure: 'signed_out' })
     })
   })
 

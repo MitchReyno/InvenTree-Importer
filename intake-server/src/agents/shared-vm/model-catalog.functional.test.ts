@@ -201,20 +201,38 @@ exec sleep 600
       await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
       { kind: 'failure', failure: 'malformed' },
     )
+
     for (const width of [9, 1]) {
-      const chunks = Array.from({ length: Math.ceil(key.length / width) }, (_, i) =>
-        key.slice(i * width, (i + 1) * width),
-      )
-      world.endpoint.answer = async () =>
-        Response.json({
-          data: chunks.map((display_name, i) => ({ id: 'model-' + i, display_name })),
-          has_more: false,
-        })
-      assert.deepEqual(
-        await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
-        { kind: 'failure', failure: 'malformed' },
-        'key split into names of width ' + width,
-      )
+      await t.test('key fragments interspersed with ordinary names: ' + width, async () => {
+        const chunks = Array.from({ length: Math.ceil(key.length / width) }, (_, i) =>
+          key.slice(i * width, (i + 1) * width),
+        )
+        world.endpoint.answer = async () =>
+          Response.json({
+            data: chunks.flatMap((display_name, i) => [
+              { id: 'model-' + i, display_name },
+              { id: 'ordinary-' + i, display_name: 'Ordinary model ' + i },
+            ]),
+            has_more: false,
+          })
+        assert.deepEqual(
+          await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
+          { kind: 'failure', failure: 'malformed' },
+        )
+      })
+    }
+    for (const capabilities of [[], 'invalid', 1]) {
+      await t.test('malformed capabilities: ' + JSON.stringify(capabilities), async () => {
+        world.endpoint.answer = async () =>
+          Response.json({
+            data: [{ id: MODEL_IDS[0], display_name: 'Claude Opus', capabilities }],
+            has_more: false,
+          })
+        assert.deepEqual(
+          await world.bridge.modelCatalog('claude', held.version_id, undefined, 'api_key'),
+          { kind: 'failure', failure: 'malformed' },
+        )
+      })
     }
   })
 
