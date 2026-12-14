@@ -10,7 +10,7 @@ None. This change fixes no known issue. Related: #634, #635 and #643.
 
 - **App assembly is a capability, not a support list.** The plan had the check keep a list of support modules that build the server. `scanModule` now marks a module `app` when it imports the server or a route module's `register` name, and the existing walk through support modules carries it to each test. No list can go stale. A unit test that reaches the server through a `src` module other than the server is not seen. That limit is in the plan's wording too ("directly or through support").
 - **One switch.** `tooling/test-placement/intake-rules.cjs` holds `subjectPlacement`, read by the check's package entry and by the ESLint rule, so both turn on together. The move script sets it and writes the register, which covers task 3.3.
-- **364 files, not 363.** `main` gained one test file after the plan was written. The table has a row for each.
+- **366 files, not 363.** `main` gained three test files after the plan was written, two of them while this PR was in review. The table has a row for each.
 - **A file goes with the area nearly all its cases assert.** The first reading marked 78 files cross-area. Many had one case, or one assertion, about a second area. I placed those with their main area and said so in each row's `why`: 15 files, and two more in round 1. A file stays cross-area when a real share of its cases assert each area: 61 files.
 - **One file may take the path another leaves.** `tests/agents/shared-vm-raw-output.functional.test.ts` moves to the path `src/agents/shared-vm-raw-output.functional.test.ts` leaves. The rehearsal found this. The move script now renames in two steps, and the table check allows it; both have a test.
 - **An unreadable register is a finding.** A register that is not a JSON list of entries reports `invalid-placement-entry` on the register file instead of stopping the check.
@@ -18,13 +18,13 @@ None. This change fixes no known issue. Related: #634, #635 and #643.
 
 ### How the table was reviewed
 
-`intake-subjects.cjs propose` gave each file's use counts and a first guess. Eight readers each took about 46 files, read the cases against the design's rules and wrote one decision per file with the reason. I then read every rule 3 row, every split, every name collision and every row a reader marked doubtful, and changed 30 rows. The table check then passed on all 364 rows. 86 rows give `drives` because the file reaches its subject over HTTP, through a worker or through support; the check cannot confirm those, and review of PR-B's diff is the second look.
+`intake-subjects.cjs propose` gave each file's use counts and a first guess. Eight readers each took about 46 files, read the cases against the design's rules and wrote one decision per file with the reason. I then read every rule 3 row, every split, every name collision and every row a reader marked doubtful, and changed 30 rows. The table check then passed on every row. 87 rows give `drives` because the file reaches its subject over HTTP, through a worker or through support; the check cannot confirm those, and review of PR-B's diff is the second look.
 
 ### Table summary
 
-- Beside the code: 161 files now, 268 after the move. Under `tests/`: 203 now, 96 after.
+- Beside the code: 163 files now, 270 after the move. Under `tests/`: 203 now, 96 after.
 - 152 rows change path: 115 leave `tests/` for `src/`, 8 leave `src/` for `tests/`, and 29 move or are renamed inside `src/` or `tests/`.
-- Rule 1: 158 rows. Rule 2: 110. Rule 3: 96, of which 61 are cross-area, 26 test a script, fixture or support module, and 9 are mounted by the VM smoke scripts.
+- Rule 1: 160 rows. Rule 2: 110. Rule 3: 96, of which 61 are cross-area, 26 test a script, fixture or support module, and 9 are mounted by the VM smoke scripts.
 - Eight unit files become integration, the eight the plan named. None reads the run profile (searched each for the profile's names), so none joins Deep.
 - Four files are marked to split, into nine parts.
 
@@ -95,6 +95,12 @@ No blocking finding. Both round 2 fixes hold. The reviewer opened 42 files and r
 2. **Two code comments name a renamed test by bare file name.** The move rewrites bare names only in the guides. Added to task 3.2 as hand edits for PR-B.
 
 These landed after round 3 and were not reviewed again: one fixture string in a test, and one sentence in `tasks.md`. `pnpm test:tooling`'s budget test file, `pnpm format:check` and `pnpm lint` were run on them.
+
+### CI on the ready PR (2026-12-14)
+
+- **The table test failed on the merge with `main`.** `main` had gained two intake test files, so the table lacked two rows. Fixed: merged `main` and added the rows (both are rule 1 and already beside their subject). The test on the real tree would have failed every later PR that added an intake test before the move lands, so it now leaves out a file with no row and a row whose file is gone; task 3.1 brings the table up to date in the move PR. Every other rule still applies to the real table. Checked with a probe file that the test passes with an unlisted file present.
+- **The tooling step hung once before that**, for 25 minutes until cancelled: a `relay-turns` case failed and left a child running. That is known issue #673, in a file this PR does not touch; noted there.
+- Rehearsed the move again on the merged tree: the move, both checks, `pnpm typecheck` and `pnpm lint` pass.
 
 ## Plan review
 

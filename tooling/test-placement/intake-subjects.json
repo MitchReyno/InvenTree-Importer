@@ -562,6 +562,14 @@
     "to": "src/agents/shared-vm/frames.test.ts"
   },
   {
+    "from": "src/agents/shared-vm/guest-main.functional.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/shared-vm/guest-main.ts"],
+    "why": "the one case starts the guest entry point with a launch it cannot run and asserts the single refusal record it writes, with its cause",
+    "drives": "spawns guest-main.ts as a child process",
+    "to": "src/agents/shared-vm/guest-main.functional.test.ts"
+  },
+  {
     "from": "src/agents/shared-vm/journal.test.ts",
     "rule": 1,
     "subjects": ["src/agents/shared-vm/journal.ts"],
@@ -751,6 +759,13 @@
     "subjects": ["src/agents/tools/handlers.ts", "src/agents/tools/server.ts"],
     "why": "cases call the sessionTools image tools (inspect_region, preview_images, match_logo, propose_images) and one runs a session through startSessionToolServer, asserting offers, refusals, budgets and published images/1; pinned, so not split; doubt: several cases read the result through processing readImagesReview and media renderFigureStep, and the last asserts readImagesReview ordering",
     "to": "src/agents/tools/image-tools.functional.test.ts"
+  },
+  {
+    "from": "src/agents/tools/server.test.ts",
+    "rule": 1,
+    "subjects": ["src/agents/tools/server.ts"],
+    "why": "every case sends a request to startSessionToolServer and asserts the reply and the failure record it logs or leaves out",
+    "to": "src/agents/tools/server.test.ts"
   },
   {
     "from": "src/attention/projection.test.ts",
