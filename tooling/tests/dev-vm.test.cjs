@@ -562,15 +562,16 @@ test(
     t.after(() => socket.destroy())
     // The lane offers itself first; its guest starts once asked.
     const [offer] = await once(socket, 'data')
-    assert.equal(offer.toString(), 'bench-lane/1 codex tools\n')
-    socket.write('go\n')
+    assert.equal(offer.toString(), 'bench-lane/2 codex subscription tools\n')
+    socket.write('go default\n')
     const [bytes] = await once(socket, 'data')
     const guestArgs = JSON.parse(bytes.toString())
-    // The keeper's client: bench-turn launch RUN ROUTE KIND DELIVERY GUEST_DIRECTORY IMAGE.
+    // The keeper's client: bench-turn launch RUN ROUTE KIND DELIVERY GUEST_DIRECTORY IMAGE
+    // SELECTOR.
     const [command, verb, runId, ...rest] = guestArgs.slice(guestArgs.indexOf('bench-turn'))
     assert.deepEqual([command, verb], ['bench-turn', 'launch'])
     assert.match(runId, /^[a-f0-9-]{36}$/)
-    assert.deepEqual(rest, ['codex', 'tools', 'file', '/guest', 'runner:test'])
+    assert.deepEqual(rest, ['codex', 'tools', 'file', '/guest', 'runner:test', 'default'])
     relay.kill('SIGTERM')
     assert.deepEqual(await ended, [0, null])
   },

@@ -2,6 +2,7 @@
  * `pnpm vm:setup` prepares the agent VM in one rerunnable command, and `pnpm dev` keeps its runner
  * image current. Both use the checks and steps in `vm-provision.cjs`, so they agree on "current".
  */
+const { randomUUID } = require('node:crypto')
 const { constants } = require('node:os')
 const { join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -149,7 +150,8 @@ async function ensureRunnerLoaded(context) {
  */
 async function ensureTurnKeeper(context) {
   const imageCurrent = (await guestImageDigest(context)) === context.digest
-  if (imageCurrent && (await keeperCurrent(context))) {
+  const current = await keeperCurrent(context)
+  if (imageCurrent && current) {
     await fenceTurns(context)
     return 'done'
   }
@@ -309,6 +311,7 @@ async function setupSerialised(context, digestOf) {
  */
 async function refreshRunner({
   plan,
+  installClaim,
   guestDir,
   repository,
   exec = runCommand,
@@ -325,6 +328,7 @@ async function refreshRunner({
 }) {
   const context = {
     plan,
+    installClaim,
     guestDir,
     repository,
     exec,
@@ -340,20 +344,23 @@ async function refreshRunner({
   checkRunnerTag(plan)
   // A pairing that doesn't match its guest would never authenticate; nothing starts on it.
   await checkPairing(context)
+  context.digest = await digestOf(repository)
+  const turnKeeperCurrent = await keeperCurrent(context)
   // Only a VM this run just booted can have no turn under way: another relay may be using one
   // that was already running. Then turn containers left by its last stop can go, with their images.
-  await reclaimSuperseded(context, { leftoverTurns: freshBoot, signal })
-  context.digest = await digestOf(repository)
+  // An older keeper may have no sweep command. Reclaim through its replacement before loading.
+  const deferSweep = freshBoot && !turnKeeperCurrent
+  if (!deferSweep) {
+    await reclaimSuperseded(context, { leftoverTurns: freshBoot, signal })
+  }
   const imageCurrent = (await guestImageDigest(context)) === context.digest
   const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
   const memoryCurrent = await guestMemoryCurrent(context)
   const services = await servicesState(context)
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')
-  const turnKeeperCurrent = await keeperCurrent(context)
   if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent && turnKeeperCurrent) {
     // Reused services may have just started, on a boot, with a keeper still open from before it.
     await awaitCredentialImport(context)
-    // TODO(#569): starts relays without the guest install lock, so an abandoned installer can still act.
     return false
   }
   // Before anything changes, admission closes and the keeper's runs drain. The managed launcher
@@ -364,6 +371,9 @@ async function refreshRunner({
     throw new VmSetupError('vm_setup_step_failed', `turn keeper in ${plan.name}`, { cause: error })
   }
   signal?.throwIfAborted()
+  if (deferSweep) {
+    await reclaimSuperseded(context, { leftoverTurns: true, signal })
+  }
   if (!imageCurrent) {
     write.out(`Refreshing the runner image in VM ${plan.name}.\n`)
     let owned = null
@@ -473,6 +483,7 @@ async function startManagedVm(plan, options) {
     serialise = serialiseVm,
     openAdmission = openTurnAdmission,
   } = steps
+  const installClaim = randomUUID()
   const bootAndRefresh = async (localBuild) => {
     let booted = false
     const recordBoot = () => {
@@ -484,6 +495,7 @@ async function startManagedVm(plan, options) {
     const guestDir = await guestDirectory(plan, { env, signal })
     signal?.throwIfAborted()
     const refreshed = await refresh({
+      installClaim,
       plan,
       guestDir,
       repository,
@@ -518,7 +530,9 @@ async function startManagedVm(plan, options) {
     { launch, execPath, repository, baseEnv: env },
   )
   // Only once its relays run does the managed launcher reopen the keeper, for their image.
-  const confirmed = confirmChildren(children, { signal }).then(() => openAdmission(plan, { env }))
+  const confirmed = confirmChildren(children, { signal }).then(() =>
+    openAdmission(plan, { env, installClaim }),
+  )
   return { children, confirmed }
 }
 
@@ -526,10 +540,13 @@ async function startManagedVm(plan, options) {
  * Opens the turn keeper for the runner image now in the VM, checking first that the management
  * processes running now have imported their credentials: one may have restarted since the refresh.
  */
-async function openTurnAdmission(plan, { env, exec = runCommand, readyTimeoutMs, readyPollMs }) {
+async function openTurnAdmission(
+  plan,
+  { env, installClaim, exec = runCommand, readyTimeoutMs, readyPollMs },
+) {
   await awaitCredentialImport({ plan, env, exec, readyTimeoutMs, readyPollMs })
   const digest = await guestImageDigest({ plan, env, exec })
-  await openTurns({ exec, plan, env, digest })
+  await openTurns({ exec, plan, env, digest, installClaim })
 }
 
 /** With the VM unmanaged, only the local image is compared, so the VM is never touched. */

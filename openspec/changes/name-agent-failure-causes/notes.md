@@ -3207,3 +3207,43 @@ I made this pass myself on the working tree:
 | `typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `test:known-issues`, `openspec validate --strict` and `git diff --check` | all passing |
 | `pnpm openspec:overlap --change name-agent-failure-causes` | two errors about requirements this round didn't touch ("A turn without a free VM connection goes back to the queue" with `catch-version-skew-early`, "Memory exhaustion is its own failure" with `explicit-agent-turn-state`). The same two appear at f6e9a352. |
 | Full integration and functional tiers, and VM runs | left to CI. No VM run. |
+
+## 2026-12-14 — Merge of `main` (5f760219) into PR-D
+
+[#803](https://github.com/MitchReyno/InvenTree-Importer/pull/803) added lane credentials: each guest is started for one turn or check on a lane, greets with that `lane`, and refuses a command whose `credential` isn't its own. A probe lane reads the keeper's removal records. Seven files conflicted. Only the merge is in this commit, with the test changes it needs to keep both sides' behaviour.
+
+### Conflicts and how they were resolved
+
+- **`guest-turn.ts`.** Both sides' options are kept (`journalFiles`, and `main`'s `lane` and `removalRecords`), and so are both greetings' keys (`deadline_ms: true` beside `lane`). `deadline_ms` is still taken out of the packet before the command, so it stays outside the journal digest; `main`'s `credential` is part of the command and its digest, as on `main`. The probe takes `main`'s order and this PR's reads: the run's removal record first, then the journal. Without a removal record the probe waits for an incomplete entry as before (`awaitRecordedEnd`, 12 s, `waitBy`, `readBy`). With one, the journal can't change, so it reads once without waiting (`recordedEnd`, same `readBy`, the connection's signal). An absent or incomplete entry of a removed run answers `worker_removed`, as on `main`; any other read error still throws. The reap probe and the turn's credential check are `main`'s.
+- **`coordinator.ts`.** `main`'s imports and its `journalProbeMs` timing are kept. The journal probe's deadline is now worked out at the call site: the earlier of the probe budget (`turnTiming.journalProbeMs ?? JOURNAL_PROBE_MS`) and the turn's deadline, passed as `endsAt`. `probeTerminal` sends each guest `deadline_ms` as the time left before it, so a retried probe keeps the first deadline. `main`'s `worker_removed` answer settles as `agent_process_failed`, and `readProbeAnswer` keeps this PR's provider argument.
+- **`tests/support/vm-hops.ts`.** `bridgeFixture` keeps this PR's `testScope` ownership and takes `main`'s lane relay. `laneRelay` now takes anything with `after`, so a scope registers its teardown. `guest` offers its lane on the greeting's route: a greeting that turns the subscription off is the API-key route's guest, on a `none` lane. `connectGuest` became `realLane(route)`, because a guest that connects without an offer is now refused. `guestOptions` keeps its scope and adds `main`'s `GUEST_LANE`.
+- **Test files.**
+  - `shared-vm-raw-output`, `shared-vm-turn-end` and `shared-vm-terminal` take `main`'s `.greeted` lane pattern with this PR's scope and deadline assertions. `shared-vm-terminal`'s dropped-probe retry now checks that the retry's `deadline_ms` is no more than the first's.
+  - `shared-vm-lanes` (from `main`) strips `deadline_ms` from its probes. Its replacement-probe case also checks that the retry was sent at least 2 s less. Its guest-lane case uses a scope.
+  - Hand-built commands to a real guest in `shared-vm-detail-budget` and `shared-vm-turn-end` now name `GUEST_CREDENTIAL`.
+  - Real guests that serve a coordinator's command use the lane it started (`binding`). The detail-budget replays name that lane's credential, because the digest covers it.
+  - `shared-vm-lost-report`'s inline peers are now offered through `offerGuest`.
+  - `the fixture greeting is the real guest's` compares the greeting without its `lane` and checks the lane separately.
+  - The probe answer table's `worker_removed` row is now produced, not injected.
+- **New case.** `shared-vm-lanes`' interrupted-attempt case gains an `incomplete` row: a removed run with a digest-only entry settles as `agent_process_failed` in under 6 s, so the probe didn't wait out its 12 s.
+- **`tooling/deployment/README.md`.** "Lost turn acknowledgement" takes `main`'s rewrite and its bullets, adds "never past the turn's own deadline", and keeps this PR's paragraphs on the detail record and the probe's wait. The wait paragraph now says it applies only without a removal record.
+- **`design.md` and `src/agents/ARCHITECTURE.md`.** One sentence each on a removed run's probe.
+
+### Mutations
+
+| Mutation | Result |
+| --- | --- |
+| A removed run's probe waits as an unremoved one does | `shared-vm-lanes` interrupted-attempt case fails (`plain incomplete`) |
+| The journal probe's `endsAt` ignores the turn's deadline | `the coordinator's reading of each probe answer` fails |
+
+Each was restored with `cp` from a backup, checked with `cmp`.
+
+### Checks on the merge
+
+| Check | Result |
+| --- | --- |
+| Unit files: `shared-vm-detail-budget`, `shared-vm-raw-output`, `shared-vm-turn-end-codec`, `journal.detail-deadline`, `journal`, `tests/agents/shared-vm-turn-end`, `scoped-fixtures` and `test-scope` | 89 of 89 |
+| Functional files under `timeout 900`: this PR's six, and `shared-vm-lanes`, `shared-vm-guest-claim`, `shared-vm-policy`, `shared-vm-turn-capacity` and `stage-profile-vm` | 141 of 141 |
+| The other bridge files under `timeout 900`: `concurrent-relay-turns`, `shared-vm-deliveries`, `shared-vm-tool-images`, `stale-slots`, `shared-vm-cancellation`, `shared-vm-tools` and `shared-vm-lane-sequence` | 31 of 34, with the 3 VM-only cases skipped |
+| `typecheck`, `lint:readability`, `lint:unused`, `lint:tooling`, `lint:tests`, `lint:markdown`, `format:check`, `test:known-issues`, `openspec validate --strict` and `git diff --check` | all passing |
+| Full integration and functional tiers, and VM runs | left to CI. No VM run. |

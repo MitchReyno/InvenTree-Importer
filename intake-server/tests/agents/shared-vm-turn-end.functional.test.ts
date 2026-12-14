@@ -16,6 +16,7 @@ import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { providerError } from '#/agents/failure-model.ts'
 import {
   guestOptions,
+  GUEST_CREDENTIAL,
   guestRoot,
   pairedGuestSocket,
   bridgeFixture,
@@ -138,6 +139,7 @@ describe('shared-vm-turn-end', () => {
       tools: [],
       protected_hosts: [],
       evidenceRelease: 1,
+      credential: GUEST_CREDENTIAL,
     })
     assert.deepEqual(await turn.coordinator.frame(), {
       failure: 'agent_turn_failed',
@@ -192,6 +194,7 @@ describe('shared-vm-turn-end', () => {
       tools: [],
       protected_hosts: [],
       evidenceRelease: 1,
+      credential: GUEST_CREDENTIAL,
     }
     turn.coordinator.send({ ...command, ...HOST_BUDGET })
     assert.deepEqual(await turn.coordinator.frame(), {
@@ -233,6 +236,7 @@ describe('shared-vm-turn-end', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
     }
 
     const end = async () => {
@@ -347,6 +351,7 @@ describe('shared-vm-turn-end', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
     }
     const directory = join(root, 'sessions', command.lineage)
     await mkdir(directory, { recursive: true })
@@ -596,11 +601,12 @@ describe('shared-vm-turn-end', () => {
     frame: Record<string, unknown>,
     provider: Provider = 'claude',
   ) {
-    const peer = await fixture.guest(false, provider)
+    const peerOffer = await fixture.guest(false, provider)
     const running = fixture.bridge.driver(coordinatorTurn, coordinatorContext(provider)).then(
       () => undefined,
       (error: unknown) => error,
     )
+    const peer = await peerOffer.greeted
     await peer.frames.read()
     await peer.frames.send(frame)
     const settled = await running
@@ -626,13 +632,14 @@ describe('shared-vm-turn-end', () => {
     // this change, doesn't.
     const upgraded = version === 'upgraded'
     const greeting = guestGreeting(provider, { legacy: !upgraded })
-    const peer = await fixture.guest(true, provider, greeting)
+    const peerOffer = await fixture.guest(true, provider, greeting)
     const turn = resume ? { ...coordinatorTurn, resume } : coordinatorTurn
     const running = fixture.bridge.driver(turn, coordinatorContext(provider)).then(
       () => undefined,
       (error: unknown) => error,
     )
     scope.start(running)
+    const peer = await peerOffer.greeted
     // An upgraded peer is told the turn's time left beside the command, never inside it.
     const { deadline_ms: sent, ...command } = await peer.frames.read()
     // The context's turn has 10 s (vm-hops.ts, coordinatorContext).
@@ -641,8 +648,9 @@ describe('shared-vm-turn-end', () => {
     } else {
       assert.equal(sent, undefined)
     }
-    const prober = await fixture.guest(true, provider, greeting)
+    const proberOffer = await fixture.guest(true, provider, greeting)
     peer.socket.destroy()
+    const prober = await proberOffer.greeted
     // The probe names the recorded command, without the deadline, and carries its own time left
     // (coordinator.ts, probeTerminal).
     const { deadline_ms: left, ...probe } = await prober.frames.read()
@@ -751,10 +759,10 @@ describe('shared-vm-turn-end', () => {
         { terminalOutcome: 'resume_unavailable', cause: 'agent_timeout' },
         { type: 'SessionResumeUnavailable', code: 'resume_unavailable' },
       ],
-      // Injected: a removal receipt answers only a removal probe.
+      // Produced: guest-turn.ts, a probe of a removed run whose entry is absent or incomplete.
       [
         { terminalOutcome: 'worker_removed' },
-        { type: 'ResearchReapPendingError', message: 'research_reap_unconfirmed' },
+        { type: 'NativeSessionError', code: 'agent_process_failed' },
       ],
       // Injected: an outcome no journal records.
       [
@@ -803,6 +811,7 @@ describe('shared-vm-turn-end', () => {
         text: 'Opening',
         instructions: 'Rules',
         tools: [],
+        credential: GUEST_CREDENTIAL,
       }
       let runs = 0
       const serve = async () => {
@@ -849,6 +858,7 @@ describe('shared-vm-turn-end', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
     }
     // Counted outside the provider: the replay's frame matches whether or not it ran again.
     let runs = 0

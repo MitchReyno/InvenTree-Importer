@@ -16,6 +16,7 @@ import {
   coordinatorContext,
   coordinatorTurn,
   guestOptions,
+  GUEST_CREDENTIAL,
   guestRoot,
   pairedGuestSocket,
   HOST_BUDGET,
@@ -39,6 +40,7 @@ describe('shared-vm-raw-output', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
       ...(rawOutput ? { raw_output: rawOutput } : {}),
     }
   }
@@ -172,7 +174,7 @@ describe('shared-vm-raw-output', () => {
       ['offered, never sent', true, false],
       ['not offered', false, false],
     ] as const) {
-      const peer = await fixture.guest(false, 'claude', offers ? { raw_output: true } : {})
+      const peerOffer = await fixture.guest(false, 'claude', offers ? { raw_output: true } : {})
       const sink = new RawOutputSink(performance.now() + 10_000)
       const running = fixture.bridge
         .driver(coordinatorTurn, { ...coordinatorContext('claude'), rawOutput: sink })
@@ -180,6 +182,7 @@ describe('shared-vm-raw-output', () => {
           () => undefined,
           (error: unknown) => error,
         )
+      const peer = await peerOffer.greeted
       const command = await peer.frames.read()
       assert.equal('raw_output' in command, offers, name)
       if (offers) {
@@ -202,7 +205,7 @@ describe('shared-vm-raw-output', () => {
   test("the runner's routine abort after the result leaves the trailer to arrive", async (t) => {
     const scope = testScope(t)
     const fixture = await bridgeFixture(scope)
-    const peer = await fixture.guest(false, 'claude', { raw_output: true })
+    const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
     const sink = new RawOutputSink(performance.now() + 10_000)
     const control = new AbortController()
     const running = fixture.bridge.driver(coordinatorTurn, {
@@ -210,6 +213,7 @@ describe('shared-vm-raw-output', () => {
       signal: control.signal,
       rawOutput: sink,
     })
+    const peer = await peerOffer.greeted
     await peer.frames.read()
     await peer.frames.send({ done: true })
     await running
@@ -222,7 +226,7 @@ describe('shared-vm-raw-output', () => {
   test('the cutoff is the time left when the command is sent, after the child is recorded', async (t) => {
     const scope = testScope(t)
     const fixture = await bridgeFixture(scope)
-    const peer = await fixture.guest(false, 'claude', { raw_output: true })
+    const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
     const sink = new RawOutputSink(performance.now() + 10_000)
     const running = fixture.bridge
       .driver(coordinatorTurn, {
@@ -231,6 +235,7 @@ describe('shared-vm-raw-output', () => {
         recordChild: () => new Promise((resolve) => setTimeout(resolve, 1_000)),
       })
       .catch(() => undefined)
+    const peer = await peerOffer.greeted
     const command = await peer.frames.read()
     const left = (command.raw_output as { cutoff_ms: number }).cutoff_ms
     assert.ok(left <= 9_000, `${left} ms left`)
@@ -242,7 +247,7 @@ describe('shared-vm-raw-output', () => {
   test('a turn settled from the journal has no record', async (t) => {
     const scope = testScope(t)
     const fixture = await bridgeFixture(scope)
-    const peer = await fixture.guest(true, 'claude', { raw_output: true })
+    const peerOffer = await fixture.guest(true, 'claude', { raw_output: true })
     const sink = new RawOutputSink(performance.now() + 10_000)
     const running = fixture.bridge
       .driver(coordinatorTurn, { ...coordinatorContext('claude'), rawOutput: sink })
@@ -250,9 +255,11 @@ describe('shared-vm-raw-output', () => {
         () => undefined,
         (error: unknown) => error,
       )
+    const peer = await peerOffer.greeted
     const command = await peer.frames.read()
-    const prober = await fixture.guest(true, 'claude', { raw_output: true })
+    const proberOffer = await fixture.guest(true, 'claude', { raw_output: true })
     peer.socket.destroy()
+    const prober = await proberOffer.greeted
     const probe = await prober.frames.read()
     assert.equal('raw_output' in (probe.inspectTerminal as Record<string, unknown>), false)
     assert.equal(command.attemptId, (probe.inspectTerminal as Record<string, unknown>).attemptId)
@@ -297,13 +304,14 @@ describe('shared-vm-raw-output', () => {
     )
 
     const fixture = await bridgeFixture(scope)
-    const peer = await fixture.guest(false, 'codex', { raw_output: true })
+    const peerOffer = await fixture.guest(false, 'codex', { raw_output: true })
     const atCoordinator = new RawOutputSink(performance.now() + 10_000)
     const coordinatorEvents = await dropEvents(async () => {
       const running = fixture.bridge.driver(coordinatorTurn, {
         ...coordinatorContext('codex'),
         rawOutput: atCoordinator,
       })
+      const peer = await peerOffer.greeted
       await peer.frames.read()
       await peer.frames.send({ done: true })
       await running
@@ -339,7 +347,7 @@ describe('shared-vm-raw-output', () => {
   test("a worker shutting down during the coordinator's wait keeps the failure and drops the record", async (t) => {
     const scope = testScope(t)
     const fixture = await bridgeFixture(scope)
-    const peer = await fixture.guest(false, 'claude', { raw_output: true })
+    const peerOffer = await fixture.guest(false, 'claude', { raw_output: true })
     const sink = new RawOutputSink(performance.now() + 10_000)
     const shutdown = new AbortController()
     const running = fixture.bridge
@@ -352,6 +360,7 @@ describe('shared-vm-raw-output', () => {
         () => undefined,
         (error: unknown) => error,
       )
+    const peer = await peerOffer.greeted
     await peer.frames.read()
     await peer.frames.send({ failure: 'agent_turn_failed' })
     const error = await running

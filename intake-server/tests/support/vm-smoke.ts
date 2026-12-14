@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
-import { CLAUDE_STORE_FILENAME, credentialStore } from '#/agents/shared-vm/claude-credential.ts'
 
 /**
  * The real-VM smoke modes' view of the dedicated qualification VM, through `limactl`, as
@@ -416,28 +414,25 @@ export async function failureCodes(pool: Pool, attemptId: string) {
 }
 
 /**
- * Saves `token` to the run's Claude credential store as the operator does: the host copy
- * `smoke.sh` seeded (`INTAKE_TEST_VM_CLAUDE_STORE`) is changed, then renamed into place in the
- * guest's `claude-store`, which each tool worker mounts read-only.
+ * Publish a fresh fixture default as seed-versions.sh does. The running turn keeps
+ * its original directory mounted while later turns resolve the new version.
  */
 export async function saveClaudeToken(token: string) {
-  const directory = process.env.INTAKE_TEST_VM_CLAUDE_STORE
-  assert.ok(directory, 'INTAKE_TEST_VM_CLAUDE_STORE')
-  const store = credentialStore(directory)
-  try {
-    store.change(store.status().revision, token)
-  } finally {
-    store.close()
-  }
-  const bytes = await readFile(join(directory, CLAUDE_STORE_FILENAME))
   await inVm(
     [
       'sh',
-      '-c',
-      'base64 -d > "$1.tmp" && chown 1000:1000 "$1.tmp" && chmod 0600 "$1.tmp" && mv "$1.tmp" "$1"',
+      '-ec',
+      `umask 077
+      cd "$1"
+      mkdir "$2"
+      cat > "$2/secret"
+      chown -R 1000:1000 "$2"
+      printf '{"default":"%s"}' "$2" > store.json.next
+      mv store.json.next store.json`,
       'sh',
-      `${vm().guest}/claude-store/${CLAUDE_STORE_FILENAME}`,
+      `${vm().guest}/claude-versions/token`,
+      randomBytes(16).toString('hex'),
     ],
-    bytes.toString('base64'),
+    token,
   )
 }

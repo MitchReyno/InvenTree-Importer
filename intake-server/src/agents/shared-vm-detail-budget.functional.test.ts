@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { deferred } from '@invimport/test-kit'
 import { protocol } from '#/agents/shared-vm/frames.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
+import { turnCredential } from '#/agents/shared-vm/lane-binding.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import {
   commandDigest,
@@ -27,6 +28,8 @@ import {
   bridgeFixture,
   coordinatorTurn,
   guestOptions,
+  GUEST_CREDENTIAL,
+  GUEST_LANE,
   guestRoot,
   HOST_BUDGET,
   guestGreeting,
@@ -192,6 +195,7 @@ describe('shared-vm-detail-budget', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
     }
   }
 
@@ -606,17 +610,7 @@ describe('shared-vm-detail-budget', () => {
     // The coordinator's peer greets as the real plain guest on the API-key route does. The test
     // reads the command it is sent, checks the fields on that hop, and relays the command to a
     // real guest and the guest's frames back.
-    const peer = await fixture.guest(true, 'claude', guestGreeting())
-    const guest = await pairedGuestSocket(scope, root)
-    const serving = serveGuestTurn(guest.socket, {
-      ...guestOptions(scope, root),
-      runNative: failsWithRecord(async () => {
-        clock.now = deadline - lead
-      }),
-      journalFiles: files,
-    })
-    scope.start(serving)
-    await guest.coordinator.frame()
+    const peerOffer = await fixture.guest(true, 'claude', guestGreeting())
     const context: SessionDriverContext = {
       identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
       manifest: guestManifest('shared-vm-agent/1', 'claude'),
@@ -631,6 +625,19 @@ describe('shared-vm-detail-budget', () => {
       (error: unknown) => error,
     )
     scope.start(running)
+    const peer = await peerOffer.greeted
+    // The real guest serves the lane the coordinator started, so the command's credential is its.
+    const guest = await pairedGuestSocket(scope, root)
+    const serving = serveGuestTurn(guest.socket, {
+      ...guestOptions(scope, root),
+      lane: peer.binding,
+      runNative: failsWithRecord(async () => {
+        clock.now = deadline - lead
+      }),
+      journalFiles: files,
+    })
+    scope.start(serving)
+    await guest.coordinator.frame()
     const sent = await peer.frames.read()
     assert.equal(sent.deadline_ms, turnMs, 'the turn time left, on the command hop')
     assert.deepEqual(
@@ -696,7 +703,10 @@ describe('shared-vm-detail-budget', () => {
         () => undefined,
       )
       scope.start(serving)
-      assert.deepEqual(await turn.coordinator.frame(), guestGreeting(provider), String(provider))
+      // The lane is the one the guest was started on, which the fixture's guest greets with.
+      const { lane, ...greeting } = await turn.coordinator.frame()
+      assert.deepEqual(greeting, guestGreeting(provider), String(provider))
+      assert.deepEqual(lane, GUEST_LANE, String(provider))
       turn.socket.destroy()
       await serving
     }
@@ -708,7 +718,7 @@ describe('shared-vm-detail-budget', () => {
     const fixture = await bridgeFixture(scope)
     // A fake guest greeting as the real plain guest on the API-key route does shows the field on
     // the wire.
-    const peer = await fixture.guest(true, 'claude', guestGreeting())
+    const peerOffer = await fixture.guest(true, 'claude', guestGreeting())
     const turnMs = 60_000
     // The child write and the send gate each hold while the clock moves, as a slow durable write
     // and a dispatch wait do: the time left is sampled when the command is sent, not before.
@@ -741,6 +751,7 @@ describe('shared-vm-detail-budget', () => {
     await gating.promise
     clock.advance(2_000)
     gateOpen.release()
+    const peer = await peerOffer.greeted
     const sent = await peer.frames.read()
     assert.equal(sent.deadline_ms, turnMs - 3_000, 'the time left when the command is sent')
     await peer.frames.send({ failure: 'agent_turn_failed' })
@@ -752,12 +763,18 @@ describe('shared-vm-detail-budget', () => {
     const root = await guestRoot(scope)
     const { files, trace, finish } = tracedFiles(scope, 'rename')
     void clock.armed().then(finish)
-    const connected = await fixture.connectGuest()
-    const serving = serveGuestTurn(traceFinalFrame(connected, trace), {
-      ...guestOptions(scope, root),
-      runNative: failsWithRecord(),
-      journalFiles: files,
-    }).catch(() => undefined)
+    // The API-key route's lane, as the context's manifest names no subscription.
+    const lane = await fixture.realLane('none')
+    const serving = lane.started
+      .then(({ socket, binding }) =>
+        serveGuestTurn(traceFinalFrame(socket, trace), {
+          ...guestOptions(scope, root),
+          lane: binding,
+          runNative: failsWithRecord(),
+          journalFiles: files,
+        }),
+      )
+      .catch(() => undefined)
     scope.start(serving)
     const real = { ...context, identity: { ...context.identity, attemptId: randomUUID() } }
     const settled = await fixture.bridge.driver(coordinatorTurn, real).then(
@@ -772,6 +789,8 @@ describe('shared-vm-detail-budget', () => {
     }
     assert.ok(trace.indexOf('directory_synced') < trace.indexOf('final_frame'), trace.join(' '))
 
+    // Each replay comes to a guest on the turn's own lane, so its command names that lane.
+    const realBinding = (await lane.started).binding
     const replayed = {
       protocol,
       ...real.identity,
@@ -779,6 +798,7 @@ describe('shared-vm-detail-budget', () => {
       instructions: coordinatorTurn.instructions,
       text: coordinatorTurn.text,
       tools: coordinatorTurn.tools,
+      credential: turnCredential(realBinding),
     }
     // The guest turns a provider's error into an ordinary failure, so provider runs on the two
     // replays are counted outside the provider, not refused inside it.
@@ -791,6 +811,7 @@ describe('shared-vm-detail-budget', () => {
     const negotiated = await pairedGuestSocket(scope, root)
     const negotiating = serveGuestTurn(negotiated.socket, {
       ...guestOptions(scope, root),
+      lane: realBinding,
       runNative: countedRun,
     })
     scope.start(negotiating)
@@ -805,6 +826,7 @@ describe('shared-vm-detail-budget', () => {
     const replay = await pairedGuestSocket(scope, root)
     const replaying = serveGuestTurn(replay.socket, {
       ...guestOptions(scope, root),
+      lane: realBinding,
       runNative: countedRun,
       journalFiles: held.files,
     })
@@ -834,12 +856,13 @@ describe('shared-vm-detail-budget', () => {
     // The turn's peer takes the command, then its report is lost late in the turn.
     // An upgraded guest, as the one that journals detail is: told the turn's time left beside the
     // command, which it journals without it.
-    const peer = await fixture.guest(true, 'claude', guestGreeting())
+    const peerOffer = await fixture.guest(true, 'claude', guestGreeting())
     const running = fixture.bridge.driver(coordinatorTurn, context).then(
       () => undefined,
       (error: unknown) => error,
     )
     scope.start(running)
+    const peer = await peerOffer.greeted
     const { deadline_ms: sent, ...command } = await peer.frames.read()
     assert.equal(sent, turnMs)
     const directory = join(root, 'sessions', context.identity.lineage)
@@ -853,8 +876,9 @@ describe('shared-vm-detail-budget', () => {
     clock.now = context.deadline! - 100
     // The replacement peer greets as an upgraded probe peer; the test reads the probe it is sent
     // and hands that same packet to a real guest, relaying the guest's answer back.
-    const prober = await fixture.guest(true, 'claude', guestGreeting())
+    const proberOffer = await fixture.guest(true, 'claude', guestGreeting())
     peer.socket.destroy()
+    const prober = await proberOffer.greeted
     const probe = await prober.frames.read()
     // The turn's 100 ms left, not the probe's own 45 s, beside the recorded command.
     assert.deepEqual(probe, { inspectTerminal: command, deadline_ms: 100 })
@@ -863,6 +887,7 @@ describe('shared-vm-detail-budget', () => {
     const guest = await pairedGuestSocket(scope, root)
     const probing = serveGuestTurn(guest.socket, {
       ...guestOptions(scope, root),
+      lane: prober.binding,
       journalFiles: held.files,
     })
     scope.start(probing)
@@ -890,6 +915,7 @@ describe('shared-vm-detail-budget', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
     }
     const directory = join(root, 'sessions', command.lineage)
     await fs.mkdir(directory, { recursive: true })
@@ -931,6 +957,7 @@ describe('shared-vm-detail-budget', () => {
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
+      credential: GUEST_CREDENTIAL,
     }
     const directory = join(root, 'sessions', command.lineage)
     await fs.mkdir(directory, { recursive: true })

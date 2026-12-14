@@ -10,10 +10,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect as netConnect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
-import { connect, type TLSSocket } from 'node:tls'
+import type { TLSSocket } from 'node:tls'
 import { fileURLToPath } from 'node:url'
 import { processingFixture } from '#test/support/processing.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
+import {
+  laneContext,
+  laneGuest,
+  laneManifest,
+  laneOffer,
+  laneTurn,
+} from '#test/support/vm-lanes.ts'
+import { GUEST_LANE } from '#test/support/vm-hops.ts'
 import sharp from 'sharp'
 import { freePort } from '@invimport/test-kit/io'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
@@ -31,7 +39,6 @@ import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-policy', () => {
@@ -97,18 +104,14 @@ describe('shared-vm-policy', () => {
         AbortSignal.any([signal, AbortSignal.timeout(30000)]),
       ),
     )
-    const socket = connect({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
-    })
+    // The guest its lane started for this turn.
+    const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
     own(async () => {
       socket.destroy()
     })
-    await once(socket, 'secureConnect')
     const { policyPath, runNative } = guest(root)
     await serveGuestTurn(socket, {
+      lane,
       provider: 'claude',
       isolated: true,
       reapProof: true,
@@ -510,19 +513,15 @@ describe('shared-vm-policy', () => {
           AbortSignal.any([signal, stop.signal, AbortSignal.timeout(30000)]),
         ),
       )
-      const socket = connect({
-        ...(await pairing(join(root, 'bench-guest'))),
-        port,
-        host: '127.0.0.1',
-        servername: 'bench-coordinator',
-      })
+      // The guest its lane started for this turn.
+      const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
       own(async () => {
         socket.destroy()
       })
-      await once(socket, 'secureConnect')
       let starts = 0
       await assert.rejects(
         serveGuestTurn(socket, {
+          lane,
           provider: 'claude',
           isolated: true,
           reapProof: true,
@@ -610,6 +609,7 @@ describe('shared-vm-policy', () => {
           let starts = 0
           await assert.rejects(
             serveGuestTurn(guest as unknown as TLSSocket, {
+              lane: { ...GUEST_LANE, route: 'claude', version_id: 'f'.repeat(32) },
               provider: 'claude',
               isolated: true,
               reapProof: true,
@@ -641,20 +641,20 @@ describe('shared-vm-policy', () => {
       const root = await mkdtemp(join(tmpdir(), 'bench-old-peer-'))
       t.after(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
-      const port = await freePort()
-      const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
-        protectedHosts,
-      })
-      t.after(() => bridge.close())
+      // A refused greeting holds further starts on that bridge for the teardown interval.
+      // Give each incompatible greeting its own bridge so they are tested independently.
       for (const turnPolicy of [undefined, true]) {
-        const socket = connect({
-          ...(await pairing(join(root, 'bench-guest'))),
-          port,
-          host: '127.0.0.1',
-          servername: 'bench-coordinator',
+        const port = await freePort()
+        const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+          protectedHosts,
         })
+        t.after(() => bridge.close())
+        const offered = await laneOffer(t, { port, root }, 'claude', 'tools')
+        const stop = new AbortController()
+        const turn = laneContext(laneManifest('claude', 'tools'), { signal: stop.signal })
+        const running = bridge.driver(laneTurn, turn.value).catch(() => undefined)
+        const { socket, binding: lane } = await offered.started
         t.after(() => socket.destroy())
-        await once(socket, 'secureConnect')
         const received: Buffer[] = []
         socket.on('data', (bytes: Buffer) => received.push(bytes))
         const frames = new Frames(socket)
@@ -667,9 +667,13 @@ describe('shared-vm-policy', () => {
           turnPolicy,
           evidenceFiles: true,
           claudeSubscription: true,
+          lane,
         })
         await once(socket, 'close')
         assert.deepEqual(received, [])
+        stop.abort()
+        await running
+        assert.deepEqual(turn.children, [])
       }
     },
   )

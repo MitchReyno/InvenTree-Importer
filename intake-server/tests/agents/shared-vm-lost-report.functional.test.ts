@@ -3,21 +3,20 @@
 // and the replacement prober, so no worker process starts.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { connect, type TLSSocket } from 'node:tls'
+import type { TLSSocket } from 'node:tls'
 import { processingFixture } from '#test/support/processing.ts'
 import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { guestGreeting } from '#test/support/vm-hops.ts'
+import { offerGuest } from '#test/support/vm-lanes.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { testScope } from '#test/support/test-scope.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-lost-report', () => {
@@ -89,17 +88,15 @@ describe('shared-vm-lost-report', () => {
     )
     // Observed from the start, so a runner that rejects while the test fails is never unhandled.
     scope.start(session)
+    // A guest offered on its own lane of the route, which greets once the turn or probe starts it.
     const peer = async () => {
-      const socket = connect({
-        ...(await pairing(join(root, 'bench-guest'))),
-        port,
-        host: '127.0.0.1',
-        servername: 'bench-coordinator',
+      const offered = await offerGuest(t, { port, root }, 'claude', route, {
+        ...guestGreeting('claude', { legacy: !upgraded }),
+        ...greeting,
       })
+      scope.socket(offered.lane)
+      const { socket, frames } = await offered.greeted
       scope.socket(socket)
-      await once(socket, 'secureConnect')
-      const frames = new Frames(socket)
-      await frames.send({ ...guestGreeting('claude', { legacy: !upgraded }), ...greeting })
       return { socket, frames }
     }
     await end({ peer, upgraded })
@@ -132,8 +129,10 @@ describe('shared-vm-lost-report', () => {
         provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
       })
       assert.equal((await first.frames.read()).ok, true)
-      const next = await peer()
+      // Offered before the first drops, and started by the probe that drop leads to.
+      const nextPeer = peer()
       first.socket.destroy()
+      const next = await nextPeer
       // The probe names the recorded command, without the deadline, and carries its own time left.
       const { deadline_ms: left, ...probe } = await next.frames.read()
       assert.deepEqual(probe, { inspectTerminal: command })
@@ -240,8 +239,9 @@ describe('shared-vm-lost-report', () => {
               provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
             })
             await first.frames.read()
-            const next = await peer()
+            const nextPeer = peer()
             first.socket.destroy()
+            const next = await nextPeer
             await next.frames.read()
             throw new Error('injected_before_reply')
           }),

@@ -223,6 +223,11 @@ export interface SessionDriverContext {
   lots?: readonly MemberWork[]
   /** Where the turn's raw output record goes; absent when nothing keeps it. */
   rawOutput?: RawOutputSink
+  /**
+   * On a VM profile, the credential version the turn's lane is started for; absent, the guest
+   * default. Nothing sets it until the in-use rows exist.
+   */
+  credentialVersion?: string
 }
 export type SessionDriver = (turn: SessionTurn, context: SessionDriverContext) => Promise<void>
 

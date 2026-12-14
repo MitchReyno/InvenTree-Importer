@@ -1,11 +1,13 @@
 const nodeTest = require('node:test')
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { spawn, execFileSync } = require('node:child_process')
 const { once } = require('node:events')
+const { constants } = require('node:fs')
 const {
   chmod,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readdir,
   rm,
@@ -79,6 +81,20 @@ switch (args[0]) {
     }
     process.exit(0)
   }
+  case 'inspect': {
+    const [old, running, recent, unrelated, atBoot, unknown] = args.slice(5)
+    const turn = '/bench-turn-11111111-2222-4333-8444-555555555555'
+    const before = '2026-12-04T01:59:59.999999999Z'
+    process.stdout.write([
+      [old, turn, 'exited', before],
+      [running, turn, 'running', before],
+      [recent, turn, 'exited', '2026-12-04T02:00:00.000000001Z'],
+      [atBoot, turn, 'exited', '2026-12-04T02:00:00Z'],
+      [unknown, turn, 'exited', 'unreadable'],
+      [unrelated, '/bench-turn-debug', 'exited', before]
+    ].map(row => row.join(' ')).join('\\n'))
+    process.exit(0)
+  }
   case 'rm': {
     if (counter('rm-failures')) process.exit(1)
     for (const n of args.slice(2)) fs.rmSync(path.join(containers, n), { force: true })
@@ -125,14 +141,28 @@ async function world(t, options = {}) {
   t.after(() => rm(root, { recursive: true, force: true }))
   const bin = join(root, 'bin')
   const guestDir = join(root, 'guest')
-  const state = join(root, 'state')
+  const state = join(root, 'var/lib/bench-turn-keeper')
   await mkdir(bin)
   await mkdir(join(guestDir, 'sessions'), { recursive: true })
-  await mkdir(state)
+  await mkdir(state, { recursive: true })
   // Made here, so a fake call killed before it starts still leaves the engine's state readable.
   await mkdir(join(root, 'docker/containers'), { recursive: true })
   await mkdir(join(root, 'docker/inflight'), { recursive: true })
   await mkdir(join(root, 'docker/attached'), { recursive: true })
+  // BusyBox flock locks the inherited file description. macOS has no flock command.
+  await writeFile(
+    join(bin, 'flock'),
+    `#!/usr/bin/perl
+use Fcntl qw(:flock);
+open(my $lock, ">&=$ARGV[0]") or die $!;
+if ($ARGV[0] == 8 && !flock($lock, LOCK_EX | LOCK_NB)) {
+  open(my $flag, ">", "$ENV{BENCH_TURN_KEEPER_ROOT}/waiting") or die $!;
+  close($flag);
+}
+flock($lock,LOCK_EX) or die $!;
+`,
+    { mode: 0o755 },
+  )
   await writeFile(join(bin, 'docker'), FAKE_DOCKER)
   await writeFile(join(bin, 'restart-docker'), FAKE_RESTART)
   await chmod(join(bin, 'docker'), 0o755)
@@ -160,6 +190,7 @@ async function world(t, options = {}) {
       process.execPath,
       [
         KEEPER,
+        ...(options.procStat ? ['--proc-stat', join(root, 'proc-stat')] : []),
         '--state',
         state,
         '--socket',
@@ -220,8 +251,8 @@ async function world(t, options = {}) {
     return { code, answer: stdout ? JSON.parse(stdout) : undefined }
   }
 
-  w.launch = (id, { kind = 'plain', route = 'claude', input } = {}) =>
-    w.client(['launch', id, route, kind, 'file', guestDir, IMAGE], { input })
+  w.launch = (id, { kind = 'plain', route = 'claude', input, selector = 'default' } = {}) =>
+    w.client(['launch', id, route, kind, 'file', guestDir, IMAGE, selector], { input })
 
   w.containers = async () => readdir(join(root, 'docker/containers')).catch(() => [])
   w.removed = async (id) =>
@@ -293,6 +324,77 @@ test('a closed keeper refuses every start before Docker is called', async (t) =>
   assert.deepEqual(await w.calls(), [])
 })
 
+test('a superseded admission request cannot open, close or drain for the new installer', async (t) => {
+  const w = await world(t)
+  await w.startKeeper()
+  await writeFile(join(w.state, 'install.claim'), 'second\n')
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'first'
+  for (const args of [['open', DIGEST], ['close'], ['drain', '0']]) {
+    assert.deepEqual((await w.request(args)).answer, { ok: false, error: 'install_superseded' })
+  }
+  assert.equal((await w.request(['status'])).answer.open, false)
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'second'
+  assert.equal((await w.request(['open', DIGEST])).code, 0)
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'first'
+  assert.equal((await w.request(['close'])).answer.error, 'install_superseded')
+  assert.equal((await w.request(['status'])).answer.open, true)
+})
+
+test('a disconnected admission handler finishes before another checkout takes ownership', async (t) => {
+  const { claimInstall } = require('../dev/vm-keeper.cjs')
+  const w = await world(t)
+  await writeFile(join(w.state, 'install.claim'), 'first')
+  await w.startKeeper()
+  const config = join(w.state, 'config.json')
+  const contents = await readFile(config)
+  await rm(config)
+  execFileSync('mkfifo', [config])
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'first'
+  const client = w.client(['open', DIGEST])
+  // Opening the writer proves that the keeper has reached the config read.
+  let writer
+  await w.until(async () => {
+    try {
+      writer = await open(config, constants.O_WRONLY | constants.O_NONBLOCK)
+      return true
+    } catch (error) {
+      if (error.code !== 'ENXIO') throw error
+      return false
+    }
+  }, 'keeper waiting on the config pipe')
+  client.kill('SIGKILL')
+  await client.done
+  const successor = spawn('sh', ['-c', claimInstall('echo claimed'), 'sh', 'second', 'first'], {
+    env: { ...w.env, BENCH_TURN_KEEPER_ROOT: w.root },
+  })
+  t.after(() => successor.kill('SIGKILL'))
+  const finished = once(successor, 'close')
+  try {
+    await w.until(
+      async () =>
+        successor.exitCode !== null ||
+        stat(join(w.root, 'waiting')).then(
+          () => true,
+          () => false,
+        ),
+      'successor waiting for handler',
+    )
+    assert.equal(successor.exitCode, null)
+    assert.equal(await readFile(join(w.state, 'install.claim'), 'utf8'), 'first')
+  } finally {
+    await writer.writeFile(contents)
+    await writer.close()
+  }
+  assert.equal((await finished)[0], 0)
+  assert.equal(await readFile(join(w.state, 'install.claim'), 'utf8'), 'second')
+  w.env.BENCH_TURN_INSTALL_CLAIM = 'second'
+  assert.equal((await w.request(['close'])).code, 0)
+  assert.equal((await w.request(['drain', '0'])).code, 0)
+  assert.deepEqual(JSON.parse(await readFile(join(w.state, 'admission.json'), 'utf8')), {
+    open: false,
+  })
+})
+
 test('admission opens only for the installed digest, and a malformed installation is refused', async (t) => {
   const w = await world(t)
   await w.startKeeper()
@@ -306,15 +408,17 @@ test('admission opens only for the installed digest, and a malformed installatio
     ['relative/guest', 'runner:test'],
     [`${w.guestDir}/../elsewhere`, 'runner:test'],
   ]) {
-    const refused = w.client(['launch', runId(3), 'claude', 'plain', 'file', guestDir, image], {
-      input: '',
-    })
+    const refused = w.client(
+      ['launch', runId(3), 'claude', 'plain', 'file', guestDir, image, 'default'],
+      { input: '' },
+    )
     assert.match((await refused.done).stderr, /invalid_request/)
   }
   // A qualification run's own guest directory and image are admitted while the keeper is open.
-  const other = w.client(['launch', runId(3), 'none', 'plain', 'file', w.root, 'runner:other'], {
-    input: '',
-  })
+  const other = w.client(
+    ['launch', runId(3), 'none', 'plain', 'file', w.root, 'runner:other', 'default'],
+    { input: '' },
+  )
   assert.equal((await other.done).code, 0)
   assert.ok((await w.calls())[0].includes('runner:other'))
 })
@@ -810,4 +914,200 @@ test('the retire socket answers retire and release only', async (t) => {
     assert.deepEqual(await retireRequest(w, body), { ok: false, error: 'invalid_request' })
   }
   assert.equal((await w.request(['status'])).answer.open, true)
+})
+
+const VERSION_C = 'c'.repeat(32)
+
+/** The journal entry of a run the keeper has journaled. */
+async function journaled(w, id) {
+  await w.until(async () => (await w.journal()).includes(`${id}.json`), `${id} journaled`)
+  return JSON.parse(await readFile(join(w.state, 'journal', `${id}.json`), 'utf8'))
+}
+
+/** The `-e`/`--env` values a container's arguments set, by name. */
+function environmentOf(args) {
+  const values = {}
+  args.forEach((flag, index) => {
+    if (flag === '-e' || flag === '--env') {
+      const [name, ...rest] = args[index + 1].split('=')
+      values[name] = rest.join('=')
+    }
+  })
+  return values
+}
+
+/** The create call of the plain turn, or the tool peer's, for one run. */
+async function guestCreate(w, id) {
+  await w.until(
+    async () =>
+      (await w.calls()).some(
+        (args) => args.includes(`bench-turn-${id}`) || args.includes(`bench-tool-${id}-peer`),
+      ),
+    `${id} created`,
+  )
+  return (await w.calls()).find(
+    (args) => args.includes(`bench-turn-${id}`) || args.includes(`bench-tool-${id}-peer`),
+  )
+}
+
+test('`default` resolves once, when the keeper journals the run, and the guest is told what it got', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'claude', [VERSION_A, VERSION_B], VERSION_A)
+  const first = runId(60)
+  const launch = w.launch(first)
+  const entry = await journaled(w, first)
+  assert.equal(entry.selector, 'default')
+  assert.equal(entry.version_id, VERSION_A)
+  assert.equal(entry.credential_missing, false)
+  const create = await guestCreate(w, first)
+  // A save moves the default after the run was journaled: the run keeps what it resolved.
+  await versionsStore(w, 'claude', [VERSION_A, VERSION_B], VERSION_B)
+  assert.equal((await journaled(w, first)).version_id, VERSION_A)
+  assert.ok(mountOf(create, '/run/claude-token').includes(VERSION_A))
+  assert.deepEqual(
+    {
+      run: environmentOf(create).INTAKE_VM_RUN_ID,
+      selector: environmentOf(create).INTAKE_VM_LANE_SELECTOR,
+      version: environmentOf(create).INTAKE_VM_CREDENTIAL_VERSION,
+      missing: environmentOf(create).INTAKE_VM_CREDENTIAL_MISSING,
+    },
+    { run: first, selector: 'default', version: VERSION_A, missing: '0' },
+  )
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(first), 'removal')
+  // The next run resolves the new default.
+  const second = runId(61)
+  const next = w.launch(second)
+  assert.equal((await journaled(w, second)).version_id, VERSION_B)
+  next.kill('SIGKILL')
+  await w.until(() => w.removed(second), 'removal')
+})
+
+test('an explicit version is mounted; a missing or retired one, or a default of none, mounts nothing and says so', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'claude', [VERSION_A, VERSION_B], VERSION_A)
+  const cases = [
+    { id: runId(62), selector: VERSION_B, version: VERSION_B, missing: false },
+    { id: runId(63), selector: VERSION_C, version: null, missing: true },
+  ]
+  for (const { id, selector, version, missing } of cases) {
+    const launch = w.launch(id, { selector })
+    const entry = await journaled(w, id)
+    assert.deepEqual(
+      [entry.selector, entry.version_id, entry.credential_missing],
+      [selector, version, missing],
+      selector,
+    )
+    const create = await guestCreate(w, id)
+    assert.equal(Boolean(mountOf(create, '/run/claude-token')), !missing, selector)
+    assert.equal(environmentOf(create).INTAKE_VM_CREDENTIAL_MISSING, missing ? '1' : '0')
+    assert.equal(environmentOf(create).INTAKE_VM_CREDENTIAL_VERSION, version ?? 'none')
+    launch.kill('SIGKILL')
+    await w.until(() => w.removed(id), 'removal')
+  }
+  assert.deepEqual(await retireRequest(w, { op: 'retire', version_id: VERSION_B }), {
+    ok: true,
+    retired: true,
+  })
+  const retired = runId(64)
+  const launch = w.launch(retired, { selector: VERSION_B })
+  const entry = await journaled(w, retired)
+  assert.deepEqual([entry.version_id, entry.credential_missing], [null, true])
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(retired), 'removal')
+  // Signed out: the default is none.
+  await versionsStore(w, 'claude', [VERSION_A], null)
+  const signedOut = runId(65)
+  const out = w.launch(signedOut)
+  const none = await journaled(w, signedOut)
+  assert.deepEqual([none.version_id, none.credential_missing], [null, true])
+  out.kill('SIGKILL')
+  await w.until(() => w.removed(signedOut), 'removal')
+})
+
+test('a probe mounts no credential and can read removal records, which hold no more than their time', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'claude', [VERSION_A], VERSION_A)
+  const earlier = runId(66)
+  await w.launch(earlier, { input: '' }).done
+  await w.until(() => w.removed(earlier), 'an earlier run removed')
+  for (const kind of ['plain', 'tools']) {
+    const id = kind === 'plain' ? runId(67) : runId(68)
+    const launch = w.launch(id, { selector: 'probe', kind })
+    const entry = await journaled(w, id)
+    assert.deepEqual(
+      [entry.selector, entry.version_id, entry.credential_missing],
+      ['probe', null, false],
+    )
+    const create = await guestCreate(w, id)
+    assert.equal(mountOf(create, '/run/claude-token'), undefined, kind)
+    assert.equal(
+      mountOf(create, '/run/keeper-runs'),
+      `type=bind,src=${join(w.state, 'runs')},dst=/run/keeper-runs,readonly`,
+      kind,
+    )
+    assert.deepEqual(
+      [
+        environmentOf(create).INTAKE_VM_LANE_SELECTOR,
+        environmentOf(create).INTAKE_VM_CREDENTIAL_VERSION,
+        environmentOf(create).INTAKE_VM_CREDENTIAL_MISSING,
+      ],
+      ['probe', 'none', '0'],
+    )
+    launch.kill('SIGKILL')
+    await w.until(() => w.removed(id), 'removal')
+  }
+  // A turn's own launch never sees the records.
+  const turn = runId(69)
+  const launch = w.launch(turn)
+  assert.equal(mountOf(await guestCreate(w, turn), '/run/keeper-runs'), undefined)
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(turn), 'removal')
+  // Openable by name by the guest user, but not listable.
+  assert.equal((await stat(join(w.state, 'runs'))).mode & 0o777, 0o711)
+  const record = join(w.state, 'runs', `${earlier}.removed`)
+  assert.equal((await stat(record)).mode & 0o777, 0o644)
+  assert.ok(!Number.isNaN(Date.parse(await readFile(record, 'utf8'))))
+})
+
+test('a start with no selector, or one its route cannot take, is refused before Docker is called', async (t) => {
+  const w = await openWorld(t)
+  await versionsStore(w, 'claude', [VERSION_A], VERSION_A)
+  for (const [route, selector] of [
+    ['claude', undefined],
+    ['claude', 'latest'],
+    ['claude', VERSION_A.toUpperCase()],
+    ['none', VERSION_A],
+  ]) {
+    const args = ['launch', runId(70), route, 'plain', 'file', w.guestDir, IMAGE]
+    const refused = w.client(selector === undefined ? args : [...args, selector], { input: '' })
+    assert.match((await refused.done).stderr, /invalid_request/, `${route} ${selector}`)
+  }
+  assert.deepEqual(await w.calls(), [])
+  // The general route takes the default, which mounts nothing and is not missing.
+  const general = runId(71)
+  const launch = w.launch(general, { route: 'none' })
+  const entry = await journaled(w, general)
+  assert.deepEqual([entry.version_id, entry.credential_missing], [null, false])
+  launch.kill('SIGKILL')
+  await w.until(() => w.removed(general), 'removal')
+})
+
+test('the keeper sweeps only stopped turns strictly before the kernel boot time by full ID', async (t) => {
+  const w = await world(t, { procStat: true })
+  const procStat = join(w.root, 'proc-stat')
+  const bootSeconds = Date.parse('2026-12-04T02:00:00Z') / 1000
+  await writeFile(procStat, `cpu  1 2 3\nbtime ${bootSeconds}\nprocesses 9\n`)
+  await w.startKeeper()
+  const id = 'a'.repeat(64)
+  assert.notEqual((await w.request(['sweep', 'unrelated'])).code, 0)
+  const keep = ['b', 'c', 'd', 'e', 'f'].map((hex) => hex.repeat(64))
+  const sweep = () => w.request(['sweep', id, ...keep])
+  assert.deepEqual((await sweep()).answer, { ok: true, removed: 1 })
+  await writeFile(procStat, 'btime unknown\n')
+  assert.deepEqual((await sweep()).answer, { ok: true, removed: 0 })
+  await rm(procStat)
+  assert.deepEqual((await sweep()).answer, { ok: true, removed: 0 })
+  const calls = (await w.calls()).filter((args) => args[0] === 'rm')
+  assert.deepEqual(calls, [['rm', id]])
 })

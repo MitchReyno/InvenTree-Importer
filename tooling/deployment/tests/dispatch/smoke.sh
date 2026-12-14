@@ -434,28 +434,9 @@ run_body() {
   if [[ $lifecycle == controlled || -n $target ]]; then
     export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1
     guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
-  fi
-  if [[ $lifecycle == admission || $lifecycle == gate-cancel || $lifecycle == raw-output ]]; then
-    # The subscription tool worker refuses a turn before its CLI starts without a stored token, so
-    # the run gets an inert sentinel one. No real account or token is read or copied.
-    mkdir "$state/claude-store"
-    (cd "$root/intake-server" && node --import tsx --input-type=module -e '
-      import { credentialStore } from "#/agents/shared-vm/claude-credential.ts"
-      const store = credentialStore(process.argv[1])
-      store.change(store.status().revision, "sk-ant-oat01-smoke-sentinel-token")
-      store.close()
-    ' "$state/claude-store")
-    guest install -d -o 1000 -g 1000 -m 0700 "$remote/claude-store"
-    guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/claude-store/claude.sqlite" < "$state/claude-store/claude.sqlite"
-  fi
-  if [[ $lifecycle == raw-output ]]; then
-    # The test saves tokens to its host copy of the store, then into the guest's.
-    export INTAKE_TEST_VM_CLAUDE_STORE="$state/claude-store"
-    # An inert Codex account the CLI loads (`codex login status` reports it signed in): an ID token
-    # with a placeholder subject and signature, and an opaque canary for its access token.
-    guest install -d -o 1000 -g 1000 -m 0700 "$remote/codex-state" "$remote/codex-state/account"
-    printf '%s\n' '{"OPENAI_API_KEY":null,"tokens":{"id_token":"eyJhbGciOiJub25lIn0.eyJzdWIiOiJpbmVydC1maXh0dXJlIn0.aW5lcnQ","access_token":"codex-account-canary-5f1e0c9b","refresh_token":"inert"}}' |
-      guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/codex-state/account/auth.json"
+    # Even a controlled worker needs a default before the coordinator dispatches.
+    guest sh -s -- "$remote" "$lifecycle" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" \
+      < "$root/tooling/deployment/tests/dispatch/seed-versions.sh"
   fi
   pw=$(openssl rand -hex 32)
   if [[ -n "$app_image" ]]; then

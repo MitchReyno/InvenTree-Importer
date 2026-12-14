@@ -1,6 +1,6 @@
 // One paired session turn on an established TLS connection: greeting, command validation,
 // the journaled turn and its terminal outcome. The entrypoint owns the transport.
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
@@ -18,6 +18,7 @@ import {
   DETAIL_REPORT_RESERVE_MS,
   DETAIL_WRITE_BUDGET_MS,
   detailDeadline,
+  recordedEnd,
   settledBy,
   type JournalFiles,
   writeNewDurably,
@@ -29,6 +30,13 @@ import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-tra
 import { nativeTurn } from './native-turn.ts'
 import { isolatedToolTurn } from './tool-client.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
+import {
+  commandCredential,
+  sameCredential,
+  turnCredential,
+  type LaneBinding,
+  type TurnCredential,
+} from './lane-binding.ts'
 
 /**
  * How long a probe waits for an entry its original guest is still completing, such as a detail
@@ -62,9 +70,78 @@ export interface GuestTurnOptions {
   memoryBytes?: number
   /** The journal's file operations, the file-system boundary its tests hold or fail; `node:fs`. */
   journalFiles?: JournalFiles
+  /** The lane the keeper started this guest for, and what it mounted. */
+  lane: LaneBinding
+  /** On a probe lane, the keeper's removal records, read-only and opened by run. */
+  removalRecords?: string
 }
 
-/** Serves exactly one turn or terminal probe on `socket`, then ends it. */
+/** How long a reap probe waits for its proof to appear. */
+const REAP_PROOF_WAIT_MS = 12_000
+
+/**
+ * The command's credential, checked against this guest's lane. A turn runs only the command
+ * naming exactly what this guest mounted, on a lane started for a turn. A probe mounts nothing and
+ * serves a command of its route whatever version it names; a command recorded before commands
+ * named their run has none.
+ */
+function laneCredential(
+  command: Record<string, unknown>,
+  lane: LaneBinding,
+  probe: boolean,
+): TurnCredential | undefined {
+  const credential = commandCredential(command.credential)
+  if (probe) {
+    if (command.credential !== undefined && credential?.route !== lane.route) {
+      throw new Error('credential_mismatch')
+    }
+    return credential
+  }
+  if (lane.selector === 'probe' || lane.credential_missing) {
+    throw new Error('credential_mismatch')
+  }
+  if (!credential || !sameCredential(credential, turnCredential(lane))) {
+    throw new Error('credential_mismatch')
+  }
+  return credential
+}
+
+/** The removal record of the command's run, when this probe guest can read the keeper's. */
+function removalRecord(directory: string | undefined, credential: TurnCredential | undefined) {
+  if (!directory || !credential) {
+    return undefined
+  }
+  return join(directory, credential.run_id + '.removed')
+}
+
+/** Whether a file exists; anything else than its absence, such as an unreadable one, rejects. */
+async function recordExists(path: string) {
+  try {
+    await stat(path)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return false
+    }
+    throw error
+  }
+}
+
+/** Whether the run's removal record, or the tool supervisor's digest-bound receipt, is there. */
+async function workerRemoved(
+  record: string | undefined,
+  receipt: string | undefined,
+  digest: string,
+) {
+  if (record && (await recordExists(record).catch(() => false))) {
+    return true
+  }
+  if (!receipt) {
+    return false
+  }
+  return (await readFile(receipt, 'utf8').catch(() => undefined)) === digest + '\n'
+}
+
 /** The provider's opening from a native turn command, or `invalid_opening`. */
 function nativeOpening(command: Record<string, unknown>) {
   if (
@@ -86,8 +163,9 @@ function nativeOpening(command: Record<string, unknown>) {
   }
 }
 
+/** Serves exactly one turn or terminal probe on `socket`, then ends it. */
 export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOptions) {
-  const { provider, isolated, reapProof } = options
+  const { provider, isolated, reapProof, lane } = options
   const frames = new Frames(socket)
   // The cutoff counts from here, so transit and any wait before dispatch only shorten it.
   const greetedAt = performance.now()
@@ -113,6 +191,9 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     // And take the host's remaining budget beside the command, for optional detail I/O.
     [DEADLINE_FIELD]: true,
     memoryBytes: options.memoryBytes,
+    // The offer this guest was started for and the version it mounted; the coordinator admits
+    // it only on that offer, for the waiter it was started for.
+    lane,
   })
   const received = await frames.read()
   // The cutoff travels beside the command, so the journal digests the command the coordinator
@@ -180,14 +261,17 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const cwd = join(options.sessionsRoot, identity.lineage)
   const path = join(cwd, command.attemptId + '-' + command.turn)
   if (probe) {
+    const removed = removalRecord(options.removalRecords, laneCredential(command, lane, true))
     if (packet.requireReap === true) {
-      if (!reapProof) {
+      const receipt = reapProof ? path + '.reaped' : undefined
+      if (!removed && !receipt) {
         throw new Error('reap_proof_unavailable')
       }
       const digest = commandDigest(command)
-      const deadline = Date.now() + 12000
-      // A second ready relay can receive this probe before the original relay finishes cleanup.
-      while ((await readFile(path + '.reaped', 'utf8').catch(() => undefined)) !== digest + '\n') {
+      const deadline = Date.now() + REAP_PROOF_WAIT_MS
+      // The keeper writes the record, and the receipt, only once the run's containers are gone;
+      // a probe can arrive before that.
+      while (!(await workerRemoved(removed, receipt, digest))) {
         if (Date.now() >= deadline || socket.destroyed) {
           throw new Error('unconfirmed_worker_removal')
         }
@@ -197,19 +281,34 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
       socket.end()
       return
     }
-    const waitBy = performance.now() + PROBE_ENTRY_WAIT_MS
-    const end = await awaitRecordedEnd(path, command, {
-      ...journal,
-      readBy,
-      waitBy,
-      signal: AbortSignal.any([AbortSignal.timeout(PROBE_ENTRY_WAIT_MS), closedSignal(socket)]),
+    // The record first: once the run's containers are gone, its journal can't change, so a
+    // journal read after it is final, and an incomplete entry isn't waited for.
+    const runRemoved = removed !== undefined && (await recordExists(removed))
+    const reading = runRemoved
+      ? recordedEnd(path, command, { ...journal, readBy, signal: closedSignal(socket) })
+      : awaitRecordedEnd(path, command, {
+          ...journal,
+          readBy,
+          waitBy: performance.now() + PROBE_ENTRY_WAIT_MS,
+          signal: AbortSignal.any([AbortSignal.timeout(PROBE_ENTRY_WAIT_MS), closedSignal(socket)]),
+        })
+    const end = await reading.catch((error: unknown) => {
+      // Removal settles a missing or incomplete outcome. A failed read could hide a
+      // terminal result, so leave that attempt pending reconciliation.
+      const absent = (error as NodeJS.ErrnoException).code === 'ENOENT'
+      const incomplete = error instanceof Error && error.message === 'turn_requires_reconciliation'
+      if (runRemoved && (absent || incomplete)) {
+        return undefined
+      }
+      throw error
     })
-    await frames.send(probeAnswer(end))
+    await frames.send(end ? probeAnswer(end) : { terminalOutcome: 'worker_removed' })
     socket.end()
     return
   }
   // Decoded before the session directory, reap receipt or journal exists.
   const opening = manifest.profile_id === 'synthetic-session/1' ? undefined : nativeOpening(command)
+  laneCredential(command, lane, false)
   await mkdir(cwd, { recursive: true, mode: 0o700 })
   const abort = new AbortController()
   // Set only when this turn ran; a journaled replay has only the recorded outcome.

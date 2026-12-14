@@ -1,11 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { once } from 'node:events'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { connect } from 'node:tls'
 import { connect as connectNet } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -13,13 +11,12 @@ import type { ProviderStatusDto } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
 import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
+import { laneOffer, rawGuest } from '#test/support/vm-lanes.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { declaredString } from '#test/support/declared-constant.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
 import {
   claudeStatusReader,
@@ -268,6 +265,7 @@ exec sleep 600
           settingsRevision: '1',
         },
       })
+      const offered = await laneOffer(t, { port, root }, 'claude', 'plain')
       const session = ownedTask(own, (signal) =>
         runSessionTurn(
           {
@@ -286,18 +284,11 @@ exec sleep 600
           AbortSignal.any([signal, AbortSignal.timeout(30000)]),
         ),
       )
-      const socket = connect({
-        ...(await pairing(join(root, 'bench-guest'))),
-        port,
-        host: '127.0.0.1',
-        servername: 'bench-coordinator',
-      })
+      const started = await offered.started
       own(async () => {
-        socket.destroy()
+        started.socket.destroy()
       })
-      await once(socket, 'secureConnect')
-      const frames = new Frames(socket)
-      await frames.send({ ready: protocol, claudeSubscription: true, providerStatus: true })
+      const frames = await rawGuest(started, { providerStatus: true })
       await frames.read()
       await frames.send({
         provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },

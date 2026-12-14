@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
@@ -61,40 +62,70 @@ describe('shared-vm-turn-capacity', () => {
     return { root, port, bridge }
   }
 
+  /** The version the guests' keeper mounts for `go default`. */
+  const VERSION = 'f'.repeat(32)
+
   /**
-   * A paired guest connection that has greeted, as a relay lane's guest does: on its own
-   * connection, or on `transport`, a lane offer the coordinator asked for its guest.
+   * The guest a relay starts on `lane` once the coordinator has written its start line: TLS over
+   * the lane's own connection, greeting with the lane the keeper resolved (`keeper.mjs`,
+   * `resolveSelector`; `guest-turn.ts`, the greeting's `lane`).
    */
-  async function guest(
+  async function startedGuest(
     t: TestContext,
     root: string,
-    port: number,
+    lane: Awaited<ReturnType<typeof offer>>,
     extra: Record<string, unknown> = {},
-    transport?: Socket,
   ) {
+    await until(() => lane.received().endsWith('\n'), 'the coordinator asks for the guest')
+    const selector = lane.received().slice('go '.length, -1)
+    lane.socket.removeAllListeners('data')
     const socket: TLSSocket = connect({
       ...(await pairing(join(root, 'bench-guest'))),
-      ...(transport ? { socket: transport } : { port, host: '127.0.0.1' }),
+      socket: lane.socket,
       servername: 'bench-coordinator',
     })
     t.after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
-    await frames.send({ ...CLAUDE_TOOL_GUEST, ...extra })
+    const probe = selector === 'probe'
+    await frames.send({
+      ...CLAUDE_TOOL_GUEST,
+      lane: {
+        selector,
+        route: lane.provider,
+        version_id: probe ? null : VERSION,
+        run_id: randomUUID(),
+        credential_missing: false,
+      },
+      ...extra,
+    })
     return { socket, frames }
   }
 
-  /** A relay lane's offer for Claude tool turns; resolves with what the coordinator wrote back. */
+  /** A relay lane's offer for tool turns; resolves with what the coordinator wrote back. */
   async function offer(t: TestContext, port: number, provider = 'claude') {
     const socket = netConnect(port, '127.0.0.1')
     t.after(() => socket.destroy())
     await once(socket, 'connect')
-    socket.write(`bench-lane/1 ${provider} tools\n`)
+    socket.write(`bench-lane/2 ${provider} subscription tools\n`)
     let received = ''
     socket.on('data', (bytes) => {
       received += bytes.toString('latin1')
     })
-    return { socket, received: () => received }
+    return { socket, provider, received: () => received }
+  }
+
+  /** A guest offered on its own lane; `greeted` resolves once a turn or probe has started it. */
+  async function guest(
+    t: TestContext,
+    root: string,
+    port: number,
+    extra: Record<string, unknown> = {},
+  ) {
+    const lane = await offer(t, port)
+    const greeted = startedGuest(t, root, lane, extra)
+    greeted.catch(() => undefined)
+    return { lane, greeted }
   }
 
   function claudeManifest(profile: 'shared-vm-agent/1' | 'shared-vm-agent/3', provider = 'claude') {
@@ -133,10 +164,11 @@ describe('shared-vm-turn-capacity', () => {
 
   test('a turn whose route has only busy connections is put back in the queue', async (t) => {
     const { root, port, bridge } = await bridgeFixture(t)
-    const peer = await guest(t, root, port)
+    const offered = await guest(t, root, port)
     const firstControl = new AbortController()
     const first = context(claudeManifest('shared-vm-agent/3'), firstControl.signal)
     const running = bridge.driver(turn, first.value).catch((error: unknown) => error)
+    const peer = await offered.greeted
     // The first turn has the only connection once its command arrives, and its start is done.
     await peer.frames.read()
     await peer.frames.send({ provider: { providerSessionId: 'p', actualModel: 'haiku' } })
@@ -185,29 +217,33 @@ describe('shared-vm-turn-capacity', () => {
     }
     subscribe('net.server.socket', onAccepted)
     t.after(() => unsubscribe('net.server.socket', onAccepted))
-    const peer = await guest(t, root, port)
-    const coordinatorSide = accepted.get(peer.socket.localPort!)
-    assert.ok(coordinatorSide, "The test sees the coordinator's side of the guest connection")
+    const offered = await guest(t, root, port)
     const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
     const recorded = turnContext.value.recordChild!
     let received = false
+    // The guest leaves after the command is recorded and before it is sent. The recording returns
+    // only once the coordinator's side of the connection has closed, which follows its TLS socket's
+    // destruction.
+    turnContext.value.recordChild = async (child) => {
+      await recorded(child)
+      const peer = await offered.greeted
+      // The guest's TLS runs over its lane's connection, which the coordinator accepted.
+      const coordinatorSide = accepted.get(peer.socket.localPort!)
+      assert.ok(coordinatorSide, "The test sees the coordinator's side of the guest connection")
+      const closed = once(coordinatorSide, 'close')
+      peer.socket.end()
+      await closed
+    }
+    const running = bridge.driver(turn, turnContext.value)
+    const peer = await offered.greeted
     void peer.frames.read().then(
       () => {
         received = true
       },
       () => {},
     )
-    // The guest leaves after the command is recorded and before it is sent. The recording returns
-    // only once the coordinator's side of the connection has closed, which follows its TLS socket's
-    // destruction.
-    turnContext.value.recordChild = async (child) => {
-      await recorded(child)
-      const closed = once(coordinatorSide, 'close')
-      peer.socket.end()
-      await closed
-    }
     await assert.rejects(
-      bridge.driver(turn, turnContext.value),
+      running,
       (error: unknown) =>
         error instanceof NativeSessionError && error.code === 'agent_vm_unavailable',
     )
@@ -225,30 +261,61 @@ describe('shared-vm-turn-capacity', () => {
     )
   })
 
+  /** A turn on a guest of its own lane that greets with `extra`, run to its end. */
+  async function completedTurn(
+    t: TestContext,
+    fixture: Awaited<ReturnType<typeof bridgeFixture>>,
+    extra: Record<string, unknown> = {},
+  ) {
+    const offered = await guest(t, fixture.root, fixture.port, extra)
+    const running = fixture.bridge.driver(
+      turn,
+      context(claudeManifest('shared-vm-agent/3'), new AbortController().signal).value,
+    )
+    const peer = await offered.greeted
+    await peer.frames.read()
+    await peer.frames.send({ done: true })
+    await running
+  }
+
   test('the coordinator admits more than eight turn connections for one provider', async (t) => {
-    const { root, port } = await bridgeFixture(t)
+    const { root, port, bridge } = await bridgeFixture(t)
     const peers = []
+    const runs = []
     for (let index = 0; index < 12; index++) {
-      peers.push(await guest(t, root, port))
+      // Each turn holds its connection once its provider has started.
+      const offered = await guest(t, root, port)
+      runs.push(
+        bridge.driver(
+          turn,
+          context(claudeManifest('shared-vm-agent/3'), new AbortController().signal).value,
+        ),
+      )
+      const peer = await offered.greeted
+      await peer.frames.read()
+      await peer.frames.send(IDENTITY)
+      peers.push(peer)
     }
     await delay(500)
     assert.deepEqual(
       peers.map((peer) => peer.socket.destroyed),
       peers.map(() => false),
     )
+    for (const peer of peers) {
+      await peer.frames.send({ done: true })
+    }
+    await Promise.all(runs)
   })
 
   test('the VM turn capacity follows the memory the latest guest reports', async (t) => {
-    const { root, port, bridge } = await bridgeFixture(t)
+    const fixture = await bridgeFixture(t)
     // Nothing reported yet: one turn at a time.
-    assert.equal(bridge.turnCapacity(), 1)
-    await guest(t, root, port, { memoryBytes: 4 * 1024 ** 3 })
-    await delay(200)
-    assert.equal(bridge.turnCapacity(), 3)
+    assert.equal(fixture.bridge.turnCapacity(), 1)
+    await completedTurn(t, fixture, { memoryBytes: 4 * 1024 ** 3 })
+    assert.equal(fixture.bridge.turnCapacity(), 3)
     // An older guest reports none, so the VM is again taken to hold one.
-    await guest(t, root, port)
-    await delay(200)
-    assert.equal(bridge.turnCapacity(), 1)
+    await completedTurn(t, fixture)
+    assert.equal(fixture.bridge.turnCapacity(), 1)
   })
 
   test('a lane offer gets its guest only once a turn needs one', async (t) => {
@@ -261,43 +328,38 @@ describe('shared-vm-turn-capacity', () => {
     const turnContext = context(claudeManifest('shared-vm-agent/3'), control.signal)
     const running = bridge.driver(turn, turnContext.value).catch((error: unknown) => error)
     const deadline = Date.now() + 3000
-    while (lane.received() !== 'go\n') {
+    while (lane.received() !== 'go default\n') {
       assert.ok(Date.now() < deadline, lane.received())
       await delay(25)
     }
-    lane.socket.removeAllListeners('data')
     // The guest the relay starts speaks TLS on the same connection and gets the turn's command.
-    const started = await guest(t, root, port, {}, lane.socket)
+    const started = await startedGuest(t, root, lane)
     const command = await started.frames.read()
     assert.equal(command.attemptId, turnContext.value.identity.attemptId)
     await started.frames.send({ done: true })
     assert.equal(await running, undefined)
   })
 
-  test('a second turn reaches its guest only once the first is admitted', async (t) => {
+  test('a second turn starts its guest only once the first is admitted', async (t) => {
     const { root, port, bridge } = await bridgeFixture(t)
-    const first = await guest(t, root, port)
-    const second = await guest(t, root, port)
+    const lanes = [await offer(t, port), await offer(t, port)]
     const controls = [new AbortController(), new AbortController()]
     const runs = controls.map((control) =>
       bridge
         .driver(turn, context(claudeManifest('shared-vm-agent/3'), control.signal).value)
         .catch((error: unknown) => error),
     )
-    // Either guest may get the first command; the other must wait for its admission.
-    let arrived = 0
-    const commands = [first, second].map((peer) =>
-      peer.frames.read().then(() => {
-        arrived++
-        return peer
-      }),
-    )
-    const leading = await Promise.race(commands)
+    // One lane is started for the first turn; the second turn waits at the gate meanwhile.
+    await until(() => lanes.some((lane) => lane.received() !== ''), 'a guest is asked for')
+    const [leadingLane, otherLane] = lanes[0].received() !== '' ? lanes : [lanes[1], lanes[0]]
+    const leading = await startedGuest(t, root, leadingLane)
+    await leading.frames.read()
     await delay(500)
-    assert.equal(arrived, 1)
+    assert.equal(otherLane.received(), '')
     await leading.frames.send({ provider: { providerSessionId: 'p', actualModel: 'haiku' } })
-    await Promise.race([Promise.all(commands), delay(2000).then(() => assert.fail('late command'))])
-    for (const peer of [first, second]) {
+    const other = await startedGuest(t, root, otherLane)
+    await Promise.race([other.frames.read(), delay(2000).then(() => assert.fail('late command'))])
+    for (const peer of [leading, other]) {
       await peer.frames.send({ done: true })
     }
     assert.deepEqual(await Promise.all(runs), [undefined, undefined])
@@ -309,7 +371,7 @@ describe('shared-vm-turn-capacity', () => {
     const control = new AbortController()
     const turnContext = context(claudeManifest('shared-vm-agent/3'), control.signal)
     const running = bridge.driver(turn, turnContext.value).catch((error: unknown) => error)
-    while (lane.received() !== 'go\n') {
+    while (lane.received() !== 'go default\n') {
       await delay(25)
     }
     // Cancelled before its guest has greeted: no other waiter needs that guest.
@@ -321,13 +383,14 @@ describe('shared-vm-turn-capacity', () => {
 
   test('closing the bridge puts a turn waiting to start back in the queue', async (t) => {
     const { root, port, bridge } = await bridgeFixture(t)
-    const first = await guest(t, root, port)
+    const offered = await guest(t, root, port)
     const holding = bridge
       .driver(
         turn,
         context(claudeManifest('shared-vm-agent/3'), new AbortController().signal).value,
       )
       .catch((error: unknown) => error)
+    const first = await offered.greeted
     await first.frames.read()
     // The first turn's start holds the gate; the second waits for it.
     const waiting = bridge
@@ -343,14 +406,24 @@ describe('shared-vm-turn-capacity', () => {
   })
 
   test('a greeting the coordinator refuses leaves the VM capacity as it was', async (t) => {
-    const { root, port, bridge } = await bridgeFixture(t)
-    await guest(t, root, port, { memoryBytes: 4 * 1024 ** 3 })
-    await delay(200)
-    assert.equal(bridge.turnCapacity(), 3)
+    const fixture = await bridgeFixture(t)
+    await completedTurn(t, fixture, { memoryBytes: 4 * 1024 ** 3 })
+    assert.equal(fixture.bridge.turnCapacity(), 3)
     // An older tool supervisor without the turn policy is refused after it greets.
-    const refused = await guest(t, root, port, { turnPolicy: false, memoryBytes: 2 * 1024 ** 3 })
+    const offered = await guest(t, fixture.root, fixture.port, {
+      turnPolicy: false,
+      memoryBytes: 2 * 1024 ** 3,
+    })
+    const running = fixture.bridge
+      .driver(
+        turn,
+        context(claudeManifest('shared-vm-agent/3'), new AbortController().signal).value,
+      )
+      .catch((error: unknown) => error)
+    const refused = await offered.greeted
     await once(refused.socket, 'close')
-    assert.equal(bridge.turnCapacity(), 3)
+    assert.equal(fixture.bridge.turnCapacity(), 3)
+    await running
   })
 
   test('a relay whose guests all fail before greeting is unavailable, not busy', async (t) => {
@@ -358,7 +431,7 @@ describe('shared-vm-turn-capacity', () => {
     const lane = await offer(t, port)
     const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
     const running = bridge.driver(turn, turnContext.value).catch((error: unknown) => error)
-    while (lane.received() !== 'go\n') {
+    while (lane.received() !== 'go default\n') {
       await delay(25)
     }
     // The guest the relay starts never greets: a missing runner image, say.
@@ -377,7 +450,7 @@ describe('shared-vm-turn-capacity', () => {
     const cancelled = bridge
       .driver(turn, context(claudeManifest('shared-vm-agent/3'), control.signal).value)
       .catch((error: unknown) => error)
-    while (first.received() !== 'go\n') {
+    while (first.received() !== 'go default\n') {
       await delay(25)
     }
     control.abort()
@@ -408,7 +481,7 @@ describe('shared-vm-turn-capacity', () => {
     const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
     // The relay accepts go and keeps the connection open, but its guest never speaks.
     const error = await bridge.driver(turn, turnContext.value).catch((caught: unknown) => caught)
-    assert.equal(lane.received(), 'go\n')
+    assert.equal(lane.received(), 'go default\n')
     assert.ok(
       error instanceof NativeSessionError && error.code === 'agent_vm_unavailable',
       String(error),
@@ -473,17 +546,18 @@ describe('shared-vm-turn-capacity', () => {
       bridge.driver(turn, context(manifest, new AbortController().signal).value),
       NativeSessionError,
     )
-    // A removal probe claims a guest between the two tries.
-    const probed = await guest(t, root, port)
+    // A removal probe starts a guest of its own between the two tries.
+    const probing = await guest(t, root, port)
     const proof = bridge.confirmReaped(JSON.stringify({ manifest }), AbortSignal.timeout(3000))
+    const probed = await probing.greeted
     await probed.frames.read()
     await probed.frames.send({ terminalOutcome: 'worker_removed' })
     assert.equal(await proof, true)
+    assert.equal(probing.lane.received(), 'go probe\n')
 
-    const retried = await guest(t, root, port)
-    // Its greeting is admitted, so it is idle when the retry starts looking.
-    await delay(200)
+    const retrying = await guest(t, root, port)
     const running = bridge.driver(turn, context(manifest, new AbortController().signal).value)
+    const retried = await retrying.greeted
     await retried.frames.read()
     await retried.frames.send(IDENTITY)
     await retried.frames.read()
@@ -497,22 +571,23 @@ describe('shared-vm-turn-capacity', () => {
     assert.equal(admitted[0].sample_id, second.sample_id)
     assert.equal(admitted[0].route, 'claude:tools')
     assert.equal(admitted[0].peer, `127.0.0.1:${retried.socket.localPort}`)
-    assert.equal(admitted[0].was_idle, true)
-    // It connected without a lane offer, as a relay from before offers does.
-    assert.equal(admitted[0].started_by, 'older_relay')
+    // Started for this try, after it began looking.
+    assert.equal(admitted[0].was_idle, false)
+    assert.equal(admitted[0].started_by, 'this_attempt')
     assert.ok(admitted[0].at_ms >= second.at_ms)
   })
 
   test('an effort frame before the session frame admits the turn once, at the effort frame', async (t) => {
     const events = timingEvents(t)
     const { root, port, bridge } = await bridgeFixture(t)
-    const peer = await guest(t, root, port)
+    const offered = await guest(t, root, port)
     const manifest = claudeManifest('shared-vm-agent/3')
     ;(manifest.agent as Record<string, unknown>).effort = 'high'
     const running = bridge.driver(
       { ...turn, onEffortSent: async () => {} } as SessionTurn,
       context(manifest, new AbortController().signal).value,
     )
+    const peer = await offered.greeted
     await peer.frames.read()
     await peer.frames.send({ sentEffort: 'high' })
     await peer.frames.read()
@@ -524,37 +599,34 @@ describe('shared-vm-turn-capacity', () => {
     assert.equal(events('vm_turn_admitted').length, 1)
   })
 
-  test('a turn that waited for a probe-started guest names the probe as its starter', async (t) => {
+  test("a probe's guest is closed when the probe gives up, not handed to a waiting turn", async (t) => {
     const events = timingEvents(t)
-    const { root, port, bridge } = await bridgeFixture(t)
-    const lane = await offer(t, port)
+    const { port, bridge } = await bridgeFixture(t)
+    const probeLane = await offer(t, port)
     const manifest = claudeManifest('shared-vm-agent/3')
     const probing = new AbortController()
     const proof = bridge.confirmReaped(JSON.stringify({ manifest }), probing.signal)
-    await until(() => lane.received() === 'go\n', 'the probe asks for a guest')
-    const running = bridge.driver(turn, context(manifest, new AbortController().signal).value)
+    await until(() => probeLane.received() === 'go probe\n', 'the probe asks for a guest')
+    const running = bridge
+      .driver(turn, context(manifest, new AbortController().signal).value)
+      .catch((error: unknown) => error)
     await until(() => events('vm_turn_acquiring').length === 1, 'the turn is waiting')
-    // The probe gives up before the guest greets; the waiting turn takes the guest.
+    // The probe gives up before its guest greets: it mounts no credential, so no turn may use it.
+    const closed = once(probeLane.socket, 'close')
     probing.abort()
     assert.equal(await proof, false)
-    lane.socket.removeAllListeners('data')
-    const started = await guest(t, root, port, {}, lane.socket)
-    await started.frames.read()
-    await started.frames.send(IDENTITY)
-    await started.frames.read()
-    await started.frames.send({ done: true })
-    await running
-
-    const [go] = events('vm_guest_go')
-    assert.equal(go.asked_by, 'probe')
-    const [greeted] = events('vm_guest_greeted')
-    assert.equal(greeted.launch_id, go.launch_id)
-    assert.equal(greeted.peer, go.peer)
-    const [admitted] = events('vm_turn_admitted')
-    assert.equal(admitted.started_by, 'probe')
-    assert.equal(admitted.launch_id, go.launch_id)
-    assert.equal(admitted.was_idle, false)
-    assert.ok(go.at_ms <= greeted.at_ms && greeted.at_ms <= admitted.at_ms)
+    await closed
+    // A lane the turn could start arrives meanwhile.
+    const turnLane = await offer(t, port)
+    // Its stop holds back other starts while its containers may still be going, so the turn goes
+    // back to the queue having sent nothing.
+    assert.ok((await running) instanceof SessionCapacityUnavailable)
+    assert.equal(turnLane.received(), '')
+    assert.deepEqual(events('vm_turn_admitted'), [])
+    assert.deepEqual(
+      events('vm_guest_go').map((go) => go.asked_by),
+      ['probe'],
+    )
   })
 
   test('a turn admitted on the guest it asked for names itself as the starter', async (t) => {
@@ -565,9 +637,8 @@ describe('shared-vm-turn-capacity', () => {
       turn,
       context(claudeManifest('shared-vm-agent/3'), new AbortController().signal).value,
     )
-    await until(() => lane.received() === 'go\n', 'the turn asks for a guest')
-    lane.socket.removeAllListeners('data')
-    const started = await guest(t, root, port, {}, lane.socket)
+    await until(() => lane.received() === 'go default\n', 'the turn asks for a guest')
+    const started = await startedGuest(t, root, lane)
     await started.frames.read()
     await started.frames.send(IDENTITY)
     await started.frames.read()

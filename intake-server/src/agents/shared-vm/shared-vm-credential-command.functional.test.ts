@@ -11,7 +11,7 @@ import { CLAUDE_TOKEN_PATTERN as CONTRACT_TOKEN_PATTERN, Id } from '@invimport/c
 import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
@@ -124,23 +124,13 @@ describe('shared-vm-credential-command', () => {
     return { directory, store }
   }
 
-  /** A turn peer, as the relay's guest container greets the coordinator between turns. */
-  async function turnPeer(
-    t: TestContext,
-    root: string,
-    port: number,
-    greeting: Record<string, unknown>,
-  ) {
-    const socket = connectTls({
-      ...(await pairing(join(root, 'bench-guest'))),
-      port,
-      host: '127.0.0.1',
-      servername: 'bench-coordinator',
-    })
+  /** A turn relay's lane offer, as it waits between turns (`relay.mjs`, `LANE_OFFER`). */
+  async function laneOffer(t: TestContext, port: number, provider: 'claude' | 'codex') {
+    const socket = connectNet(port, '127.0.0.1')
     t.after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
-    await once(socket, 'secureConnect')
-    await new Frames(socket).send({ ready: protocol, ...greeting })
+    await once(socket, 'connect')
+    socket.write(`bench-lane/2 ${provider} subscription plain\n`)
     return socket
   }
 
@@ -332,6 +322,25 @@ describe('shared-vm-credential-command', () => {
     assert.equal(await store.token(), undefined)
   })
 
+  test('a current offer between outdated offers does not repeat the route warning', async (t) => {
+    const root = await scratch(t, 'cmd-warning-')
+    const { port } = await coordinator(t, root)
+    const writes = t.mock.method(process.stderr, 'write')
+    async function outdatedOffer() {
+      const socket = connectNet(port, '127.0.0.1')
+      t.after(() => socket.destroy())
+      socket.write('bench-lane/1 claude plain\n')
+      await once(socket, 'close')
+    }
+    await outdatedOffer()
+    await laneOffer(t, port, 'claude')
+    await outdatedOffer()
+    const warnings = writes.mock.calls.filter(({ arguments: args }) =>
+      String(args[0]).includes('vm_lane_outdated'),
+    )
+    assert.equal(warnings.length, 1)
+  })
+
   test('an older or missing guest refuses the change, which changes nothing', async (t) => {
     const root = await scratch(t, 'cmd-older-')
     const { bridge, port } = await coordinator(t, root)
@@ -362,28 +371,27 @@ describe('shared-vm-credential-command', () => {
       provider: 'claude',
       outcome: 'vm_unreachable',
     })
-    // A turn guest's greeting flags decide nothing, either way.
-    await turnPeer(t, root, port, {
-      codexSubscription: true,
-      providerStatus: true,
-      credentialCommands: true,
-    })
+    // A turn relay's lane decides nothing, either way.
+    await laneOffer(t, port, 'codex')
     assert.equal((await bridge.credentialCommand(command, 2000)).outcome, 'guest_outdated')
-    await turnPeer(t, root, port, { claudeSubscription: true })
+    await laneOffer(t, port, 'claude')
     assert.deepEqual(await bridge.credentialCommand(claudeList, 2000), {
       provider: 'claude',
-      outcome: 'service_unavailable',
+      outcome: 'vm_unreachable',
     })
 
-    // A current command connection clears the mark; once it has gone, the service is unavailable.
+    // An admitted peer proves reachability only while connected.
     await commandPeer(t, root, port, COMMAND_PROTOCOL, 'codex')
+    await waitFor(async () => {
+      return (await bridge.credentialCommand(claudeList, 2000)).outcome === 'service_unavailable'
+    }, 'an admitted Codex peer')
     await waitFor(async () => {
       const answer = await bridge.credentialCommand(command, 2000)
       return answer.outcome === 'lost'
     }, 'the current command connection')
     assert.deepEqual(await bridge.credentialCommand(command, 2000), {
       provider: 'codex',
-      outcome: 'service_unavailable',
+      outcome: 'vm_unreachable',
     })
   })
 
