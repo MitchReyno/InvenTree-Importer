@@ -1,0 +1,102 @@
+# Implementation notes
+
+## Changes to the plan
+
+None yet.
+
+## Unexpected challenges
+
+None yet.
+
+## Decisions made during implementation
+
+- **2026-12-14, trigger privileges:** probed on the test server. A role without `EXECUTE` on a statement-level `AFTER INSERT` trigger function commits its insert, and two insert statements in one transaction sent one notification. Revoking `EXECUTE` from `PUBLIC` is therefore safe. Task 1.2 still asserts both points.
+
+## Review rounds
+
+### Plan adversarial pass (2026-12-14, before the first plan review)
+
+Tried:
+
+- The skip filter against a NULL binding.
+- A backlog of due requests after a pass whose settlements all failed.
+- Notifications arriving mid-pass, before LISTEN and after a lost listener.
+- Skip expiry with no wake.
+- Fifty-one skipped lots against `LIMIT 50`.
+- Pool idle timeout on the work connection.
+- More than one API process.
+
+Found:
+
+- The skip filter needed `IS NOT DISTINCT FROM`, because `processing_match_binding` can return NULL. Fixed in the design.
+- The `retry_after` read had to count due requests as now, not only future ones. Otherwise a failed-only pass left due requests waiting 15 s. Fixed in the design and tasks.
+- Skip expiry doesn't wake the sweep, so the recheck can take up to 75 s. Accepted and stated.
+
+### Plan round 1 (GPT-6.2 Sol, 3ca1d7ee7)
+
+Bar: blocking findings are ordinary-path delays beyond about 1 s, deadlocks, sweep work on HTTP connections, an API that fails to start in a supported setup, or a plan claim that the code contradicts.
+
+Findings, all fixed in the plan:
+
+1. Blocking: a full page of 50 unsearchable lots committed no event, so a searchable lot behind it waited 15 s. Now a full page or a failed pass schedules the next pass at 1 s.
+2. Blocking: the listener's error handler must be on the checked-out client, because `pg-pool` drops its idle handler on checkout. Loss and stop now share a release-once path.
+3. Blocking: fixtures that run `main.ts` under small roles (`capture-process` at 4, the processing `api` at 4, which the VM drain tests share with the parent) were not named. Task 4.2 now states the budgeting rule, lists the known sites and names the process files to run.
+4. Non-blocking: the isolation check could pass with a search still on the HTTP pool. Added a test that holds every HTTP connection and checks `application_name`.
+5. Non-blocking: a NULL binding is unreachable, and `currentBinding` normalises NULL. The skip now records raw jsonb from SQL, and the test uses a reachable all-null binding.
+
+The reviewer confirmed: no nested pool checkout on the sweep path; search-request writers append events in the same transaction (Capture edits, Examine publication, the Research identity worker); and trigger `EXECUTE` is not checked at fire time.
+
+Pre-review impact check for round 2:
+
+- Readers of the drift scan's result: the sweep and the tests that call `requestDriftedSearches`. The new page-filled flag is additive.
+- Siblings: `figure-render-consumer.ts` already uses the client-level handler.
+- Ordering: the full-page rule runs after the pass, alongside `nextRetry`.
+- State: the skip map now holds raw jsonb text, set and read only by the sweep.
+
+### Plan round 2 (GPT-6.2 Sol, 0fd317e6e)
+
+1. Blocking: keying the skip on the two bindings missed other inputs to `identityNow`. A Review move to a bare draft, followed by adding the identifiers Match had searched, made a lot searchable with both bindings unchanged. This is a new class: a cached decision must be invalidated by every input it read. Rather than adding inputs case by case, the skip is now keyed on the batch's event stream head. The head is read first in the locked transaction, and every committed change to a batch advances it. The trade-off is that a busy batch's unsearchable lots are rechecked at most once a second. Fixed in the design and tasks (2.2, 2.3.1a, 2.3.1b, 2.3.7, 2.5).
+2. Non-blocking: reconnecting is now a tracked background attempt owned by `stop()`. Fixed in the design and task 3.2.
+3. Non-blocking: the isolation test could miss `main.ts` wiring. `registerMatchSweep` now takes the connection string and opens its own pool, shared by `main.ts` and the fixture. Fixed in the design and task 3.4.
+
+Pre-review impact check for round 3:
+
+- Readers of the skip: the drift query only.
+- Writers that advance a batch's head: every `appendEvent` on its stream. Checked handlers.ts (3314, 3454), the capture repository, and Match's `commands.ts` and `settle.ts`.
+- Ordering: the head is read before `lockCaptureForInputs`. A change committed after the read, or waiting on the lock, leaves a later head, so the lot is re-qualified.
+- Sibling: the expiry backstop is kept.
+
+### Plan round 3 (GPT-6.2 Sol, eb587fbf4)
+
+1. Blocking: same-batch events re-qualified every skipped lot. With the `updated_at` rotation removed, the same 50 unsearchable lots then filled each page, and a searchable 51st lot waited as long as the batch stayed active.
+
+Not converging: rounds 2 and 3 both found problems in the skip memory, one in invalidation and one in starvation. The rule they share: the skip decided both whether to look at a lot again and, through exclusion, which lots fill the page. Instead of another patch, the design now splits the two jobs. Exclusion stays keyed on the stream head and decides only whether to look again. Page order is last-looked-at, never-looked first, which restores today's rotation in memory with no write. A seeded drift sequence test (tasks 2.3a, 2.3b) checks both invariants directly. Mitch was told.
+
+Pre-review impact check for round 4:
+
+- Readers of the memory: the drift query only, for exclusion and order.
+- Set and clear: set for every lot looked at, cleared when the lot leaves the drifted set or after 60 s unseen.
+- Ordering: lots looked at and searched leave the drifted set, because `requestSearch` sets the binding and the generation goes pending. So the memory mainly holds unsearchable lots.
+
+### Plan round 4 (GPT-6.2 Sol, c543ebfbc)
+
+1. Blocking: never-looked-at-first ordering let a bulk Review move's newcomers push back a lot that had just become searchable, about 2 s. Fixed: the order is now `COALESCE(last_looked_at, m.updated_at), m.lot_id`, which is exactly today's rotation, and task 2.3a has a deterministic test. The seeded test's bound is scoped to a fixed cohort.
+2. Non-blocking: a slow first LISTEN delayed restart catch-up. Fixed: the sweep starts in 1 s polling and runs a catch-up pass once LISTEN succeeds (design, task 3.1).
+3. Non-blocking: callers that pass no memory get no rotation. Stated in the design and task 2.3.6; the direct callers are single-shot test helpers.
+
+Pre-review impact check for round 5:
+
+- The order now uses the same timestamp the old bump wrote, so it reads the same as today.
+- The start-up change affects only the scheduler's first state.
+
+### Plan round 5 (GPT-6.2 Sol, 8b9c67f18): no blocking findings
+
+The review converged. Three non-blocking points were folded in afterwards and not reviewed again, because they are exact and local:
+
+1. The page order uses `GREATEST(last_looked_at, m.updated_at)`, so a newer Match write isn't overridden by an older look (task 2.3.8).
+2. Looping test helpers pass one memory per drain and continue while the page was full (task 2.3.9).
+3. Task 3.5.5 depends on the processing fixture's role budget from task 4.2.
+
+## Open items
+
+None yet.
