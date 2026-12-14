@@ -1,5 +1,4 @@
 import { readFile, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { containerOomKills } from '#/agents/container-memory.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
@@ -52,7 +51,7 @@ export async function nativeTurn(
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
   guestTools = false,
   delivery: EvidenceDelivery = 'file',
-  keyMount = '/run/api-key',
+  guestRoot = '/',
 ) {
   const delivered = new AcceptedDeliveries()
   let version: string | undefined
@@ -86,14 +85,18 @@ export async function nativeTurn(
   try {
     const host = nativeAgentHost({
       ...process.env,
-      INTAKE_AGENT_STATE_ROOT: '/home/node/sessions/provider',
+      HOME: join(guestRoot, 'home/node'),
+      INTAKE_AGENT_STATE_ROOT: join(guestRoot, 'home/node/sessions/provider'),
     })
     host.guest = true
+    host.guestRoot = guestRoot
     if (
       selection.authentication === 'api_key' &&
       selection.provider === process.env.INTAKE_VM_API_KEY_PROVIDER
     ) {
-      const key = await readFile(join(keyMount, 'secret'), 'utf8').catch(() => undefined)
+      const key = await readFile(join(guestRoot, 'run/api-key/secret'), 'utf8').catch(
+        () => undefined,
+      )
       if (!key) {
         throw new NativeSessionError('agent_login_required')
       }
@@ -107,8 +110,8 @@ export async function nativeTurn(
     // The raw output recorder reads the mounted version's token again at the end, under its own
     // deadline; a token saved during the turn is in a later version it does not see.
     host.claudeTokenDirectory = guestClaudeToken ? CLAUDE_TOKEN_MOUNT : undefined
-    if (guestClaudeToken) {
-      await keepClaudeTranscripts(host.stateRoot, homedir())
+    if (selection.provider === 'claude') {
+      await keepClaudeTranscripts(host.stateRoot, host.env.HOME!)
     }
     await nativeDriver(host, selection)(
       {

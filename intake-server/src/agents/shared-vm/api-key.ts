@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
@@ -53,13 +53,38 @@ function checks(store: VersionStore, id: string) {
   return join(store.directory, 'checks', id)
 }
 
-/** Only management creates a version's result directory. A late catalogue response
- * cannot recreate that directory after deletion. Each writer owns its temporary file. */
-async function record(store: VersionStore, id: string, result: KeyResult) {
-  const path = join(checks(store, id), 'last.json')
-  const checked_at = new Date().toISOString()
-  await replaceDurably(path, JSON.stringify({ result, checked_at }), path + '.' + randomUUID())
-  return checked_at
+// Management and the catalogue can run in different containers. Give each request an
+// order before its HTTP call so a slower response cannot overwrite a newer check.
+function checkOrder() {
+  return (
+    String(Math.floor((performance.timeOrigin + performance.now()) * 1000)).padStart(18, '0') +
+    '-' +
+    randomUUID()
+  )
+}
+
+const marker = /^\d{18}-[a-f0-9-]{36}\.(accepted|refused|unavailable)\.(\d{13})$/
+
+async function results(directory: string) {
+  return (await readdir(directory)).filter((name) => marker.test(name)).sort()
+}
+
+/** Publish a complete result by rename. The name contains all status fields so
+ * pruning cannot break a concurrent status read after its directory listing. */
+async function record(
+  store: VersionStore,
+  id: string,
+  result: Exclude<KeyResult, 'missing'>,
+  order: string,
+) {
+  const directory = checks(store, id)
+  const now = Date.now()
+  await replaceDurably(join(directory, order + '.' + result + '.' + now), '')
+  const published = await results(directory)
+  for (const older of published.slice(0, -1)) {
+    await rm(join(directory, older), { force: true })
+  }
+  return new Date(now).toISOString()
 }
 
 async function checkedModels(
@@ -73,16 +98,17 @@ async function checkedModels(
   if (!key) {
     throw new CatalogReadError('signed_out')
   }
+  const order = checkOrder()
   const answer = await models(provider, key, fetcher, signal).catch(async (error: unknown) => {
-    await record(store, id, failure(error))
+    await record(store, id, failure(error), order)
     throw error
   })
   // The catalogue frame leaves the guest. Refuse a provider response echoing the key.
   if (JSON.stringify(answer).includes(key)) {
-    await record(store, id, 'unavailable')
+    await record(store, id, 'unavailable', order)
     throw new CatalogReadError('malformed')
   }
-  await record(store, id, 'accepted')
+  await record(store, id, 'accepted', order)
   return answer
 }
 
@@ -96,16 +122,12 @@ async function status(
   if (!version) {
     return { ...base, result: 'missing', checked_at: null, saved_at: null }
   }
-  const { checked_at, result } = JSON.parse(
-    await readFile(join(checks(store, version_id), 'last.json'), 'utf8'),
-  )
-  if (
-    !['accepted', 'refused', 'unavailable'].includes(result) ||
-    typeof checked_at !== 'string' ||
-    !Number.isFinite(Date.parse(checked_at))
-  ) {
+  const last = (await results(checks(store, version_id))).at(-1)
+  const [, result, time] = marker.exec(last ?? '') ?? []
+  if (result !== 'accepted' && result !== 'refused' && result !== 'unavailable') {
     throw new Error('invalid_key_check')
   }
+  const checked_at = new Date(Number(time)).toISOString()
   return { ...base, result, checked_at, saved_at: version.created_at }
 }
 
@@ -134,6 +156,7 @@ export function keyRunner(
     if (command.action === 'check') {
       try {
         const { count } = await models(provider, command.key, fetcher, signal)
+        const order = checkOrder()
         let checked_at = ''
         const version_id = await store.createSecret({
           secret: command.key,
@@ -141,7 +164,7 @@ export function keyRunner(
           modelCount: count,
           prepareCheck: async (id) => {
             await mkdir(checks(store, id), { recursive: true, mode: 0o700 })
-            checked_at = await record(store, id, 'accepted')
+            checked_at = await record(store, id, 'accepted', order)
           },
         })
         return {

@@ -55,6 +55,16 @@ describe('shared-vm-lanes', () => {
     return error instanceof NativeSessionError ? error.code : error
   }
 
+  test('an absent plain key relay reports VM unavailable before checking credentials', async (t) => {
+    const world = await laneWorld(t, {}, { peerWaitMs: 50 })
+    const turn = laneContext(laneManifest('codex', 'plain', 'api_key'), { credentialVersion: V1 })
+    assert.equal(
+      failureCode(await settledWith(world.bridge.driver(laneTurn, turn.value))),
+      'agent_vm_unavailable',
+    )
+    assert.deepEqual(turn.children, [])
+  })
+
   for (const provider of ['claude', 'codex'] as const) {
     for (const kind of ['plain', 'tools'] as const) {
       test(

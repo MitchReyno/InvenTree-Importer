@@ -1604,7 +1604,7 @@ function noConnection(route: GuestRoute, relaySeen: boolean) {
   if (relaySeen) {
     return new SessionCapacityUnavailable()
   }
-  if (route.providerRoute && !route.toolWorker) {
+  if ((route.providerRoute === 'claude' || route.providerRoute === 'codex') && !route.toolWorker) {
     return new NativeSessionError('agent_login_required')
   }
   return new NativeSessionError('agent_vm_unavailable')

@@ -1252,3 +1252,13 @@ Tried a mismatched lane, missing mount, ambient key, provider refusal, a late ch
 The fast suite passed before the fast-forward. Selected intake runs passed 256 and 21 tests. Deployment passed 106 tests and the smoke and launch fixtures passed 16. Intake typecheck, guest build, known-issue checks, strict OpenSpec validation and lint for readability, tests, tooling, unused code and Markdown passed. No live provider, VM or inventory run. Full database and process tiers stay in CI.
 
 A concurrent run failed the raw-output gap, sign-in expiry and installer alarm tests. Repeating the suites sequentially without changing timeouts passed all 1,799 intake and 480 development cases.
+
+### PR-B review 1 and impact before review 2
+
+Read-only review of 03434da68 blocked on lost Claude key transcripts, a missing plain key relay classified as missing login, older results overwriting newer checks on the same version and a Codex resume test that supplied its own home. No unrelated findings.
+
+Reproduced the first three failures. Both controlled providers now go through nativeTurn and their real adapters. The test removes the transient Claude directory and the first key before resuming, and checks the actual rollout or transcript location. The plain relay test supplies a concrete version with no relay. Only an explicit missing credential on a key lane requires login.
+
+Traced guest paths through the provider environment, both launchers, the fixture guest and the session driver. Kept the production root fixed at the container root. Checked overlapping catalogue and recheck calls in both provider stores by holding an older refusal until the next success was visible. A marker ordered before the HTTP request keeps the latest status even if delivery or file publication is delayed. The marker itself carries the result so concurrent pruning cannot remove data a status reader still needs. The state table records the new format.
+
+All 37 selected tests passed after the fixes, along with the guest build, typecheck, formatting, strict validation and readability, test and tooling lint.

@@ -50,8 +50,9 @@ export async function guestTurn(
   await writeFile(executable, '#!/usr/bin/env node\n' + source)
   await chmod(executable, 0o755)
   // A temporary directory stands in for the keeper's version bind in nativeTurn.
-  const keyMount = join(root, 'key')
-  await mkdir(keyMount)
+  const keyMount = join(root, 'run/api-key')
+  await mkdir(keyMount, { recursive: true })
+  await mkdir(join(root, 'home/node/.claude'), { recursive: true })
   await writeFile(join(keyMount, 'secret'), 'test-key', { mode: 0o600 })
   const before = { ...process.env }
   process.env.INTAKE_CLAUDE_EXECUTABLE = executable
@@ -147,8 +148,7 @@ export async function guestTurn(
       policyPath: join(root, 'policy.json'),
       runNative:
         runNative ??
-        ((context, opening, request) =>
-          nativeTurn(context, opening, request, false, 'file', keyMount)),
+        ((context, opening, request) => nativeTurn(context, opening, request, false, 'file', root)),
       runSynthetic,
     }),
     session,

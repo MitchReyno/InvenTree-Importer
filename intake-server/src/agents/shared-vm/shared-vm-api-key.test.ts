@@ -89,6 +89,18 @@ describe('shared-vm-api-key', () => {
         pages: [],
         cliVersion: '1',
       }))
+      const waiting = deferred<Response>()
+      const started = deferred<void>()
+      const older = keyCatalogReader(provider, store, async () => {
+        started.resolve()
+        return waiting.promise
+      })
+      const outstanding = older.read(AbortSignal.timeout(3000), old.version_id, 'api_key')
+      await started.promise
+      const newer = await command({ action: 'recheck', version_id: old.version_id })
+      waiting.resolve(new Response(null, { status: 403 }))
+      await assert.rejects(outstanding)
+      assert.deepEqual(await command({ action: 'status', version_id: old.version_id }), newer)
       const read = await reader.read(AbortSignal.timeout(3000), old.version_id, 'api_key')
       assert.equal(read.versionId, old.version_id)
       assert.equal(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)

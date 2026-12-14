@@ -6,11 +6,13 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, readFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { FIXTURES } from '#test/support/paths.ts'
+import { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { laneManifest, laneTurn, laneContext } from '#test/support/vm-lanes.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { describe } from 'node:test'
 
@@ -18,15 +20,10 @@ describe('shared-vm-codex-threads', () => {
   const FAKE = join(FIXTURES, 'session-agent.cjs')
 
   /** Sends one request to the fake app-server running with `home` as `CODEX_HOME`, and answers it. */
-  async function appServer(
-    home: string,
-    method: string,
-    params: Record<string, unknown>,
-    key?: string,
-  ) {
+  async function appServer(home: string, method: string, params: Record<string, unknown>) {
     const child = spawn(process.execPath, [FAKE, 'app-server'], {
       cwd: home,
-      env: { PATH: process.env.PATH, CODEX_HOME: home, OPENAI_API_KEY: key },
+      env: { PATH: process.env.PATH, CODEX_HOME: home },
       stdio: ['pipe', 'pipe', 'ignore'],
     })
     const lines = createInterface({ input: child.stdout })
@@ -77,35 +74,70 @@ describe('shared-vm-codex-threads', () => {
     assert.equal(resumed.error, undefined, JSON.stringify(resumed))
   })
 
-  test('a key thread resumes in the same home after rotation and deletion', async (t) => {
-    const root = await scratch(t)
-    const keys = new VersionStore(join(root, 'codex-versions', 'key'))
-    const home = join(root, 'codex-threads', 'api_key')
-    await mkdir(home, { recursive: true })
-    const first = await keys.createSecret({
-      secret: 'fixture-a',
-      checked: 'provider',
-      modelCount: 1,
+  for (const provider of ['claude', 'codex'] as const) {
+    test(provider + ' resumes through the guest after key rotation and deletion', async (t) => {
+      const root = await scratch(t)
+      const keys = new VersionStore(join(root, provider + '-versions', 'key'))
+      const cwd = join(root, 'work')
+      const executable = join(root, 'provider.cjs')
+      await mkdir(cwd, { mode: 0o700 })
+      await mkdir(join(root, 'run'))
+      await writeFile(
+        join(cwd, 'fake-session.json'),
+        JSON.stringify({ mode: 'resume-only', tools: [] }),
+      )
+      await writeFile(executable, '#!/usr/bin/env node\n' + (await readFile(FAKE, 'utf8')))
+      await chmod(executable, 0o755)
+      const name = provider === 'claude' ? 'INTAKE_CLAUDE_EXECUTABLE' : 'INTAKE_CODEX_EXECUTABLE'
+      for (const [key, value] of [
+        [name, executable],
+        ['INTAKE_VM_API_KEY_PROVIDER', provider],
+      ]) {
+        const previous = process.env[key]
+        process.env[key] = value
+        t.after(() => {
+          if (previous === undefined) delete process.env[key]
+          else process.env[key] = previous
+        })
+      }
+      const mount = join(root, 'run/api-key')
+      const ephemeral = join(root, 'home/node/.claude')
+      async function run(secret: string, resume?: string) {
+        await mkdir(ephemeral, { recursive: true })
+        const id = await keys.createSecret({ secret, checked: 'provider', modelCount: 1 })
+        await symlink(keys.path(id), mount)
+        const context = laneContext(laneManifest(provider, 'plain', 'api_key'), {
+          credentialVersion: id,
+        })
+        let thread: unknown
+        await nativeTurn(
+          { ...context.value, cwd },
+          { ...laneTurn, resume },
+          async (body) => {
+            if (body.provider)
+              thread = (body.provider as { providerSessionId: string }).providerSessionId
+            return {}
+          },
+          false,
+          'file',
+          root,
+        )
+        assert.ok(typeof thread === 'string')
+        const saved =
+          provider === 'codex'
+            ? 'run/codex-api/sessions'
+            : 'home/node/sessions/provider/claude-projects'
+        assert.equal(await readFile(join(root, saved, thread), 'utf8'), 'transcript')
+        await rm(ephemeral, { recursive: true })
+        await rm(mount)
+        await keys.remove(id)
+        assert.equal(await keys.readSecret(id), undefined)
+        return thread
+      }
+      const first = await run('fixture-a')
+      assert.equal(await run('fixture-b', first), first)
     })
-    const threadId = threadIdOf(
-      await appServer(home, 'thread/start', {}, await keys.readSecret(first)),
-    )
-    const second = await keys.createSecret({
-      secret: 'fixture-b',
-      checked: 'provider',
-      modelCount: 1,
-    })
-    await keys.remove(first)
-    assert.equal(await keys.readSecret(first), undefined)
-    const resumed = await appServer(
-      home,
-      'thread/resume',
-      { threadId },
-      await keys.readSecret(second),
-    )
-    assert.equal(resumed.error, undefined)
-    assert.equal(threadIdOf(resumed), threadId)
-  })
+  }
 
   test('without the thread store, the same replacement loses the thread', async (t) => {
     const root = await scratch(t)

@@ -179,7 +179,7 @@ const withOverrides = (config) => {
 // keeps its threads beside the working directory, as before.
 const sessionsDir = process.env.CODEX_HOME
   ? path.join(process.env.CODEX_HOME, 'sessions')
-  : path.join(process.cwd(), 'fake-sessions')
+  : mode === 'resume-only' ? path.join(process.env.HOME, '.claude', 'projects') : path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
   'fetch_evidence',
@@ -284,6 +284,7 @@ function steppedQuestion(subjectId) {
 }
 
 async function work(waitForDelivery, opening) {
+  if (mode === 'resume-only') return
   log({ event: 'capability', value: toolTarget().token })
   await callTool('status', { text: 'Reading the evidence' })
   if (mode === 'crash') {

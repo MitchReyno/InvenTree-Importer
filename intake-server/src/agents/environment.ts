@@ -10,6 +10,7 @@ export interface NativeAgentHost {
   env: NodeJS.ProcessEnv
   /** A VM child can only receive a key from the version mounted by its keeper. */
   guest?: boolean
+  guestRoot?: string
   guestKey?: { provider: 'claude' | 'codex'; key: string }
   guestTools?: boolean
   guestCodexSubscription?: boolean
@@ -98,7 +99,7 @@ export function agentEnvironment(
       env.HTTPS_PROXY = 'http://127.0.0.1:14316'
       env.NO_PROXY = 'localhost,127.0.0.1,::1'
       if (selection.provider === 'codex') {
-        env.CODEX_HOME = '/run/codex-api'
+        env.CODEX_HOME = join(host.guestRoot ?? '/', 'run/codex-api')
       }
     }
     if (!key?.trim()) {
