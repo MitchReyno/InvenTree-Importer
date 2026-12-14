@@ -87,11 +87,12 @@ It keeps these rules:
 - A notification during a pass marks the sweep dirty, and another pass follows.
 - Passes start at least 1 s apart.
 - After each pass the sweep reads the earliest `retry_after` among this actor's, target's and context's unsettled requests. A request with none, or one already past, counts as due now. The next pass is set to the sooner of that and 15 s, and never less than 1 s after the last start. So a backlog of due requests, including one left after a pass whose settlements all failed and appended no event, runs at one pass a second, as today.
+- A drift scan that filled its page (`LIMIT 50` rows returned) or a pass that failed schedules the next pass at the 1 s gap. Otherwise a page of unsearchable lots, which commits no event, would leave a searchable lot behind it waiting for the fallback. Today's `updated_at` rotation reaches that lot within a second, and this keeps that.
 - A skip entry's expiry doesn't wake the sweep. The expired lot is rechecked at the next pass, at most 15 s later.
 
 A productive pass appends `processing_changed` and wakes the sweep again. The next pass finds nothing new unless more work arrived, and a pass that requests and settles nothing appends no event. So self-wakes stop after one extra pass.
 
-Listener loss: a pool error on the held listener, or a failed `LISTEN`. The sweep:
+Listener loss: an `error` event on the held client, or a failed `LISTEN`. `pg-pool` removes its idle error handler on checkout, so the handler goes on the client itself, attached before `LISTEN`, as in `figure-render-consumer.ts`. Loss and `stop()` share one release-once path. The sweep:
 
 1. Logs `match_listen_failed` once, through `failureRun`.
 2. Releases the client as broken.
@@ -105,9 +106,9 @@ Values: 15 s for the fallback covers a lost notification. Losing a notification 
 
 ### Skipping lots already found unsearchable
 
-`requestDriftedSearches` gets an optional `skip` argument, which the sweep's runs own: a map from lot to `{now, was, until}`. Inside the locked transaction, a drifted lot can be left unsearched because `identityNow` gives nothing, or because `sameBinding` finds the bindings equal. When it is, the function returns the lot with `now` (`currentBinding` under the lock) and `was` (`row.binding`). The sweep records it with `until = now + 60 s`.
+`requestDriftedSearches` gets an optional `skip` argument, which the sweep's runs own: a map from lot to `{now, was, until}`. Inside the locked transaction, a drifted lot can be left unsearched because `identityNow` gives nothing, or because `sameBinding` finds the bindings equal. When it is, the function returns the lot with `now` and `was`: the raw jsonb text of `processing_match_binding(lot)` and of `processing_match.binding`, read together under the lock. The decision itself still uses `currentBinding`. Recording raw jsonb keeps the memory and the SQL comparison in one representation: `currentBinding` turns SQL NULL into an empty object. The sweep records it with `until = now + 60 s`.
 
-The drift query passes the unexpired entries as a jsonb array. It leaves out a lot only while `processing_match_binding(m.lot_id) IS NOT DISTINCT FROM s.now AND m.binding IS NOT DISTINCT FROM s.was`. The function can return NULL, and `=` would then never match, bringing the hot loop back. That comparison runs against the current values in SQL, so a change to either binding, by any writer, brings the lot back in the same pass. The `updated_at` bump goes: its only reader was the drift query's order. It kept the query's `LIMIT 50` from being filled by lots that could not move forward, and the skip now does that without a write.
+The drift query passes the unexpired entries as a jsonb array. It leaves out a lot only while `processing_match_binding(m.lot_id) IS NOT DISTINCT FROM s.now AND m.binding IS NOT DISTINCT FROM s.was`. `processing_match_binding` returns NULL only for a missing Capture lot, which a Match row's foreign key prevents, but the null-safe form costs nothing. That comparison runs against the current values in SQL, so a change to either binding, by any writer, brings the lot back in the same pass. The `updated_at` bump goes: its only reader was the drift query's order. It kept the query's `LIMIT 50` from being filled by lots that could not move forward, and the skip now does that without a write.
 
 Expiry keeps today's guarantee. A path that gives a lot an identity without changing its binding or requesting a search is found within 60 s instead of 1 s. No such path is known: Examine's publish requests a search itself. The skip map is in memory, so a restart costs one recheck per such lot.
 
@@ -155,14 +156,16 @@ Authority: the trigger runs as whichever role inserts the event, and `pg_notify`
   - The restart test keeps passing on its own pool.
   - A commit from another connection wakes a running sweep within the gap, measured on the pool and not the clock.
   - A sweep on a pool of two settles requests, which proves no nested acquisition.
+  - Isolation: with every HTTP pool connection held by the test, a sweep settles a request whose search reads local tables (identity notes, contribution, competing lots), and the sweep's backends show `application_name = 'intake-match-sweep'` during the pass.
 - **Migration test:** an app role's event insert commits, and a listener on another connection receives one notification per transaction. The schema and grant checks that compare functions and triggers are updated.
-- **Process tier:** the API starts with the web role at 8. Run the individual process files that start the API with a web role (`operations.functional`, the processing support users) locally, and leave the full tiers to CI.
-- **Manual evidence for the PR:** `pg_stat_activity` on a `pnpm dev` stack shows the sweep's two connections under `intake-match-sweep`, and no sweep queries on the HTTP connections while idle. This is synthetic data; it does not measure Mitch's original slowdown.
+- **Process tier:** the API starts and serves under each fixture's raised role. Run `live-bounds-process.functional`, `capture-process.functional`, `vm-agent-drain-workers.functional` and the other `main.ts` child files found in task 4 individually, and leave the full tiers to CI.
+- **Manual evidence for the PR:** `pg_stat_activity` on a `pnpm dev` stack, sampled during a pass, shows the sweep's connections under `intake-match-sweep`. The work connection closes after 5 s idle. This is synthetic data; it does not measure Mitch's original slowdown.
 
 ## Migration, rollout and recovery
 
 - `0076` adds a function and a trigger, so no rows change. The startup migration check refuses a build whose migrations don't match the database, as usual.
 - Development setup raises existing web roles to 8 with `raiseConnectionLimit`; new namespaces are created at 8.
+- Test fixtures: every role that a `main.ts` child runs under allows the child's 8, plus any sessions the parent test opens on that role at the same time. Known sites are `tests/support/capture-process.ts` (4 today, child only), `tests/support/processing.ts` (`api` at 4, the VM drain tests run `main.ts` under it while the parent's 4-connection pool is open), `tests/support/manual.ts` and `tests/support/dev-legacy.ts` (6). Task 4 finds the rest by search.
 - Deployment: the `intake_api` role has no limit, so `max_connections` needs two more for each API process. `tooling/deployment/README.md` says so, with the migration note.
 - Rollback: an earlier build refuses the newer schema at startup, as for any migration. Dropping the trigger is a manual DDL step outside the app. No external effects.
 

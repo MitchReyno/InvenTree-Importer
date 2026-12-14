@@ -49,35 +49,35 @@ Outcome: the drift scan locks a lot it cannot search once per binding pair and e
   - [ ] 2.3.4 A `sameBinding`-equal lot is skipped.
   - [ ] 2.3.5 A search request from another path clears the drift.
   - [ ] 2.3.6 Callers without a skip map behave as before, apart from the removed write.
-  - [ ] 2.3.7 A lot whose current binding is NULL is skipped too.
+  - [ ] 2.3.7 A live lot with no linked Part (the `operator`-false, all-null binding) is skipped and re-qualified by the same raw-jsonb comparison.
+- [ ] 2.5 Report whether the drift scan filled its page, for the scheduler.
 - [ ] 2.4 Audit every `requestSearch` caller and every writer of a `processing_match_binding` input for an event appended in the same transaction, and record the result in `notes.md`.
 
 ## 3. Wake-driven scheduler on the sweep's own pool
 
 Outcome: the sweep listens, runs passes by the design's rules and uses only its own pool. Type: behaviour. Prerequisites: 1, 2. Acceptance: design, "The sweep's own pool of two", "Scheduling", and the state table.
 
-- [ ] 3.1 RED: add `sweep.test.ts` scheduler tests with injected timers and fake pass and listener adapters, covering each case in the verification strategy. Add a seeded random sequence test of the events notify, pass end, retry due, listener lost, re-LISTEN and stop, checking the state-table invariants after each step and printing the seed and sequence on failure.
-- [ ] 3.2 GREEN: separate the scheduler from the pass. It uses the listener with a persistent notification handler, the `dirty` flag, the 1 s gap, and a fallback at the sooner of 15 s and the next `retry_after`. Losing the listener means 1 s polling, the `match_listen_failed` and `match_listen_recovered` runs, and re-LISTEN on the fallback. `stop()` aborts the wait and awaits the pass.
+- [ ] 3.1 RED: add `sweep.test.ts` scheduler tests, including a full drift page and a failed pass each leading to a pass 1 s later, with injected timers and fake pass and listener adapters, covering each case in the verification strategy. Add a seeded random sequence test of the events notify, pass end, retry due, listener lost, re-LISTEN and stop, checking the state-table invariants after each step and printing the seed and sequence on failure.
+- [ ] 3.2 GREEN: separate the scheduler from the pass. It uses the listener with a persistent notification handler, the `dirty` flag, the 1 s gap, and a fallback at the sooner of 15 s and the next `retry_after`. A client-level `error` handler goes on before `LISTEN`, with one release-once path for loss and stop. Losing the listener means 1 s polling, the `match_listen_failed` and `match_listen_recovered` runs, and re-LISTEN on the fallback. `stop()` aborts the wait and awaits the pass.
 - [ ] 3.3 Add the earliest-`retry_after` read (none or past counts as now), run after each pass, and pass the skip map from `matchSweepRuns`.
 - [ ] 3.4 `registerMatchSweep` takes the sweep's pool. `main.ts` opens `database(url, 2, MATCH_SWEEP_APPLICATION)` and closes it after `preClose`. `tests/support/processing.ts` gives the sweep its own two-connection pool.
 - [ ] 3.5 PostgreSQL:
   - [ ] 3.5.1 A commit from another connection wakes a running sweep without waiting for the fallback.
   - [ ] 3.5.2 A sweep on a two-connection pool settles requests.
   - [ ] 3.5.3 The restart test passes.
+  - [ ] 3.5.5 With every HTTP pool connection held, a sweep settles a request that reads local tables, and its backends carry `intake-match-sweep`.
+  - [ ] 3.5.6 `pg_terminate_backend` on the listener while idle: the sweep logs one `match_listen_failed`, keeps settling at 1 s, and recovers.
+  - [ ] 3.5.7 Fifty unsearchable drifted lots ahead of one searchable lot: the running sweep requests the searchable lot's search within about 2 s, with no further commits.
   - [ ] 3.5.4 Run `match.integration.test.ts` and the other files that call the sweep individually.
 
 ## 4. Web role limit and docs
 
 Outcome: every setup that runs the API gives the web role 8 connections, and the docs match. Type: configuration and docs. Prerequisite: 3.
 
-- [ ] 4.1 Create the web role at 8 in these files, and raise existing web roles to 8 in development setup with `raiseConnectionLimit`:
-  - `src/dev/readonly-setup.ts`
-  - `tests/support/manual.ts`
-  - `tests/support/dev-legacy.ts`
-  - `tests/operations/operations.functional.test.ts`
-  - any other fixture that runs `main.ts` with a web role (search `CONNECTION LIMIT` and record each match in `notes.md`)
-- [ ] 4.2 Run the individual process files that start the API with a web role, and the dev connection-limit test.
-- [ ] 4.3 Update the docs:
+- [ ] 4.1 Create the web role at 8 in `src/dev/readonly-setup.ts`, and raise existing web roles to 8 in development setup with `raiseConnectionLimit`.
+- [ ] 4.2 Give every role a `main.ts` child runs under the child's 8 plus the parent's concurrent sessions on it: `tests/support/capture-process.ts`, `tests/support/processing.ts` (`api`), `tests/support/manual.ts`, `tests/support/dev-legacy.ts`, and every other site found by searching for `main.ts` child launches and `CONNECTION LIMIT`. Record each match and its decision in `notes.md`.
+- [ ] 4.3 Run individually `live-bounds-process.functional`, `capture-process.functional`, `vm-agent-drain-workers.functional`, the other child files from 4.2, and the dev connection-limit test.
+- [ ] 4.4 Update the docs:
   - `intake-server/ARCHITECTURE.md`: the connection list and the sweep's description.
   - `src/processing/ARCHITECTURE.md:107`.
   - The README ledger: namespaces +2 each, tests and admin 15 → 11.

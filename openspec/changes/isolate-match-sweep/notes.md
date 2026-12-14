@@ -10,13 +10,14 @@ None yet.
 
 ## Decisions made during implementation
 
-None yet.
+- **2026-12-14, trigger privileges:** probed on the test server. A role without `EXECUTE` on a statement-level `AFTER INSERT` trigger function commits its insert, and two insert statements in one transaction sent one notification. Revoking `EXECUTE` from `PUBLIC` is therefore safe. Task 1.2 still asserts both points.
 
 ## Review rounds
 
 ### Plan adversarial pass (2026-12-14, before the first plan review)
 
 Tried:
+
 - The skip filter against a NULL binding.
 - A backlog of due requests after a pass whose settlements all failed.
 - Notifications arriving mid-pass, before LISTEN and after a lost listener.
@@ -26,9 +27,31 @@ Tried:
 - More than one API process.
 
 Found:
+
 - The skip filter needed `IS NOT DISTINCT FROM`, because `processing_match_binding` can return NULL. Fixed in the design.
 - The `retry_after` read had to count due requests as now, not only future ones. Otherwise a failed-only pass left due requests waiting 15 s. Fixed in the design and tasks.
 - Skip expiry doesn't wake the sweep, so the recheck can take up to 75 s. Accepted and stated.
+
+### Plan round 1 (GPT-6.2 Sol, 3ca1d7ee7)
+
+Bar: blocking findings are ordinary-path delays beyond about 1 s, deadlocks, sweep work on HTTP connections, an API that fails to start in a supported setup, or a plan claim that the code contradicts.
+
+Findings, all fixed in the plan:
+
+1. Blocking: a full page of 50 unsearchable lots committed no event, so a searchable lot behind it waited 15 s. Now a full page or a failed pass schedules the next pass at 1 s.
+2. Blocking: the listener's error handler must be on the checked-out client, because `pg-pool` drops its idle handler on checkout. Loss and stop now share a release-once path.
+3. Blocking: fixtures that run `main.ts` under small roles (`capture-process` at 4, the processing `api` at 4, which the VM drain tests share with the parent) were not named. Task 4.2 now states the budgeting rule, lists the known sites and names the process files to run.
+4. Non-blocking: the isolation check could pass with a search still on the HTTP pool. Added a test that holds every HTTP connection and checks `application_name`.
+5. Non-blocking: a NULL binding is unreachable, and `currentBinding` normalises NULL. The skip now records raw jsonb from SQL, and the test uses a reachable all-null binding.
+
+The reviewer confirmed: no nested pool checkout on the sweep path; search-request writers append events in the same transaction (Capture edits, Examine publication, the Research identity worker); and trigger `EXECUTE` is not checked at fire time.
+
+Pre-review impact check for round 2:
+
+- Readers of the drift scan's result: the sweep and the tests that call `requestDriftedSearches`. The new page-filled flag is additive.
+- Siblings: `figure-render-consumer.ts` already uses the client-level handler.
+- Ordering: the full-page rule runs after the pass, alongside `nextRetry`.
+- State: the skip map now holds raw jsonb text, set and read only by the sweep.
 
 ## Open items
 
