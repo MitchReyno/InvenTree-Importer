@@ -11,6 +11,32 @@ import { credentialCommand, guestCommandAnswer } from './credential-command.ts'
 import { keyRunner, keyCatalogReader } from './api-key.ts'
 
 describe('shared-vm-api-key', () => {
+  test('Claude checks count provider models independently of catalogue storage', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'guest-count-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const store = new VersionStore(join(root, 'key'))
+    const data = Array.from({ length: 201 }, (_, i) => ({
+      id: 'model-' + i,
+      display_name: 'Model ' + i,
+    }))
+    const fetcher = async () => Response.json({ data, has_more: false })
+    const keeper = { retire: async () => 'retired' as const, release: async () => {} }
+    const run = keyRunner('claude', store, keeper, fetcher)
+    const base = { provider: 'claude', kind: 'key' } as const
+    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-aaaaaaaaaaaa' })
+    assert.equal(held.outcome, 'held')
+    assert.equal(held.provider, 'claude')
+    assert.equal(held.model_count, 201)
+    const recheck = await run({ ...base, action: 'recheck', version_id: held.version_id })
+    assert.ok(recheck.outcome === 'checked' && recheck.result === 'accepted')
+    const reader = keyCatalogReader('claude', store, fetcher)
+    await assert.rejects(reader.read(AbortSignal.timeout(3000), held.version_id, 'api_key'), {
+      code: 'malformed',
+    })
+    const after = await run({ ...base, action: 'status', version_id: held.version_id })
+    assert.ok(after.outcome === 'checked' && after.result === 'accepted')
+  })
+
   for (const provider of ['claude', 'codex'] as const) {
     test(provider + ' checks, lists and rechecks only the named version', async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'guest-key-'))
@@ -70,6 +96,30 @@ describe('shared-vm-api-key', () => {
       const old = await command(check)
       assert.ok(old.outcome === 'held')
       assert.equal((await store.list()).default, null)
+      for (const refusal of [401, 403]) {
+        const reject = keyRunner(
+          provider,
+          store,
+          keeper,
+          async () =>
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(new Error('response body unavailable'))
+                },
+              }),
+              { status: refusal },
+            ),
+        )
+        assert.equal((await reject(credentialCommand(provider, wire))).outcome, 'refused')
+        const refused = await reject({
+          provider,
+          kind: 'key',
+          action: 'recheck',
+          version_id: old.version_id,
+        })
+        assert.ok(refused.outcome === 'checked' && refused.result === 'refused')
+      }
       const pending = deferred<Response>()
       const sent = deferred<void>()
       const delayed = keyRunner(provider, store, keeper, async () => {

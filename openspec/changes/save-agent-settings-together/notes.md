@@ -1336,3 +1336,9 @@ Review of 0e3df5797 found that nested JSON escapes could carry a reflected key p
 Checked the provider reply, CLI pages and version, admission metadata and tool request before forwarding. All use the same bounded JSON unquoting rule and refuse unresolved quoting. The tool proxy still checks the original body and rejects duplicate members. Tried literal, interior and chained escapes, a chain beyond the decoding bound and benign quoted text. Checked that the guest uses the same visible CLI models as the catalogue reader and returns only matching IDs. The paired fixture includes 1,500 unrelated IDs alongside a usable model and verifies both availability marks.
 
 All 24 selected credential, proxy and thread cases passed, including both providers and launch profiles. The guest build, typecheck, test lint and strict validation passed.
+
+### PR-B review 9
+
+The independent review of 9b386331a found two blockers and no unrelated findings. The guest used the storage limit to judge a Claude key and awaited response cleanup before classifying an HTTP refusal. Both reproduced. The provider check now counts model IDs across pages. The catalogue still applies its own row limits after recording the provider result. A received status determines the outcome even if cancelling the body fails.
+
+Checked the host and guest models readers, Claude token path, version checks and catalogue normalisation. A list of 201 models now holds and rechecks the key, fails catalogue validation and leaves its check accepted. Both providers refuse 401 and 403 responses with an errored body on initial check and recheck. The earlier revision passed the normal fast suite. The focused catalogue run needed the isolated test database for the functional cases.

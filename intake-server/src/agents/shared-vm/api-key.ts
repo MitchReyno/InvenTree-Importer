@@ -9,7 +9,12 @@ import {
   openAiModels,
   hostCodexPages,
 } from '#/agents/model-catalog/readers.ts'
-import { CatalogReadError, claudeApiModels, codexModels } from '#/agents/model-catalog/normalise.ts'
+import {
+  CatalogReadError,
+  anthropicModelCount,
+  claudeApiModels,
+  codexModels,
+} from '#/agents/model-catalog/normalise.ts'
 import { trimModelsPage } from './credential-catalog.ts'
 import {
   deleteVersion,
@@ -40,7 +45,7 @@ async function models(
     return { ids: [...ids], count: ids.size }
   }
   const pages = await anthropicModelPages({ apiKey: key }, fetcher, signal)
-  return { pages: pages.map(trimModelsPage), count: claudeApiModels(pages).length }
+  return { pages: pages.map(trimModelsPage), count: anthropicModelCount(pages) }
 }
 
 function failure(error: unknown) {
@@ -257,7 +262,8 @@ export function keyCatalogReader(
         throw new CatalogReadError('unavailable')
       }
       const answer = await checkedModels(provider, store, versionId, fetcher, signal)
-      if ('pages' in answer) {
+      if (answer.pages) {
+        claudeApiModels(answer.pages)
         return { versionId, source: 'api', cliVersion: null, raw: answer.pages }
       }
       const key = await store.readSecret(versionId)

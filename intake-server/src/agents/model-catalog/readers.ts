@@ -304,12 +304,13 @@ async function fetchJson(
   } catch {
     throw new CatalogReadError(signal.aborted ? 'timeout' : 'unavailable')
   }
+  // Body cleanup cannot delay or change an HTTP result already received.
   if (response.status === 401 || response.status === 403) {
-    await response.body?.cancel()
+    void response.body?.cancel().catch(() => undefined)
     throw new CatalogReadError('signed_out')
   }
   if (response.status !== 200) {
-    await response.body?.cancel()
+    void response.body?.cancel().catch(() => undefined)
     throw new CatalogReadError('unavailable')
   }
   const text = await boundedText(response, signal)
