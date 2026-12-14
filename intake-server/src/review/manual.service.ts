@@ -38,11 +38,7 @@ import {
   selectStageEvidenceLabels,
   selectTemplateLabels,
 } from './foreign-reads.repository.ts'
-import {
-  selectActivityRuns,
-  selectBatchRuns,
-  selectLatestRoundRun,
-} from './runs.repository.ts'
+import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparations.repository.ts'
 
 /**
@@ -69,7 +65,9 @@ async function stageNames(
   const evidenceRows = evidenceIds.length
     ? await selectStageEvidenceLabels(client, batchId, evidenceIds)
     : []
-  const templateRows = templates.length ? await selectTemplateLabels(client, batchId, templates) : []
+  const templateRows = templates.length
+    ? await selectTemplateLabels(client, batchId, templates)
+    : []
   const evidenceLabels = new Map(evidenceRows.map((value) => [value.id, value.label]))
   const templateLabels = new Map(templateRows.map((value) => [value.pk, value.label]))
   return {

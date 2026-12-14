@@ -184,18 +184,22 @@ describe('stage-outputs-stale-identities', () => {
     assert.equal(published.ok, true, JSON.stringify(published))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const current = await snapshotOf(fixture, batchId)
-    await operatorReviewService(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
-      expected_revision: current.revision,
-      preview: false,
-      change: {
-        kind: 'split_lot',
-        lot_id: led.id,
-        children: [
-          { label: 'LED half A', quantity: '250' },
-          { label: 'LED half B', quantity: '250' },
-        ],
+    await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+      batchId,
+      randomUUID(),
+      {
+        expected_revision: current.revision,
+        preview: false,
+        change: {
+          kind: 'split_lot',
+          lot_id: led.id,
+          children: [
+            { label: 'LED half A', quantity: '250' },
+            { label: 'LED half B', quantity: '250' },
+          ],
+        },
       },
-    })
+    )
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(published.id)]),
     )

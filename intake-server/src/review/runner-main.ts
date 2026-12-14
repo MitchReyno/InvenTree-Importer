@@ -5,7 +5,11 @@ import { database } from '#/db/database.ts'
 import { MEDIA_EXECUTOR_BUILD, MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { requireHandlerVersion } from '#/workers/delivery.ts'
-import { dispatchManualCommands, executeManualDispatch, type ManualRunnerConfig } from './runner.service.ts'
+import {
+  dispatchManualCommands,
+  executeManualDispatch,
+  type ManualRunnerConfig,
+} from './runner.service.ts'
 import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
 import { requireVerifyOnlySwitched } from './cutover.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'

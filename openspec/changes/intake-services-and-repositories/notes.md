@@ -711,3 +711,16 @@ What I tried, and what I found:
 - **Impact report.** The report ran out of memory: a helper script had written `table-ownership.json` as one line, and the report's path search joins every run of quoted pieces on a matched line. The map is formatted again, as `ownership.cjs generate` writes it. The search's blow-up is filed as [#867](https://github.com/MitchReyno/InvenTree-Importer/issues/867), with a `TODO(#867)` at `joinedPieces`.
 - **Names in text.** The placement table's `why` strings named `manualRepository` and `operatorRepository`, and four plan lines named `prepare-selection.ts` or `stage-plan.ts` bare. They now name the successors. Bare `commands.ts`, `effects-plan.ts` and `repository.ts` mentions elsewhere are other modules' files, and notes that record past rounds are left as written.
 - Fixes: the two inserts' names, above, the map's formatting and the stale names.
+
+### PR-C: review round 1 (2026-12-15, GPT-6.2 Sol, `a41721a59`)
+
+1. **Blocking: two preparation values were computed after the validation-journal reads.** The base converted the target revision with `BigInt` and hashed the review bytes inside the insert's values, before `matchValidationDigest` ran its two queries. `insertPreparation` computed them after those queries. Fixed: `prepare-selection.service.ts` computes both before the call, in the base's order, and the repository takes them as values.
+2. **Medium: the PR body did not list moved statements no test reaches.** PR-B's symbol-resolved call graph, starting from every test file, reaches every function in Review's repositories, so the body now says there are none.
+3. **Low: two fixture citations kept their pre-move line numbers** (`BatchRevision.test.tsx`). Fixed.
+
+Impact check before round 2:
+
+- **Same class (a value computed in a repository whose base position preceded another statement).** I searched every call to a Review repository function for an `await` in its arguments: only `insertPreparation`, now fixed. I also searched Review's repositories for throwing conversions: `BigInt`, `randomUUID`, `Date`. Only the approval's round number (`runs.repository.ts`) remains, and the base computed it inline in that insert's values too, with nothing awaited between.
+- **Readers of the changed signature.** `insertPreparation` has one caller. Typecheck is clean. `routes.preparation-tree.integration` and `manual.functional` pass (12 tests).
+- **Citations.** The citation audit now covers every tracked text file, not only Markdown. It checked 59 citations and flags only the four judged earlier.
+- **Formatting.** Prettier listed nine files this change left unformatted, because the rename scripts lengthened lines. They were formatted at base, and CI's lint job runs `pnpm format:check`. They are formatted now, `pnpm format:check` passes over the repository, and the ownership check still passes, so no fingerprint changed.

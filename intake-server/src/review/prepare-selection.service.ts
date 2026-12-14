@@ -72,7 +72,12 @@ import {
   type ReviewBinding,
 } from './authority.service.ts'
 import { evidenceWithinBounds, materializeWithMedia } from './media-material.service.ts'
-import { commandScope, normalizedScope, warningIssues, checkedSelection } from './selection.service.ts'
+import {
+  commandScope,
+  normalizedScope,
+  warningIssues,
+  checkedSelection,
+} from './selection.service.ts'
 import {
   decisionOf,
   matchStandings,
@@ -663,9 +668,10 @@ export async function prepareSelection(
         batchId,
         retained.commandId,
         config,
-        binding!,
+        BigInt(binding!.targetRevision),
         encoded,
         retained.reviewBytes,
+        sha256(retained.reviewBytes),
         material,
         Buffer.from(canonical(preview)),
         await matchValidationDigest(client, batchId, retained.commandId),

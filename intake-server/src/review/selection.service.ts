@@ -4,7 +4,12 @@ import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import type { ManualScopeDto } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import { issue, unresolvedWarnings, type ManualMaterial } from './model.ts'
-import { lockedCapture, deploymentBinding, historyIssues, type ManualConfig } from './authority.service.ts'
+import {
+  lockedCapture,
+  deploymentBinding,
+  historyIssues,
+  type ManualConfig,
+} from './authority.service.ts'
 import { materializeWithMedia } from './media-material.service.ts'
 
 /** Idempotency scope for one manual command on a batch, or on a preparation for approval. */

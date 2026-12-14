@@ -223,10 +223,7 @@ export function finishRunningDispatch(client: PoolClient, retained: { dispatchId
       .update(manualDispatches)
       .set({ state: 'finished', safeCode: null })
       .where(
-        and(
-          eq(manualDispatches.id, retained.dispatchId),
-          eq(manualDispatches.state, 'running'),
-        ),
+        and(eq(manualDispatches.id, retained.dispatchId), eq(manualDispatches.state, 'running')),
       ),
   )
 }
@@ -237,10 +234,7 @@ export function interruptRunningDispatch(client: PoolClient, retained: { dispatc
       .update(manualDispatches)
       .set({ state: 'interrupted', safeCode: 'original_run_inspection_required' })
       .where(
-        and(
-          eq(manualDispatches.id, retained.dispatchId),
-          eq(manualDispatches.state, 'running'),
-        ),
+        and(eq(manualDispatches.id, retained.dispatchId), eq(manualDispatches.state, 'running')),
       ),
   )
 }

@@ -30,7 +30,11 @@ import {
 import { materializeWithMedia } from './media-material.service.ts'
 import { retainedPreparation } from './runs.service.ts'
 import { commandScope, warningIssues } from './selection.service.ts'
-import { requireMatchValidations, requireTargetsAgree, type MatchGateDeps } from './match-gate.service.ts'
+import {
+  requireMatchValidations,
+  requireTargetsAgree,
+  type MatchGateDeps,
+} from './match-gate.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 

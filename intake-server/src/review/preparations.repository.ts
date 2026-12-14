@@ -106,10 +106,7 @@ export function selectPrepareOutcome(pool: Pool, commandId: string | undefined) 
   )
 }
 
-export function selectPreparationOutcome(
-  client: PoolClient,
-  row: { prepare_command_id: string },
-) {
+export function selectPreparationOutcome(client: PoolClient, row: { prepare_command_id: string }) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
@@ -140,31 +137,30 @@ export function insertPreparation(
   batchId: string,
   commandId: string,
   config: Actor,
-  binding: { targetRevision: string },
+  targetRevision: bigint,
   encoded: Dependency,
   reviewBytes: Buffer,
+  reviewDigest: Buffer,
   material: Dependency,
   previewBytes: Buffer,
   matchValidationDigest: Buffer | null,
 ) {
   return executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(manualPreparations)
-      .values({
-        id: preparationId,
-        batchId,
-        prepareCommandId: commandId,
-        actorId: config.actorId,
-        targetRevision: BigInt(binding.targetRevision),
-        planBytes: encoded.bytes,
-        planDigest: encoded.digest,
-        reviewBytes,
-        reviewDigest: sha256(reviewBytes),
-        dependencyBytes: material.bytes,
-        dependencyDigest: material.digest,
-        previewBytes,
-        matchValidationDigest,
-      }),
+    queryDatabase(client).insert(manualPreparations).values({
+      id: preparationId,
+      batchId,
+      prepareCommandId: commandId,
+      actorId: config.actorId,
+      targetRevision,
+      planBytes: encoded.bytes,
+      planDigest: encoded.digest,
+      reviewBytes,
+      reviewDigest,
+      dependencyBytes: material.bytes,
+      dependencyDigest: material.digest,
+      previewBytes,
+      matchValidationDigest,
+    }),
   )
 }
 
@@ -183,11 +179,7 @@ export function selectPreparation(client: PoolClient, config: Actor, preparation
 }
 
 /** A batch's unapproved preparations by the actor, newest first. */
-export function selectUnapprovedPreparationIds(
-  client: PoolClient,
-  config: Actor,
-  batchId: string,
-) {
+export function selectUnapprovedPreparationIds(client: PoolClient, config: Actor, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ id: manualPreparations.id })

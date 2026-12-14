@@ -185,7 +185,7 @@ const workspace: ManualWorkspaceDto = {
 /**
  * Reel A's note is the evidence review needs, or an unresolved warning would block marking it
  * reviewed (`review/model.ts:167-186,494-497`, `review/selection.service.ts:30-54`). Review commits one
- * event (`review/mark-reviewed.service.ts:40`).
+ * event (`review/mark-reviewed.service.ts:31`).
  */
 const reviewedHistory: CaptureStep[] = [
   ...created,
@@ -370,7 +370,7 @@ const attentionBefore: BatchAttentionDto = {
   items_truncated: false,
 }
 
-/** After it: the new quantity left the lot's review behind (`operator-review/review-state.service.ts:73-95`). */
+/** After it: the new quantity left the lot's review behind (`operator-review/review-state.service.ts:62-84`). */
 const attentionAfter: BatchAttentionDto = {
   ...attentionBefore,
   revision: answeredBatch.revision,

@@ -784,18 +784,22 @@ describe('stage-outputs-publication', () => {
     const running7 = await running(fixture, crystalResearch.attemptId)
     const split = async (lotId: string) => {
       const current = await snapshotOf(fixture, batchId)
-      await operatorReviewService(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
-        expected_revision: current.revision,
-        preview: false,
-        change: {
-          kind: 'split_lot',
-          lot_id: lotId,
-          children: [
-            { label: `${lotId} A`, quantity: '1' },
-            { label: `${lotId} B`, quantity: '1' },
-          ],
+      await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+        batchId,
+        randomUUID(),
+        {
+          expected_revision: current.revision,
+          preview: false,
+          change: {
+            kind: 'split_lot',
+            lot_id: lotId,
+            children: [
+              { label: `${lotId} A`, quantity: '1' },
+              { label: `${lotId} B`, quantity: '1' },
+            ],
+          },
         },
-      })
+      )
     }
     await split(led.id)
     await split(crystal.id)

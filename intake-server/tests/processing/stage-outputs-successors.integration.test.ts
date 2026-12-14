@@ -252,18 +252,22 @@ describe('stage-outputs-successors', () => {
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
     // Split without moving its observations: nothing the identity kept changes but the lot's life.
     const current = await snapshotOf(fixture, batchId)
-    await operatorReviewService(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
-      expected_revision: current.revision,
-      preview: false,
-      change: {
-        kind: 'split_lot',
-        lot_id: led.id,
-        children: [
-          { label: 'LED half A', quantity: '250' },
-          { label: 'LED half B', quantity: '250' },
-        ],
+    await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+      batchId,
+      randomUUID(),
+      {
+        expected_revision: current.revision,
+        preview: false,
+        change: {
+          kind: 'split_lot',
+          lot_id: led.id,
+          children: [
+            { label: 'LED half A', quantity: '250' },
+            { label: 'LED half B', quantity: '250' },
+          ],
+        },
       },
-    })
+    )
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [identityId]),
     )
