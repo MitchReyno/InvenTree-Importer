@@ -361,17 +361,28 @@ test("each start line's selector reaches the turn keeper's launch", async (t) =>
   )
 })
 
-test('a start line split across reads is read whole', async (t) => {
+test('a split start line selects the version and hands the following bytes to the guest', async (t) => {
   const server = await coordinator(t)
-  const { calls } = await argsRelay(t, server, { INTAKE_VM_RELAY_TURNS: '1' })
+  const { calls } = await argsRelay(t, server, {
+    INTAKE_VM_RELAY_TURNS: '1',
+    FAKE_LANE: 'process.stdin.pipe(process.stdout)',
+  })
   await until(() => server.open().length === 1, 'first connection')
   const socket = server.open()[0]
   await until(() => server.received(socket) === OFFER, 'lane offer')
+  const payload = Buffer.from([0x16, 0x03, 0x01, 0x00, 0xff])
+  let echo = Buffer.alloc(0)
+  socket.on('data', (chunk) => {
+    echo = Buffer.concat([echo, chunk])
+  })
   socket.write('go 0123456789abcdef')
   await delay(300)
-  socket.write('0123456789abcdef\nclaim\n')
-  await until(async () => (await calls()).length === 1, 'launch')
-  assert.equal((await calls())[0].at(-1), VERSION)
+  socket.write(Buffer.concat([Buffer.from('0123456789abcdef\n'), payload]))
+  await until(() => echo.length >= payload.length, 'guest echo')
+  assert.deepEqual(echo, payload)
+  const launches = await calls()
+  assert.equal(launches.length, 1)
+  assert.equal(launches[0].at(-1), VERSION)
 })
 
 test('a start line with an unknown selector, or none, starts no guest', async (t) => {

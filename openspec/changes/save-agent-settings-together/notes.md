@@ -1197,3 +1197,9 @@ Pre-review impact checked the clock used at disconnect, waiter departure, the ex
 No blocker. The reviewer found two differences from production. The lane fixture refused guest bytes following a valid start line in the same read. The architecture description did not distinguish a journal read error from absence. A split start line with a binary suffix reproduced the fixture failure. The fixture now pauses and returns the suffix to the socket as the relay does.
 
 Pre-review impact checked relay parsing, the fixture's callers, the TLS handoff and journal outcomes. The regression checks the probe selector and the exact bytes available before TLS. Invalid selectors still close the connection. The existing unreadable-journal case checks that a removal record does not override a read error. No runtime change.
+
+## 2026-12-14 — PR-A2 review round 13 (GPT-6.2 Sol, 735bbe9a0)
+
+No blocker. The reviewer suggested asserting the guest bytes at the production relay boundary too. The split-line test now uses an echo guest and checks its binary reply as well as the single launch and version.
+
+Pre-review impact checked the isolated fake guest override, the coordinator's offer reader and the production relay's pause and handoff. The echo listener starts after the offer and accumulates chunks without decoding. Omitting the relay's return of the remaining bytes in memory failed the echo check. The normal relay returned the exact suffix. No runtime change.
