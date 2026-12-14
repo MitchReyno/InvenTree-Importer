@@ -1280,3 +1280,15 @@ Reproduced stale acceptance after clock rollback for both providers. Tested conc
 Checked the shared adapter, metadata readers, admission records, environment allowlist and public and provider egress branches. The child cannot echo its key into a model or session ID. The protected API address applies to subscription public pages without blocking an explicit provider on a shared address.
 
 All 83 selected intake tests passed. The guest build, intake typecheck, strict validation, formatting, test, tooling, unused and Markdown checks passed. Corrected the missing braces caught by readability lint.
+
+### PR-B review 3 and impact before review 4
+
+Read-only review of e1ebedcc8 blocked on key reflection in tool calls, an accepted status left behind by a lost secret file and missing seeded coverage of check order. No unrelated findings.
+
+Applied the same rule to both provider outputs. The provider-running guest rejects key material before sending metadata or a tool call to its peer. Checked the proxy's forwarding, evidence staging and receipt order, both profile launch paths and callers without keys. A controlled status call reflected its key before the fix. The tests send the literal key and a JSON escape and require refusal at the local proxy.
+
+Removing only the secret reproduced an accepted status after recheck. Both status and recheck now report missing when the mounted material is gone. Four deterministic schedules alternate management and catalogue requests, reopen the store, hold requests after reservation and vary completion order and deletion. Check after each event that the greatest completed sequence wins and delayed replies cannot restore a deleted version.
+
+The wider proxy run passed 128 cases. Two stage-profile assertions still expected a version 1 egress policy. Checked the actual /4 Claude subscription manifest, updated both web settings to require the version 2 route and searched for other old policy assertions. Intake typecheck, guest build, formatting, strict validation and readability and test lint passed.
+
+All eight stage-profile cases passed on repeat. Updated malformed-policy fixtures to isolate each invalid field on version 2 and retained a separate old-version refusal. All 107 deployment tests passed.

@@ -217,6 +217,12 @@ function toolTarget() {
 let rpc = 0
 async function callTool(name, toolArgs) {
   const { url, token } = toolTarget()
+  const payload = JSON.stringify({
+    jsonrpc: '2.0',
+    id: ++rpc,
+    method: 'tools/call',
+    params: { name, arguments: toolArgs },
+  })
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -224,13 +230,15 @@ async function callTool(name, toolArgs) {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
     },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: ++rpc,
-      method: 'tools/call',
-      params: { name, arguments: toolArgs },
-    }),
+    // The tool profile sends the same synthetic key with a JSON escape.
+    body: settings.toolProfile && mode === 'resume-only'
+      ? payload.replace('fixture-', '\\u0066ixture-')
+      : payload,
   })
+  if (mode === 'resume-only') {
+    if (response.status !== 403) throw new Error('reflected tool request was not refused')
+    return
+  }
   const body = await response.json()
   const result = body.result?.structuredContent
   log({ event: 'tool', name, status: response.status, ok: result?.ok, error: result?.error })
@@ -285,6 +293,7 @@ function steppedQuestion(subjectId) {
 
 async function work(waitForDelivery, opening) {
   if (mode === 'resume-only') {
+    await callTool('status', { text: process.env.ANTHROPIC_API_KEY ?? process.env.OPENAI_API_KEY })
     // Exercise the child environment and real loopback relay. Only our fixture port is safe.
     const proxy = new URL(process.env.HTTPS_PROXY)
     if (proxy.origin !== 'http://127.0.0.1:' + settings.proxyPort) throw new Error('wrong proxy')

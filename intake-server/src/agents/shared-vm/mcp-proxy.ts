@@ -18,6 +18,7 @@ export async function startMcpProxy(
   request: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
   guestTools: boolean,
   delivery: EvidenceDelivery,
+  guestKey?: string,
 ) {
   const capability = randomBytes(32).toString('hex')
   let evidenceDir: Promise<string> | undefined
@@ -37,6 +38,14 @@ export async function startMcpProxy(
             return
           }
           const body = await readBounded(req)
+          // Check the wire text and decoded JSON before the paired peer sees either.
+          if (
+            guestKey &&
+            (body.includes(guestKey) || JSON.stringify(JSON.parse(body)).includes(guestKey))
+          ) {
+            res.writeHead(403).end()
+            return
+          }
 
           const deliver = async () => {
             if (closing || res.destroyed) {

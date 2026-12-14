@@ -170,14 +170,16 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
 
     async def test_malformed_policy_means_provider_only(self):
         table = {"www.ti.com": [PUBLIC], "api.anthropic.com": [OTHER_PUBLIC]}
-        for content in ("not json", json.dumps({"version": 1, "public_pages": "yes", "protected_hosts": []}),
+        for content in ("not json",
+                        json.dumps({"version": 1, "public_pages": True, "protected_hosts": []}),
+                        json.dumps({"version": 2, "route": "claude", "public_pages": "yes", "protected_hosts": []}),
                         json.dumps({"version": 2, "public_pages": True, "protected_hosts": []}),
-                        json.dumps({"version": 1, "public_pages": True, "protected_hosts": ["Bad Host"]}),
-                        json.dumps({"version": 1, "public_pages": True,
+                        json.dumps({"version": 2, "route": "claude", "public_pages": True, "protected_hosts": ["Bad Host"]}),
+                        json.dumps({"version": 2, "route": "claude", "public_pages": True,
                                     "protected_hosts": ["2606:4700::1111%eth0"]}),
-                        json.dumps({"version": True, "public_pages": True, "protected_hosts": []}),
-                        json.dumps({"version": 1, "public_pages": True, "protected_hosts": [], "extra": 1}),
-                        '{"version": 1, "public_pages": false, "public_pages": true, "protected_hosts": []}',
+                        json.dumps({"version": True, "route": "claude", "public_pages": True, "protected_hosts": []}),
+                        json.dumps({"version": 2, "route": "claude", "public_pages": True, "protected_hosts": [], "extra": 1}),
+                        '{"version": 2, "route": "claude", "public_pages": false, "public_pages": true, "protected_hosts": []}',
                         "[" * 8000 + "]" * 8000):
             with self.subTest(content=content):
                 self.policy.write_text(content)

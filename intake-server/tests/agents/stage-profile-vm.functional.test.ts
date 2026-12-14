@@ -294,7 +294,8 @@ describe('stage-profile-vm', () => {
         assert.equal(outcome, 'done')
         assert.equal(seen.length, 1)
         assert.deepEqual(seen[0].policy, {
-          version: 1,
+          version: 2,
+          route: 'claude',
           public_pages: web,
           protected_hosts: protectedHosts,
         })

@@ -82,28 +82,26 @@ export async function nativeTurn(
       throw new NativeSessionError('agent_login_required')
     }
   }
-  const proxy = await startMcpProxy(request, guestTools, delivery)
-  try {
-    const host = nativeAgentHost({
-      ...process.env,
-      HOME: join(guestRoot, 'home/node'),
-      INTAKE_AGENT_STATE_ROOT: join(guestRoot, 'home/node/sessions/provider'),
-    })
-    host.guest = true
-    host.guestRoot = guestRoot
-    host.guestProxyPort = proxyPort
-    if (
-      selection.authentication === 'api_key' &&
-      selection.provider === process.env.INTAKE_VM_API_KEY_PROVIDER
-    ) {
-      const key = await readFile(join(guestRoot, 'run/api-key/secret'), 'utf8').catch(
-        () => undefined,
-      )
-      if (!key) {
-        throw new NativeSessionError('agent_login_required')
-      }
-      host.guestKey = { provider: selection.provider, key }
+  const host = nativeAgentHost({
+    ...process.env,
+    HOME: join(guestRoot, 'home/node'),
+    INTAKE_AGENT_STATE_ROOT: join(guestRoot, 'home/node/sessions/provider'),
+  })
+  host.guest = true
+  host.guestRoot = guestRoot
+  host.guestProxyPort = proxyPort
+  if (
+    selection.authentication === 'api_key' &&
+    selection.provider === process.env.INTAKE_VM_API_KEY_PROVIDER
+  ) {
+    const key = await readFile(join(guestRoot, 'run/api-key/secret'), 'utf8').catch(() => undefined)
+    if (!key) {
+      throw new NativeSessionError('agent_login_required')
     }
+    host.guestKey = { provider: selection.provider, key }
+  }
+  const proxy = await startMcpProxy(request, guestTools, delivery, host.guestKey?.key)
+  try {
     host.guestTools = guestTools
     // A guest tool worker runs in its own memory-limited container.
     host.containerOomKills = guestTools ? containerOomKills : undefined

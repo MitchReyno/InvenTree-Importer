@@ -145,6 +145,12 @@ describe('shared-vm-api-key', () => {
       assert.ok(list.outcome === 'versions' && list.kind === 'key')
       assert.equal(list.versions.length, 2)
       assert.ok(!JSON.stringify(list).includes(key))
+      await rm(join(store.path(fresh.version_id), 'secret'))
+      for (const action of ['status', 'recheck']) {
+        const missing = await command({ action, version_id: fresh.version_id })
+        assert.ok(missing.outcome === 'checked')
+        assert.equal(missing.result, 'missing')
+      }
       for (let i = 0; i < 2; i++)
         assert.equal(
           (await command({ action: 'delete', version_id: old.version_id, in_use_row_exists: true }))
@@ -154,6 +160,86 @@ describe('shared-vm-api-key', () => {
       assert.equal(await store.readSecret(old.version_id), undefined)
       const gone = await command({ action: 'status', version_id: old.version_id })
       assert.ok(gone.outcome === 'checked' && gone.result === 'missing')
+    })
+  }
+
+  for (const seed of [11, 29, 47, 71]) {
+    test('guest check order survives restart and deletion, seed ' + seed, async (t) => {
+      let state = seed
+      function pick(n: number) {
+        state = (Math.imul(1664525, state) + 1013904223) >>> 0
+        return Math.floor((state / 2 ** 32) * n)
+      }
+      const root = await mkdtemp(join(tmpdir(), 'key-order-'))
+      t.after(() => rm(root, { recursive: true, force: true }))
+      const keeper = { retire: async () => 'retired' as const, release: async () => {} }
+      const base = { provider: 'codex', kind: 'key' } as const
+      const ok = () => Response.json({ data: [{ id: 'model-one' }] })
+      // Reopen the store as a restarted management process would on every observation.
+      const management = () => keyRunner('codex', new VersionStore(root), keeper, async () => ok())
+      const held = await management()({ ...base, action: 'check', key: 'sk-proj-aaaaaaaaaaaa' })
+      assert.ok(held.outcome === 'held')
+      const version_id = held.version_id
+      const pending: Array<{ order: number; refused: boolean; finish: () => Promise<void> }> = []
+      let newest = 0
+      let expected = 'accepted'
+      let deleted = false
+      async function observe() {
+        const status = await management()({ ...base, action: 'status', version_id })
+        assert.ok(status.outcome === 'checked')
+        assert.equal(status.result, deleted ? 'missing' : expected)
+      }
+      async function release() {
+        const [item] = pending.splice(pick(pending.length), 1)
+        await item.finish()
+        if (item.order > newest) {
+          newest = item.order
+          expected = item.refused ? 'refused' : 'accepted'
+        }
+        await observe()
+      }
+      for (let order = 1; order <= 8; order++) {
+        const sent = deferred<void>()
+        const waiting = deferred<Response>()
+        const fetcher = async () => {
+          sent.resolve()
+          return waiting.promise
+        }
+        const store = new VersionStore(root)
+        const refused = pick(2) === 1
+        const catalog = order % 2 === 0
+        const operation = catalog
+          ? keyCatalogReader('codex', store, fetcher, async () => ({
+              pages: [],
+              cliVersion: '1',
+            })).read(AbortSignal.timeout(10000), version_id, 'api_key')
+          : keyRunner('codex', store, keeper, fetcher)({ ...base, action: 'recheck', version_id })
+        // HTTP starts after reservation. Vary the order of publication independently.
+        await Promise.race([sent.promise, operation.then(() => assert.fail('no provider request'))])
+        pending.push({
+          order,
+          refused,
+          finish: async () => {
+            waiting.resolve(refused ? new Response(null, { status: 403 }) : ok())
+            if (deleted || (catalog && refused)) await assert.rejects(operation)
+            else await operation
+          },
+        })
+        if (pending.length > 2 && pick(2)) await release()
+        await observe()
+      }
+      const remaining = 1 + pick(pending.length - 1)
+      while (pending.length > remaining) await release()
+      const removed = await management()({
+        ...base,
+        action: 'delete',
+        version_id,
+        in_use_row_exists: true,
+      })
+      assert.equal(removed.outcome, 'deleted')
+      deleted = true
+      await observe()
+      while (pending.length) await release()
     })
   }
 })

@@ -142,7 +142,7 @@ async function status(
 ): Promise<GuestCommandAnswer> {
   const version = (await store.list()).versions.find((item) => item.version_id === version_id)
   const base = { provider, kind: 'key', outcome: 'checked', version_id } as const
-  if (!version) {
+  if (!version || !(await store.readSecret(version_id))) {
     return { ...base, result: 'missing', checked_at: null, saved_at: null }
   }
   const last = (await results(checks(store, version_id))).at(-1)

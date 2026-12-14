@@ -86,7 +86,7 @@ describe('shared-vm-codex-threads', () => {
           const root = await scratch(t)
           const { port } = await controlledProxy(t, provider)
           const toolProfile = kind === 'tools'
-          const settings = { mode: 'resume-only', tools: [], toolProfile, proxyPort: port }
+          const settings = { mode: 'resume-only', tools: ['status'], toolProfile, proxyPort: port }
           const keys = new VersionStore(join(root, provider + '-versions', 'key'))
           const cwd = join(root, 'work')
           const executable = join(root, 'provider.cjs')
@@ -121,7 +121,7 @@ describe('shared-vm-codex-threads', () => {
             let thread: unknown
             await nativeTurn(
               { ...context.value, cwd },
-              { ...laneTurn, resume },
+              { ...laneTurn, tools: settings.tools, resume },
               async (body) => {
                 forwarded ||= JSON.stringify(body).includes(secret)
                 if (body.provider)
