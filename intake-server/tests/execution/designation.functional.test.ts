@@ -18,18 +18,22 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { database, transaction } from '#/db/database.ts'
-import { reserveApprovedStock } from '#/execution/authority.ts'
+import { reserveApprovedStock } from '#/execution/authority.service.ts'
 import {
   buildFourthEffectsPlan,
   buildStageEffectsPlan,
 } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
-import { ExternalGate, publishExclusive } from '#/execution/ownership.ts'
-import { bindDesignatedProfile, requireDesignatedWriter } from '#/execution/designation.ts'
+import { ExternalGate, publishExclusive } from '#/execution/ownership.service.ts'
+import { bindDesignatedProfile, requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
-import { designate, DesignationRefusal, type DesignationInput } from '#/operations/designate.ts'
+import {
+  designate,
+  DesignationRefusal,
+  type DesignationInput,
+} from '#/operations/designate.service.ts'
 import { designationRefusalLine } from '#/operations/designate-input.ts'
-import { applyTarget } from '#/operations/apply-target.ts'
+import { applyTarget } from '#/operations/apply-target.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { executeManualDispatch, type ManualRunnerConfig } from '#/review/runner.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'

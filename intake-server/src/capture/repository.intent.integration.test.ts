@@ -611,7 +611,7 @@ describe('capture-intent', () => {
 
   test('migration 0014 upgrades a legacy batch without rewriting choices, then retains new intent across restart', async () => {
     const { readFile, readdir } = await import('node:fs/promises')
-    const { migrate } = await import('#/operations/migrate.ts')
+    const { migrate } = await import('#/operations/migrate.service.ts')
     const db = await isolatedDatabase({ migrate: false })
     try {
       await db.pool.query(

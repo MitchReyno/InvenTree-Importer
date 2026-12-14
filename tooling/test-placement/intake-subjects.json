@@ -920,8 +920,8 @@
     "from": "src/execution/designation.functional.test.ts",
     "rule": 3,
     "subjects": [
-      "src/operations/designate.ts",
-      "src/execution/designation.ts",
+      "src/operations/designate.service.ts",
+      "src/execution/designation.service.ts",
       "src/review/runner.ts"
     ],
     "why": "most cases call designate() and assert the deployment, gate and refusals, and one runs the designation command; others call bindDesignatedProfile/requireDesignatedWriter, publishExclusive and reserveApprovedStock (execution), applyTarget (operations) and executeManualDispatch (review) and assert their own results. Pinned, so not split",
@@ -1134,16 +1134,16 @@
   {
     "from": "src/operations/effects-activation.functional.test.ts",
     "rule": 1,
-    "subjects": ["src/operations/effects-activation.ts"],
+    "subjects": ["src/operations/effects-activation.service.ts"],
     "why": "every case calls activateEffectsDeployment (one through the shipped operator command) and asserts what it refuses, fences, switches and publishes; review and execution modules only set up or check the result",
     "to": "src/operations/effects-activation.functional.test.ts"
   },
   {
     "from": "src/operations/history-identity.integration.test.ts",
     "rule": 1,
-    "subjects": ["src/operations/history-identity.ts"],
+    "subjects": ["src/operations/history-identity.service.ts"],
     "why": "the one case calls readHistoryId as the web role and asserts the read and the refused write",
-    "to": "src/operations/history-identity.integration.test.ts"
+    "to": "src/operations/history-identity.service.integration.test.ts"
   },
   {
     "from": "src/operations/migrate.integration.test.ts",
@@ -2413,7 +2413,7 @@
       "src/capture/schema.ts",
       "src/db/schema.ts"
     ],
-    "why": "the first case asserts every table declared in the four schema modules matches the migrated PostgreSQL columns, keys and defaults; the second calls stockDeployment (execution/source.ts) and asserts an exact target revision",
+    "why": "the first case asserts every table declared in the four schema modules matches the migrated PostgreSQL columns, keys and defaults; the second calls stockDeployment (execution/source.service.ts) and asserts an exact target revision",
     "register": {
       "reason": "cross-area",
       "areas": ["execution", "review", "capture", "db"]
@@ -2423,7 +2423,7 @@
   {
     "from": "tests/execution/effects-cutover-scheduler.functional.test.ts",
     "rule": 3,
-    "subjects": ["src/execution/ownership.ts", "src/review/cutover.ts"],
+    "subjects": ["src/execution/ownership.service.ts", "src/review/cutover.ts"],
     "why": "both cases start the web and runner processes, settle a fenced run through the scheduler, switch the deployment and assert a verify-only runner checks it while ExternalGate and WriterConnection hold the /3 writer",
     "register": {
       "reason": "cross-area",
@@ -2435,9 +2435,9 @@
     "from": "tests/execution/effects-cutover.functional.test.ts",
     "rule": 3,
     "subjects": [
-      "src/execution/ownership.ts",
+      "src/execution/ownership.service.ts",
       "src/review/cutover.ts",
-      "src/operations/retained-apply.ts",
+      "src/operations/retained-apply.service.ts",
       "src/dev/retained-grants.ts"
     ],
     "why": "cases assert the review cutover's fence and switch, execution's gate, writer, claim bind, policy and read-only verification, the packaged upgradeRetainedApply step and dev's bindRetainedRunner, plus migration 0065's refusals",
@@ -2451,13 +2451,13 @@
     "from": "tests/execution/executor-dbos.functional.test.ts",
     "rule": 2,
     "subjects": [
-      "src/execution/authority.ts",
+      "src/execution/authority.service.ts",
       "src/execution/transaction.ts",
       "src/execution/supervisor.ts",
-      "src/execution/delivery.ts",
-      "src/execution/verification.ts",
-      "src/execution/apply.ts",
-      "src/execution/ownership.ts"
+      "src/execution/delivery.service.ts",
+      "src/execution/verification.service.ts",
+      "src/execution/apply.service.ts",
+      "src/execution/ownership.service.ts"
     ],
     "why": "cases call reserveApprovedStock, deliverStockCommand, startApply, executeRun, selectRecovery and verifyKnownStock with real DBOS and forked worker children, asserting adoption, unknown results and host claims; all are execution modules",
     "to": "src/execution/executor-dbos.functional.test.ts"
@@ -2473,9 +2473,9 @@
     "from": "tests/execution/executor.functional.test.ts",
     "rule": 2,
     "subjects": [
-      "src/execution/authority.ts",
+      "src/execution/authority.service.ts",
       "src/execution/supervisor.ts",
-      "src/execution/verification.ts",
+      "src/execution/verification.service.ts",
       "src/execution/grants.ts",
       "src/execution/plan.ts"
     ],
@@ -2492,15 +2492,15 @@
   {
     "from": "tests/execution/fourth-effects-sequence.integration.test.ts",
     "rule": 1,
-    "subjects": ["src/execution/apply.ts"],
+    "subjects": ["src/execution/apply.service.ts"],
     "why": "the one seeded case applies and recovers /4 runs with faults and cancelRun between calls and asserts execution's invariants; each recovery it takes is one supportedEffectResultState offers, and it asserts a run needing recovery is offered one. Placed with execution, which nearly every case asserts.",
     "drives": "executeRun and selectSupportedRecovery through fourthEffectsFixture (tests/support/fourth-effects.ts)",
-    "to": "src/execution/apply.fourth-effects-sequence.integration.test.ts"
+    "to": "src/execution/apply.service.fourth-effects-sequence.integration.test.ts"
   },
   {
     "from": "tests/execution/fourth-effects.integration.test.ts",
     "rule": 3,
-    "subjects": ["src/execution/apply.ts", "src/review/supported-effect-result.ts"],
+    "subjects": ["src/execution/apply.service.ts", "src/review/supported-effect-result.ts"],
     "why": "cases apply /4 runs against the fake and assert the requests sent and each effect's state, and many also assert what supportedEffectResultState offers for it (verify, resend, settle_without_link or nothing) before recovering",
     "drives": "executeRun and selectSupportedRecovery through fourthEffectsFixture (tests/support/fourth-effects.ts)",
     "register": {
@@ -2513,9 +2513,9 @@
     "from": "tests/execution/stage-effects.integration.test.ts",
     "rule": 2,
     "subjects": [
-      "src/execution/apply.ts",
-      "src/execution/effects/effects-recovery.ts",
-      "src/execution/authority.ts"
+      "src/execution/apply.service.ts",
+      "src/execution/effects/effects-recovery.service.ts",
+      "src/execution/authority.service.ts"
     ],
     "why": "cases apply /3 runs against the fake and assert requests, effect states, conflicts and recovery refusals; one calls reserveApprovedStock directly; gapsFillKey and partImageKey only name effects. Doubt: two cases also assert review's supportedEffectResultState once each",
     "drives": "executeRun and selectSupportedRecovery through stageEffectsFixture (tests/support/stage-effects.ts)",
@@ -2524,7 +2524,7 @@
   {
     "from": "tests/execution/supported-effects.functional.test.ts",
     "rule": 3,
-    "subjects": ["src/review/runner.ts", "src/execution/effects/effects-state.ts"],
+    "subjects": ["src/review/runner.ts", "src/execution/effects/effects-state.service.ts"],
     "why": "cases take a Capture choice through Review's HTTP prepare, approve, start and recover, run executeManualDispatch and assert both the run Review reports and execution's effects, intents and requests to the fake",
     "register": {
       "reason": "cross-area",
@@ -2952,7 +2952,7 @@
   {
     "from": "tests/operations/foundation.integration.test.ts",
     "rule": 3,
-    "subjects": ["src/db/authority.ts", "src/db/database.ts", "src/operations/migrate.ts"],
+    "subjects": ["src/db/authority.ts", "src/db/database.ts", "src/operations/migrate.service.ts"],
     "why": "cases assert the migrated schema's constraints and migrate's drift refusal, then call appendEvent, idempotent, queryDatabase and executeDatabaseQuery and assert ordering, idempotency and exact values",
     "register": {
       "reason": "cross-area",
@@ -2963,7 +2963,7 @@
   {
     "from": "tests/operations/operations-recovery.functional.test.ts",
     "rule": 3,
-    "subjects": ["src/operations/archive.ts", "src/execution/supervisor.ts", "src/main.ts"],
+    "subjects": ["src/operations/archive.service.ts", "src/execution/supervisor.ts", "src/main.ts"],
     "why": "cases run a real DBOS run to completion, back up and restore, and assert startApply cannot repeat the remote create; then assert the web process drains, quarantines incompatible migrations and logs without secrets",
     "drives": "web and runner child processes via support/manual-process.ts",
     "register": {
@@ -2976,11 +2976,11 @@
     "from": "tests/operations/operations.functional.test.ts",
     "rule": 2,
     "subjects": [
-      "src/operations/archive.ts",
+      "src/operations/archive.service.ts",
       "src/operations/readiness.ts",
       "src/operations/quiescence.ts",
-      "src/operations/compatibility.ts",
-      "src/operations/history-identity.ts"
+      "src/operations/compatibility.service.ts",
+      "src/operations/history-identity.service.ts"
     ],
     "why": "cases call backupArchive, restoreArchive, requireDisabledGate, compatibleSchema and the readiness route and assert archives, refusals and the readiness answer; media only supplies blobs",
     "to": "src/operations/operations.functional.test.ts"
@@ -3014,7 +3014,7 @@
     "subjects": [
       "src/processing/state.ts",
       "src/processing/scope.ts",
-      "src/execution/authority.ts",
+      "src/execution/authority.service.ts",
       "src/capture/repository.ts"
     ],
     "why": "the first case asserts processing job revisions and releaseProcessingLane/lockLane; the second calls execution's retainOriginalSource and asserts its conflict, then asserts capture edit history, so it has two subjects and the file is not split",
@@ -3193,7 +3193,7 @@
       "src/processing/answers.ts",
       "src/capture/repository.ts"
     ],
-    "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish…') calls only lockCaptureForEdit and captureRepository().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/repository.ts",
+    "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish\u2026') calls only lockCaptureForEdit and captureRepository().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/repository.ts",
     "register": {
       "reason": "cross-area",
       "areas": ["processing", "capture"]
@@ -3336,7 +3336,7 @@
       "src/review/preparation-issues.ts",
       "src/review/routes.ts",
       "src/review/runner.ts",
-      "src/execution/effects/stage-effects-apply.ts"
+      "src/execution/effects/stage-effects-apply.service.ts"
     ],
     "why": "cases prepare over the review routes and assert blocked issues, pages and replays (review); about a dozen also approve, run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup",
     "register": {
@@ -3405,7 +3405,7 @@
     "subjects": [
       "src/review/runner.ts",
       "src/review/routes.ts",
-      "src/execution/effects/effects-apply.ts"
+      "src/execution/effects/effects-apply.service.ts"
     ],
     "why": "cases review, prepare, approve and recover over the review routes and run executeManualDispatch, asserting run state and recovery (review) and the location, supplier, stock and logo effects sent to and confirmed from the fake inventory (execution)",
     "register": {
@@ -3528,7 +3528,7 @@
     "from": "tests/research/research-protocol.test.ts",
     "rule": 2,
     "subjects": ["src/research/adapter.ts", "src/research/broker.ts"],
-    "why": "ten cases run restrictedResearchRunner against scripted sessions and assert envelopes, closes and refusals; 'actual broker rechecks authority…' also asserts researchBroker's replay behaviour. The processing model only builds the input",
+    "why": "ten cases run restrictedResearchRunner against scripted sessions and assert envelopes, closes and refusals; 'actual broker rechecks authority\u2026' also asserts researchBroker's replay behaviour. The processing model only builds the input",
     "to": "src/research/research-protocol.test.ts"
   },
   {
@@ -3576,7 +3576,7 @@
     "from": "tests/review/manual.functional.test.ts",
     "rule": 2,
     "subjects": ["src/review/routes.ts", "src/review/runner.ts"],
-    "why": "nine cases prepare, approve, start, cancel and recover over the review routes and run executeManualDispatch, asserting approval authority, replay refusals and how many POSTs the fake inventory got. Doubt: '0004 upgrades retained native capture identity…' runs migrations/0004_manual_review.sql directly, a subject outside src, and the file is pinned so that case cannot be split out",
+    "why": "nine cases prepare, approve, start, cancel and recover over the review routes and run executeManualDispatch, asserting approval authority, replay refusals and how many POSTs the fake inventory got. Doubt: '0004 upgrades retained native capture identity\u2026' runs migrations/0004_manual_review.sql directly, a subject outside src, and the file is pinned so that case cannot be split out",
     "drives": "review routes through manualFixture().http",
     "to": "src/review/manual.functional.test.ts"
   },

@@ -3,7 +3,7 @@
 import { parseArgs } from 'node:util'
 import { database } from '#/db/database.ts'
 import { operationalDatabase, requireOperationalDatabase } from './config.ts'
-import { designate } from './designate.ts'
+import { designate } from './designate.service.ts'
 import { designationRefusalLine, readTokenFile } from './designate-input.ts'
 import { writeMarker, writeResult } from '#/events/interface-lines.ts'
 

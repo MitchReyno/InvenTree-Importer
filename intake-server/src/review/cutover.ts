@@ -1,14 +1,15 @@
 import { desc, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { switchEffectsDeployment } from '#/execution/cutover.ts'
-import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
-import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
+import { switchEffectsDeployment } from '#/execution/cutover.service.ts'
+import { bindEarlierClaimLocation } from '#/execution/cutover-bind.service.ts'
+import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+import { selectDeploymentBuild } from '#/execution/deployments.service.ts'
 import { readRunnerConfig } from './runner-config.ts'
 import type { ManualRunnerConfig } from './runner.ts'
 import { executorRuns } from '#/execution/schema.ts'
-import { loadRun } from '#/execution/authority.ts'
-import { verificationOnlySelection } from '#/execution/verification-entry.ts'
+import { loadRun } from '#/execution/authority.service.ts'
+import { verificationOnlySelection } from '#/execution/verification-entry.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { strictJson } from '@invimport/contracts/json'
 import { manualDispatches } from './schema.ts'
@@ -91,12 +92,7 @@ export async function requireVerifyOnlySwitched(
   pool: Pool,
   config: Pick<ManualRunnerConfig, 'deploymentId'>,
 ): Promise<void> {
-  const deployment = (
-    await pool.query<{ target_id: string; build: string }>(
-      'SELECT target_id,build FROM executor_deployment WHERE id=$1',
-      [config.deploymentId],
-    )
-  ).rows[0]
+  const deployment = (await selectDeploymentBuild(pool, config)).rows[0]
   if (
     !deployment ||
     (await cutoverWriterRefusal(pool, {

@@ -1,7 +1,7 @@
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
 import type { DevConfig } from '#/config.ts'
-import type { ApplyTargetView } from '#/operations/apply-target.ts'
+import type { ApplyTargetView } from '#/operations/apply-target.service.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 

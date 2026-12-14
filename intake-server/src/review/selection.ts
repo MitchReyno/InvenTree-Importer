@@ -1,6 +1,6 @@
 import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
 import type { PoolClient } from 'pg'
-import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
+import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import type { ManualScopeDto } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import { issue, unresolvedWarnings, type ManualMaterial } from './model.ts'

@@ -58,7 +58,7 @@ The adapter's return value is dropped at every step on the way back:
 
 ### Infrastructure
 
-- **Startup gate:** startup refuses a database whose migration set differs from the build's own (`operations/compatibility.ts`, `tooling/deployment/README.md`).
+- **Startup gate:** startup refuses a database whose migration set differs from the build's own (`operations/compatibility.service.ts`, `tooling/deployment/README.md`).
 - **Archives:** they use `pg_dump` of the whole database (`operations/pg-tools.ts`).
 - **Sweeps:** `processing/match/sweep.ts` is the existing interval-sweep pattern. The API process runs it.
 

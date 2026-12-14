@@ -1,8 +1,6 @@
-import { and, eq, inArray } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { executorApprovals, executorRuns } from '#/execution/schema.ts'
+import { selectReadableRuns } from '#/execution/runs.service.ts'
 import type { ManualConfig } from './authority.ts'
 
 /**
@@ -18,19 +16,7 @@ export async function readableRunIds(
   if (!runIds.length) {
     return new Set()
   }
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: executorRuns.id })
-      .from(executorRuns)
-      .innerJoin(executorApprovals, eq(executorApprovals.id, executorRuns.approvalId))
-      .where(
-        and(
-          inArray(executorRuns.id, [...new Set(runIds)]),
-          eq(executorApprovals.actorId, config.actorId),
-          eq(executorApprovals.contextId, config.targetContextId),
-        ),
-      ),
-  )
+  const rows = await selectReadableRuns(client, config, runIds)
   return new Set(rows.map((row) => row.id))
 }
 

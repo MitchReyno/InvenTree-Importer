@@ -108,7 +108,7 @@ describe('transport-fourth', () => {
   })
 
   test('verification’s transport refuses every send before any request', async () => {
-    const { readOnlyTransport } = await import('#/execution/verification-entry.ts')
+    const { readOnlyTransport } = await import('#/execution/verification-entry.service.ts')
     const { calls, send } = recordingSend()
     const transport = readOnlyTransport(inventoryTransport(owned('owned-fake-effects/4'), send))
     const sends = Object.keys(transport).filter((name) => name.startsWith('send'))

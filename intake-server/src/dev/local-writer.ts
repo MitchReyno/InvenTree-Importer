@@ -4,8 +4,9 @@ import { basename, dirname, join } from 'node:path'
 import type { Pool } from 'pg'
 import { LOCAL_DESIGNATED_ORIGIN } from '#/inventory/transport.ts'
 import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import { designate } from '#/operations/designate.ts'
-import { refreshApplyGrants } from '#/operations/retained-apply.ts'
+import { selectDesignatedDeployment } from '#/execution/deployments.service.ts'
+import { designate } from '#/operations/designate.service.ts'
+import { refreshApplyGrants } from '#/operations/retained-apply.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { generatePassword, rolePasswordSql } from '#/redaction/secrets.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
@@ -89,10 +90,7 @@ async function runnerRole(
 }
 
 async function designatedDeployment(pool: Pool, targetId: string) {
-  const rows = await pool.query<{ deployment_id: string }>(
-    'SELECT deployment_id FROM deployment_designation WHERE target_id=$1',
-    [targetId],
-  )
+  const rows = await selectDesignatedDeployment(pool, targetId)
   return rows.rows[0]?.deployment_id
 }
 

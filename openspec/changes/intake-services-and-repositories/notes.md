@@ -14,7 +14,7 @@ PR-A, 2026-12-14:
 - **Changed exceptions are replacements.** The shrink check accepts a changed joined statement in place of a removed legacy statement with the same access and tables, and compares each fragment producer's total consumer count instead of individual edges, so a changed consumer or producer is a replacement. A producer is keyed by its owner and fingerprint, and a changed one replaces a removed producer with the same owner and name. The design's shrink rules say so. Without this, an ordinary edit to a joined read or a fragment consumer could not land.
 - **Repository imports in the policy test.** The analyser also refuses a repository's value imports of services, routes, `transaction` and `db/authority.ts`, including literal `import()` calls, which ESLint's import rule cannot see. ESLint keeps the static cases as editor feedback.
 - **Shrink check on push.** `entries-shrink.cjs` also runs on pushes, comparing with `github.event.before`, so a direct push cannot grow the lists.
-- **ESLint blocks per directory.** Relative import specifiers differ per directory, so the config emits one block per directory and file kind, not per module. Type-only imports are allowed in every pattern.
+- **ESLint blocks per directory.** Relative import specifiers differ per directory, so the config emits one block per directory and file kind, not per module. Type-only imports are allowed in every pattern except a repository's import of a service or `routes.ts`, which PR-B's round 4 closed.
 - **CI path selection.** `.github/scripts/ci_paths.py` selects the intake jobs for changes under `tooling/data-layer/`.
 - **Counts.** On 2026-12-14 the migrations create 175 tables and one view; 186 of 505 source files touch one. The proposal and design counts are updated.
 
@@ -63,6 +63,15 @@ Known issues from PR-A's review, all Low, each with a TODO at its site:
 - #821: the fragment producer exception can cover an identical direct query.
 - #823: a same-module copy of a fragment producer passes as the original.
 - #826: an import through a file that re-exports a repository function passes.
+
+Decision pending, from PR-B's review rounds:
+
+- Build PR-B's three placement checks into the policy test, so PR-C to PR-I meet the same rules mechanically:
+  - repositories bind only their parameters;
+  - services run no application SQL;
+  - a file that passes a connection to a service is a service.
+
+  Each review round of PR-B found more cases of one of these rules. Until the decision, each owner PR runs the same checks by hand and records them in its adversarial pass.
 
 ## Review rounds
 
@@ -451,7 +460,7 @@ Three blocking findings, all fixed, and one non-blocking finding:
 
 One blocking finding, fixed, and two non-blocking findings:
 
-1. The stage replay expected a single-owner carry-over to fail at the earlier of its module's PR and its owner's PR. Once PR-B moves a carry-over into a repository, as the standard move requires, it waits for its owner's PR. The replay now expects that for an entry in a repository, and replays PR-I's modules as an explicit last stage, so an entry that never fails is reported too. A regression moves `operations/designate.ts` into a repository on the real tree and checks that its `target` write waits for PR-I.
+1. The stage replay expected a single-owner carry-over to fail at the earlier of its module's PR and its owner's PR. Once PR-B moves a carry-over into a repository, as the standard move requires, it waits for its owner's PR. The replay now expects that for an entry in a repository, and replays PR-I's modules as an explicit last stage, so an entry that never fails is reported too. A regression moves `operations/designate.service.ts` into a repository on the real tree and checks that its `target` write waits for PR-I.
 2. (Non-blocking, fixed) The guidelines described `report <module>` as the entries a module's move must clear. They now say which of them wait for later PRs.
 3. (Non-blocking) A same-module copy of a fragment producer passes as the original. Filed as #823 (Low), with a TODO.
 
@@ -468,7 +477,7 @@ One blocking finding, fixed, and two non-blocking findings:
 
 One blocking finding, fixed, and one non-blocking finding, fixed:
 
-1. The carry-over regression copied the whole of `operations/designate.ts`, a file PR-B may delete or turn into a wrapper, and covered no lock. It is now a fixture for a read, a write and a lock. Each fails in a plain file at its module's PR, passes in a repository there, and fails at its table owner's PR. The stage replay expects the same. A mutation refusing lock carry-overs in repositories is now caught, as is the replay's old due rule.
+1. The carry-over regression copied the whole of `operations/designate.service.ts`, a file PR-B may delete or turn into a wrapper, and covered no lock. It is now a fixture for a read, a write and a lock. Each fails in a plain file at its module's PR, passes in a repository there, and fails at its table owner's PR. The stage replay expects the same. A mutation refusing lock carry-overs in repositories is now caught, as is the replay's old due rule.
 2. (Non-blocking, fixed) Task 2 gave `execution` 37 tables and task 8 gave `agents` 17. The map has 35 and 20 after task 1's ownership moves. Both now give the map's counts.
 
 ### PR-A: impact check and adversarial pass before round 7
@@ -497,3 +506,182 @@ Known issues filed from PR-A's review: #816, #817, #818, #821, #823 and #826, al
 ### PR-A: merge of `main` after CI
 
 CI tests the merge with `main`. `main` had gained #811, which adds a read of `processing_job` in `src/processing/lot-claim.ts`, so the real-tree map check failed there. After merging `origin/main`, `generate` added that one legacy entry (1071 in all) and changed nothing else; `check` gives 0 failures. Until PR-A merges, any SQL merged to `main` needs the same regeneration here.
+
+### PR-B: placement decisions (2026-12-14)
+
+- **Aggregates.** `execution`'s 35 tables split into deployments (`executor_deployment`, `deployment_designation`, `executor_origin_target`, `executor_retained_deployment`), cutover (`executor_effects_cutover`, `executor_effects_switch`, `executor_run_retirement`, `executor_target_claim`), sources (`executor_source`, `executor_guard`), runs (`executor_approval`, `executor_run`, `executor_operation`, `executor_cancel`, `executor_recovery`), the stock journal (`executor_intent`, `executor_result`, `executor_effect`, `executor_verification`), attachments (`executor_attachment*`), the supported journal (`executor_supported_*` apart from the operation) and identities (`executor_supported_operation`, `executor_part_identity`, `executor_record_identity`, `executor_part_transfer`). `operations` has migrations (`schema_migration`) and history identity (`history_identity`).
+- **What counts as a statement to move.** Every statement naming a `public` relation, every advisory lock and every in-transaction `pg_notify`, as the guidelines list. Privilege and role commands and pure catalogue reads (`pg_catalog`, `pg_roles`, `has_*_privilege`, `current_database()`), which the design's command-level rules already exempt, stay where they are, as does `executor_origin_listener()` comparison, a function that reads no table. Transaction control stays in services, and so does archive backup's snapshot setup: its isolation level, `SET LOCAL` limits, catalogue list, the exempt `LOCK TABLE … IN SHARE MODE` over that list and `pg_export_snapshot()`, which the design's service row names as service code.
+- **Route handlers.** `readiness.ts` ran its `target` read inline in the route. The read moves to `operations/targets.repository.ts`, a carry-over until `db`'s PR-I, and the route calls it through `readiness.service.ts`, at the same point, because the design's file table has routes call services. (Round 1 corrected the first version, which called the repository from the route.)
+- **Identifiers.** Each moved statement keeps the identifiers it used, so a repository function takes the caller's object (`input`, `config`, `deployment`) rather than renamed scalars, and the moved text is byte-identical apart from indentation. `archived-blobs.repository.ts` keeps the constant's name `ARCHIVE_BLOB_PAGE` as its parameter for the same reason.
+- **Thin pass-through services.** Other modules reach the executor tables through `deployments.service.ts`, `cutover.service.ts`, `runs.service.ts` and `effects/identities.service.ts`, whose functions forward to the repository function of the same name. A move adds no decisions, so a pass-through is the whole use case.
+- **Joined reads.** Five statements name `target` or `command` with executor tables and are read by `execution` or `operations`, so they move to `joined`: `adf465ed02bd944d` and `fbc77cce200a706f` (`deployments.repository.ts`), `a348370f97e3755e` (`runs.repository.ts`), and `0a4dd3941f1eb1e5` and the `FOR UPDATE` read `d0378013f3f0bff1` (`operations/designations.repository.ts`). Single-owner statements on `target`, `command`, `outbox` and `media_blob` are carry-overs in this module's repositories.
+- **Exact-duplicate merges.** `claimGuardForRun` (`66bd2053aa52c5df`, 3 copies), `selectCancels` (`3dc4d896fd769504`, 2) and `selectDeploymentWithTarget` (`adf465ed02bd944d`, 3). Same text, same parameter expressions.
+
+### PR-B: adversarial pass before round 1 (2026-12-14)
+
+What the change does: moves every statement on `execution`'s and `operations`' tables into their repositories unchanged; renames use-case files to `*.service.ts`; switches dev, review and operations statements on executor tables to execution services; lists five joined reads; marks both modules migrated.
+
+What I tried, and what I found:
+
+- **Statement order.** I wrote a check that, for each of the 187 base files holding a statement, lists the statement fingerprints in source order and compares them with the head file's repository calls in source order, each expanded to the fingerprints its function runs. Every file matches except the four fragment producers (`approvalColumns`, `operationColumns`, `attachmentRecoveryColumns`, `retainedTransfer`), which are module-level column lists, not executed statements. So lock order (target, then guard, then run in `lockRun` and the reservation), the intent-before-send journal order and the checkpoint order are unchanged.
+- **Connection.** A second check paired each base statement's receiver with the head call's first argument. Every pair is the same expression, or the same object passed whole (`deps`, `context`) with the repository reading `.pool` in the moved text. The shared `const db = queryDatabase(client)` instances in `effects-index`, `effects-state`, `link-facts` and `effects-journal` became one instance per statement on the same `client`; `queryDatabase` only wraps the connection, so no checkout or transaction changes. The writer's advisory lock and ping still run on `this.client`, the dedicated connection. `checkDeployment`'s port is still `Pick<PoolClient, 'query'>` and its statement is the same explicit SQL.
+- **Transaction bounds and savepoints.** No repository contains `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` or `transaction(`; `transaction.ts` and every `executorTransaction` call are unchanged. Archive's repeatable-read snapshot stays in `archive.service.ts`.
+- **Error identity.** Per fingerprint, every Drizzle chain that ran through `executeDatabaseQuery` on the base still does, so pg errors keep their identity. Async wrappers around `client.query(...).catch(...)` reject the same way.
+- **Bindings.** The parameter arrays moved byte for byte. `randomUUID()` in the designated deployment insert now runs inside the repository function, at the same moment as before, after the target update and before the designation insert. Witness selection still reads the schema families before choosing the stock, media or effects query.
+- **Events.** No statement in this module publishes an event or sends `pg_notify`; nothing moved past one.
+- Nothing found needed a fix.
+
+### PR-B: review round 1 (2026-12-14, GPT-6.2 Sol, `dbc5e34ef`)
+
+Bar: a behaviour change a real caller can reach, a gate failure, or a placement the ownership check or the services-and-repositories rules reject. The review found no change to SQL, bindings, transaction or lock order, error identity or test discovery.
+
+1. **Blocking: the readiness route called a repository.** Fixed: `operations/readiness.service.ts` forwards `readTargetAuthority`, and the route calls it at the same point.
+2. **Blocking: `designate.ts` and `effects-activation.ts` own transactions but were not services.** Fixed for the whole class, not only the two files. Search: every non-test file in `execution` and `operations` that is not a service, repository or `*-main.ts` and either imports a repository, opens a transaction, runs SQL or passes a pool or client to a service. Matches: `operations/designate.ts`, `operations/effects-activation.ts`, `operations/apply-target.ts`, `operations/retained-apply.ts`, `operations/deployment-provision.ts`, `execution/attachments/attachment-apply.ts`, `execution/attachments/stock-attachment-apply.ts`, `execution/effects/effects-body.ts`, `execution/effects/stage-effects-apply.ts`, `execution/effects/effects-preconditions.ts`, `execution/effects/effects-output.ts`: all renamed to `*.service.ts`. Not renamed: `operations/readiness.ts` (a route, which calls services), `operations/main.ts` and the `*-main.ts` entrypoints, `operations/grants.ts` (privilege commands only, exempt), `execution/transaction.ts` (the executor's transaction helper), and `execution/supervisor.ts`, `operations/designate-input.ts`, `execution/effects/link-recovery.ts` and `execution/effects/effects-request.ts`, which import only pure helpers or types from services and pass no connection. `src/operations/effects-activation.functional.test.ts` moved with its file to `effects-activation.service.functional.test.ts`, with `scripts/run-media-pg.cjs` and `tooling/tests/test-scripts.test.mjs`.
+3. **Blocking: repositories chose recovery kind and effect certainty.** Fixed, with one more case found by search (literal-choosing ternaries in every new repository): `insertStockRecovery` takes `kind`, `insertSupportedEffect` takes `certainty`, and `insertStockReadResult` takes `outcome`; `authority.service.ts`, `effects-journal.service.ts` and `verification.service.ts` compute them as call arguments with the same expressions. They are pure, so evaluating them as arguments rather than inside the values literal changes nothing.
+4. **Blocking: four repository functions took workflow objects holding the pool.** Fixed: `selectSelectedAttachmentRecoveries` and `selectSupportedRecoveries` take `pool`; `selectLatestLinkSend` and `selectOpenLinkSends` take `pool` and `runId`. Callers pass `deps.pool`, `context.pool` and `context.runId`, read at the same moment as before. The first function splices `attachmentRecoveryColumns`, so its fragment edge was regenerated with the new consumer fingerprint; `entries-shrink.cjs` still passes.
+5. **Not blocking: Markdown cited removed paths.** Fixed. Searched Markdown outside archives for the bare basename of every renamed or removed file, and for every `*.service.ts:N` or `*.repository.ts:N` citation into a renamed file. Renamed bare references in `write-to-real-inventree`, `match-outcome-levels`, `match-with-examine` and `provision-grants-once`, and `execution/ARCHITECTURE.md`. Left alone: `cutover.ts` (Review's), `authority.ts`, `source.ts` and `delivery.ts` where they name other modules' files. Remapped 31 line citations from the base file to the moved code by matching three-line windows; resolved by hand the `migrate()` lock citation (now `migrations.repository.ts:3-5`) and `archive.service.ts:242-252`; left `write-to-real-inventree/notes.md`'s `apply.service.ts:83`, which was already stale before this change.
+
+Impact check of the fixes before round 2:
+
+- Readers: each changed repository function has one or two callers, all in `execution` (listed above); typecheck passes. The renamed files' importers were rewritten by script and checked by typecheck; no path outside archives names the old files.
+- Siblings: the literal-choice search covered every new repository; the workflow-object search covered every repository parameter typed as an object with `pool`.
+- Order: the moved expressions are pure and evaluated in the same call, before its statement, as before. No statement moved.
+- State: no stored field changes.
+
+### PR-B: review round 2 (2026-12-14, GPT-6.2 Sol, `2d70979c8`)
+
+Bar as round 1. No behaviour change was found in the whole change or the round-1 fixes.
+
+1. **Blocking: journal decisions in repositories.** The stock, attachment and supported-effect intent inserts numbered the attempt from the history the service had read. The attachment and supported result inserts decided whether to keep the response body (64 KiB) or only its digest and size. This is the same class as round 1's value choices, so it has a rule and a sweep rather than another case-by-case fix.
+   - The rule: a repository binds the values it is given, or a storage mapping of them. That means a digest of bytes it stores, a generated row ID, a `BigInt` or hex conversion, a lock key, or a statement chosen by schema shape or a caller's option. Any value from a domain rule (a number, a threshold, a key, a classification) is computed by the service and passed in.
+   - Sweep 1 (`values()`, `set()` and query parameters in every new repository) found 36 derived values. Four were domain rules:
+     - the attempt numbers: now passed as `attempt`;
+     - the retention: now `journalResponse()` in the new plain module `execution/journal-response.ts`, one helper both journals use, with a unit test at the 64 KiB boundary;
+     - `insertPartIdentity`'s `logicalEffectKey(…, 'create_part')`: now passed by `effects-index.service.ts`;
+     - `insertApplyCommand`'s workflow ID `stock:${runId}`. This one stays: the statement is a carry-over on `db`'s `commands` under a legacy entry, and `entries-shrink.cjs` counts its changed fingerprint as a new exception. The limit is recorded in task 9 for PR-I, which also gives `authority.service.ts`'s check of the same ID one helper.
+   - Sweep 2 (every ternary, `if`, arithmetic or comparison, template and clock read anywhere in the new repositories) found eight. Two are the templates above. `selectSentCreates` picks its outcome filter from the caller's `inFlight` option. `selectWitnessedCreate` picks its statement by which journal tables the schema has. All are storage, not domain.
+   - Sibling outside PR-B: `review/part-attachments.ts` writes `manual_transfer_read_result` with the same retention rule inline. The table is Review's, so task 3 now says PR-C passes `journalResponse()` there.
+2. **Low, fixed: `probeActivationIdentity` acquired a session lock without saying so.** Renamed `tryLockActivationIdentity`. It has one caller.
+3. **Low, fixed: two more stale paths.** These were `execution/ARCHITECTURE.md`'s `source.ts` and `write-to-real-inventree/proposal.md`'s `source.ts` and `effects/effects-source.ts`. A sweep for every removed or renamed `execution/` or `operations/` path in Markdown, scripts, JSON and YAML outside archives now finds only this file's round records, which name the old files on purpose, and the synthetic paths in `tooling/tests/entries-shrink.test.cjs`.
+
+Impact check of the round-2 fixes:
+
+- Readers:
+  - each changed signature has one caller, updated (`apply.service.ts`, `attachment-journal.service.ts`, `effects-journal.service.ts`, `effects-index.service.ts`, `effects-activation.service.ts`);
+  - no test calls the repositories directly;
+  - typecheck passes.
+- Order: the attempt number is computed from the same history read, inside the same transaction, just before the same insert. `journalResponse()` runs as an argument of the result insert, after `lockRun`, as the inline expressions did. `logicalEffectKey` is pure.
+- State: stored values are identical. The unit test pins the retention boundary, and a mutation of it fails the test.
+- Map: no fingerprint changed. Execution's own tables have no entries, and the reverted carry-over keeps its fingerprint. `entries-shrink.cjs` passes.
+
+### PR-B: review round 3 (2026-12-14, GPT-6.2 Sol, `c68a68037`)
+
+Bar as round 1. No runtime or test-discovery regression was found.
+
+1. **Blocking: repositories still supplied deployment values.** These were the designated and stage builds, the stage capability, the designated continuity and a generated activation epoch.
+2. **Blocking: `effects/effects-request.ts` runs the supported-request use case but was a plain module.** It passed pool-holding contexts to the journal services.
+3. **Blocking: `effects-activation.service.ts` ran `SELECT public.executor_origin_listener(...)` itself.**
+4. **Low: the PR body's verification section named an earlier head's results.**
+
+Rounds 1 to 3 found cases of the same three placement rules, each missed by a case-by-case or name-based search. So this round replaces the searches with checks that test each rule directly, by type and symbol, over every file in `execution` and `operations`, and fixes everything they report.
+
+- **Repositories bind only their parameters.** The TypeScript checker lists every identifier a repository function uses that is declared outside it, and every generator call (`randomUUID`, clocks, random). It allows tables and columns, query helpers, `sha256`, other repository functions and listed fragment producers, and flags everything else. Its first run found 14, all moved to services:
+  - `DESIGNATED_CONTINUITY`, `DESIGNATED_EFFECTS_BUILD`, `STAGE_EFFECTS_BUILD` (three statements) and `STAGE_EFFECTS_CAPABILITY`. `execution/deployments.service.ts`'s forwarders now supply the designated and stage rows, and `cutover-policy.service.ts` passes the stage build.
+  - `randomUUID()` for the designation epoch, the attachment verification and two assessment IDs. The epoch is generated in the forwarder, after `markTargetDesignated` and just before the insert, where the repository generated it.
+  - `effectStepKey(step)` in four supported-journal functions, which now take the operation key.
+
+  It now reports nothing. The earlier expression sweep still reports only the storage-level items and the `insertApplyCommand` carry-over recorded for PR-I.
+- **Services run no application SQL.** A search for `.query(`, `queryDatabase(`, `executeDatabaseQuery(` and `sql` in every non-repository file found:
+  - the origin-listener comparison, now `selectSameOriginListener` in `execution/deployments.repository.ts`, reached through `deployments.service.ts` with the same pool and arguments;
+  - transaction control and `SET LOCAL`;
+  - catalogue reads (`pg_roles`, `pg_class`, `has_*_privilege`, `current_database()`) and privilege commands, which the design exempts at the command level wherever they are;
+  - archive's listed `LOCK TABLE` exemption.
+- **A file that passes a connection to a service is a service.** The type checker lists every call from a non-service, non-repository, non-route, non-entrypoint file in the two modules to a service, repository or the transaction helper, where an argument is a `pg` `Pool`, `PoolClient` or `Client` or an object holding one under `pool`, `client` or `db`. It found `effects/effects-request.ts`, now `effects-request.service.ts` with its six importers and `structured-intake-logging/notes.md`'s citations; their cited lines are unchanged. The only other file it reports is `operations/readiness.ts`, the route, which calls services.
+
+The three checks are scripts kept with the review evidence, not in the repository. Building them into the policy test would hold PR-C to PR-I to the same rules mechanically. That is a tooling change outside PR-B's task, recorded under open items for a decision.
+
+Impact check of the round-3 fixes:
+
+- Readers:
+  - `insertDesignatedDeployment` and `insertStageDeployment` are reached only through `deployments.service.ts`, whose signatures are unchanged for `designate.service.ts` and `effects-activation.service.ts`;
+  - the other changed functions each have one or two callers, updated;
+  - no test calls them;
+  - typecheck passes.
+- Order: every moved value is pure or a fresh UUID, evaluated as an argument of the same call, so nothing moves across a statement. The epoch is still generated after the target update and before the deployment insert.
+- State: stored values are unchanged, and the constants are the same imports. Raw SQL texts are unchanged, so no fingerprint moved. `ownership.cjs check` reports 0 failures and `entries-shrink.cjs` passes.
+
+### PR-B: review round 4 (2026-12-14, GPT-6.2 Sol, `168fe2a63`)
+
+Bar as round 1. No runtime, placement-rule or test-discovery regression was found.
+
+1. **Blocking: repositories imported service types.** `effects/supported-assessments.repository.ts` typed its input from `verifyPartAttachment`'s return in `part-attachment-apply.service.ts`, and nine sibling repositories imported records from services. The guideline says a repository never imports a service; ESLint allowed type-only imports, so nothing caught it.
+2. **Low: `structured-intake-logging/notes.md` cited lines that moved.** `effects-index.service.ts:193` and `apply.service.ts:173`, `:255` pointed away from the `catch` blocks they name.
+3. **Low: the PR body's moved-lines section was stale.** It placed witness selection in the runs repository and the designation epoch in the repository.
+
+Fixes:
+
+- The records both layers use now live in each area's `model.ts`, the name capture, processing and review use for their shared types: `execution/model.ts` (`Reservation`, `RunAuthority`, `OriginalSource`, `Designation`), `execution/attachments/model.ts` (the attachment journal's context, request kind and result) and `execution/effects/model.ts` (the supported journal's context, recovery row and request kind). The services re-export them, so their other importers are unchanged. `supported-assessments.repository.ts` and `supported-journal.repository.ts` declare the fields they bind instead of deriving them from a service.
+- ESLint now refuses a repository's type-only import of a `*.service.ts` or `routes.ts` file too, so the rule is checked rather than reviewed. `tooling/tests/data-layer-eslint.test.mjs` failed on the existing type-only fixture before the change and passes after it. The design's ESLint section says so.
+- Every remapped citation in the branch's Markdown was compared with the code it cited on `main`, following bare `:N` continuations as well. Besides the two the review named, it found `cutover-policy.service.ts`'s `:187` continuation (now `:150`), three `effects-activation.service.ts` anchors two lines off, and the `provision-grants-once` and `agent-sessions` ranges into `retained-apply.service.ts`, `compatibility.service.ts` and `operations.repository.ts`, all corrected. The remaining differences cite the same statement at its new first line.
+- The PR body's moved-lines section is rewritten from the code.
+
+Adversarial pass on the fix:
+
+- Tried a runtime cycle through the new modules: each `model.ts` holds only types and type-only imports, so it is erased at run time and cannot reorder module loading.
+- Tried a structural mismatch: the declared `verification` and `current` inputs are checked against the caller's values by the compiler, so a new outcome or a field type change in `verifyPartAttachment` fails typecheck at the call site rather than drifting.
+- Tried the ESLint change against the rest of `src`: `pnpm lint:readability` reports nothing, so no other repository imported a service or route for types.
+- Tried the type modules against the layer rules: none runs a statement or imports a table value (`effects/model.ts` takes `supportedRecoveries` as a type only), and the ownership analyser reports no change.
+
+Impact check of the round-4 fixes:
+
+- Readers: the moved types' importers were found by `git grep` of each name; repositories now import from `model.ts`, services keep their exports. Typecheck passes.
+- Siblings: a search for any import from a `*.service.ts` or `routes.ts` file in every `*.repository.ts` under `src` returns nothing, and ESLint now enforces it.
+- Order and state: type-only changes; no statement, binding or fingerprint moved. `ownership.cjs check` and `entries-shrink.cjs` against `901435c2d` pass.
+
+The fast tier on the round-4 fix failed one test, `shared-vm-codex-login`'s expiry test, which this PR does not change: its fixed 500 ms wait for a background cancel ran out under load. It passed 3 of 3 runs on its own. Filed as #861 (Testing, Medium).
+
+### PR-B: review round 5 (2026-12-14, GPT-6.2 Sol, `3f5a6e97c`)
+
+Bar as round 1. No blocking finding: no behaviour, placement, runtime-path or test-discovery regression. Three Low documentation findings, all fixed:
+
+1. **`structured-intake-logging/notes.md`'s catch inventory kept pre-refactor line numbers under renamed files.** Round 4's citation check read only `` `path:N` `` citations, not the inventory's tables, whose rows give a bare line under a `##### path` heading. A script now pairs every inventory row and inline citation in `main`'s notes with the branch's, finds the cited line in the head file by its surrounding code, and moves each row to the `catch` it names. `main`'s own rows were mostly one line before their handler, so each lands on the nearest `catch` within four lines. Two rows whose `.query` moved into a repository call were placed by hand. 72 table rows and 8 lines of inline citations changed, including readiness `:33` and retained-grants `:38`.
+2. **`write-to-real-inventree`'s task and notes named `cutover.ts` and `authority.ts` bare.** `review/cutover.ts` still exists, so the bare name now points at the wrong module. They name `execution/cutover.service.ts` and `execution/authority.service.ts`. A search for every renamed file whose basename another file still has (`authority.ts`, `cutover.ts`, `delivery.ts`) in active Markdown found only historical search lists and the agents' `delivery.ts`, which are correct as they are.
+3. **The PR body said every statement on execution's tables moved.** It now says single-owner statements and PR-B's joined statements, with other modules' joined reads left to their PRs.
+
+Impact check: documentation and the PR body only; no code, test or configuration changed.
+
+### PR-B: review round 6 (2026-12-14, GPT-6.2 Sol, `a63aa4296`, documentation only)
+
+Bar: a citation that points at the wrong handler or file, or any change outside Markdown, blocks. Four blocking findings, all citations in `structured-intake-logging/notes.md`, and two Low:
+
+1. `review/runner.ts:229` in a row's explanation, which the row's own Sites column already cited as `:232`.
+2. `execution/supervisor.ts:47` for the no-op `completed` handler, which is `:67`. This was already wrong on `main`.
+3. `operations/effects-activation-main.ts:66`, twice, for the stderr refusal, which is the `main().catch` at `:83`. Also already wrong on `main`.
+4. The ENOENT list's bare `` `:433` `` after `designate.service.ts:200`, still main's number. It is `:380`.
+5. Low: `write-to-real-inventree/notes.md` named `cutover.service.ts` without its directory. Low: the `.catch(() => null)` list included `dev/local-writer.ts:34`, a `catch` that returns `false`. Both reworded.
+
+Round 5's remap read citations only on lines the branch had edited, and treated a bare `` `:N` `` as a continuation only within `path:N` lists, so it missed both these and citations into files this PR changed only through imports. A new audit reads the backticked citations in active Markdown (`` `path:N` ``, bare `` `:N` `` continuations on the same line, range starts and `##### path` inventory rows) and pairs each with `main`'s. Where the cited file changed, it finds `main`'s cited code in the file the doc now names and reports any citation not on that line or on a `catch` within four lines of it. It checked 268 citations. It does not check range ends, `#L` links, unquoted paths or targets outside `intake-server/src`, and a nearby `catch` satisfies it, so it narrows the search rather than proving every citation. Besides the four above, it found three more ranges into import-shifted files, all corrected: `review/authority.ts:92-100` in `docs/agent-sessions.md`, `review/runner.ts:189–204` in `push-agent-activity-live/design.md`, and `dev/local-writer.ts:76` in `structured-intake-logging`'s design and tasks. What it still reports are deliberate: statements that moved into repositories, the two rows placed by hand, and the corrections in items 2 and 3.
+
+Other citations in `structured-intake-logging/notes.md` that are wrong on `main` too, in files whose cited lines this PR did not move, are left to that change. Examples are `dev/setup.ts:184` and `capture/repository.ts:1059`.
+
+Impact check: documentation only.
+
+### PR-B: review round 7 (2026-12-14, GPT-6.2 Sol, `2ebb796b1`, documentation only)
+
+Two findings under round 6's citation bar, both citations already wrong on `main` that the audit accepted because the cited line had not moved or only shifted: `header/connection.ts:121` (the refusal is the `.catch` at `:125`) and `docs/agent-sessions.md`'s `review/authority.ts` range, which never covered the duplicate-contribution issue (now `:120-133`, with the refusal at `review/approve-preparation.ts:141-154`). Low: `dev/local-writer.ts:77` in `structured-intake-logging/design.md` is the role name; the password is `:78`. Low: the audit's coverage claim was wider than what it checks; this section's round-6 text and the PR body now say what it reads and skips. All fixed.
+
+Not changed: the catch inventory's "drops cause" labels that `structured-intake-logging`'s own later work superseded. They record that change's state before its fixes and belong to it.
+
+Rounds 5, 6 and 7 found only documentation drift, with no runtime, placement or test finding since round 4. Following the agreed rule for that case, this batch fixes round 7's list and the PR ships on green CI without another round.
+
+### PR-B: merges of `main` after round 7
+
+The first merge (`9f25ccc77`) brought in the Match sweep's own pool (`isolate-match-sweep`), structured-intake-logging's PR-D and archive, and the intake-tests-by-subject placement table. Its conflicts were in three places:
+
+- `dev/setup.ts`: kept `main`'s `WEB_CONNECTION_LIMIT` import with this branch's `migrate.service.ts`.
+- `intake-server/ARCHITECTURE.md`: kept `main`'s eight-connection text with `history-identity.service.ts`.
+- `table-ownership.json`: kept both sides' `joined` entries, then regenerated.
+
+The second merge brought in the test move itself (intake-tests-by-subject PR-B). Both sides had moved `execution/designation.functional.test.ts`. It now sits at `main`'s `tests/execution/designation.functional.test.ts` with this branch's imports. This branch's rename of `operations/effects-activation.functional.test.ts` to `.service.functional.test.ts` is reverted, so every test sits where the move's table records it. The path lists in `scripts/run-media-pg.cjs` and `tooling/tests/test-scripts.test.mjs` are `main`'s. `provision-grants-once/design.md` keeps this branch's source citations with the move's test paths.
+
+In the placement table (`tooling/test-placement/intake-subjects.json`), every row's `from`, `to` and register fields are `main`'s, except that one rename, because they record the move as it was made. Only the subjects change: 17 source files this branch renamed or split, across 17 rows. Each is replaced by its successor, which the test imports, re-exports or drives through a fixture. One row's `why`, and its copy in the `tests/placement.json` register, named `execution/source.ts`; both now name `source.service.ts`. The table's rule-1 check names a test beside its subject after the subject's file. So the move's `execution/apply.fourth-effects-sequence.integration.test.ts` becomes `apply.service.fourth-effects-sequence.integration.test.ts`, with its table row and `intake-server/TESTING.md` updated to match. Round 9 found that `operations/history-identity.integration.test.ts` breaks the same rule (its only subject is `history-identity.service.ts`); the checker accepted it only because the file had not moved. It is now `history-identity.service.integration.test.ts`, with its row's `to` updated. Search: every file present at `901435c2d` and gone at the head, and every test path the move retired, over the files this branch changes and over active docs, JSON, scripts and workflows. Nothing else named one.

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { transaction } from '#/db/database.ts'
-import { reserveApprovedStock } from '#/execution/authority.ts'
+import { reserveApprovedStock } from '#/execution/authority.service.ts'
 import { logicalEffectKey, partSpecDigest } from '#/execution/effects/effects-plan.ts'
 import {
   buildStageEffectsPlan,

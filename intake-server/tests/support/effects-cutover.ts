@@ -9,9 +9,9 @@ import {
   boundClaimRoot,
   fenceEffectsCutover,
   retainedDeployment,
-} from '#/execution/cutover-policy.ts'
+} from '#/execution/cutover-policy.service.ts'
 import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.ts'
-import { durableExclusive } from '#/execution/ownership.ts'
+import { durableExclusive } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { editMedia } from '#/media/edit.ts'

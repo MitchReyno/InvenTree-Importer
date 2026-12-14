@@ -13,7 +13,7 @@ import {
   loadReviewContext,
   type CaptureReviewContext,
 } from '#/capture/review-context.ts'
-import { stockSourceHistory } from '#/execution/source.ts'
+import { stockSourceHistory } from '#/execution/source.service.ts'
 import type { ManualConfig } from '#/review/authority.ts'
 import type { ManualMaterial } from '#/review/model.ts'
 import { batchDependencies, lotReviewState, retainedReviews } from './review-state.ts'

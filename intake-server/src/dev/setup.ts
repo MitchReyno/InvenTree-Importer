@@ -1,6 +1,6 @@
 import { cutoverPhase } from '#/config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
-import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.ts'
+import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.service.ts'
 import { migrateDevEffects } from './effects-migration.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
@@ -14,7 +14,7 @@ import {
   raiseConnectionLimit,
   WEB_CONNECTION_LIMIT,
 } from './connection-limit.ts'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate } from '#/operations/migrate.service.ts'
 import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
 import type { EventLog } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'

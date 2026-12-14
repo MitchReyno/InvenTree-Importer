@@ -1,5 +1,5 @@
 import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
-import { bindDesignatedProfile } from '#/execution/designation.ts'
+import { bindDesignatedProfile } from '#/execution/designation.service.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { database } from '#/db/database.ts'
 import { MEDIA_EXECUTOR_BUILD, MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
