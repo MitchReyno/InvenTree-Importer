@@ -23,6 +23,8 @@ import {
   type RemovalEffects,
 } from './credential-intent.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
 /**
@@ -42,7 +44,13 @@ type Login = {
 const LOGIN_LIFETIME_MS = 15 * 60_000
 const AUTH_FILE = 'auth.json'
 
-const unavailable = () => new Error('codex_account_unavailable')
+const unavailable = (cause?: unknown) =>
+  new Error('codex_account_unavailable', cause === undefined ? undefined : { cause })
+
+/** The app-server's error reply to one request, kept as the cause of the account's failure. */
+class CodexRpcError extends IntakeError {
+  readonly code = 'codex_rpc_error'
+}
 
 /**
  * Marks an action's `disconnected` result that only ended an expired sign-in attempt. A symbol, so
@@ -112,7 +120,11 @@ class LoginRpc {
         }
         if (msg.id === id) {
           if (msg.error) {
-            throw unavailable()
+            throw unavailable(
+              new CodexRpcError('codex_rpc_error', {
+                context: { method, rpc_error: JSON.stringify(msg.error) },
+              }),
+            )
           }
           return record(msg.result ?? {})
         }
@@ -226,6 +238,8 @@ const NO_KEEPER: RetireClient = {
 export interface CodexAccountOptions {
   status?: Partial<CodexStatusOptions>
   keeper?: RetireClient
+  /** Where the account's records go; none are kept by default. */
+  log?: EventLog
 }
 
 /**
@@ -257,6 +271,12 @@ export class CodexAccount {
   /** Bumped by each sign-in change, so a check that started before it is never reported. */
   private generation = 0
 
+  private readonly log: EventLog
+  private readonly checkRuns: FailureRun<
+    'codex_account_check_retrying',
+    'codex_account_check_recovered'
+  >
+
   constructor(
     private readonly store: VersionStore,
     private readonly rpc: (home: string) => AccountRpc = (home) => new LoginRpc(home),
@@ -264,6 +284,11 @@ export class CodexAccount {
   ) {
     this.status = { ...CODEX_STATUS_OPTIONS, ...options.status }
     this.keeper = options.keeper ?? NO_KEEPER
+    this.log = options.log ?? discardLog()
+    this.checkRuns = failureRun(this.log, {
+      failed: 'codex_account_check_retrying',
+      recovered: 'codex_account_check_recovered',
+    })
   }
 
   /** The default sign-in's version, or undefined for none. */
@@ -350,7 +375,7 @@ export class CodexAccount {
     }
     this.busy = true
     try {
-      await finishAtStart(this.store, this.removalEffects(), retry)
+      await finishAtStart(this.store, this.removalEffects(), retry, this.log)
     } finally {
       this.busy = false
     }
@@ -368,7 +393,12 @@ export class CodexAccount {
   private removalEffects(): RemovalEffects {
     return {
       keeper: this.keeper,
-      logOut: (versionId) => this.logOut(versionId),
+      // A failed logout gives a sign-out up, which keeps only its outcome; the record keeps why.
+      logOut: (versionId) =>
+        this.logOut(versionId).catch((error: unknown) => {
+          this.log.write('codex_logout_failed', { error })
+          throw error
+        }),
       onRetired: (versionId) => {
         if (this.checkedVersion === versionId) {
           this.check?.stop.abort()
@@ -517,6 +547,7 @@ export class CodexAccount {
     this.lastCheckStartedAt = this.status.now()
     const done = this.readAccount(this.store.path(versionId), stop.signal).then(
       (state) => {
+        this.checkRuns.succeeded()
         if (generation === this.generation) {
           this.lastCheck = { state, at: this.status.now() }
           this.lastFailure = undefined
@@ -526,6 +557,14 @@ export class CodexAccount {
         const reapUnconfirmed = error instanceof ResearchReapPendingError
         if (reapUnconfirmed) {
           this.reapUnconfirmed = true
+        }
+        // A check stopped by a sign-in change is no failure; a timed-out or failed one is kept.
+        if (
+          !stop.signal.aborted ||
+          stop.signal.reason instanceof CheckTimedOut ||
+          reapUnconfirmed
+        ) {
+          this.checkRuns.failed({ error })
         }
         // A failed check keeps an earlier result, which still says how old it is. `timeout`
         // promises the process is gone, so a check whose reap isn't confirmed is unavailable.
@@ -653,9 +692,13 @@ export class CodexAccount {
     abandoned.catch(() => {})
     const rpc = this.rpc(this.store.path(versionId))
     try {
-      const userAgent = await Promise.race([rpc.initialize(), abandoned]).catch(() => {
-        throw signal.aborted ? new CatalogReadError('timeout') : new CatalogReadError('unavailable')
-      })
+      const userAgent = await Promise.race([rpc.initialize(), abandoned]).catch(
+        (error: unknown) => {
+          throw signal.aborted
+            ? new CatalogReadError('timeout')
+            : new CatalogReadError('unavailable', { cause: error })
+        },
+      )
       const pages = await Promise.race([listCodexModels(rpc), abandoned]).catch(
         (error: unknown) => {
           if (error instanceof CatalogReadError) {
@@ -663,7 +706,7 @@ export class CodexAccount {
           }
           throw signal.aborted
             ? new CatalogReadError('timeout')
-            : new CatalogReadError('unavailable')
+            : new CatalogReadError('unavailable', { cause: error })
         },
       )
       // A version never changes identity, so it is the list's own fence.
@@ -812,8 +855,8 @@ export class CodexAccount {
   private async removeReplaced() {
     try {
       await finishRecordedChange(this.store, this.removalEffects())
-    } catch {
-      process.stderr.write('codex_replaced_removal_unfinished\n')
+    } catch (error) {
+      this.log.write('codex_replaced_removal_unfinished', { error })
     }
   }
 

@@ -31,6 +31,7 @@ import {
 } from '#/agents/model-catalog/store.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { describe } from 'node:test'
+import { recordingLog, type EventLog } from '#/events/log.ts'
 
 describe('model-catalog', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -142,12 +143,14 @@ describe('model-catalog', () => {
     reader: (key: { provider: string; authentication: string }) => CatalogReader | undefined,
     time = clock(),
     providers?: CatalogProviderSetting[],
+    log?: EventLog,
   ) {
     return modelCatalogWorker({
       pool: fixture.runner.pool,
       scope: fixture.config,
       reader,
       now: time.now,
+      ...(log ? { log } : {}),
       providers: async () =>
         providers ?? [
           { provider: 'claude', authentication: 'subscription', enabled: true },
@@ -229,7 +232,8 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock()
     const { state, reader } = fakeReader('rev-a')
-    const catalog = worker(fixture, () => reader, time)
+    const log = recordingLog()
+    const catalog = worker(fixture, () => reader, time, undefined, log)
     own(() => closed(catalog))
     await round(catalog)
 
@@ -246,10 +250,60 @@ describe('model-catalog', () => {
     time.advance(CATALOG_RETRY_MS - 1)
     await round(catalog)
     assert.equal(state.reads, 2)
+    // The failure is logged once with its error; a pass that reads nothing is no recovery.
+    const runs = () =>
+      log.records.filter((record) => String(record.event).startsWith('model_catalog_read_'))
+    assert.partialDeepStrictEqual(runs(), [
+      {
+        event: 'model_catalog_read_retrying',
+        provider: 'claude',
+        authentication: 'subscription',
+        error: { code: 'timeout' },
+      },
+    ])
     time.advance(1)
     await round(catalog)
     assert.equal(state.reads, 3)
     assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'current')
+    assert.partialDeepStrictEqual(runs()[1], {
+      event: 'model_catalog_read_recovered',
+      provider: 'claude',
+      authentication: 'subscription',
+    })
+    assert.equal(runs().length, 2)
+  })
+
+  test("a provider's own answer opens no failure run, so the next real failure is still logged", async (t) => {
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    own(() => fixture.dispose())
+    await claudeOnly(fixture)
+    const time = clock()
+    const { state, reader } = fakeReader('rev-a')
+    const log = recordingLog()
+    const catalog = worker(fixture, () => reader, time, undefined, log)
+    own(() => closed(catalog))
+    state.answers.push(new CatalogReadError('signed_out'))
+    await round(catalog)
+    assert.equal(
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.failure,
+      'signed_out',
+    )
+
+    time.advance(CATALOG_RETRY_MS)
+    state.answers.push(new CatalogReadError('unavailable', { cause: new Error('ECONNRESET') }))
+    await round(catalog)
+    time.advance(CATALOG_RETRY_MS)
+    await round(catalog)
+    assert.equal(state.reads, 3)
+    const runs = log.records.filter((record) =>
+      String(record.event).startsWith('model_catalog_read_'),
+    )
+    assert.partialDeepStrictEqual(runs, [
+      { event: 'model_catalog_read_retrying', error: { cause: { message: 'ECONNRESET' } } },
+      { event: 'model_catalog_read_recovered', provider: 'claude' },
+    ])
+    assert.equal(runs.length, 2)
   })
 
   function recordedClaude(name: string) {

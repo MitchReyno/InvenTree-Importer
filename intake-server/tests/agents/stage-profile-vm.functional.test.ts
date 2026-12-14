@@ -29,6 +29,7 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+import { recordingLog } from '#/events/log.ts'
 
 describe('stage-profile-vm', () => {
   const protectedHosts = ['127.0.0.1', 'inventory.example.com']
@@ -95,6 +96,8 @@ describe('stage-profile-vm', () => {
     tamper?: (n: number, body: string) => string | Promise<string>
     /** Delays the release commit the coordinator starts on an acknowledgement. */
     releaseDelayMs?: number
+    /** Makes the release commit the coordinator starts reject, as a lost database would. */
+    releaseFails?: boolean
     releaseHoldMs?: number
     runNative?: (
       lead: { evidence: string; version: string },
@@ -161,7 +164,9 @@ describe('stage-profile-vm', () => {
       toolUrl = 'http://127.0.0.1:' + (forwarder.address() as AddressInfo).port + '/mcp'
     }
     const port = await freePort()
+    const log = recordingLog()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+      log,
       protectedHosts,
       ...(options.releaseHoldMs !== undefined ? { releaseHoldMs: options.releaseHoldMs } : {}),
     })
@@ -180,6 +185,9 @@ describe('stage-profile-vm', () => {
               releaseView: async (viewSeq) => {
                 const commit = (async () => {
                   await delay(options.releaseDelayMs ?? 0)
+                  if (options.releaseFails) {
+                    throw new Error('release_write_lost')
+                  }
                   await context.releaseView!(viewSeq)
                 })()
                 commits.push(commit)
@@ -228,6 +236,8 @@ describe('stage-profile-vm', () => {
       outcome: recorded.split('\n')[1],
       failures: failures.rows,
       forwarded,
+      log,
+      attempt,
       views: () => count(fixture, attempt, 'photo_view'),
       /** Waits for every release commit started, then counts the attempt's releases. */
       settledReleases: async () => {
@@ -353,6 +363,30 @@ describe('stage-profile-vm', () => {
       // Not yet released when it passed, so a citation then would have been refused.
       assert.equal(next?.releases, 0, JSON.stringify(turn.forwarded))
       assert.equal(await turn.settledReleases(), 1)
+    },
+  )
+
+  test(
+    'a release commit that fails is logged with its cause, and the turn goes on',
+    { timeout: 60000 },
+    async (t) => {
+      const turn = await pairedStageTurn(t, {
+        web: false,
+        tools: true,
+        releaseFails: true,
+        runNative: (photo, request) =>
+          provider(request, async (call) => {
+            await call('fetch_evidence', { evidence_id: photo.evidence, version_id: photo.version })
+            await call('read_guide', {})
+          }),
+      })
+      assert.equal(turn.outcome, 'done')
+      assert.equal(await turn.settledReleases(), 0)
+      const failed = turn.log.records.filter((record) => record.event === 'vm_view_release_failed')
+      assert.equal(failed.length, 1, JSON.stringify(turn.log.records))
+      assert.equal(failed[0].level, 'warn')
+      assert.equal(failed[0].attempt_id, turn.attempt)
+      assert.match(JSON.stringify(failed[0].error), /release_write_lost/)
     },
   )
 

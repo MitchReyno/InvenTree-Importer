@@ -17,6 +17,7 @@ import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('startup-timeouts', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -186,12 +187,16 @@ describe('startup-timeouts', () => {
       [session.attempt],
     )
     await transaction(fixture.runner.pool, (client) =>
-      interruptSession(client, {
-        attemptId: session.attempt,
-        jobId: session.job,
-        batchId: capture.batch.id,
-        turnCount: 3n,
-      }),
+      interruptSession(
+        client,
+        {
+          attemptId: session.attempt,
+          jobId: session.job,
+          batchId: capture.batch.id,
+          turnCount: 3n,
+        },
+        discardLog(),
+      ),
     )
     await fixture.db.pool.query(
       "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",

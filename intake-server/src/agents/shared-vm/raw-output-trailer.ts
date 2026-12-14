@@ -27,7 +27,7 @@ export type TrailerDrop =
 
 /** Logs a dropped record as a fixed event; nothing of the record is logged. */
 export function reportTrailerDrop(hop: TrailerHop, reason: TrailerDrop) {
-  rawOutputEvents.emit({ event: 'raw_output_dropped', hop, reason })
+  rawOutputEvents.emit('raw_output_dropped', { hop, reason })
 }
 
 /** A turn's selection, as far as the route check needs it. */

@@ -315,10 +315,9 @@ function stopRun(runId, options) {
 
 /** A longer unfinished line can't be the claim report, so it is forwarded instead of kept. */
 const MAX_HELD_LINE_CHARS = 4096
-// A launch record is held whole, so another lane's output can't land inside it; its paths make it
-// longer than other lines, but each argument is bounded by the VM's own path and argument limits.
-const MAX_HELD_LAUNCH_CHARS = 65_536
-const LAUNCH_RECORD_START = '{"event":"guest_launch"'
+// A JSON record, a guest's log record or a launch record, is held whole up to the intake log's
+// record limit (`MAX_RECORD_BYTES`), so another lane's output can't land inside it.
+const MAX_HELD_RECORD_CHARS = 65_536
 
 /** Forwards the guest's standard error by line, except its claim report, which calls `onClaimed`. */
 function watchGuestErrors(stream, onClaimed) {
@@ -342,9 +341,7 @@ function watchGuestErrors(stream, onClaimed) {
       }
       midLine = false
     }
-    const limit = partial.startsWith(LAUNCH_RECORD_START)
-      ? MAX_HELD_LAUNCH_CHARS
-      : MAX_HELD_LINE_CHARS
+    const limit = partial.startsWith('{') ? MAX_HELD_RECORD_CHARS : MAX_HELD_LINE_CHARS
     if (partial.length > limit) {
       // Ended as a line of its own, so no other lane's line can land inside it.
       forward(partial + '\n')

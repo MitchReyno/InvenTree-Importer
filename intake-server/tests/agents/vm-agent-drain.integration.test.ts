@@ -1370,6 +1370,14 @@ describe('vm-agent-drain', () => {
     // A queued, claimable `/3` attempt, then a held slot, each refuse on their own.
     await assert.rejects(requireDrainComplete(fixture.db.pool, fixture.config.actorId), {
       message: 'vm_agent_drain_incomplete',
+      code: 'vm_agent_drain_incomplete',
+      context: {
+        running: 0,
+        queued: 1,
+        held_slots: 0,
+        held_lanes: 0,
+        setting: 'INTAKE_VM_AGENT_DRAIN',
+      },
     })
     assert.equal(await turn(queued.attempt, quietTurn), 'finished')
     // A `/1` turn from a launch with VM tools off, cancelled with its reap unconfirmed: no `/3`

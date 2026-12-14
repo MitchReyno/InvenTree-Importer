@@ -12,6 +12,7 @@ import {
 import { readBounded } from './frames.ts'
 import { settled } from '#/events/settled.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { registerSecret } from '#/redaction/secrets.ts'
 
 /** Serializes provider tool responses with their delivery receipts for one guest turn. */
 export async function startMcpProxy(
@@ -19,7 +20,7 @@ export async function startMcpProxy(
   guestTools: boolean,
   delivery: EvidenceDelivery,
 ) {
-  const capability = randomBytes(32).toString('hex')
+  const capability = registerSecret(randomBytes(32).toString('hex'), 'session capability')
   let evidenceDir: Promise<string> | undefined
   let closing = false
   let staging: Promise<string> | undefined

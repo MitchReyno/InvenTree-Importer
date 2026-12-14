@@ -4,7 +4,7 @@ import type { Pool } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { CatalogReadError } from './normalise.ts'
+import { CatalogReadError, isProviderAnswer } from './normalise.ts'
 import type { CatalogAuthentication, CatalogProvider, CatalogReader } from './readers.ts'
 import {
   beginCatalogRead,
@@ -18,6 +18,8 @@ import {
   type CatalogKey,
   type CatalogRow,
 } from './store.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { keyedFailureRun } from '#/events/failure-run.ts'
 
 /** How often a fenced reader's sign-in generation is checked: the stated detection window. */
 export const CATALOG_GENERATION_POLL_MS = 60_000
@@ -33,6 +35,8 @@ export interface CatalogProviderSetting extends CatalogKey {
 }
 
 export interface CatalogWorkerOptions {
+  /** Where the worker's records go; none are kept by default. */
+  log?: EventLog
   pool: Pool
   scope: CaptureBinding
   /** The reader for a key, or undefined where that mode has no route to its sign-in. */
@@ -65,6 +69,10 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   const now = options.now ?? (() => new Date())
   const pollMs = options.generationPollMs ?? CATALOG_GENERATION_POLL_MS
   const stopping = new AbortController()
+  const readRuns = keyedFailureRun(options.log ?? discardLog(), {
+    failed: 'model_catalog_read_retrying',
+    recovered: 'model_catalog_read_recovered',
+  })
   const initial = new Set<CatalogProvider>(['claude', 'codex'])
   const lastPoll = new Map<string, number>()
   const running = new Map<CatalogProvider, Promise<void>>()
@@ -95,6 +103,8 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           now(),
         )
         if (outcome === 'published') {
+          // Only a published read is evidence this key's reads work again.
+          readRuns.succeeded(keyName(key), { ...key })
           return
         }
         if (discarded + 1 >= MAX_DISCARDED_READS) {
@@ -104,6 +114,11 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       } catch (error) {
         if (stopping.signal.aborted) {
           return
+        }
+        // The row keeps only a code; the record keeps what failed, a read or its publication. A
+        // provider's own answer is no failure of the read, and leaves any run as it was.
+        if (!isProviderAnswer(error)) {
+          readRuns.failed(keyName(key), { ...key, error })
         }
         const code = error instanceof ResearchReapPendingError ? 'unavailable' : failureCode(error)
         const timedOut = signal.aborted && !(error instanceof CatalogReadError)
@@ -181,11 +196,12 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       if (running.has(setting.provider)) {
         continue
       }
+      const provider = setting.provider
+      const key = { provider, authentication: setting.authentication }
       const work = serveProvider(setting, rows, polled)
-        .catch(() => {
-          process.stderr.write(`${JSON.stringify({ event: 'model_catalog_read_retrying' })}\n`)
-        })
-        .finally(() => running.delete(setting.provider))
+        // TODO(#835): a failed store after a failed read joins the read's run and writes nothing.
+        .catch((error: unknown) => readRuns.failed(keyName(key), { ...key, error }))
+        .finally(() => running.delete(provider))
       running.set(setting.provider, work)
     }
   }

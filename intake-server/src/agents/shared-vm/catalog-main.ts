@@ -5,12 +5,19 @@ import { providerProxy } from './provider-proxy.ts'
 import { claudeCatalogReader, startCatalogService } from './credential-catalog.ts'
 import { VersionStore } from './credential-versions.ts'
 import { CATALOG_SOCKET } from './model-catalog.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import type { EventLog } from '#/events/log.ts'
 
-process.umask(0o077)
-await providerProxy('claude')
-await startCatalogService(
-  'claude',
-  claudeCatalogReader(new VersionStore('/run/claude-versions/token')),
-  '/run/bench-pair',
-  CATALOG_SOCKET,
-)
+async function main(log: EventLog) {
+  process.umask(0o077)
+  await providerProxy('claude')
+  await startCatalogService(
+    'claude',
+    claudeCatalogReader(new VersionStore('/run/claude-versions/token')),
+    '/run/bench-pair',
+    CATALOG_SOCKET,
+    log,
+  )
+}
+
+runEntrypoint('vm-catalog', main)

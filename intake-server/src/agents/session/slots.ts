@@ -219,6 +219,11 @@ export async function recordSlotTurn(client: PoolClient, attemptId: string, turn
 /** What a turn is about to start outside its worker: a host process, or a command to the VM. */
 export type TurnChild = { kind: 'host' } | { kind: 'vm'; command: string }
 
+/** Another change holds the turn's slot row (`55P03`), so the turn is put back rather than wait. */
+export class SlotLockBusy extends IntakeError {
+  readonly code = 'slot_lock_busy'
+}
+
 /** The turn's attempt was cancelled, superseded or replaced before it started anything. */
 export class TurnAttemptNotRunning extends IntakeError {
   readonly code = 'turn_attempt_not_running'
@@ -293,10 +298,16 @@ export async function requireTurnOwned(
   if (!(await attemptStillRunning(client, attemptId))) {
     throw new TurnAttemptNotRunning()
   }
-  const slot = await client.query(
-    'SELECT 1 FROM public.agent_slot WHERE attempt_id=$1 AND turn=$2 FOR SHARE NOWAIT',
-    [attemptId, turn.toString()],
-  )
+  const slot = await client
+    .query('SELECT 1 FROM public.agent_slot WHERE attempt_id=$1 AND turn=$2 FOR SHARE NOWAIT', [
+      attemptId,
+      turn.toString(),
+    ])
+    .catch((error: unknown) => {
+      throw (error as { code?: string }).code === '55P03'
+        ? new SlotLockBusy('slot_lock_busy', { cause: error })
+        : error
+    })
   if (!slot.rowCount) {
     throw new TurnAttemptNotRunning()
   }

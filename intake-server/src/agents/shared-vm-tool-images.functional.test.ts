@@ -436,8 +436,12 @@ describe('shared-vm-tool-images', () => {
       { evidenceImage: 'preview', greeting: { ...CLAUDE_TOOL_GUEST, terminalProbe: false } },
     )
 
-    // TODO(#441): the turn should fail with the frame limit as its cause, not an unconfirmed reap.
-    const refused = assert.rejects(running, /research_reap_unconfirmed/)
+    // TODO(#441): the turn should fail with the frame limit as its code, not an unconfirmed reap.
+    const refused = assert.rejects(running, (error: Error) => {
+      assert.match(error.message, /research_reap_unconfirmed/)
+      assert.match(String(error.cause), /frame/i)
+      return true
+    })
 
     await frames.send({ mcp: toolCall(14, 'fetch_evidence', { evidence_id: 'e1' }) })
     await assert.rejects(frames.read(guestEvidenceReplyLimit), /runner_disconnected/)

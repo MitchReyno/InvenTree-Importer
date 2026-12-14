@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
+import type { EventLog } from '#/events/log.ts'
+import type { FieldsOf } from '#/events/catalogue.ts'
 
 /** Who asked the coordinator for a guest: a turn's acquisition (by its sample ID) or a probe. */
 export type GuestAsker = { kind: 'turn'; sampleId: string } | { kind: 'probe' }
@@ -20,10 +22,14 @@ export type TimingEvent =
  */
 export type StartedBy = 'this_attempt' | 'another_attempt' | 'probe' | 'older_relay'
 
-/** Writes one timing event as a JSON line, at a monotonic `at_ms`. */
-export function timingEvent(event: TimingEvent, fields: Record<string, unknown>) {
+/** Records one timing event at a monotonic `at_ms`. */
+export function timingEvent(
+  log: EventLog,
+  event: TimingEvent,
+  fields: Omit<FieldsOf<TimingEvent>, 'at_ms'>,
+) {
   const atMs = Math.round(performance.now() * 10) / 10
-  process.stderr.write(JSON.stringify({ event, at_ms: atMs, ...fields }) + '\n')
+  log.write(event, { at_ms: atMs, ...fields })
 }
 
 /** One acquisition's ID: a retried turn gets a new one, so each wait pairs with its admission. */

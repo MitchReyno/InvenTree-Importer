@@ -8,6 +8,8 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { processingAttempts, processingLanes } from '#/processing/schema.ts'
 import { agentSessions, agentSlots, type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { writeResult } from '#/events/interface-lines.ts'
 
 /**
  * How long a starting worker waits for the guest's removal proof for one held VM turn. Relays
@@ -82,6 +84,8 @@ export interface HeldCapacityChecks {
   signal?: AbortSignal
   /** Overrides `STARTUP_REAP_CHECK_MS`, for tests. */
   reapCheckMs?: number
+  /** Where each outcome is recorded; none are kept by default. */
+  log?: EventLog
 }
 
 export interface HeldCapacityOutcome {
@@ -173,11 +177,12 @@ async function releaseConfirmedSlot(
   owner: PoolClient,
   config: ProcessingConfig,
   held: Extract<HeldCapacity, { holds: 'slot' }>,
+  log: EventLog,
 ) {
   await owner.query('BEGIN')
   try {
     // Job, attempt and session before the slot, the order settlement takes them in.
-    const interruption = await interruptHeldSession(owner, held.attemptId)
+    const interruption = await interruptHeldSession(owner, held.attemptId, log)
     const released = await executeDatabaseQuery(
       queryDatabase(owner)
         .update(agentSlots)
@@ -239,6 +244,7 @@ async function publishRelease(
 async function interruptHeldSession(
   owner: PoolClient,
   attemptId: string,
+  log: EventLog,
 ): Promise<InterruptOutcome> {
   const sessions = await executeDatabaseQuery(
     queryDatabase(owner)
@@ -256,7 +262,7 @@ async function interruptHeldSession(
   if (!session) {
     return 'unchanged'
   }
-  return interruptSessionState(owner, session)
+  return interruptSessionState(owner, session, log)
 }
 
 /**
@@ -298,7 +304,7 @@ export async function recoverHeldCapacity(
     let reason: HeldCapacityOutcome['reason'] = verdict.reason
     if (verdict.release && item.holds === 'slot') {
       checks.signal?.throwIfAborted()
-      released = await releaseConfirmedSlot(owner, config, item)
+      released = await releaseConfirmedSlot(owner, config, item, checks.log ?? discardLog())
       if (!released) {
         reason = 'held_capacity_changed'
       }
@@ -308,18 +314,15 @@ export async function recoverHeldCapacity(
   return outcomes
 }
 
-/** One log line per outcome: attempt IDs and fixed reasons only. */
-export function reportHeldCapacity(outcomes: HeldCapacityOutcome[]) {
+/** One record per outcome: attempt IDs and fixed reasons only. */
+function reportHeldCapacity(log: EventLog, outcomes: HeldCapacityOutcome[]) {
   for (const outcome of outcomes) {
     const event = outcome.released ? 'held_capacity_released' : 'agent_reap_unconfirmed'
-    process.stderr.write(
-      JSON.stringify({
-        event,
-        holds: outcome.holds,
-        attempt_id: outcome.attemptId,
-        reason: outcome.reason,
-      }) + '\n',
-    )
+    log.write(event, {
+      holds: outcome.holds,
+      attempt_id: outcome.attemptId,
+      reason: outcome.reason,
+    })
   }
 }
 
@@ -341,7 +344,10 @@ export async function recheckSettledCapacity(
   drivingAttemptIds: ReadonlySet<string>,
 ) {
   const outcomes = await recoverHeldCapacity(owner, config, checks, drivingAttemptIds)
-  reportHeldCapacity(outcomes.filter((outcome) => outcome.released))
+  reportHeldCapacity(
+    checks.log ?? discardLog(),
+    outcomes.filter((outcome) => outcome.released),
+  )
   return outcomes
 }
 
@@ -352,14 +358,14 @@ export async function requireFreeCapacity(
   checks: HeldCapacityChecks = {},
 ) {
   const outcomes = await recoverHeldCapacity(owner, config, checks)
-  reportHeldCapacity(outcomes)
+  reportHeldCapacity(checks.log ?? discardLog(), outcomes)
   if (outcomes.some((outcome) => !outcome.released)) {
     throw new Error('agent_reap_confirmation_required')
   }
   return outcomes
 }
 
-/** Recover-only mode's last line, once every held slot it found was released. */
-export function heldCapacityChecked(released: number) {
-  return `${JSON.stringify({ event: 'held_capacity_checked', released })}\n`
+/** Recover-only mode's result on stdout, once every held slot it found was released. */
+export function writeHeldCapacityChecked(released: number) {
+  writeResult('stdout', { event: 'held_capacity_checked', released })
 }

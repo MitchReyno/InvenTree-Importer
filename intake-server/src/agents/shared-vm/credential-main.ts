@@ -4,23 +4,33 @@ import { STATUS_SOCKET } from './provider-status.ts'
 import { COMMAND_SOCKET } from './credential-command.ts'
 import { CATALOG_SOCKET } from './model-catalog.ts'
 import { keeperRetireClient } from './keeper-retire.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import type { EventLog } from '#/events/log.ts'
 
-process.umask(0o077)
-const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'claude'
-await startCredentialProcess(
-  provider,
-  {
-    claudeStore: '/run/claude-store',
-    claudeVersions: '/run/claude-versions',
-    codexState: '/run/codex-state',
-    codexVersions: '/run/codex-versions',
-    codexThreads: '/run/codex-threads',
-    pairDirectory: '/run/bench-pair',
-    statusSocket: STATUS_SOCKET,
-    commandSocket: COMMAND_SOCKET,
-    catalogSocket: CATALOG_SOCKET,
-    readyFile: '/tmp/bench-status/ready',
-  },
-  () => providerProxy(provider),
-  keeperRetireClient(),
-)
+async function main(log: EventLog) {
+  rawOutputEvents.attach(log)
+  process.umask(0o077)
+  const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'claude'
+  await startCredentialProcess(
+    provider,
+    {
+      claudeStore: '/run/claude-store',
+      claudeVersions: '/run/claude-versions',
+      codexState: '/run/codex-state',
+      codexVersions: '/run/codex-versions',
+      codexThreads: '/run/codex-threads',
+      pairDirectory: '/run/bench-pair',
+      statusSocket: STATUS_SOCKET,
+      commandSocket: COMMAND_SOCKET,
+      catalogSocket: CATALOG_SOCKET,
+      readyFile: '/tmp/bench-status/ready',
+    },
+    () => providerProxy(provider),
+    keeperRetireClient(),
+    undefined,
+    log,
+  )
+}
+
+runEntrypoint('vm-credentials', main)

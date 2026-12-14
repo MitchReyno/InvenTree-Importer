@@ -9,6 +9,7 @@ import {
   type ProviderErrorDto,
 } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
+import type { EventLog } from '#/events/log.ts'
 import { refusalOutcome, TURN_OUTCOMES, type TurnOutcome } from './journal.ts'
 
 /** One turn's end, as a fact independent of any envelope. */
@@ -40,9 +41,9 @@ export interface FieldDrop {
 
 type DropReport = (drop: FieldDrop) => void
 
-/** Logs a dropped field as a fixed event. The field's value is never logged. */
-function logDrop(drop: FieldDrop) {
-  process.stderr.write(JSON.stringify({ event: 'turn_end_field_dropped', ...drop }) + '\n')
+/** Logs each dropped field to `log` as a fixed event. The field's value is never logged. */
+export function dropReporter(log: EventLog): DropReport {
+  return (drop) => log.write('turn_end_field_dropped', drop)
 }
 
 /**
@@ -186,7 +187,7 @@ export function workerFailure(error: unknown) {
 export function readWorkerFrame(
   frame: Record<string, unknown>,
   provider: Provider,
-  report: DropReport = logDrop,
+  report: DropReport,
 ): TurnEnd | undefined {
   const outcome = turnOutcome(frame.outcome)
   if (!outcome) {
@@ -211,7 +212,7 @@ export function finalFrame(end: TurnEnd) {
 export function readFinalFrame(
   frame: Record<string, unknown>,
   provider: Provider,
-  report: DropReport = logDrop,
+  report: DropReport,
 ): TurnEnd | undefined {
   const failure = turnOutcome(frame.failure)
   if (failure && failure !== 'done') {
@@ -232,7 +233,7 @@ export function probeAnswer(outcome: TurnOutcome) {
 /** The turn end a probe answer stands for, which is its outcome alone, or undefined. */
 export function readProbeAnswer(
   answer: Record<string, unknown>,
-  report: DropReport = logDrop,
+  report: DropReport,
 ): TurnEnd | undefined {
   const outcome = turnOutcome(answer.terminalOutcome)
   if (!outcome) {
