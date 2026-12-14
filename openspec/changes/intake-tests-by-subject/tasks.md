@@ -95,7 +95,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [ ] 3.3 Switch the per-package option on, so the register findings and `unit-assembles-app` apply to the real tree.
 - [ ] 3.4 Rewrite the placement and kind rules in `intake-server/TESTING.md` and the intake paragraph of the root `TESTING.md`: the subject rules, the register, and integration including the assembled app. Add the command that runs one integration file against the test server, and run it on one route test to show it works.
 - [ ] 3.5 Confirm from the regenerated table that no file changing kind reads the run profile. If one does, add it to `deep.yml`'s named list with the 60 s deadline, update `intake-runners.test.mjs` to expect each named harness with its deadline choice, and show from one dispatched Deep run that it reports its tuples under `TEST_PROFILE=deep`.
-- [ ] 3.6 Compare the case rows: dispatch `tier-baseline.yml` with `fast` set, twice at the exact base to find unstable names, then once at the exact head. Check that all eight report manifests of each run name its SHA. With each file mapped through the table, the rows of type `case` are equal as a multiset over all scripts together. Record the comparison and any excluded name in the PR body.
+- [ ] 3.6 Compare the case rows: dispatch `tier-baseline.yml` with `fast` set, twice at the exact base to find unstable names, then once at the exact head. Check that every report manifest of each run names its SHA: the Baseline reports job lists them, the nine shards and the fast suite. With each file mapped through the table, the rows of type `case` are equal as a multiset over all scripts together. Record the comparison and any excluded name in the PR body.
 - [ ] 3.7 Search for the `from` path of every row whose path changed, outside archives and the table, and record that none remain. One path is both left and taken (`src/agents/shared-vm-raw-output.functional.test.ts`): search for the `from` paths no row takes, and check that path's readers by hand against the file each one means.
 - [ ] 3.8 List in the PR body the old and new path of every moved file, and each file that changed kind.
 
@@ -132,6 +132,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 
 - [x] 6.1 RED then GREEN: the workflow tests expect `intake-tests.yml` with jobs `unit`, `policy`, `integration` and `functional`, the shard names, no summary job in `test.yml`, and four parallel functional shards in the tier baseline.
 - [x] 6.2 Move and rename the jobs, shard functional in four, add the time limits, and update every reader and guide.
+- [x] 6.4 RED then GREEN, from review: a rollup fails when a shard uploaded no report, whatever the combined job result says; each rollup is told its matrix's row count, and a test ties the two. Unit and Policy get a read-only token.
 - [ ] 6.3 CI on the ready PR reports every new check name. Then replace the three old required names in the ruleset with `Test / Packages and tooling` and `Intake Tests / Unit`, `Policy`, `Integration` and `Functional`, and merge.
 
 ## 5. Sync and archive

@@ -62,6 +62,30 @@ class ShardRollupTests(unittest.TestCase):
         self.assertIn("pattern: intake-shard-pg-*", workflow)
         self.assertIn("pattern: intake-shard-process-*", workflow)
 
+    def test_each_rollup_expects_a_report_from_every_matrix_row(self) -> None:
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        for group, title in (("pg", "integration"), ("process", "functional")):
+            with self.subTest(group=group):
+                rows = workflow.count(f"group: '{group}' }}")
+                self.assertGreater(rows, 1)
+                self.assertIn(
+                    f"REPORT_TITLE: Intake {title}\n"
+                    f"          EXPECTED_SHARDS: {rows}\n",
+                    workflow,
+                )
+
+    def test_unit_and_policy_get_a_read_only_token(self) -> None:
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        for name in ("Unit", "Policy"):
+            with self.subTest(name=name):
+                self.assertIn(
+                    f"    name: {name}\n"
+                    "    if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}\n"
+                    "    permissions:\n"
+                    "      contents: read\n",
+                    workflow,
+                )
+
     def test_the_caller_can_upload_and_download_shard_reports(self) -> None:
         workflow = CI_WORKFLOW.read_text(encoding="utf-8")
         intake_job = workflow.split("name: Intake Tests\n", 1)[1].split(
@@ -110,9 +134,7 @@ class ShardRollupTests(unittest.TestCase):
         nested = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
         for job in ("unit", "policy", "integration", "functional"):
             self.assertIn(f"\n  {job}:\n", nested)
-        self.assertEqual(
-            nested.count("if: ${{ inputs.intake && !inputs.draft }}\n"), 2
-        )
+        self.assertEqual(nested.count("if: ${{ inputs.intake && !inputs.draft }}\n"), 2)
         # A tier baseline measures the shards only.
         self.assertEqual(
             nested.count(
@@ -132,20 +154,23 @@ class ShardRollupTests(unittest.TestCase):
             [
                 "Unit",
                 "Policy",
-                "${{ matrix.tier.name }}",
-                "${{ matrix.tier.name }}",
+                # A skipped matrix job shows its name unexpanded, so the kind is literal.
+                "Integration (${{ matrix.tier.label }})",
+                "Functional (${{ matrix.tier.label }})",
                 "Integration",
                 "Functional",
             ],
         )
-        shards = re.findall(
-            r"\{ name: '([^']+)',", INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        labels = re.findall(
+            r"\{ label: '([^']+)', script: '[^']+', shard: '([^']*)', group: '(\w+)' \}",
+            INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8"),
         )
+        quarters = [f"{n}/4" for n in range(1, 5)]
         self.assertEqual(
-            shards,
-            [*(f"Integration ({n}/4)" for n in range(1, 5))]
-            + [*(f"Functional ({n}/4)" for n in range(1, 5))]
-            + ["Functional (serial)"],
+            labels,
+            [(shard, shard, "pg") for shard in quarters]
+            + [(shard, shard, "process") for shard in quarters]
+            + [("serial", "", "process")],
         )
         ci = CI_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("\n  intake-tests:\n    name: Intake Tests\n", ci)

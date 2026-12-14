@@ -188,6 +188,7 @@ class ShardReportTests(unittest.TestCase):
                     "REPORT_DIR": str(root),
                     "SHARD_RESULT": "success",
                     "REPORT_TITLE": "Intake PostgreSQL",
+                    "EXPECTED_SHARDS": "1",
                     "GITHUB_STEP_SUMMARY": str(summary),
                 },
                 clear=False,
@@ -200,6 +201,41 @@ class ShardReportTests(unittest.TestCase):
         self.assertTrue(written.startswith("previous\n"))
         self.assertIn("# Intake PostgreSQL", written)
         self.assertIn("# Intake PostgreSQL", stdout.getvalue())
+
+    def test_a_shard_that_never_reported_fails_the_rollup(self) -> None:
+        # GitHub can call the shard jobs a success when one leg never ran.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index in range(3):
+                write_shard(root, str(index), f"Integration ({index + 1}/4)", PASSING)
+            markdown, code = publish(root, "success", "Intake integration", 4)
+            self.assertEqual(code, 1)
+            self.assertIn("3 of 4 shard reports were uploaded.", markdown)
+            self.assertNotIn("Every shard succeeded.", markdown)
+            write_shard(root, "3", "Integration (4/4)", PASSING)
+            _markdown, code = publish(root, "success", "Intake integration", 4)
+            self.assertEqual(code, 0)
+            write_shard(root, "4", "Integration (4/4)", PASSING)
+            _markdown, code = publish(root, "success", "Intake integration", 4)
+            self.assertEqual(code, 1)
+
+    def test_main_needs_the_expected_shard_count(self) -> None:
+        for value in (None, "", "four", "0"):
+            environment = {
+                "REPORT_DIR": ".",
+                "SHARD_RESULT": "success",
+                "REPORT_TITLE": "Intake integration",
+            }
+            if value is not None:
+                environment["EXPECTED_SHARDS"] = value
+            stderr = io.StringIO()
+            with (
+                self.subTest(value=value),
+                mock.patch.dict(os.environ, environment, clear=True),
+                redirect_stderr(stderr),
+            ):
+                self.assertEqual(shard_report.main(), 2)
+                self.assertIn("EXPECTED_SHARDS", stderr.getvalue())
 
     def test_main_reports_a_missing_environment_variable(self) -> None:
         stderr = io.StringIO()

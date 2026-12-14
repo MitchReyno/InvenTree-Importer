@@ -26,6 +26,8 @@ jobs:
   unit:
     name: Unit
     if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Sequence and property tests run the pinned ci counts.
@@ -65,6 +67,8 @@ jobs:
   policy:
     name: Policy
     if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Sequence and property tests run the pinned ci counts.
@@ -103,7 +107,8 @@ jobs:
   # Integration files, four shards. Integration is the stable check for the group.
   # A draft pull request skips every shard. Marking it ready runs them.
   integration:
-    name: ${{ matrix.tier.name }}
+    # A skipped matrix job shows this unexpanded, so the kind is spelled out.
+    name: Integration (${{ matrix.tier.label }})
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -112,10 +117,10 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { name: 'Integration (1/4)', script: 'test:pg', shard: '1/4', group: 'pg' }
-          - { name: 'Integration (2/4)', script: 'test:pg', shard: '2/4', group: 'pg' }
-          - { name: 'Integration (3/4)', script: 'test:pg', shard: '3/4', group: 'pg' }
-          - { name: 'Integration (4/4)', script: 'test:pg', shard: '4/4', group: 'pg' }
+          - { label: '1/4', script: 'test:pg', shard: '1/4', group: 'pg' }
+          - { label: '2/4', script: 'test:pg', shard: '2/4', group: 'pg' }
+          - { label: '3/4', script: 'test:pg', shard: '3/4', group: 'pg' }
+          - { label: '4/4', script: 'test:pg', shard: '4/4', group: 'pg' }
     services: &intake-shard-services
       postgres:
         image: postgres:17
@@ -157,7 +162,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Record the shard
         env:
-          SHARD_NAME: ${{ matrix.tier.name }}
+          SHARD_NAME: ${{ matrix.tier.group == 'pg' && 'Integration' || 'Functional' }} (${{ matrix.tier.label }})
           SHARD_KEY: ${{ matrix.tier.shard }}
           TIER_SCRIPT: ${{ matrix.tier.script }}
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
@@ -205,7 +210,7 @@ jobs:
 
   # Parallel functional files in four shards, plus the serial functional files.
   functional:
-    name: ${{ matrix.tier.name }}
+    name: Functional (${{ matrix.tier.label }})
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -213,11 +218,11 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { name: 'Functional (1/4)', script: 'test:process:parallel', shard: '1/4', group: 'process' }
-          - { name: 'Functional (2/4)', script: 'test:process:parallel', shard: '2/4', group: 'process' }
-          - { name: 'Functional (3/4)', script: 'test:process:parallel', shard: '3/4', group: 'process' }
-          - { name: 'Functional (4/4)', script: 'test:process:parallel', shard: '4/4', group: 'process' }
-          - { name: 'Functional (serial)', script: 'test:process:serial', shard: '', group: 'process' }
+          - { label: '1/4', script: 'test:process:parallel', shard: '1/4', group: 'process' }
+          - { label: '2/4', script: 'test:process:parallel', shard: '2/4', group: 'process' }
+          - { label: '3/4', script: 'test:process:parallel', shard: '3/4', group: 'process' }
+          - { label: '4/4', script: 'test:process:parallel', shard: '4/4', group: 'process' }
+          - { label: 'serial', script: 'test:process:serial', shard: '', group: 'process' }
     services: *intake-shard-services
     env: *intake-shard-env
     steps: *intake-shard-steps
@@ -244,6 +249,7 @@ jobs:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
           SHARD_RESULT: ${{ needs.integration.result }}
           REPORT_TITLE: Intake integration
+          EXPECTED_SHARDS: 4
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
@@ -286,6 +292,7 @@ jobs:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
           SHARD_RESULT: ${{ needs.functional.result }}
           REPORT_TITLE: Intake functional
+          EXPECTED_SHARDS: 5
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}

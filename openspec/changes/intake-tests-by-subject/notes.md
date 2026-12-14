@@ -28,6 +28,22 @@ Mitch asked for this on 2026-12-14, while PR-A was in CI: one group, `Intake Tes
 - Tried: a run where intake is not selected (the caller is still called, every job skips, and a skipped required check passes); a draft (the same); a tier baseline (unit and policy skip on `baseline`, and the verify step expects the nine shard reports the matrix now has, which a test ties together); a shard name colliding with a rollup name (`Integration (1/4)` is not `Integration`, and a required name matches exactly); artifact names with five functional rows (the job index keeps them distinct).
 - Found: nothing to fix. One thing to do at merge and not before: the ruleset. Until it changes, this PR cannot merge; once it changes, pull requests opened earlier need `main`.
 
+### Round 1 (2026-12-14, GPT-6.2 Sol, reviewed `bc51e1feb`)
+
+- **Blocking, fixed: a rollup could pass with a shard missing.** When a runner never picks up one matrix leg, GitHub can still give the shard jobs a combined result of success, and the report script accepted any non-empty set of clean reports. The rollups on `main` have the same gap; it matters more now that they are the only required check for their kind, so it is fixed here. Each rollup passes its matrix's row count as `EXPECTED_SHARDS`, the script fails on any other number of reports, and a test ties the count to the matrix.
+- **Minor, fixed: the move plan said eight baseline manifests.** There are ten with `fast` set. Task 3.6 and the design now say every manifest the Baseline reports job lists.
+- **Minor, fixed: Unit and Policy inherited the caller's `actions: write`.** They now ask for `contents: read` only.
+
+- **Found on the draft's first CI run, fixed: a skipped shard group showed as `Intake Tests / matrix.tier.name`.** GitHub shows a skipped matrix job's name unexpanded. The job names now spell the kind out and take only the shard label from the matrix, so a skipped group reads as Integration or Functional. That run also showed the five required names report as written.
+
+### Impact check before round 2 (on the round 1 fixes)
+
+- Readers of `shard_report.py`: the two rollup jobs, both updated, and its tests. `publish` keeps its three-argument form for the existing tests; `main` refuses a missing or invalid count, so a rollup cannot run without one.
+- Readers of a shard's recorded name (`shard.json`): `shard_report.py` and `tier_baseline.py`, both for display only. The name is built from the group and the label and reads as before.
+- Siblings: `tier_baseline.py` already counts its shards exactly. No other script reads a group of shard reports.
+- Tried: three of four reports with a combined result of success (fails, and says 3 of 4); four of four (passes); five where four are expected (fails); a count of nothing, zero or a word (exit 2). Whether a job-level `permissions` block is allowed in a called workflow when it does not exceed the caller's: it is, and `contents: read` is within the caller's grant. Uploading an artifact needs no `actions` permission.
+- Not shown locally: a rerun of only the failed shards. A run keeps the artifacts of its earlier attempts, so the count should still hold. If it does not, the rollup fails where it should have passed, and rerunning every job clears it. CI on the PR shows the ordinary case.
+
 ## PR-A: rules, table and move tooling
 
 ### Departures from the plan

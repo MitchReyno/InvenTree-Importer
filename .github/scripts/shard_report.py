@@ -1,8 +1,8 @@
 """Combine one CI shard group's JUnit reports into the workflow summary.
 
 The rollup job runs this after every shard in the group has finished. Exit 0
-only when that job result is success and every uploaded report parsed with no
-failing test. The workflow skips the rollup, and therefore this program, when
+only when that job result is success, every expected shard uploaded a report,
+and every report parsed with no failing test. The workflow skips the rollup, and therefore this program, when
 the shard jobs were skipped.
 """
 
@@ -47,12 +47,16 @@ def main() -> int:
         report_dir = Path(os.environ["REPORT_DIR"])
         shard_result = os.environ["SHARD_RESULT"]
         title = os.environ["REPORT_TITLE"]
+        raw_expected = os.environ["EXPECTED_SHARDS"]
     except KeyError as error:
         missing = error.args[0]
         print(f"Missing environment variable {missing}", file=sys.stderr)
         return 2
+    if not raw_expected.isdecimal() or int(raw_expected) < 1:
+        print("EXPECTED_SHARDS must be a count of at least 1", file=sys.stderr)
+        return 2
 
-    markdown, code = publish(report_dir, shard_result, title)
+    markdown, code = publish(report_dir, shard_result, title, int(raw_expected))
     sys.stdout.write(markdown)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
@@ -61,9 +65,12 @@ def main() -> int:
     return code
 
 
-def publish(report_dir: Path, shard_result: str, title: str) -> tuple[str, int]:
+def publish(
+    report_dir: Path, shard_result: str, title: str, expected: int | None = None
+) -> tuple[str, int]:
+    """`expected` is the number of shards that must each have uploaded a report."""
     shards = load_reports(report_dir)
-    return render(title, shard_result, shards)
+    return render(title, shard_result, shards, expected)
 
 
 def load_reports(report_dir: Path) -> list[ShardReport]:
@@ -181,9 +188,17 @@ def one_line(value: str) -> str:
     return " ".join(value.split())
 
 
-def render(title: str, shard_result: str, shards: list[ShardReport]) -> tuple[str, int]:
-    code = report_status(shard_result, shards)
+def render(
+    title: str,
+    shard_result: str,
+    shards: list[ShardReport],
+    expected: int | None = None,
+) -> tuple[str, int]:
+    code = report_status(shard_result, shards, expected)
     lines = [f"# {title}", "", status_line(shard_result, code), ""]
+    if expected is not None and len(shards) != expected:
+        lines.append(f"{len(shards)} of {expected} shard reports were uploaded.")
+        lines.append("")
     if not shards:
         lines.append("No shard reports were uploaded.")
         lines.append("")
@@ -236,10 +251,15 @@ def render(title: str, shard_result: str, shards: list[ShardReport]) -> tuple[st
     return "\n".join(lines), code
 
 
-def report_status(shard_result: str, shards: list[ShardReport]) -> int:
+def report_status(
+    shard_result: str, shards: list[ShardReport], expected: int | None = None
+) -> int:
     if shard_result != "success":
         return 1
     if not shards:
+        return 1
+    # The jobs' combined result can read success when one shard never ran.
+    if expected is not None and len(shards) != expected:
         return 1
     for shard in shards:
         if shard.note is not None or shard.failed:

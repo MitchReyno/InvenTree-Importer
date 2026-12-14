@@ -1034,11 +1034,8 @@ class WorkflowRouteTests(unittest.TestCase):
             ),
             [],
         )
-        for job, kind, count in (
-            ("integration", "Integration", 4),
-            ("functional", "Functional", 5),
-        ):
-            self.assertEqual(jobs[job].count("name: '" + kind + " ("), count)
+        for job, count in (("integration", 4), ("functional", 5)):
+            self.assertEqual(jobs[job].count("{ label: '"), count)
         deep = workflow_jobs("deep.yml")
         for kind in ("unit", "policy"):
             self.assertIn(
