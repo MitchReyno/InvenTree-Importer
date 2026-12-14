@@ -28,7 +28,9 @@ import { keysOfIdentity, searchKeysOf } from './identity.ts'
 import { questionAmendmentCurrent } from './modes.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
-import type { DriftLook, DriftMemory } from './drift-memory.ts'
+import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
+import { driftedLots } from './match.repository.ts'
+import { streamHeads } from '#/db/stream.repository.ts'
 import { matchQuestion } from './questions.ts'
 import { openMatchQuestion, standingOf } from './settle.ts'
 import {
@@ -313,43 +315,31 @@ export async function requestDriftedSearches(
   memory?: DriftMemory,
   limit = MATCH_DRIFT_LIMIT,
 ): Promise<DriftScan> {
-  const drifted = await driftedLots(pool, config, memory?.current() ?? '[]', limit)
-  const byBatch = new Map<string, string[]>()
+  const looks = memory?.current() ?? []
+  const skipping = [
+    ...new Set(looks.filter((look) => look.head !== null).map((look) => look.stream_id)),
+  ]
+  const heads = new Map(
+    skipping.length ? (await streamHeads(pool, skipping)).map((row) => [row.id, row.head]) : [],
+  )
+  const drifted = await driftedLots(pool, config, driftQueryLooks(looks, heads), limit)
+  const byBatch = new Map<string, { streamId: string; lotIds: string[] }>()
   for (const row of drifted) {
-    byBatch.set(row.batch_id, [...(byBatch.get(row.batch_id) ?? []), row.lot_id])
+    const batch = byBatch.get(row.batch_id) ?? { streamId: row.stream_id, lotIds: [] }
+    batch.lotIds.push(row.lot_id)
+    byBatch.set(row.batch_id, batch)
   }
   const searched: string[] = []
-  for (const [batchId, lotIds] of [...byBatch].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [batchId, { streamId, lotIds }] of [...byBatch].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
     const batch = await transaction(pool, (client) =>
-      requestBatchSearches(client, config, batchId, lotIds),
+      requestBatchSearches(client, config, batchId, streamId, lotIds),
     )
     memory?.record(batch.looks)
     searched.push(...batch.searched)
   }
   return { searched, pageFilled: drifted.length === limit }
-}
-
-/** The drifted lots the scan takes this time, after the memory's exclusions, in page order. */
-async function driftedLots(pool: Pool, config: ProcessingConfig, looked: string, limit: number) {
-  const result = await pool.query<{ lot_id: string; batch_id: string }>(
-    `WITH looked AS (
-       SELECT l.lot_id, l.head, l.looked_at
-       FROM jsonb_to_recordset($5::jsonb) AS l(lot_id uuid, head bigint, looked_at timestamptz)
-     )
-     SELECT m.lot_id, m.batch_id FROM public.processing_match m
-     JOIN public.capture_batch b ON b.id=m.batch_id
-     JOIN public.ui_stream s ON s.id=b.stream_id
-     LEFT JOIN looked l ON l.lot_id=m.lot_id
-     WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
-       AND m.search_generation=m.settled_generation
-       AND NOT EXISTS (SELECT 1 FROM public.capture_lot_retirement r WHERE r.lot_id=m.lot_id)
-       AND public.processing_match_binding(m.lot_id) IS DISTINCT FROM m.binding
-       AND l.head IS DISTINCT FROM s.head
-     ORDER BY GREATEST(l.looked_at, m.updated_at), m.lot_id
-     LIMIT $4`,
-    [config.actorId, config.targetId, config.targetContextId, limit, looked],
-  )
-  return result.rows
 }
 
 /**
@@ -361,14 +351,18 @@ async function requestBatchSearches(
   client: PoolClient,
   config: ProcessingConfig,
   batchId: string,
+  streamId: string,
   lotIds: readonly string[],
 ) {
-  const before = await streamHeadNow(client, batchId)
+  const [before] = await streamHeads(client, [streamId])
+  if (!before) {
+    throw new Error('stream_missing')
+  }
   const capture = await lockCaptureForInputs(client, config, batchId)
   const looks: DriftLook[] = []
   const searched: string[] = []
   for (const lotId of [...lotIds].sort()) {
-    looks.push({ lotId, head: before.head, lookedAt: before.lookedAt })
+    looks.push({ lotId, streamId, head: before.head, lookedAt: before.at })
     const row = await lockMatch(client, lotId)
     if (
       !row ||
@@ -396,21 +390,6 @@ async function requestBatchSearches(
     await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   }
   return { looks, searched }
-}
-
-/** The batch stream's head and the transaction's time, read as its first statement. */
-async function streamHeadNow(client: PoolClient, batchId: string) {
-  const result = await client.query<{ head: string; looked_at: string }>(
-    `SELECT s.head::text AS head, now()::text AS looked_at
-     FROM public.capture_batch b JOIN public.ui_stream s ON s.id=b.stream_id
-     WHERE b.id=$1`,
-    [batchId],
-  )
-  const row = result.rows[0]
-  if (!row) {
-    throw new Error('stream_missing')
-  }
-  return { head: row.head, lookedAt: row.looked_at }
 }
 
 /** Whether this role can read Match: a deployment whose capture role can't has no Processing. */

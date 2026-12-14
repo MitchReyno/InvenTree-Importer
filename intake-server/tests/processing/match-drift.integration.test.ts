@@ -249,7 +249,7 @@ describe('match drift scan', () => {
             const query = original.bind(client) as (...args: unknown[]) => Promise<unknown>
             ;(client as { query: unknown }).query = async (...args: unknown[]) => {
               const result = await query(...args)
-              if (inject && String(args[0]).includes('AS looked_at')) {
+              if (inject && String(args[0]).includes('FROM public.ui_stream')) {
                 inject = false
                 await quietEvent(batch.fixture, batch.batchId)
               }
@@ -458,7 +458,7 @@ describe('match drift scan', () => {
 
     // Looked at and searched, then settled (a newer write) and moved again, between two scans.
     assert.deepEqual((await requestDriftedSearches(pool, config, memory, 1)).searched, [again])
-    const [look] = JSON.parse(memory.current()) as { looked_at: string }[]
+    const [look] = memory.current()
     await settleSearches(batch.fixture)
     await moveQuietly(batch, [again], 'Moved again')
     // The waiting lot drifts, last written between that look and the settlement.
@@ -487,13 +487,7 @@ describe('match drift scan', () => {
     const pool = batch.fixture.api.pool
     const memory = driftMemory(systemClock)
     await requestDriftedSearches(pool, config, memory, 2)
-    const lookedAt = () =>
-      new Map(
-        (JSON.parse(memory.current()) as { lot_id: string; looked_at: string }[]).map((look) => [
-          look.lot_id,
-          look.looked_at,
-        ]),
-      )
+    const lookedAt = () => new Map(memory.current().map((look) => [look.lot_id, look.looked_at]))
     const first = lookedAt().get(looked)
     assert.ok(first)
 
@@ -552,7 +546,7 @@ describe('match drift scan', () => {
       return BigInt(row.rows[0].at)
     }
 
-    type Look = { lot_id: string; head: string; looked_at: string }
+    type Look = { lot_id: string; head: string | null; looked_at: string }
 
     /** The page the rules allow, worked out here from the memory's looks and a fresh read. */
     async function expectedPage(looks: Look[]) {
@@ -590,10 +584,10 @@ describe('match drift scan', () => {
         const roll = random()
         if (roll < 0.35) {
           steps.push('scan')
-          const before = JSON.parse(memory.current()) as Look[]
+          const before = memory.current()
           const expected = await expectedPage(before)
           const scan = await requestDriftedSearches(pool, config, memory, page)
-          const after = JSON.parse(memory.current()) as Look[]
+          const after = memory.current()
           const previous = new Map(before.map((look) => [look.lot_id, look.looked_at]))
           const looked = after
             .filter((look) => previous.get(look.lot_id) !== look.looked_at)
@@ -628,7 +622,7 @@ describe('match drift scan', () => {
 
       // Once commits stop, every searchable drifted lot is requested within the cohort's pages,
       // plus one pass for the requests' own event.
-      const cohort = (await expectedPage(JSON.parse(memory.current()) as Look[])).eligible
+      const cohort = (await expectedPage(memory.current())).eligible
       for (let pass = 0; pass < Math.ceil(cohort / page) + 1; pass += 1) {
         await requestDriftedSearches(pool, config, memory, page)
       }

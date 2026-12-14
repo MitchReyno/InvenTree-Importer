@@ -48,6 +48,8 @@ import {
   type MatchRow,
 } from './state.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
+import { earliestRetryInMs } from './match.repository.ts'
+import { contextBatchIds } from '#/capture/batch.service.ts'
 
 /** Runs a request's reads, outside any transaction. */
 export type MatchSearch = (request: MatchRequest) => Promise<MatchResult>
@@ -738,16 +740,9 @@ async function pendingRequests(pool: Pool, config: ProcessingConfig, limit: numb
  * when one is due now (or has no backoff), and undefined when none is unsettled.
  */
 export async function nextRetryInMs(pool: Pool, config: ProcessingConfig) {
-  const row = await pool.query<{ due_in_ms: number | null }>(
-    `SELECT CEIL(EXTRACT(EPOCH FROM (MIN(COALESCE(s.retry_after, now())) - now())) * 1000)::float8
-              AS due_in_ms
-     FROM public.processing_match_search s
-     JOIN public.capture_batch b ON b.id=s.batch_id
-     WHERE s.settlement IS NULL AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3`,
-    [config.actorId, config.targetId, config.targetContextId],
-  )
-  const dueInMs = row.rows[0]?.due_in_ms
-  return dueInMs === null || dueInMs === undefined ? undefined : Math.max(0, dueInMs)
+  const batchIds = await contextBatchIds(pool, config)
+  const dueInMs = batchIds.length ? await earliestRetryInMs(pool, batchIds) : null
+  return dueInMs === null ? undefined : Math.max(0, dueInMs)
 }
 
 /** The longest a failed request waits before it is tried again. */

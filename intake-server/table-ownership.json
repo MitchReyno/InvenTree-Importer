@@ -1377,7 +1377,23 @@
       ]
     }
   ],
-  "joined": [],
+  "joined": [
+    {
+      "file": "src/processing/match/match.repository.ts",
+      "fingerprint": "8f674f6feebd6c80",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "capture_lot": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "capture_lot_retirement": "capture",
+        "capture_selection": "capture",
+        "processing_match": "processing/match",
+        "processing_match_own_part": "processing/match"
+      }
+    }
+  ],
   "legacy": [
     {
       "file": "src/agents/failures.ts",
@@ -8530,14 +8546,6 @@
     },
     {
       "file": "src/processing/match/commands.ts",
-      "fingerprint": "1afecc640e9b5eda",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match"]
-    },
-    {
-      "file": "src/processing/match/commands.ts",
       "fingerprint": "3d97d47fafc0dbcd",
       "count": 1,
       "access": "read",
@@ -8559,23 +8567,6 @@
       "access": "write",
       "reads": [],
       "writes": ["processing_match"]
-    },
-    {
-      "file": "src/processing/match/commands.ts",
-      "fingerprint": "8905568137dc1b5d",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_batch",
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_lot_retirement",
-        "capture_selection",
-        "processing_match",
-        "processing_match_own_part"
-      ],
-      "writes": [],
-      "joined": true
     },
     {
       "file": "src/processing/match/commands.ts",

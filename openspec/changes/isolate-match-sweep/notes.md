@@ -201,6 +201,27 @@ Impact check of the fixes: `quietEvent`'s new optional argument keeps every exis
 
 The fix commit after this round changes only Markdown (`ARCHITECTURE.md` and this file), shown by `git diff --stat 92d4d91ec`.
 
+### Merge with main: the table-ownership map (2026-12-14)
+
+Departure from the plan. #813 landed the table-ownership map and its policy test on `main` while this PR was open. CI's Intake policy job failed on the merged tree: the changed drift query, the new head read and the new retry read are joined statements, and CI refuses any joined statement that does not replace a removed legacy one with the same tables. What moved:
+
+- The drift query moved to `processing/match/match.repository.ts` as `driftedLots`, listed under `joined` in place of its legacy entry (same access and tables). It no longer joins `ui_stream`. The scan reads the heads of the streams that unexpired looks name with `streamHeads` (`db/stream.repository.ts`, `ui_stream` only) and passes a per-lot `skip` flag that `driftQueryLooks` works out. The query also returns each lot's `stream_id`, so the locked transaction reads its first head with the same `streamHeads`, by stream, without reading `capture_batch`.
+- `nextRetryInMs` reads the scope's batch IDs through `capture/batch.service.ts` (over `capture/batch.repository.ts`) and the earliest due request with `earliestRetryInMs` in the Match repository.
+- The removed `updated_at` bump's legacy entry is gone.
+
+New gap: a commit between the head read and the drift query leaves a lot it made searchable skipped for that pass. Its event's notification sets `dirty`, so the next pass reads the new head (design, gaps list).
+
+Impact check:
+
+- Readers of `memory.current()`: the scan, and the drift unit and PostgreSQL tests. It now returns rows with `stream_id`, not JSON (`rg "memory\.current\(\)|driftMemory\("`: `commands.ts`, `drift-memory.test.ts`, `match-drift.integration.test.ts`, `sweep.ts` creates the memory only). All updated.
+- Siblings of the head read: `rg "FROM public.ui_stream"` in `src` finds `streamHeads` and the existing writers in `db/authority.ts`, which this does not touch. The race test hooked the old text `AS looked_at`; it now hooks the `ui_stream` read, which only the in-transaction call makes on a checked-out client.
+- Callers of `nextRetryInMs`: `sweep.ts` only. An empty scope returns undefined without a second query.
+- Order: within the locked transaction, the head read is still the first statement. The scan's head read now runs before the drift query, on the pool.
+
+Checks on the fix: `node tooling/data-layer/ownership.cjs check` (0 failures), `entries-shrink.cjs` against `origin/main` (no growth), intake policy tests 65 of 65, unit suite 1,229 of 1,229, `tsc`, eslint, prettier and `pnpm lint:readability` clean; PostgreSQL: `match-drift.integration` with `sweep.integration` 14 of 14, the sweep, backoff, retry and drift tests of `match.integration` 15 of 15. Mutations, each restored from a backup: the scan ignoring heads (6 drift tests fail) and the retry read finding no batches (the backoff test fails).
+
+Adversarial pass: tried a stream whose row is gone (no head, so the look never skips, and the locked read throws `stream_missing` as before), a look whose skip expired (no head read for it), heads of several batches sharing a page, an empty memory (no head query), an archived batch's unsettled request (still counted, as before, since the batch-ID read keeps archived batches), and the counting test that a quiet scan opens no transaction (the head read runs on the pool, outside a transaction). Nothing found.
+
 ## Open items
 
 - #840: three other listeners send LISTEN with no client-side deadline (Medium).
