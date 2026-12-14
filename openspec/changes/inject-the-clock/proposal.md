@@ -12,7 +12,7 @@ Intake-server code reads the time wherever it needs it. A function that stamps a
 The outcome sought:
 
 - Services and domain code take one `Clock` as an explicit argument. Only process entry points create the real one.
-- An ESLint rule refuses a direct time read outside entry points and the clock module. Files not yet converted sit on a legacy list that may only shrink, and the change ends with the list empty and removed.
+- An ESLint rule refuses a direct time read outside entry points and the clock module. Files not yet converted sit on a legacy list, kept as ESLint's own suppressions file, that may only shrink, and the change ends with the list empty and removed.
 - Every read returns what it returns today. A conversion changes where a reading comes from, never which clock it is.
 - A test can pass a manual clock to control what converted code reads, without patching globals. Existing tests keep their mocks by passing the real clock.
 
@@ -62,8 +62,8 @@ Measured on `main` at `591ed052b` (2026-12-14) by searching every non-test `.ts`
 
 In scope, for `intake-server/src`:
 
-1. **One clock type.** `time/clock.ts` gains a wall-time reading beside the monotonic reading and timer it has. The four existing shapes are replaced by it.
-2. **A rule and a legacy list.** ESLint refuses `Date.now`, `new Date()`, `Date()`, `performance.now` and `performance.timeOrigin`, called or passed by reference, and refuses importing `systemClock`, outside entry points and `time/`. A checked-in list names the files not yet converted with the number of reads in each, and a check refuses any growth in it.
+1. **One clock type.** `time/clock.ts` gains the two wall readings, a date and epoch milliseconds, beside the monotonic reading and timer it has. The four existing shapes are replaced by it.
+2. **A rule and a legacy list.** ESLint refuses `Date.now`, `new Date()`, `Date()`, `performance.now` and `performance.timeOrigin`, called or passed by reference, outside `time/clock.ts`, and refuses importing `systemClock` outside entry points. The reads of files not yet converted are recorded per file in ESLint's suppressions file, which ESLint keeps exact, and a check refuses any growth in it against the pull request's base.
 3. **Conversion of every listed file**, in owner-sized PRs. Each converted function takes a `Clock` with no default, and its entry point passes `systemClock`. Each read keeps the clock it uses today.
 4. **Tests** of converted code pass a clock: the real one to stay as they are, or a manual one. The manual clock gains a wall reading.
 5. **Guidelines and architecture**: the rule, the two readings and when each applies, and the exception form, in `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md` and both testing guides.
@@ -91,6 +91,7 @@ The repository already has the clock type, its test doubles and ESLint. The ques
 | **`node:test` `mock.timers`** (Node 24.22.2, pinned) | No new code; already used by seven files. | Patches globals in one process only. Its documented APIs are `setInterval`, `setTimeout`, `setImmediate` and `Date`; `performance.now()` is not listed, which is why four files mock it by hand. Cannot give two units different times. | [Node 24 test runner docs](https://nodejs.org/docs/latest-v24.x/api/test.html), checked 2026-12-14; `.node-version` | Its stability label was not confirmed from the page. |
 | **`@sinonjs/fake-timers` 15.5.0** as the manual clock | A mature fake with `tick`, `tickAsync`, `setSystemTime` and many timer kinds; BSD-3-Clause; needs Node 22 or later. | A new dev dependency for what `manualClock` does in 45 lines. Its README lists `performance.now()` as browser-only and `hrtime` for Node, so the monotonic reading would still need an adapter. It does not remove the need for an interface in production code. | [README](https://github.com/sinonjs/fake-timers), [registry entry](https://registry.npmjs.org/@sinonjs/fake-timers/latest), checked 2026-12-14 | Not installed or tried. |
 | **ESLint `no-restricted-properties` and `no-restricted-syntax`** (ESLint 10.14.0, installed) | `no-restricted-properties` reports `Date.now` and `performance.now` whether called or read by reference. `no-restricted-syntax` reports `new Date()` with no arguments through an AST selector. Runs in `pnpm lint:readability`, which CI gates. | `no-restricted-syntax` is already set for `intake-server/src`, and flat config replaces a rule's options, so the selectors must be merged into one entry. An aliased global (`const D = Date`) is not caught. | [no-restricted-properties](https://eslint.org/docs/latest/rules/no-restricted-properties), [no-restricted-syntax](https://eslint.org/docs/latest/rules/no-restricted-syntax), checked 2026-12-14; root `eslint.config.mjs`; `.github/workflows/lint.yml:59` | The selector for a zero-argument `new Date()` is proved by the rule's own tests in PR-A. |
+| **ESLint bulk suppressions** (`eslint-suppressions.json`, `--suppress-rule`, `--prune-suppressions`; ESLint 10.14.0, installed) | Records existing reports as a count per file and rule. Lint fails when a file has more reports than its count, and when it has fewer until the entry is pruned. A probe on the installed version confirmed both, and that an inline disable works beside suppressed reports. | Nothing stops a pull request from raising a count, so a small check against the base is still needed. Counts are per rule, not per statement. The file is new to the repository and every ESLint run reads it. | **Use**, as the legacy list. |
 | **A policy test on the TypeScript compiler API** | Could follow aliases and report stale list entries. BI-052 built its ownership check this way. | Custom code for a rule that is purely syntactic; ESLint already gates CI and shows the error in the editor. | `intake-server/tests/db/table-ownership.policy.test.ts` | – |
 
 Recommendation: extend the existing `Clock` and its test doubles, and enforce the rule with the two built-in ESLint rules plus a small tooling check that keeps the legacy list shrinking. `mock.timers` stays the way tests control timers, since this change leaves timers alone. `@sinonjs/fake-timers` is rejected because it would add a dependency and an adapter without removing any production change. A compiler-API policy test is rejected because the rule needs no type or cross-file information.
@@ -107,9 +108,9 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 
 ## Impact and dependencies
 
-- `intake-server/src`: the 53 files above and `shared-vm/credential-process.ts`, the callers that must pass a clock down to them, and the 25 entry points. `time/clock.ts` grows by one member and one function.
+- `intake-server/src`: the 53 files above and `shared-vm/credential-process.ts`, the callers that must pass a clock down to them, and the 25 entry points. `time/clock.ts` grows by two members and one function. A root `eslint-suppressions.json` is added for the length of the change.
 - Intake-server tests: callers of converted functions pass a clock. `tests/support/clocks.ts` gains the wall reading. Some widely used functions have many test callers, for example `agents/session/sessions.ts` (73 test files import it) and `capture/repository.ts` (43); the design says how those are kept small.
-- Root `eslint.config.mjs`, a new `tooling/eslint/clock.mjs`, a legacy list file in `intake-server`, and a tooling test.
+- Root `eslint.config.mjs`, a new `tooling/eslint/clock.mjs`, `intake-server/clock-rule.json` for the entry points and real-time exceptions, a root `eslint-suppressions.json` as the legacy list, and a tooling check with its tests.
 - Documentation: `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, `intake-server/TESTING.md`, root `TESTING.md`, and the index entry.
 - **Prerequisites:** none.
 - **Coordination.**

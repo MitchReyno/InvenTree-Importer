@@ -15,27 +15,27 @@ Verify each action, check it and stage the `tasks.md` update with the commit tha
 | Task | Type | Needs |
 | --- | --- | --- |
 | 1. Clock and test doubles | Enabling code and tests | – |
-| 2. Rule, legacy list and checks | Tooling | 1 |
+| 2. Rule, suppressions and checks | Tooling | 1 |
 | 3. Guidelines and the Match sweep | Documentation and refactor | 1, 2 |
 | 4. Logging and request timing | Refactor | 3 |
 | 5. Server modules | Refactor | 3 |
 | 6. Media | Refactor | 3 |
 | 7. Agent sessions, tools and channels | Refactor | 3 |
 | 8. Agent child and the VM guest | Refactor | 3 |
-| 9. Close the legacy list | Tooling and documentation | 4 to 8 |
+| 9. Close the suppressions | Tooling and documentation | 4 to 8 |
 | 10. Sync specs and archive | Lifecycle | 9 |
 
-Tasks 4 to 8 do not depend on each other's code, but a conversion reaches outside its own file list: the clock is passed down from every entry point that reaches a converted function, in the same PR (D2). A legacy file on that path may pass `systemClock` until its own task; a file that is not on the list cannot (D3).
+Tasks 4 to 8 do not depend on each other's code, but a conversion reaches outside its own file list: the clock is passed down from every entry point that reaches a converted function, in the same PR (D2). A file that still has a read suppression may pass `systemClock` until its own task; any other file cannot (D3).
 
 ### Steps every conversion task follows
 
 Tasks 4 to 8 each convert a set of files. For each file:
 
-1. **Count first.** List the functions that will take a clock, trace each one's callers up to every entry point that reaches it, and count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
-2. **Convert, one expression at a time.** `new Date()` becomes `clock.wallNow()`, `Date.now()` becomes `clock.wallNow().getTime()`, and `performance.now()` becomes `clock.now()` (D1). Change nothing else: no read changes clock, no deadline changes unit, no rounding is added or removed, and no timer is touched (D4, D5). Replace an existing `now` parameter with the clock as D1's second table says, and remove its default. Thread the clock from the entry point.
+1. **Count first.** List the functions that will take a clock, and for each that has an injected time today the direct reads reachable from it (D1's separate inputs). Then trace each function's callers up to every entry point that reaches it, and count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
+2. **Convert, one expression at a time.** `new Date()` becomes `clock.wallNow()`, `Date.now()` becomes `clock.epochMs()`, and `performance.now()` becomes `clock.now()` (D1). Change nothing else: no read changes clock or moves to a different point in the code, no deadline changes unit, no rounding is added or removed, and no timer is touched (D4, D5). A function with an injected time whose callees also read a global keeps the two as separate clocks (D1). Replace an existing `now` parameter with the clock as D1's second table says, and remove its default. Thread the clock from the entry point.
 3. **Tally.** Per file, count the reads of each kind removed and the clock reads of each kind added, and note any replaced by a value argument. The two must match (D4). Put the table in the PR body.
-4. **Tests.** Pass `systemClock` where a test calls a converted function, so its mocks and expectations are unchanged (D6). A test that passed a fake `now` passes a `Clock` with the same readings, or a `manualClock`. Change no expectation; a test that needs one changed is a finding, not an edit.
-5. **Delist.** Remove the file from `legacy` in `intake-server/clock-rule.json`, or lower its count if reads remain, and remove its `systemClock` import if it had a bridging one.
+4. **Tests.** Pass `systemClock` where a test calls a converted function, so its mocks and expectations are unchanged (D6). A test that passed a fake `now` passes a `Clock` with the same readings, or a `manualClock`. A test that replaces a global after building a subject that captured it by reference passes a `capturedClock()` made beforehand. Change no expectation; a test that needs one changed is a finding, not an edit.
+5. **Delist.** Run ESLint with `--prune-suppressions` so the file's entry in `eslint-suppressions.json` drops or shrinks, and remove its `systemClock` import if it had a bridging one.
 
 Each conversion PR runs, and records in its body with the commit they ran on:
 
@@ -49,12 +49,12 @@ Each conversion PR runs, and records in its body with the commit they ran on:
 | Bundle | Outcome and included work | Task coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | Plan PR | This plan, the index entry and the BI-062 follow-up scaffold | – | The plan is reviewed before any code | None | Base `main`; branch `docs/inject-the-clock-plan`; `docs(inject-the-clock): plan the injected clock and its lint rule` | Plan review rounds until no blocking finding; Markdown lint; `openspec validate` |
-| PR-A | The extended `Clock`, the test doubles, the rule with every unconverted file listed, the guidelines, and the Match sweep taking its clock from `main.ts` | 1, 2, 3 | The rule needs the type, and the guidelines must describe a rule that exists. The Match sweep is the smallest real conversion and proves the pattern end to end | Plan PR merged | Base `main`; branch `refactor/inject-the-clock-rule`; `refactor(inject-the-clock): add the clock rule and legacy list (PR-A)` | Rule and list tests; fast suite; the Match integration files individually; review rounds until clean on the exact head; green CI |
+| PR-A | The extended `Clock`, the test doubles, the rule with every unconverted file's reads suppressed, the guidelines, and the Match sweep taking its clock from `main.ts` | 1, 2, 3 | The rule needs the type, and the guidelines must describe a rule that exists. The Match sweep is the smallest real conversion and proves the pattern end to end | Plan PR merged | Base `main`; branch `refactor/inject-the-clock-rule`; `refactor(inject-the-clock): add the clock rule and legacy list (PR-A)` | Rule and list tests; fast suite; the Match integration files individually; review rounds until clean on the exact head; green CI |
 | PR-B | Logging, request timing and the server-only modules read time from the clock | 4, 5 | These files run in the web process or are shared plumbing | PR-A | Base `main`; branch `refactor/inject-the-clock-server`; `refactor(inject-the-clock): pass the clock to server modules (PR-B)` | The conversion checks above; review; green CI including the full tiers |
 | PR-C | Media reads time from the clock | 6 | One owner | PR-A | Base `main`; branch `refactor/inject-the-clock-media`; `refactor(inject-the-clock): pass the clock to media (PR-C)` | As PR-B, plus the decoder process files individually |
 | PR-D | Agent sessions, tools, raw output and the host-side channels read time from the clock | 7 | The session worker's files call each other | PR-A | Base `main`; branch `refactor/inject-the-clock-sessions`; `refactor(inject-the-clock): pass the clock to agent sessions (PR-D)` | As PR-B, plus the seeded harnesses that cover the converted files |
 | PR-E | `AgentChild` and the VM guest files read time from the clock | 8 | These files are bundled into the guest, so they share one piece of evidence: the bundle builds and runs | PR-A | Base `main`; branch `refactor/inject-the-clock-vm`; `refactor(inject-the-clock): pass the clock to the agent child and VM guest (PR-E)` | As PR-B, plus the guest bundle build and, with Mitch's go-ahead, a real-VM smoke run |
-| PR-F | The legacy list is empty and its machinery is gone; the documents describe the finished rule | 9 | It can only be done once every conversion has merged | PR-B to PR-E | Base `main`; branch `refactor/inject-the-clock-close`; `refactor(inject-the-clock): remove the legacy list (PR-F)` | Lint over the whole tree with no list; tooling tests; review; green CI |
+| PR-F | No clock suppression is left and the machinery for them is gone; the documents describe the finished rule | 9 | It can only be done once every conversion has merged | PR-B to PR-E | Base `main`; branch `refactor/inject-the-clock-close`; `refactor(inject-the-clock): remove the clock suppressions (PR-F)` | Lint over the whole tree with no suppression; tooling tests; review; green CI |
 | PR-Z | Archive the change | 10 | It closes the change once its delivered work has merged | Every other bundle merged | Base `main`; branch `docs/inject-the-clock-archive`; `docs(inject-the-clock): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
 
 PR-B to PR-E merge in any order. Each takes a merge of `main` before review if another has landed, and re-runs its checks. Because no read changes clock, a value produced in one PR's files and read in another's stays on one clock whichever lands first.
@@ -62,7 +62,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 ## 1. Clock and test doubles
 
 - PR delivery: PR-A.
-- Outcome: `Clock` has a wall reading, the process start is read in one place, and the test doubles control the wall reading.
+- Outcome: `Clock` has its two wall readings, and the test doubles control them.
 - Scope and approach: `intake-server/src/time/clock.ts`, `intake-server/tests/support/clocks.ts`, `processing/match/sweep-schedule.test.ts`. D1 and D6.
 - Prerequisites: None.
 - Acceptance: design D1 and D6; the "doubles" verification row.
@@ -70,33 +70,33 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Verification: `pnpm test:intake:unit`, `pnpm typecheck:intake`.
 - Risks and decisions: None.
 
-- [ ] 1.1 RED: unit tests that `manualClock`'s `wallNow()` starts at its wall start and advances with the clock, that `stepWall` moves the wall reading and leaves `now()` and pending timers alone, and that `fastClock`'s `wallNow()` advances at its speed. Also that `systemClock.wallNow()` follows `t.mock.method(Date, 'now')` and `t.mock.timers` with `Date`, and `systemClock.now()` a mocked `performance.now`. They fail for lack of the members.
-- [ ] 1.2 GREEN: add `wallNow()` to `Clock` and `systemClock` (built from `Date.now()`), export `processStartedAt()`, and extend both doubles.
-- [ ] 1.3 Give the hand-built `Clock` in `processing/match/sweep-schedule.test.ts` a `wallNow`, keeping its early-firing `after`. Run the five Match test files and `pnpm typecheck:intake`, and confirm they pass with no other change.
+- [ ] 1.1 RED: unit tests that `manualClock`'s `wallNow()` and `epochMs()` start at its wall start and advance with the clock, that `stepWall` moves the wall readings and leaves `now()` and pending timers alone, that `fastClock`'s wall members advance at its speed, and that a `capturedClock()` made before a mock keeps real time after it. Also that under `t.mock.method(Date, 'now')` `systemClock.epochMs()` follows the mock and `wallNow()` does not, that both follow `t.mock.timers` with `Date`, and that `now()` follows a mocked `performance.now`. They fail for lack of the members.
+- [ ] 1.2 GREEN: add `wallNow()` and `epochMs()` to `Clock` and `systemClock`, extend both doubles and add `capturedClock()`. `processStartedAt()` is added in task 8 with its caller, so no export is unused here.
+- [ ] 1.3 Give the hand-built `Clock` in `processing/match/sweep-schedule.test.ts` the wall members, keeping its early-firing `after`. Run the five Match test files and `pnpm typecheck:intake`, and confirm they pass with no other change.
 
-## 2. Rule, legacy list and checks
+## 2. Rule, suppressions and checks
 
 - PR delivery: PR-A.
-- Outcome: lint refuses a direct time read and a `systemClock` import outside the permitted files, and the list of unconverted files cannot grow or go stale.
-- Scope and approach: new `tooling/eslint/clock.mjs`, `intake-server/clock-rule.json`, `tooling/clock/legacy-shrinks.cjs`, their tests under `tooling/tests/`, root `eslint.config.mjs`, `.github/workflows/lint.yml`. D3.
+- Outcome: lint refuses a direct time read and a `systemClock` import outside the permitted files, and the suppressed reads of unconverted files cannot grow or go stale.
+- Scope and approach: new `tooling/eslint/clock.mjs`, `intake-server/clock-rule.json`, root `eslint-suppressions.json`, `tooling/clock/suppressions-shrink.cjs`, their tests under `tooling/tests/`, root `eslint.config.mjs`, `.github/workflows/lint.yml`. D3.
 - Prerequisites: Task 1.
 - Acceptance: design D3 and the first two verification rows.
-- TDD approach: test first, against fixture sources.
-- Verification: `pnpm test:tooling`, `pnpm lint:readability`, `pnpm lint:tooling`.
-- Risks and decisions: the existing `no-restricted-syntax` and `no-restricted-imports` entries for `intake-server/src` must keep working after the merge into one entry per rule; 2.3 checks it. D3's three known gaps are accepted and are not tested for.
+- TDD approach: test first, against fixture sources and temporary git repositories.
+- Verification: `pnpm test:tooling`, `pnpm lint:readability`, `pnpm lint:tooling`, `pnpm lint:unused`.
+- Risks and decisions: the existing `no-restricted-syntax` and `no-restricted-imports` entries for `intake-server/src` must keep working after the merge into one entry per rule; 2.3 checks it. The suppressions file is new to the repository and every ESLint run reads it; 2.6 checks the partial runs. D3's three known gaps are accepted and are not tested for.
 
-- [ ] 2.1 RED: `tooling/tests/clock-eslint.test.mjs` runs ESLint with the real config on fixture sources and expects a report for each of `Date.now()`, `Date.now` passed by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import, and a `processStartedAt` import in a library file. Controls expect no report for `new Date(value)`, `Date.parse(…)`, an entry point importing `systemClock`, a test file, and a `realTime` file's disable comment with a reason.
+- [ ] 2.1 RED: `tooling/tests/clock-eslint.test.mjs` runs ESLint with the real config on fixture sources and expects a report for each of `Date.now()`, `Date.now` passed by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import, and a `processStartedAt` import in a library file. Controls expect no report for `new Date(value)`, `Date.parse(…)`, an entry point importing `systemClock`, a file with a read suppression importing it, a test file, and a `realTime` file's disable comment with a reason.
 - [ ] 2.2 GREEN: write `clock.mjs` and `clock-rule.json`.
-  - [ ] 2.2.1 Generate `legacy` with per-file counts by running the rule on the tree, and review it against the proposal's inventory: 153 calls in 53 files, plus the two by-reference sites and the `performance.timeOrigin` read in `shared-vm/credential-process.ts`, so 156 sites in 54 files. Record the command and its totals in `notes.md`, with the reason for any difference from `main` having moved.
+  - [ ] 2.2.1 Put the slicer's two reads under their disable comments and list them in `realTime`. Seed `eslint-suppressions.json` with `eslint --suppress-rule` for the two read rules, and review it against the proposal's inventory: 153 calls in 53 files, plus the two by-reference sites and the `performance.timeOrigin` read in `shared-vm/credential-process.ts`, so 156 sites in 54 files, of which the slicer's two are disabled, not suppressed. Record the command and its totals in `notes.md`, with the reason for any difference from `main` having moved.
   - [ ] 2.2.2 Build `entryPoints` as exact paths from what launches a process: `package.json` scripts, the Compose files and Dockerfiles under `tooling/deployment`, `tooling/dev.cjs` and its profile, `scripts/build-guest.cjs`, and every `fork`, `spawn` and `Worker` of an intake source file. Expect the 25 files the design names, with `operations/deployment-provision.ts` under whatever name `main` then gives it (it has since become `deployment-provision.service.ts`); record any difference in `notes.md`.
 - [ ] 2.3 Compose the selectors and patterns into `eslint.config.mjs`. Confirm the existing `#test/` import and dynamic-import refusals still fire, and that `dev/fake-main.ts` keeps its exemption from them, by their own tests or a fixture.
-- [ ] 2.4 RED then GREEN: `tooling/tests/clock-legacy.test.cjs` and `legacy-shrinks.cjs`.
-  - [ ] 2.4.1 A new `legacy` or `realTime` file against the base fails, and so does a higher count for a listed file.
-  - [ ] 2.4.2 A new entry passes only when git reports its file as a rename of a listed file, its count is no higher, and that old entry has not been used by another new entry. An unrelated new file beside a deleted listed file fails.
-  - [ ] 2.4.3 A listed file that does not exist, or whose actual count differs from its entry, fails.
-  - [ ] 2.4.4 A disable comment for these rules that is not one of the reads a `realTime` entry counts fails.
-- [ ] 2.5 Run `legacy-shrinks.cjs` in the lint job beside `entries-shrink.cjs`, and add the tests to `pnpm test:tooling`.
-- [ ] 2.6 Run `pnpm lint:readability` over the whole tree and confirm no report: every direct read is in a listed file, in `time/clock.ts`, or in the slicer under its disable.
+- [ ] 2.4 RED then GREEN: `tooling/tests/clock-suppressions.test.cjs` and `suppressions-shrink.cjs`, on temporary git repositories.
+  - [ ] 2.4.1 Base without a suppressions file: seeding only reads the base's sources already had passes; seeding a file with one read more than its base source has fails; so does seeding a file the base does not have.
+  - [ ] 2.4.2 Base with a suppressions file: a higher count or a new file fails; a lower count or a removed entry passes.
+  - [ ] 2.4.3 A new entry passes when git reports its file as a rename of a listed file, its count is no higher, and that old path has not been used by another new entry. An unrelated new file beside a deleted listed file fails.
+  - [ ] 2.4.4 A disable comment for these rules that is not one of the reads a `realTime` entry counts fails, and so does a `realTime` entry that is new or larger than the base's.
+- [ ] 2.5 Run `suppressions-shrink.cjs` in the lint job beside `entries-shrink.cjs`, and add the tests to `pnpm test:tooling`.
+- [ ] 2.6 Run `pnpm lint:readability` over the whole tree and confirm it passes. Then confirm on a scratch copy that one read added to a listed file fails it, that one read removed without pruning fails it, and that the pre-commit ESLint run on a single listed file and on a single unlisted file passes.
 
 ## 3. Guidelines and the Match sweep
 
@@ -111,7 +111,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - [ ] 3.1 Write the guideline and testing-guide sections, and update the architecture document's description of `time/`.
 - [ ] 3.2 Find how the web process starts the sweep, thread `systemClock` from `main.ts` to `startMatchSweep` and `matchSweepRuns`, and remove both defaults. Update their test callers to pass a clock explicitly.
-- [ ] 3.3 Confirm `sweep.ts` is not on the legacy list and lints clean.
+- [ ] 3.3 Confirm `sweep.ts` has no suppression and lints clean.
 - [ ] 3.4 Update the BI-055 index entry's status.
 
 ## 4. Logging and request timing
@@ -123,12 +123,13 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Acceptance: the conversion steps; a log record's time and a request's duration are unchanged.
 - TDD approach: a refactor under existing coverage, with the log format tests as characterization.
 - Verification: the conversion checks, plus the log format and request recorder tests.
-- Risks and decisions: 74 source files import `events/log.ts`. Count the `processLog`, `discardLog` and `recordingLog` call sites first; if `discardLog` reads no time it needs no clock.
+- Risks and decisions: 74 source files import `events/log.ts`. `discardLog` stamps a record when its logger is redirected, so it takes a clock too; 36 non-test and 84 test call sites construct one on 2026-12-15, 16 of the former as a default. Count the `processLog`, `discardLog` and `recordingLog` call sites first. `agents/raw-output-events.ts` builds its process-wide instance with a `discardLog()` default when the module loads; 4.4 moves that (D2).
 
 - [ ] 4.1 Count callers and record the numbers in the PR body.
 - [ ] 4.2 Convert `events/log.ts` and every caller, entry points and `runEntrypoint` included.
 - [ ] 4.3 Convert `events/request-recorder.ts` and its installers.
-- [ ] 4.4 Run the conversion checks and delist both files.
+- [ ] 4.4 `RawOutputEvents` holds no logger until `attach` and drops an event emitted before it (D2). List every entry point whose import graph reaches `agents/raw-output-events.ts`, with the command used, in the PR body. The four that attach a logger today keep doing so (`session-worker-main.ts`, `shared-vm/credential-main.ts`, `shared-vm/guest-main.ts`, `shared-vm/tool-worker.ts`); confirm each attaches before anything that can emit runs. Every other one attaches `discardLog(systemClock)` at start, which is what the default gave it. Tests that relied on the default attach a discard logger. Replace each other `discardLog()` default with the caller's logger or a clock passed in, as D2 says for any default.
+- [ ] 4.5 Run the conversion checks and delist both files.
 
 ## 5. Server modules
 
@@ -157,7 +158,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage; `media-backfill.functional`, `question-figures.integration` and `image-tools.dispatcher.functional` already pass a fake `() => Date` and pass a `Clock` with the same readings.
 - Verification: the conversion checks; the media and decoder files individually, with the decoder images built first.
-- Risks and decisions: `collectReleasedBlob` reads `Date.now()` whatever clock its caller was given; it takes the clock, which is the same reading in production. #508 stays open: keep its `TODO(#508)`.
+- Risks and decisions: `sweepFigureRenders` has two time inputs today: the injected date that picks due releases, and the `Date.now()` in `collectReleasedBlob` that sets the deletion cutoff. They stay two clocks (D1), production passes one clock for both, and `question-figures.integration`'s 25-hour case passes its fake for the first and `systemClock` for the second. #508 stays open: keep its `TODO(#508)`.
 
 - [ ] 6.1 Convert `backfill.ts` and `figure-renders.ts`, replacing their `() => Date` parameters.
 - [ ] 6.2 Convert `blob-store.ts` and `gc-main.ts`.
@@ -174,7 +175,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage.
 - Verification: the conversion checks; the seeded harnesses that cover these files (turn errors, raw-output redaction and storage, continuation) at the quick profile locally and the CI profile in CI; the session and channel integration and functional files individually.
-- Risks and decisions: `sessions.ts` and `failure-model.ts` have many test importers; count first and prefer a value argument for a single stamp. `raw-output.ts`'s `RawOutputSink` is also built in `guest-turn.ts` and `worker-turn.ts`, both on the legacy list, which pass `systemClock` until task 8. The slicer keeps its real-time reads and its `realTime` entry. `nondecreasingClock` wraps the clock's wall reading.
+- Risks and decisions: `sessions.ts` and `failure-model.ts` have many test importers; count first and prefer a value argument for a single stamp. `raw-output.ts`'s `RawOutputSink` is also built in `guest-turn.ts` and `worker-turn.ts`, both with read suppressions, which pass `systemClock` until task 8. The slicer keeps its real-time reads and its `realTime` entry. `nondecreasingClock` wraps the clock's wall reading.
 
 - [ ] 7.1 Count callers of the widely used functions and decide, per function, between a clock and a value argument. Record the decisions in the PR body.
 - [ ] 7.2 Convert `failure-model.ts`, `sessions.ts`, `slots.ts`, `inbox.ts`, `outbox.ts` and `session-execution.ts`.
@@ -199,28 +200,28 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - [ ] 8.2 Convert `lane-offers.ts` and `coordinator.ts` together, since the coordinator passes the lanes their time.
 - [ ] 8.3 Convert the raw-output trailer and the two turn files, with the frozen greeting and acceptance readings as value arguments.
 - [ ] 8.4 Convert the credential files and `codex-login.ts`, replacing their `() => Date` and monotonic options with one clock.
-- [ ] 8.5 `credential-process.ts` takes the process start time as a value from its entry point, which gets it from `processStartedAt()`. The marker's content is unchanged.
+- [ ] 8.5 Add `processStartedAt()` to `time/clock.ts` with a unit test. `credential-process.ts` takes the process start time as a value from its entry point, which gets it from `processStartedAt()`. The marker's content is unchanged.
 - [ ] 8.6 Convert `turn-timing.ts`; `at_ms` keeps its monotonic reading.
 - [ ] 8.7 Build the guest bundle and run the guest unit and functional files.
 - [ ] 8.8 Run the conversion checks and delist all twelve files.
 - [ ] 8.9 Ask Mitch for a real-VM smoke run and record its result, or record that it was not run.
 
-## 9. Close the legacy list
+## 9. Close the suppressions
 
 - PR delivery: PR-F.
-- Outcome: no legacy list exists; the rule covers every non-test intake-server source file.
-- Scope and approach: `intake-server/clock-rule.json`, `tooling/eslint/clock.mjs`, `tooling/clock/legacy-shrinks.cjs` and its tests, the guidelines, the index entry.
+- Outcome: no suppression for the clock rules exists; the rule covers every non-test intake-server source file.
+- Scope and approach: `eslint-suppressions.json`, `tooling/eslint/clock.mjs`, `tooling/clock/suppressions-shrink.cjs` and its tests, the guidelines, the index entry.
 - Prerequisites: Tasks 4 to 8 merged.
 - Acceptance: proposal outcome 2; design D3's end state.
 - TDD approach: tooling; its tests change with it.
 - Verification: `pnpm lint:readability` over the whole tree, `pnpm test:tooling`, and the closing search in 9.4.
-- Risks and decisions: a file added to the list by a move during the change must be converted here if nothing else did.
+- Risks and decisions: a file whose suppression moved with it during the change must be converted here if nothing else did.
 
-- [ ] 9.1 Confirm `legacy` is empty; convert any straggler under the conversion steps.
-- [ ] 9.2 Remove the `legacy` key, its handling in `clock.mjs` and the growth check for it. Keep the `realTime` growth and count checks.
+- [ ] 9.1 Confirm no suppression for the two read rules remains; convert any straggler under the conversion steps.
+- [ ] 9.2 Remove the suppressions file if it is empty, `clock.mjs`'s reading of it and the shrink check's suppression half. Keep the `realTime` and disable-comment checks.
 - [ ] 9.3 Confirm no non-entry-point file imports `systemClock` or `processStartedAt`.
 - [ ] 9.4 Search non-test `intake-server/src` for the proposal's three patterns, for `Date.now` and `performance.now` without a call, for `performance.timeOrigin`, and for D3's known gaps: an inline `eslint` configuration comment naming these rules, an alias of `Date` or `performance`, and `globalThis.Date` or `globalThis.performance`. Expect only `time/clock.ts` and the slicer. Put the commands and results in the PR body.
-- [ ] 9.5 Update the guidelines to drop the legacy wording.
+- [ ] 9.5 Update the guidelines to drop the wording about suppressed files.
 - [ ] 9.6 Check each open item in `notes.md` about merged behaviour has a known issue.
 
 ## 10. Sync specs and archive
@@ -238,6 +239,6 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 For each bundle, record the reviewed commit, the check results and the published and merged state in its PR description after they exist. Before publication, run the impact analysis pass on the staged content, make the adversarial pass, and get an independent read-only review of the exact head; fix and re-review until a round finds nothing blocking. Attach evidence to the PR, not the repository.
 
-Findings outside a PR's scope become known issues with a priority and are listed in the PR body and `notes.md`. The blocking bar for the conversion PRs: a read that changed clock, a changed stored or sent value, a changed wait, a changed test expectation, or a production path left on a default clock. A finding that a wait follows the wall clock, or that a timer is not on the clock, is BI-062's and is not a finding here. Test-only and wording findings are fixed in batch.
+Findings outside a PR's scope become known issues with a priority and are listed in the PR body and `notes.md`. The blocking bar for the conversion PRs: a read that changed clock or moved, a changed stored or sent value, a changed wait, a changed test expectation, or a production path left on a default clock. A finding that a wait follows the wall clock, or that a timer is not on the clock, is BI-062's and is not a finding here. Test-only and wording findings are fixed in batch.
 
 The BI-055 entry moves to In progress when PR-A opens and to Done only after PR-F has merged. PR-Z then archives the change.
