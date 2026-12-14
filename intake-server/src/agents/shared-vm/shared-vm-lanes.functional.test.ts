@@ -161,6 +161,19 @@ describe('shared-vm-lanes', () => {
               nativeTurn(context, opening, request, tools, evidence, root, port),
             )
           } else {
+            for (const [name, value] of Object.entries({
+              INTAKE_VM_LANE_SELECTOR: started.binding.selector,
+              INTAKE_VM_CREDENTIAL_VERSION: started.binding.version_id!,
+              INTAKE_VM_CREDENTIAL_MISSING: '0',
+              INTAKE_VM_RUN_ID: started.binding.run_id,
+            })) {
+              const previous = process.env[name]
+              process.env[name] = value
+              t.after(() => {
+                if (previous === undefined) delete process.env[name]
+                else process.env[name] = previous
+              })
+            }
             const worker = await openToolWorker(root, port)
             t.after(() => {
               worker.server.close()
@@ -168,7 +181,11 @@ describe('shared-vm-lanes', () => {
             })
             await Promise.all([
               runToolWorker(worker),
-              realGuest(world, started, isolatedToolTurnAt(join(root, 'run/turn/worker.sock'))),
+              realGuest(
+                world,
+                started,
+                isolatedToolTurnAt(join(root, 'run/turn/worker.sock'), worker.credential),
+              ),
             ])
           }
           assert.equal(await running, undefined)
@@ -253,8 +270,13 @@ describe('shared-vm-lanes', () => {
                 provider,
                 undefined,
                 'api_key',
+                started.binding,
               )
-              await realGuest(world, started, isolatedToolTurnAt(worker.socketPath))
+              await realGuest(
+                world,
+                started,
+                isolatedToolTurnAt(worker.socketPath, worker.credential),
+              )
               await worker.running
             } else {
               const { port } = await controlledProxy(t, provider, 'api_key')
@@ -635,33 +657,50 @@ describe('shared-vm-lanes', () => {
     assert.deepEqual(runs, ['ran'])
   })
 
-  test('the key worker admits only a matching authentication method before starting the provider', async (t) => {
-    const runs: string[] = []
+  test('the worker checks the command credential before starting the provider', async (t) => {
     for (const method of ['subscription', 'api_key'] as const) {
-      const worker = await toolWorkerListening(
-        t,
-        () => async () => {
-          runs.push(method)
-        },
-        'claude',
-        false,
-        'api_key',
-      )
-      const socket = netConnect(worker.socketPath)
-      t.after(() => {
-        socket.destroy()
-      })
-      await once(socket, 'connect')
-      const frames = new Frames(socket)
-      await frames.send({
-        manifest: laneManifest('claude', 'tools', method),
-        identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
-        opening: laneTurn,
-      })
-      const answer = await frames.read()
-      await worker.running
-      assert.equal(answer.outcome, method === 'subscription' ? 'agent_turn_failed' : 'done')
-      assert.deepEqual(runs, method === 'subscription' ? [] : ['api_key'])
+      for (const variant of ['version', 'run', 'route', 'missing', 'method', 'matching']) {
+        const runs: string[] = []
+        const worker = await toolWorkerListening(
+          t,
+          () => async () => {
+            runs.push('ran')
+          },
+          'claude',
+          false,
+          method,
+        )
+        const credential = {
+          ...worker.credential,
+          ...(variant === 'version' ? { version_id: V2 } : {}),
+          ...(variant === 'run' ? { run_id: randomUUID() } : {}),
+          ...(variant === 'route' ? { route: 'codex-key' } : {}),
+        }
+        const socket = netConnect(worker.socketPath)
+        t.after(() => {
+          socket.destroy()
+        })
+        await once(socket, 'connect')
+        const frames = new Frames(socket)
+        await frames.send({
+          ...(variant === 'missing' ? {} : { credential }),
+          manifest: laneManifest(
+            'claude',
+            'tools',
+            variant === 'method' ? (method === 'api_key' ? 'subscription' : 'api_key') : method,
+          ),
+          identity: { lineage: randomUUID(), attemptId: randomUUID(), turn: '1' },
+          opening: laneTurn,
+        })
+        const answer = await frames.read()
+        await worker.running
+        assert.equal(
+          answer.outcome,
+          variant === 'matching' ? 'done' : 'agent_turn_failed',
+          method + ' ' + variant,
+        )
+        assert.deepEqual(runs, variant === 'matching' ? ['ran'] : [], method + ' ' + variant)
+      }
     }
   })
 

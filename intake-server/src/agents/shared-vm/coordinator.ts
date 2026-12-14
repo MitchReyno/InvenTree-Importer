@@ -634,6 +634,13 @@ export async function startSessionBridge(
         throw new Error('invalid_credential_answer')
       }
       const answer = guestCommandAnswer(provider, frame.credential_answer)
+      if (
+        'version_id' in command &&
+        'version_id' in answer &&
+        command.version_id !== answer.version_id
+      ) {
+        throw new Error('invalid_credential_answer')
+      }
       commandPeers[provider].set(socket, frames)
       return answer
     } catch {

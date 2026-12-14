@@ -1462,3 +1462,9 @@ Guest output checks now use the existing redactor's credential-fragment check in
 Review of e54e5cd8b found that diagnostic pattern heuristics rejected valid tool text containing bearer. Guest output now checks only known credential fragments, while raw diagnostic redaction retains its pattern checks. Added the ordinary LTE bearer phrase as a forwarded control beside the reflected-key refusal.
 
 A second finding concerned cleanup after a committed recheck. Pruning failure now leaves the committed result authoritative, with cleanup retried on a later check. Injected unlink failure on an older accepted marker after a refusal was synced and asserted the same refusal from recheck and status.
+
+### PR-B review 26 and impact before review 27
+
+Review of 30d48e9a3 found that the supervisor dropped its validated credential from the tool-worker frame, and the paired credential client accepted a reply naming a different version. The worker now receives the keeper's lane identity at startup and refuses missing or mismatched command credentials before creating a session or starting the provider. The supervisor forwards the binding it validated. A named credential operation discards a reply naming another version as lost, since the guest may already have performed an effect.
+
+The impact and adversarial pass followed the keeper's mount and environment into worker startup, the supervisor's journaled command into the worker frame, and the reply into coordinator reuse. Checked version, run, route, missing binding and wrong method for both methods, with matching controls; checked same-provider wrong-version recheck, status and delete answers for both providers. Existing terminal outcomes and raw-output trailers use explicit fixture bindings. The first functional run exposed a misplaced fixture parameter; corrected it and reran the affected files. No mutation is retained.

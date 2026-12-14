@@ -400,3 +400,18 @@ test('retained key output stays with the provider and role across rotation', asy
     }
   }
 })
+
+test('the worker and supervisor receive the identity of the mounted version and run', async () => {
+  for (const route of ['claude', 'codex', 'claude-key', 'codex-key']) {
+    const spec = await toolTurnWith(route, VERSION)
+    for (const container of [spec.worker, spec.peer]) {
+      for (const entry of [
+        'INTAKE_VM_RUN_ID=' + RUN,
+        'INTAKE_VM_LANE_SELECTOR=default',
+        'INTAKE_VM_CREDENTIAL_VERSION=' + VERSION,
+        'INTAKE_VM_CREDENTIAL_MISSING=0',
+      ])
+        assert.ok(container.args.includes(entry), route + ' ' + container.name + ' ' + entry)
+    }
+  }
+})

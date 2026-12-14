@@ -299,6 +299,7 @@ export function toolTurn({
     flag,
     '--env',
     `INTAKE_VM_EVIDENCE_DELIVERY=${delivery}`,
+    ...laneEnvironment('--env', lane),
     '--env',
     `INTAKE_VM_RAW_OUTPUT_HANDSHAKE=${handshake ? 1 : 0}`,
     ...(seccomp ? ['--security-opt', `seccomp=${seccomp}`] : []),

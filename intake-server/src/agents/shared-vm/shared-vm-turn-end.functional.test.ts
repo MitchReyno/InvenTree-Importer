@@ -483,11 +483,11 @@ describe('shared-vm-turn-end', () => {
       signal: AbortSignal.timeout(5000),
       identity: { attemptId: 'a', turn: '1', lineage: 'l' },
     } satisfies SessionDriverContext
-    const settled = await isolatedToolTurnAt(socketPath, log)(
-      context,
-      { text: 'Opening', instructions: 'Rules', tools: [] },
-      async () => ({}),
-    ).then(
+    const settled = await isolatedToolTurnAt(
+      socketPath,
+      { route: provider, version_id: '1'.repeat(32), run_id: randomUUID() },
+      log,
+    )(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async () => ({})).then(
       () => undefined,
       (error: unknown) => error,
     )
@@ -638,7 +638,7 @@ describe('shared-vm-turn-end', () => {
     const serving = serveGuestTurn(turn.socket, {
       ...guestOptions(root, 'codex'),
       isolated: true,
-      runNative: isolatedToolTurnAt(worker.socketPath),
+      runNative: isolatedToolTurnAt(worker.socketPath, worker.credential),
     })
     assert.equal((await turn.coordinator.frame()).ready, protocol)
     // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).

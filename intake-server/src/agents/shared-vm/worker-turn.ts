@@ -1,3 +1,12 @@
+import {
+  commandCredential,
+  guestProvider,
+  laneFromEnvironment,
+  providerRoute,
+  sameCredential,
+  turnCredential,
+  type TurnCredential,
+} from './lane-binding.ts'
 import { once } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
@@ -22,11 +31,22 @@ import { rawOutputHandshake } from './tool-client.ts'
 /** The container's startup path. Tests substitute only the mount root and loopback port. */
 export async function openToolWorker(root = '/', port = 14316): Promise<ToolWorkerOptions> {
   const delivery = evidenceDelivery(process.env.INTAKE_VM_EVIDENCE_DELIVERY)
-  const { selected, proxy } = await startGuestProvider(process.env, {
+  const selected = guestProvider(process.env)
+  if (!selected) {
+    throw new Error('invalid_lane')
+  }
+  const lane = laneFromEnvironment(
+    process.env,
+    providerRoute(selected.provider, selected.authentication),
+  )
+  if (lane.credential_missing || lane.selector === 'probe') {
+    throw new Error('invalid_lane')
+  }
+  const { proxy } = await startGuestProvider(process.env, {
     port,
     egressRoot: join(root, 'run/egress'),
   })
-  if (!selected || !proxy) {
+  if (!proxy) {
     throw new Error('invalid_lane')
   }
   const server = createServer()
@@ -39,6 +59,7 @@ export async function openToolWorker(root = '/', port = 14316): Promise<ToolWork
   }
   return {
     ...selected,
+    credential: turnCredential(lane),
     delivery,
     server,
     proxy,
@@ -49,6 +70,7 @@ export async function openToolWorker(root = '/', port = 14316): Promise<ToolWork
 }
 
 export interface ToolWorkerOptions {
+  credential: TurnCredential
   authentication?: 'subscription' | 'api_key'
   provider: 'claude' | 'codex'
   delivery: EvidenceDelivery
@@ -101,7 +123,10 @@ async function workerTurn(
   }
   const manifest = sessionManifest(message.manifest)
   const identity = message.identity as SessionDriverContext['identity']
+  const credential = commandCredential(message.credential)
   if (
+    !credential ||
+    !sameCredential(credential, options.credential) ||
     !vmToolProfile(manifest.profile_id) ||
     manifest.agent?.provider !== options.provider ||
     manifest.agent.authentication !== (options.authentication ?? 'subscription') ||

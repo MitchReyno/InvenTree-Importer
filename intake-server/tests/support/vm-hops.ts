@@ -21,7 +21,7 @@ import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { recordingLog } from '#/events/log.ts'
-import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
+import { providerRoute, turnCredential, type LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 import { DEFAULT_VERSION as FIXTURE_VERSION, FakeKeeper, laneRelay } from './vm-lanes.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
@@ -192,6 +192,13 @@ export async function toolWorkerListening(
   provider: Provider,
   rawOutputHandshake?: boolean,
   authentication: 'subscription' | 'api_key' = 'subscription',
+  lane: LaneBinding = {
+    route: providerRoute(provider, authentication),
+    selector: 'default',
+    version_id: '1'.repeat(32),
+    run_id: randomUUID(),
+    credential_missing: false,
+  },
 ) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -215,7 +222,9 @@ export async function toolWorkerListening(
   await once(server, 'listening')
   t.after(() => server.close())
 
+  const credential = turnCredential(lane)
   const running = runToolWorker({
+    credential,
     authentication,
     provider,
     delivery: 'file',
@@ -230,7 +239,7 @@ export async function toolWorkerListening(
     runNative: turn(port, events),
     rawOutputHandshake,
   })
-  return { socketPath, events, running, port }
+  return { socketPath, events, running, port, credential }
 }
 
 /** The entrypoint as above, with the test as its supervisor, the command already sent. */
@@ -246,6 +255,7 @@ export async function toolWorker(
   const peer = wire(supervisor)
   // The supervisor's command, as isolatedToolTurnAt sends it (tool-client.ts).
   peer.send({
+    credential: worker.credential,
     manifest: guestManifest('shared-vm-agent/3', provider),
     identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
     opening: { text: 'Opening', instructions: 'Rules', tools: [] },

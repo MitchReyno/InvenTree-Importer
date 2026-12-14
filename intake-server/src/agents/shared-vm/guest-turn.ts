@@ -330,7 +330,11 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           const runNative =
             options.runNative ??
             (isolated
-              ? isolatedToolTurnAt(TOOL_WORKER_SOCKET, options.log ?? discardLog())
+              ? isolatedToolTurnAt(
+                  TOOL_WORKER_SOCKET,
+                  turnCredential(lane),
+                  options.log ?? discardLog(),
+                )
               : nativeTurn)
           await runNative(
             {

@@ -513,6 +513,47 @@ describe('shared-vm-credential-command', () => {
     })
   }
 
+  test('a version command accepts only a reply naming the requested version', async (t) => {
+    for (const provider of ['claude', 'codex'] as const) {
+      for (const action of ['recheck', 'status', 'delete'] as const) {
+        for (const matching of [false, true]) {
+          await t.test(provider + ' ' + action + ' matching=' + matching, async (t) => {
+            const root = await scratch(t, 'cmd-version-')
+            const { bridge, port } = await coordinator(t, root)
+            const version_id = '1'.repeat(32)
+            const replyVersion = matching ? version_id : '2'.repeat(32)
+            const answer =
+              action === 'delete'
+                ? {
+                    provider,
+                    kind: 'key' as const,
+                    outcome: 'deleted' as const,
+                    version_id: replyVersion,
+                  }
+                : {
+                    provider,
+                    kind: 'key' as const,
+                    outcome: 'checked' as const,
+                    version_id: replyVersion,
+                    result: 'accepted' as const,
+                    checked_at: new Date().toISOString(),
+                    saved_at: new Date().toISOString(),
+                  }
+            const socketPath = await commandService(t, root, provider, async () => answer)
+            await relay(t, socketPath, port)
+            const base = { provider, kind: 'key' as const, version_id }
+            const command =
+              action === 'delete'
+                ? { ...base, action, in_use_row_exists: false }
+                : { ...base, action }
+            const actual = await bridge.credentialCommand(command, 5000)
+            assert.deepEqual(actual, matching ? answer : { provider, outcome: 'lost' })
+          })
+        }
+      }
+    }
+  })
+
   test('an answer lost after the command was sent is not a refusal before sending', async (t) => {
     const root = await scratch(t, 'cmd-lost-')
     const { bridge, port } = await coordinator(t, root)
