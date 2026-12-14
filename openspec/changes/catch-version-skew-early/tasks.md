@@ -69,7 +69,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - PR delivery: PR-B.
 - Outcome: a fast-tier test that pins today's failure: a guest that greets with flat fields only, standing in for an older image, refuses a manifest with `stage_instructions` after the coordinator has recorded and sent the command, and the turn ends on the reap-pending path.
-- Scope and approach: `intake-server/tests/` beside `shared-vm-turn-capacity.functional.test.ts`, using `startSessionBridge` with paired test certificates and a fake guest whose validation mimics an image from before #296. Assert `recordChild` was called and the error is `ResearchReapPendingError`.
+- Scope and approach: `intake-server/src/agents/shared-vm/` beside `coordinator.turn-capacity.functional.test.ts`, using `startSessionBridge` with paired test certificates and a fake guest whose validation mimics an image from before #296. Assert `recordChild` was called and the error is `ResearchReapPendingError`.
 - Prerequisites: None.
 - Acceptance: pins the "before" for the spec scenario "An older guest with the same input identifier".
 - TDD approach: characterization; the test passes against today's code, and task 6 changes its expectation.

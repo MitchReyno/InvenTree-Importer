@@ -45,6 +45,19 @@ Made by the author on the commit under review.
 - **The new action.** Tried: no file, a unit file, a missing file, a path that leaves the package, a flag in place of a file. All refused before Docker. Found and fixed: two serial files named together ran two at a time, so any serial file now makes the run one at a time; and the run skipped the stale-database sweep that both tiers do first, so a stopped local run would leave databases that no local command removes. It now runs the same global setup.
 - **Formatting.** The rewritten import paths changed line lengths in seven moved files, which `format:check` caught. They were formatted; no case changed.
 
+### Round 1 (GPT-6.2 Sol, on `3232584f6`)
+
+- **Blocking: `test:files` refused a path written with a leading `./`.** The check compared the argument with its normalised form. Fixed: each argument is normalised to its path in the package first, then must be an integration or functional file that exists there, and the normalised path goes to the runner. Tests cover `./` and a path with `..` that stays inside, and refuse a real file outside the package by both an absolute and a relative path, and a directory.
+- **Minor: two task files of other changes named renamed tests by bare file name.** The move script rewrites paths, not bare names. Fixed as a class: every renamed file's old name was searched for as a bare name in active files. Nine mentions in six files, each with one new name, were rewritten; none is left.
+- **Minor: the root guide still said every `pg` file reaches database support.** Fixed: an intake integration file reaches database support or assembles the app.
+
+Impact check before round 2:
+
+- Readers of `testFiles`: `main` only. It now passes normalised paths to `runTestFiles`, whose serial test reads the same names.
+- Siblings: the tier actions take no file argument. `e2e` forwards its arguments to Playwright unchanged, which is its contract.
+- Newly accepted: `../intake-server/src/x` from the package now resolves to the file in the package and runs, which is correct. Newly refused: a directory whose name matches the pattern.
+- Search for the bare-name class: old file names from the table, as whole names not inside a longer path, outside archives, the table and this change. Matches: `explicit-agent-turn-state` design, proposal and tasks, `name-agent-failure-causes` design and notes, `prepared-vm-guests` draft design. All rewritten.
+
 ## PR-A: rules, table and move tooling
 
 ### Departures from the plan

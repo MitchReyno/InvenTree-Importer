@@ -12,7 +12,7 @@ import {
   existsSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 import { DOCKER_NOT_RUNNING_STATUS } from '#/dev/docker-cli.ts'
@@ -405,7 +405,8 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
         'src/header/routes.integration.test.ts',
         SERIAL_FILE,
       ],
-      ['src/header/routes.integration.test.ts', SERIAL_FILE],
+      // A leading `./` is the same file and reaches the runner without it.
+      ['./src/header/routes.integration.test.ts', `tests/../${SERIAL_FILE}`],
     ],
   ] as const) {
     test(`${[action, ...rest].join(' ')} runs against the disposable test server, never the shared one`, () => {
@@ -474,11 +475,16 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
   }
 
   test('test:files refuses anything but existing integration and functional files, before Docker', () => {
+    // A file with a matching name outside the package, which exists while the test runs.
+    const outside = mkdtempSync(resolve(tmpdir(), 'intake-outside-'))
+    writeFileSync(resolve(outside, 'x.integration.test.ts'), '')
     for (const rest of [
       [],
+      [resolve(outside, 'x.integration.test.ts')],
+      [relative(PACKAGE_ROOT, resolve(outside, 'x.integration.test.ts'))],
       ['src/config.test.ts'],
       ['src/header/routes.integration.test.ts', 'src/missing.integration.test.ts'],
-      ['../intake-server/src/header/routes.integration.test.ts'],
+      ['src/header'],
       ['--test-only'],
     ]) {
       const h = harness()
@@ -496,6 +502,7 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
         rmSync(h.root, { recursive: true })
       }
     }
+    rmSync(outside, { recursive: true })
   })
 
   test('a test run retries once when another checkout creates the test server first', () => {

@@ -1,7 +1,7 @@
 const { spawn, spawnSync } = require('node:child_process')
-const { existsSync } = require('node:fs')
+const { statSync } = require('node:fs')
 const { mkdir, writeFile, rename } = require('node:fs/promises')
-const { relative, resolve } = require('node:path')
+const { isAbsolute, relative, resolve } = require('node:path')
 const { randomBytes } = require('node:crypto')
 const { Pool } = require('pg')
 // Reuse the runtime grant contract and dev identity through pinned Node's native type stripping.
@@ -86,14 +86,17 @@ async function runTestTier(command, env, docker, run) {
   process.exitCode = result.status ?? 1
 }
 
-/** The files to run, each an existing integration or functional test, by its path in the package. */
+/** The files to run, as package paths: each an existing integration or functional test in it. */
 function testFiles(argv) {
-  const files = argv[0] === '--' ? argv.slice(1) : argv
   const packageRoot = resolve(__dirname, '..')
+  const files = (argv[0] === '--' ? argv.slice(1) : argv).map((file) =>
+    relative(packageRoot, resolve(packageRoot, file)),
+  )
   const valid = (file) =>
     TEST_FILE.test(file) &&
-    relative(packageRoot, resolve(packageRoot, file)) === file &&
-    existsSync(resolve(packageRoot, file))
+    !file.startsWith('..') &&
+    !isAbsolute(file) &&
+    statSync(resolve(packageRoot, file), { throwIfNoEntry: false })?.isFile()
   if (!files.length || !files.every(valid))
     throw new Error('test_files_must_be_integration_or_functional_files')
   return files

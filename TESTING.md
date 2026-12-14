@@ -47,7 +47,7 @@ Each package file says how the kind shows in a path or a file name.
 
 - A test sits in a known kind and tier for its package. Directory-based packages keep unit, policy and contract tests in `local`. The intake server uses suffixes in both roots.
 - Each test file has one owning CI script. For the intake server, plain unit files belong to `test:unit`, policy files to `test:policy`, integration files to `test:pg` and functional files to `test:process:parallel` or `test:process:serial` according to suffix. The aggregate `test` remains a convenience for unit and policy. Other Node packages use `test` for local files including policy, with `test:deep` the sole owner of contracts' `*.deep.test.ts` files. CI times `test:unit` for each package. The intake server has independent unit and policy jobs and times the unit job’s single test invocation.
-- A `local` file reaches no database support. A `pg` file does.
+- A `local` file reaches no database support. A `pg` file does. An intake integration file reaches database support or assembles the app.
 - Unit and policy files cannot import database or process support. Outside intake, they also cannot import support that writes files or uses the network. The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.
 - ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, including a frontend `*.test.ts` file, so the editor shows it at once. Type-only imports are allowed. Intake also permits runtime `pg` imports for stubs.
