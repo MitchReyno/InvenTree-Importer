@@ -1,6 +1,10 @@
-export class BoundedBodyError extends Error {
+import { IntakeError } from '#/errors/intake-error.ts'
+export class BoundedBodyError extends IntakeError {
+  readonly code: string
+
   constructor(readonly reason: 'too_large' | 'timeout') {
     super(`bounded_body_${reason}`)
+    this.code = `bounded_body_${reason}`
   }
 }
 

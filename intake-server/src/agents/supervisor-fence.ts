@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** `hashtextextended` seeds: the supervisor lock, and the fence ordering writes against a new one. */
 export const SUPERVISOR_LOCK_SEED = 7318
@@ -16,7 +17,9 @@ export const SUPERVISOR_FENCE_WAIT_MS = 10_000
 const BARRIER_STATEMENT_MARGIN_MS = 5_000
 
 /** A fenced write refused before it wrote anything, so it is safe to retry. */
-export class SupervisorLockLostError extends Error {
+export class SupervisorLockLostError extends IntakeError {
+  readonly code = 'agent_supervisor_lock_lost'
+
   constructor() {
     super('agent_supervisor_lock_lost')
     this.name = 'SupervisorLockLostError'

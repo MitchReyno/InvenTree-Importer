@@ -1,34 +1,22 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
+import { freePort, until } from '@invimport/test-kit/io'
+import { stoppable, type Own } from '@invimport/test-kit/owned'
 import { grantProcessing } from '#/processing/grants.ts'
 import { manualFixture } from './manual.ts'
 
-export async function until<T>(
-  read: () => Promise<T>,
-  predicate: (value: T) => boolean,
-  timeout = 20000,
-) {
-  const deadline = Date.now() + timeout
-  for (;;) {
-    const value = await read()
-    if (predicate(value)) {
-      return value
-    }
-    if (Date.now() > deadline) {
-      throw new Error('manual_checkpoint_timeout')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 30))
-  }
-}
-import { freePort } from './free-port.ts'
-
-export { freePort }
 export async function manualProcess(
   port?: number,
   options: { media?: boolean; effects?: boolean; records?: boolean; retainedIpv6?: boolean } = {},
+  /**
+   * Registers each allocation, children included, as it is made; see `manualFixture`. A child's
+   * release sends SIGTERM, then SIGKILL after `childGraceMs`, so its wait is bounded.
+   */
+  own?: Own,
+  childGraceMs?: number,
 ) {
-  const fixture = await manualFixture(options)
+  const fixture = await manualFixture(options, own)
   // main.ts always configures a Processing profile, so its web role needs Processing's grants, as
   // every real setup provisions them; preparation's Match gate reads the batch's lead attempt.
   await grantProcessing(fixture.db.pool, fixture.api.name)
@@ -37,6 +25,7 @@ export async function manualProcess(
   let web: ChildProcess | undefined
   let runner: ChildProcess | undefined
   let webDiagnostic = ''
+  let webStderr = ''
   const baseEnv = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR }
   async function reap(child: ChildProcess | undefined, signal: NodeJS.Signals = 'SIGTERM') {
     if (!child || child.exitCode !== null || child.signalCode !== null) {
@@ -46,12 +35,15 @@ export async function manualProcess(
     child.kill(signal)
     await exited
   }
-  async function startWeb() {
+  async function startWeb(extraEnv: NodeJS.ProcessEnv = {}) {
     webDiagnostic = ''
+    webStderr = ''
     web = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
         ...baseEnv,
+        // Manual import fixtures exercise preparation and Apply without stage-session Match.
+        INTAKE_PROCESSING_PROFILE: 'synthetic-research/2',
         INTAKE_ORIGIN: fixture.config.origin,
         INTAKE_DATABASE_URL: fixture.api.url,
         INTAKE_ACTOR_ID: fixture.identity.actor,
@@ -64,16 +56,30 @@ export async function manualProcess(
         ...(fixture.runnerConfig.mediaBlobRoot
           ? { INTAKE_BLOB_ROOT: fixture.runnerConfig.mediaBlobRoot }
           : {}),
+        ...extraEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    own?.(stoppable(web, childGraceMs))
     web.stderr!.on('data', (bytes) => {
       if (webDiagnostic.length < 8192) webDiagnostic += bytes.toString()
+      webStderr += bytes.toString()
+    })
+    // Only the child's own marker says it holds the port; before it, another listener could answer.
+    let bound = false
+    let stdoutTail = ''
+    web.stdout!.on('data', (bytes) => {
+      stdoutTail = (stdoutTail + bytes.toString()).slice(-256)
+      bound ||= stdoutTail.includes('"event":"web_ready"')
     })
     await until(
+      'web health',
       async () => {
-        if (web!.exitCode !== null) {
+        if (web!.exitCode !== null || web!.signalCode !== null) {
           throw new Error('manual_web_failed')
+        }
+        if (!bound) {
+          return false
         }
         try {
           return (await fetch(`${fixture.config.origin}/api/v1/health`)).ok
@@ -91,6 +97,7 @@ export async function manualProcess(
       env: { ...baseEnv, INTAKE_RUNNER_CONFIG: configPath },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    own?.(stoppable(runner, childGraceMs))
     let ready = false
     runner.stdout!.on('data', (bytes) => {
       if (bytes.toString().includes('manual runner ready')) {
@@ -102,6 +109,7 @@ export async function manualProcess(
       diagnostic += bytes.toString()
     })
     await until(
+      'runner ready',
       async () => {
         if (runner!.exitCode !== null) {
           // Retain synthetic-only diagnostics locally for a failing qualification, never config content.
@@ -124,6 +132,10 @@ export async function manualProcess(
     get webDiagnostic() {
       return webDiagnostic
     },
+    /** Everything the web process has written to stderr since it last started. */
+    get webStderr() {
+      return webStderr
+    },
     get webChild() {
       return web
     },
@@ -131,6 +143,9 @@ export async function manualProcess(
       return runner
     },
     async dispose() {
+      if (own) {
+        throw new Error('manual_fixture_released_by_owner')
+      }
       await reap(web)
       await reap(runner)
       await fixture.dispose()

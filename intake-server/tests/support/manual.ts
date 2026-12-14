@@ -1,3 +1,4 @@
+import type { EventLog } from '#/events/log.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import { registerAttention } from '#/attention/routes.ts'
@@ -58,6 +59,7 @@ import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { matchCaptureHooks } from '#/processing/match/commands.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { clientLevel } from './client-level.ts'
+import type { Own } from '@invimport/test-kit/owned'
 
 /**
  * The effects deployment the options ask for. Record creation is a separate `/2` deployment; it
@@ -113,6 +115,8 @@ export async function manualFixture(
     sessions?: boolean
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
+    /** The web server's logger, so a test can read its records. */
+    log?: EventLog
     retainedRoot?: string
     /**
      * The earlier deployment as one retained from before migration 0065: provisioned at
@@ -120,6 +124,11 @@ export async function manualFixture(
      */
     retainedIpv6?: boolean
   } = {},
+  /**
+   * Registers each allocation's release as it is made, so a setup that fails partway is still
+   * cleaned up. The owner releases everything; `dispose` is then refused.
+   */
+  own?: Own,
 ) {
   if (options.sessions) {
     options = { ...options, match: true }
@@ -132,6 +141,7 @@ export async function manualFixture(
   const db = await isolatedDatabase(
     options.retainedIpv6 ? { migrate: false } : options.retainedRoot ? { retainedDev: true } : {},
   )
+  own?.(() => db.dispose())
   if (options.retainedIpv6) {
     await migrateBefore(db.pool, '0065_effects_cutover.sql')
   }
@@ -139,6 +149,7 @@ export async function manualFixture(
   const root = options.retainedRoot
     ? await realpath(options.retainedRoot)
     : await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
+  own?.(() => rm(root, { recursive: true, force: true }))
   const build = effects?.build ?? (options.media ? MEDIA_EXECUTOR_BUILD : EXECUTOR_BUILD)
   const capability = effectsCapability
     ? effectsCapability
@@ -152,6 +163,10 @@ export async function manualFixture(
   const roles: string[] = []
   const connections: ReturnType<typeof database>[] = []
   const fakeHost = options.retainedIpv6 ? 'loopbacks' : '127.0.0.1'
+  async function dropRole(name: string) {
+    await db.pool.query(`DROP OWNED BY ${name} CASCADE`)
+    await db.pool.query(`DROP ROLE ${name}`)
+  }
   const fakeBehaviour = options.fourth ? 'inventree-1.5.0' : 'owned-fake'
   // The 1.5.0 behaviour knows only its own tokens; the earlier fake accepts any.
   const writerToken = options.fourth ? FAKE_WRITER_TOKEN : 'owned-fake-token'
@@ -166,6 +181,7 @@ export async function manualFixture(
     fakeHost,
     fakeBehaviour,
   )
+  own?.(() => fake.close())
   const origin = options.retainedIpv6 ? `http://[::1]:${fake.port}` : fake.origin
   const deploymentId = randomUUID()
   const epoch = randomUUID()
@@ -209,6 +225,7 @@ export async function manualFixture(
     await db.pool.query(
       `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6`,
     )
+    own?.(() => dropRole(name))
     if (purpose === 'api') {
       await grantFoundation(db.pool, name)
       await grantCapture(db.pool, name)
@@ -234,6 +251,7 @@ export async function manualFixture(
     url.password = password
     const connection = database(url.toString())
     connections.push(connection)
+    own?.(() => connection.close())
     return { name, url: url.toString(), ...connection }
   }
   const api = await role('api')
@@ -275,7 +293,7 @@ export async function manualFixture(
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
     ...(options.match
-      ? { profileId: 'synthetic-session/1' as const, stageInputs: 'local' as 'local' | undefined }
+      ? { profileId: 'synthetic-session/1' as const, syntheticRoute: 'local' as 'local' | 'bridge' }
       : {}),
   }
   const transport = inventoryTransport({
@@ -283,8 +301,10 @@ export async function manualFixture(
     kind: 'protected-read-only',
     credential: readerToken,
   })
-  const read = captureRead((operation) =>
-    transport.read({ targetId: identity.target, contextId: identity.context }, operation),
+  const read = captureRead(
+    (operation) =>
+      transport.read({ targetId: identity.target, contextId: identity.context }, operation),
+    options.log,
   )
   const targetBinding = { targetId: identity.target, contextId: identity.context }
   const matchReads = matchReader({
@@ -298,7 +318,7 @@ export async function manualFixture(
   async function start() {
     // Read as the web role, as `main.ts` does.
     historyId = await readHistoryId(api.pool)
-    app = createServer(config, { mediaEnabled: Boolean(store), historyId })
+    app = createServer(config, { mediaEnabled: Boolean(store), historyId }, options.log)
     registerLive(app, api.pool, config, historyId)
     registerCapture(
       app,
@@ -327,6 +347,7 @@ export async function manualFixture(
       },
       options.match ? (config as never) : undefined,
       options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
+      options.log,
     )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)
@@ -386,6 +407,7 @@ export async function manualFixture(
     })
     return { status: response.status, value: await response.json() }
   }
+  own?.(() => stop())
   await start()
   return {
     db,
@@ -497,14 +519,16 @@ export async function manualFixture(
       }
     },
     async dispose() {
+      if (own) {
+        throw new Error('manual_fixture_released_by_owner')
+      }
       await stop()
       await fake.close()
       for (const connection of connections) {
         await connection.close()
       }
       for (const name of [...roles].reverse()) {
-        await db.pool.query(`DROP OWNED BY ${name} CASCADE`)
-        await db.pool.query(`DROP ROLE ${name}`)
+        await dropRole(name)
       }
       await db.dispose()
       await rm(root, { recursive: true, force: true })

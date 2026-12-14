@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { mkdtemp, writeFile, symlink } = require('node:fs/promises')
+const { mkdtemp, rm, writeFile, symlink } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { execFileSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
@@ -48,6 +48,7 @@ test('the switches load from the file, and retired names still load so the launc
     INTAKE_VM_RUNNER_IMAGE: 'bench-intake-runner:personal-test',
     INTAKE_VM_KEEP_RUNNING: 'false',
     INTAKE_VM_MANAGED: 'true',
+    INTAKE_VM_AGENT_DRAIN: 'true',
     INTAKE_TARGET_PROFILE: 'local-inventree',
     INTAKE_PROCESSING_PROFILE: 'native-agent/2',
     INTAKE_PERSONAL_MANAGEMENT: '1',
@@ -174,6 +175,21 @@ test('a fresh clone that copies the template runs the mock inventory and scripte
   assert.equal(resolved.vm, null)
 })
 
+test("the services' log level loads from the file; an undocumented variable does not", async (t) => {
+  const repository = await mkdtemp(join(tmpdir(), 'intake-dev-env-'))
+  t.after(() => rm(repository, { recursive: true, force: true }))
+  await writeFile(join(repository, '.env'), 'INTAKE_LOG_LEVEL=debug\nUNRELATED_SETTING=never\n')
+  const env = await developmentEnvironment(repository, { PATH: '/bin' }, repository)
+  assert.equal(env.INTAKE_LOG_LEVEL, 'debug')
+  assert.equal(env.UNRELATED_SETTING, undefined)
+})
+
+test('the standalone API child receives the log level', () => {
+  const env = apiEnvironment({ PATH: '/bin', INTAKE_LOG_LEVEL: 'warn', UNRELATED_SETTING: 'x' })
+  assert.equal(env.INTAKE_LOG_LEVEL, 'warn')
+  assert.equal(env.UNRELATED_SETTING, undefined)
+})
+
 test('standalone API child receives runtime settings but no setup/provider or unrelated shell secrets', () => {
   const inherited = {
     PATH: '/controlled/bin',
@@ -212,4 +228,15 @@ test('standalone API child receives runtime settings but no setup/provider or un
     assert.equal(child[key], undefined, key)
   }
   assert.equal(inherited.OPENAI_API_KEY, 'synthetic-provider-never-runtime')
+})
+
+test('dev:intake passes the drain setting to its API child', () => {
+  const env = apiEnvironment({ INTAKE_VM_AGENT_DRAIN: 'true', PATH: '/controlled/bin' })
+  const child = JSON.parse(
+    execFileSync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.env))'], {
+      env,
+      encoding: 'utf8',
+    }),
+  )
+  assert.equal(child.INTAKE_VM_AGENT_DRAIN, 'true')
 })

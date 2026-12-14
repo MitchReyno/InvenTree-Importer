@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { HISTORY_HEADER } from '@invimport/contracts'
+import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
 import { deferred } from '#/test/deferred'
 import {
   apiError,
@@ -804,137 +805,148 @@ it('retains the unconfirmed lock across update_required after late settlement an
 })
 
 it('preserves the unconfirmed lock across seeded sequences of close/reopen, check again, boundary latch and late settlement', async () => {
-  const seeds = [0x1a2b3c4d, 0x2468ace1, 0x51a7c93d, 0x0badf00d, 0x7e57c0de, 0x13579bdf]
+  const seeds = seedsFrom(
+    'frontend/personal-claude-credential',
+    [0x1a2b3c4d, 0x2468ace1, 0x51a7c93d, 0x0badf00d, 0x7e57c0de, 0x13579bdf],
+  )
+  const executed = executedTuples('frontend/personal-claude-credential', 'default')
   // Steps where the lock invariant applied, so the seeds can't pass without testing it.
   let lockChecks = 0
-  for (const seed of seeds) {
-    let rng = seed
+  try {
+    for (const seed of seeds) {
+      executed.add(seed, 24)
+      let rng = seed
 
-    const nextInt = (max: number) => {
-      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
-      return (rng >>> 16) % max
-    }
-
-    const sequence: string[] = []
-    clearUnsavedDrafts()
-    send.mockReset()
-    onChanged.mockReset()
-
-    const gate = createWriteGate(send)
-    gate.observeHistory(HISTORY_A)
-    // Each change still unanswered, with the dialog instance that sent it.
-    const inflight: Array<{ dialog: number; reply: ReturnType<typeof deferred<Response>> }> = []
-    let dialog = 0
-    let reads = 0
-    send.mockImplementation(async (_input, init) => {
-      if ((init?.method ?? 'GET') === 'GET') {
-        reads += 1
-        return named(claudeRead(true, reads))
+      const nextInt = (max: number) => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
+        return (rng >>> 16) % max
       }
-      const reply = deferred<Response>()
-      inflight.push({ dialog, reply })
-      return reply.promise
-    })
 
-    const view = renderGated(gate)
-    // The open dialog sent a change whose outcome a boundary left unknown.
-    let dispatchedUnderBlock = false
-    try {
-      reopen()
-      await settle()
-
-      for (let step = 0; step < 24; step++) {
-        const blockNow = gate.blocked()
-        const mineInFlight = inflight.some((item) => item.dialog === dialog)
-        const choices: string[] = ['close_reopen', 'check_again', 'remove']
-        const blockEvents: string[] = []
-        if (blockNow === null) {
-          blockEvents.push('latch_update', 'mark_boundary')
-        } else if (blockNow === 'update_required') {
-          blockEvents.push('mark_boundary')
-        }
-        // Latches never lift, so most arrive while this dialog has a change in flight.
-        if (mineInFlight || nextInt(8) === 0) {
-          choices.push(...blockEvents)
-        }
-        if (inflight.length > 0) {
-          choices.push('resolve_late', 'reject_late')
-        }
-        const action = choices[nextInt(choices.length)]
-        sequence.push(`${action}@${blockNow ?? 'clear'}`)
-
-        if (action === 'close_reopen') {
-          // A confirmed remove closes the dialog by itself; then this only reopens it.
-          const close = screen.queryByRole('button', { name: 'Close' })
-          if (!close || !close.hasAttribute('disabled')) {
-            if (close) {
-              fireEvent.click(close)
-            }
-            dialog += 1
-            dispatchedUnderBlock = false
-            reopen()
-          }
-          await settle()
-        } else if (action === 'check_again') {
-          const button = screen.queryByRole('button', { name: 'Check again' })
-          if (button) {
-            fireEvent.click(button)
-          }
-          await settle()
-        } else if (action === 'remove') {
-          const button = screen.queryByRole('button', { name: 'Remove token' })
-          if (button && !button.hasAttribute('disabled')) {
-            fireEvent.click(button)
-          }
-          await settle()
-        } else if (action === 'latch_update') {
-          act(() => gate.latch('update_required'))
-          if (mineInFlight) {
-            dispatchedUnderBlock = true
-          }
-        } else if (action === 'mark_boundary') {
-          act(() => gate.markBoundary())
-          if (mineInFlight) {
-            dispatchedUnderBlock = true
-          }
-        } else if (action === 'resolve_late') {
-          const item = inflight.shift()!
-          await act(async () => {
-            item.reply.resolve(named(claudeChanged('removed', 100 + step)))
-          })
-          await settle()
-        } else if (action === 'reject_late') {
-          const item = inflight.shift()!
-          await act(async () => {
-            item.reply.reject(new TypeError('network_failed'))
-          })
-          await settle()
-        }
-
-        const afterBlock = gate.blocked()
-        const blockedAfter = afterBlock === 'history_changed' || afterBlock === 'update_required'
-        if (blockedAfter && dispatchedUnderBlock) {
-          lockChecks += 1
-          try {
-            expect(hasUnsavedDrafts()).toBe(true)
-            expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
-          } catch (error) {
-            throw new Error(
-              `Seed ${seed} failed at step ${step} [${sequence.join(', ')}]: ${String(error)}`,
-              { cause: error },
-            )
-          }
-        }
-      }
-    } finally {
-      for (const item of inflight) {
-        item.reply.resolve(named(claudeChanged('removed', 99)))
-      }
-      view.unmount()
+      const sequence: string[] = []
       clearUnsavedDrafts()
+      send.mockReset()
+      onChanged.mockReset()
+
+      const gate = createWriteGate(send)
+      gate.observeHistory(HISTORY_A)
+      // Each change still unanswered, with the dialog instance that sent it.
+      const inflight: Array<{ dialog: number; reply: ReturnType<typeof deferred<Response>> }> = []
+      let dialog = 0
+      let reads = 0
+      send.mockImplementation(async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          reads += 1
+          return named(claudeRead(true, reads))
+        }
+        const reply = deferred<Response>()
+        inflight.push({ dialog, reply })
+        return reply.promise
+      })
+
+      const view = renderGated(gate)
+      // The open dialog sent a change whose outcome a boundary left unknown.
+      let dispatchedUnderBlock = false
+      try {
+        reopen()
+        await settle()
+
+        for (let step = 0; step < 24; step++) {
+          const blockNow = gate.blocked()
+          const mineInFlight = inflight.some((item) => item.dialog === dialog)
+          const choices: string[] = ['close_reopen', 'check_again', 'remove']
+          const blockEvents: string[] = []
+          if (blockNow === null) {
+            blockEvents.push('latch_update', 'mark_boundary')
+          } else if (blockNow === 'update_required') {
+            blockEvents.push('mark_boundary')
+          }
+          // Latches never lift, so most arrive while this dialog has a change in flight.
+          if (mineInFlight || nextInt(8) === 0) {
+            choices.push(...blockEvents)
+          }
+          if (inflight.length > 0) {
+            choices.push('resolve_late', 'reject_late')
+          }
+          const action = choices[nextInt(choices.length)]
+          sequence.push(`${action}@${blockNow ?? 'clear'}`)
+
+          if (action === 'close_reopen') {
+            // A confirmed remove closes the dialog by itself; then this only reopens it.
+            const close = screen.queryByRole('button', { name: 'Close' })
+            if (!close || !close.hasAttribute('disabled')) {
+              if (close) {
+                fireEvent.click(close)
+              }
+              dialog += 1
+              dispatchedUnderBlock = false
+              reopen()
+            }
+            await settle()
+          } else if (action === 'check_again') {
+            const button = screen.queryByRole('button', { name: 'Check again' })
+            if (button) {
+              fireEvent.click(button)
+            }
+            await settle()
+          } else if (action === 'remove') {
+            const button = screen.queryByRole('button', { name: 'Remove token' })
+            if (button && !button.hasAttribute('disabled')) {
+              fireEvent.click(button)
+            }
+            await settle()
+          } else if (action === 'latch_update') {
+            act(() => gate.latch('update_required'))
+            if (mineInFlight) {
+              dispatchedUnderBlock = true
+            }
+          } else if (action === 'mark_boundary') {
+            act(() => gate.markBoundary())
+            if (mineInFlight) {
+              dispatchedUnderBlock = true
+            }
+          } else if (action === 'resolve_late') {
+            const item = inflight.shift()!
+            await act(async () => {
+              item.reply.resolve(named(claudeChanged('removed', 100 + step)))
+            })
+            await settle()
+          } else if (action === 'reject_late') {
+            const item = inflight.shift()!
+            await act(async () => {
+              item.reply.reject(new TypeError('network_failed'))
+            })
+            await settle()
+          }
+
+          const afterBlock = gate.blocked()
+          const blockedAfter = afterBlock === 'history_changed' || afterBlock === 'update_required'
+          if (blockedAfter && dispatchedUnderBlock) {
+            lockChecks += 1
+            try {
+              expect(hasUnsavedDrafts()).toBe(true)
+              expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+            } catch (error) {
+              throw new Error(
+                `Seed ${seed} failed at step ${step} [${sequence.join(', ')}]: ${String(error)}`,
+                { cause: error },
+              )
+            }
+          }
+        }
+      } finally {
+        for (const item of inflight) {
+          item.reply.resolve(named(claudeChanged('removed', 99)))
+        }
+        view.unmount()
+        clearUnsavedDrafts()
+      }
     }
+  } finally {
+    executed.report()
   }
-  expect(lockChecks).toBeGreaterThan(0)
+  if (fullCorpus()) {
+    expect(lockChecks).toBeGreaterThan(0)
+  }
 })
 
 for (const boundaryKind of ['history_changed', 'update_required'] as const) {

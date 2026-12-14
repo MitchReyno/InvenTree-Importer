@@ -1,3 +1,4 @@
+import { IntakeError } from '#/errors/intake-error.ts'
 export type ResearchErrorCode =
   | 'research_request_invalid'
   | 'research_tool_refused'
@@ -18,7 +19,7 @@ export type ResearchErrorCode =
   | 'research_inventory_invalid'
   | 'research_reap_unconfirmed'
 
-export class ResearchError extends Error {
+export class ResearchError extends IntakeError {
   constructor(
     public readonly code: ResearchErrorCode,
     options?: ErrorOptions,

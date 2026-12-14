@@ -567,3 +567,14 @@ test('BuildKit takes the Dockerfile ignore file, else the context root one, and 
   await write('src/local.yaml', 'c\n')
   assert.notEqual(await sourceDigest(root), specificIgnore)
 })
+
+test('the app context excludes intake tests at every source depth', async () => {
+  const matcher = ignoreMatcher(
+    await readFile(join(__dirname, '../deployment/images/app.Dockerfile.dockerignore'), 'utf8'),
+  )
+  const files = ['x.ts', 'x.test.ts', 'a/x.policy.test.ts', 'a/b/x.functional.serial.test.ts']
+  assert.deepEqual(
+    files.filter((file) => !matcher.ignored('intake-server/src/' + file)),
+    ['x.ts'],
+  )
+})

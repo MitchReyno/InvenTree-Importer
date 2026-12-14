@@ -20,10 +20,11 @@ import {
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { runs } from '@invimport/test-kit'
 
 /**
- * Shared by the continuation PG tests (`session-continuation.test.ts` for one-lot sessions,
- * `session-continuation-groups.test.ts` for lot groups). Each case is a combination of facts from a
+ * Shared by the continuation PG tests (`session-continuation.integration.test.ts` for one-lot sessions,
+ * `session-continuation-groups.integration.test.ts` for lot groups). Each case is a combination of facts from a
  * fixed seed, settled through the runner and the routes. Then, each on a copy of its own and without
  * looking at the continuation, the tests see what the sweep and a claim do with no message, what a
  * send from each lot the checks use does (the inbox's answer, the sweep's enqueue, a claim's turn,
@@ -33,8 +34,10 @@ import { submitSessionInbox } from '#/agents/tools/inbox.ts'
  * and the case.
  */
 export const SEED = Number(process.env.CONTINUATION_SEED ?? 490)
-export const CASES = Number(process.env.CONTINUATION_CASES ?? 30)
-export const GROUP_CASES = Number(process.env.CONTINUATION_GROUP_CASES ?? 4)
+export const CASES = Number(process.env.CONTINUATION_CASES ?? runs('intake/continuation'))
+export const GROUP_CASES = Number(
+  process.env.CONTINUATION_GROUP_CASES ?? runs('intake/continuation-groups'),
+)
 
 /** A small seeded generator (mulberry32), so a printed seed replays the same cases. */
 export function generator(seed: number) {

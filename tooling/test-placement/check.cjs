@@ -6,7 +6,8 @@
 // See TESTING.md, "Placement".
 
 const { existsSync, readdirSync, readFileSync, statSync } = require('node:fs')
-const { dirname, extname, join, relative, resolve, sep } = require('node:path')
+const { intakeKind } = require('./intake-kind.cjs')
+const { dirname, extname, join, matchesGlob, relative, resolve, sep } = require('node:path')
 const ts = require('typescript')
 
 const { headerAllowances } = require('./allow.cjs')
@@ -72,7 +73,19 @@ const PACKAGES = [
     tiers: ['local'],
     legacyLayout: false,
   },
+  {
+    name: 'test-kit',
+    directory: join(ROOT, 'test-kit'),
+    kinds: ['unit', 'integration'],
+    tiers: ['local'],
+    legacyLayout: false,
+  },
 ]
+
+// The shared test kit. Each of its exports is support code with capabilities of its own, so a
+// unit test may import the pure main export but not `/io`.
+const TEST_KIT = '@invimport/test-kit'
+const TEST_KIT_DIRECTORY = join(ROOT, 'test-kit')
 
 const FRONTEND = join(ROOT, 'frontend')
 const FRONTEND_TEST_NAME =
@@ -357,11 +370,26 @@ function packageRoot(file) {
   return directory
 }
 
-/** A relative or `#/` import resolved to a file; `#/x` is `<package>/src/x` in every package. */
+/** Resolve relative imports, source and test aliases, and shared test-kit exports. */
 function resolveImport(fromFile, specifier) {
   let base
   if (specifier.startsWith('.')) {
     base = resolve(dirname(fromFile), specifier)
+  } else if (specifier === TEST_KIT || specifier.startsWith(`${TEST_KIT}/`)) {
+    return testKitExport(specifier)
+  } else if (specifier.startsWith('#test/')) {
+    const root = packageRoot(fromFile)
+    if (!root) {
+      return null
+    }
+    const target = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).imports?.['#test/*']
+    if (typeof target !== 'string') {
+      return null
+    }
+    base = resolve(
+      root,
+      target.replace('*', () => specifier.slice(6)),
+    )
   } else if (specifier.startsWith('#/')) {
     const root = packageRoot(fromFile)
     if (!root) {
@@ -382,6 +410,13 @@ function resolveImport(fromFile, specifier) {
   return (
     candidates.find((candidate) => existsSync(candidate) && statSync(candidate).isFile()) ?? null
   )
+}
+
+/** The file a `@invimport/test-kit` specifier names, from the kit's export map. */
+function testKitExport(specifier) {
+  const manifest = JSON.parse(readFileSync(join(TEST_KIT_DIRECTORY, 'package.json'), 'utf8'))
+  const target = manifest.exports?.[`.${specifier.slice(TEST_KIT.length)}`]
+  return typeof target === 'string' ? join(TEST_KIT_DIRECTORY, target) : null
 }
 
 /** Capabilities a module has directly or through the relative modules it imports at runtime. */
@@ -435,13 +470,20 @@ function isSupportModule(file) {
   if (tests >= 0 && (parts[tests + 1] === 'support' || parts[tests + 1] === 'fixtures')) {
     return true
   }
+  if (file.startsWith(join(TEST_KIT_DIRECTORY, 'src') + sep)) {
+    return true
+  }
   const root = packageRoot(file)
   return root !== null && file.startsWith(join(root, 'src', 'test') + sep)
 }
 
-function recordAllowances(report, source, file) {
+function recordAllowances(report, source, file, intake = false) {
   const { allowances, problems } = headerAllowances(source)
   for (const { capability, reason } of allowances) {
+    if (intake) {
+      report.add('intake-allow', file)
+      continue
+    }
     report.allowances.push({ file, capability, reason })
   }
   for (const problem of problems) {
@@ -456,39 +498,6 @@ function isNodeTestFile(file) {
 // A file named like a test, whatever its runner.
 const TEST_LIKE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
 
-/**
- * A package script's file glob as a regular expression over package-relative paths. As in Node's
- * glob and the shell, a wildcard does not match a name that starts with a dot. `!(x)` matches
- * what `x` would not, within one segment, as Node's glob does.
- */
-function globPattern(glob) {
-  return new RegExp(`^${globSource(glob)}$`)
-}
-
-function globSource(glob) {
-  let pattern = ''
-  for (let index = 0; index < glob.length; index += 1) {
-    const char = glob[index]
-    const segmentStart = index === 0 || glob[index - 1] === '/'
-    if (glob.startsWith('!(', index)) {
-      const close = glob.indexOf(')', index)
-      const slash = glob.indexOf('/', close)
-      const rest = glob.slice(close + 1, slash === -1 ? glob.length : slash)
-      const excluded = globSource(glob.slice(index + 2, close) + rest)
-      pattern += `(?!${excluded}(?:/|$))${segmentStart ? '(?!\\.)' : ''}[^/]*?`
-      index = close
-    } else if (glob.startsWith('**/', index)) {
-      pattern += '(?:(?!\\.)[^/]*/)*'
-      index += 2
-    } else if (char === '*') {
-      pattern += segmentStart ? '(?!\\.)[^/]*' : '[^/]*'
-    } else {
-      pattern += char.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-    }
-  }
-  return pattern
-}
-
 // The CI script that runs each tier's tests.
 const TIER_SCRIPTS = {
   local: 'test',
@@ -497,7 +506,7 @@ const TIER_SCRIPTS = {
   serial: 'test:process:serial',
 }
 
-// The package scripts CI runs: `test` in the fast job, the rest in the Intake database jobs.
+// Intake has separate unit and policy owners. Other packages use their aggregate script.
 // `tooling/tests/test-placement.test.mjs` checks each is named in a workflow.
 const CI_TEST_SCRIPTS = [
   'test',
@@ -510,8 +519,17 @@ const CI_TEST_SCRIPTS = [
 // A deep test is too slow for the local loop: CI runs it through `test:deep`, and `test` leaves it out.
 const DEEP_TEST = /\.deep\.test\.ts$/
 
-/** The test files each script CI runs selects, as patterns over package-relative paths. */
-function collectedPatterns(directory) {
+const INTAKE_CI_SCRIPTS = [
+  'test:unit',
+  'test:policy',
+  'test:pg',
+  'test:process:parallel',
+  'test:process:serial',
+]
+
+/** The test files each CI script selects, as patterns over package-relative paths. */
+function collectedPatterns(directory, packageName) {
+  const owners = packageName === 'intake-server' ? INTAKE_CI_SCRIPTS : CI_TEST_SCRIPTS
   const manifest = join(directory, 'package.json')
   if (!existsSync(manifest)) {
     return null
@@ -519,16 +537,16 @@ function collectedPatterns(directory) {
   const scripts = JSON.parse(readFileSync(manifest, 'utf8')).scripts ?? {}
   const patterns = new Map()
   for (const [name, script] of Object.entries(scripts)) {
-    if (!CI_TEST_SCRIPTS.includes(name)) {
+    if (!owners.includes(name)) {
       continue
     }
     for (const token of script.split(/\s+/)) {
       const quoted = /^['"]/.test(token)
       const path = token.replace(/^['"]|['"]$/g, '')
-      if (path.startsWith('tests/') && TEST_LIKE.test(path)) {
+      if ((path.startsWith('tests/') || path.startsWith('src/')) && TEST_LIKE.test(path)) {
         // Unquoted, the shell expands it first, and its `**` matches one level, like `*`.
         const glob = quoted ? path : path.replaceAll('**', '*')
-        patterns.set(name, [...(patterns.get(name) ?? []), globPattern(glob)])
+        patterns.set(name, [...(patterns.get(name) ?? []), glob])
       }
     }
   }
@@ -538,7 +556,7 @@ function collectedPatterns(directory) {
 /** The CI scripts whose globs select a package-relative path. */
 function collectors(patterns, path) {
   return [...patterns]
-    .filter(([, globs]) => globs.some((glob) => glob.test(path)))
+    .filter(([, globs]) => globs.some((glob) => matchesGlob(path, glob)))
     .map(([name]) => name)
 }
 
@@ -546,7 +564,7 @@ function checkPackage(pkg, capabilitiesOf, report) {
   const testsDirectory = join(pkg.directory, 'tests')
   // Every file named like a test, anywhere in the package, must be one a CI script runs; any
   // other silently stops running.
-  const patterns = collectedPatterns(pkg.directory)
+  const patterns = collectedPatterns(pkg.directory, pkg.name)
   const candidates = walk(pkg.directory, (file) => TEST_LIKE.test(file), NOT_TESTS, {
     dotDirectories: true,
   })
@@ -559,36 +577,73 @@ function checkPackage(pkg, capabilitiesOf, report) {
       report.add('unknown-test-name', path)
     }
   }
-  const files = walk(testsDirectory, isNodeTestFile).filter((file) => !isSupportModule(file))
+  const files = (
+    pkg.name === 'intake-server'
+      ? candidates.filter(isNodeTestFile)
+      : walk(testsDirectory, isNodeTestFile)
+  ).filter((file) => !isSupportModule(file))
   for (const file of files) {
     const relativeFile = relative(pkg.directory, file).split(sep).join('/')
     const segments = relativeFile.split('/').slice(1)
-    const [first, tier] = segments
+    const named = pkg.name === 'intake-server'
+    const first = named ? intakeKind(relativeFile) : segments[0]
+    const tier = named
+      ? {
+          unit: 'local',
+          policy: 'local',
+          integration: 'pg',
+          functional: 'process',
+          serial: 'serial',
+        }[first]
+      : segments[1]
     const { capabilities, scanned, supportImports } = capabilitiesOf(file)
-    recordAllowances(report, scanned.source, relativeFile)
+    recordAllowances(report, scanned.source, relativeFile, pkg.name === 'intake-server')
 
-    if (first === 'qualification') {
-      continue
-    }
-    if (!pkg.kinds.includes(first)) {
-      const looksLikeKind = segments.length > 2 && !pkg.tiers.includes(first) && first !== 'process'
-      if (pkg.legacyLayout && !looksLikeKind) {
+    if (named) {
+      if (relativeFile.startsWith('tests/')) {
+        if (
+          segments.length !== 2 ||
+          pkg.kinds.includes(segments[0]) ||
+          pkg.tiers.includes(segments[0])
+        ) {
+          report.add('legacy-location', relativeFile)
+        }
+      } else if (
+        !relativeFile.startsWith('src/') ||
+        !walk(dirname(file), (f) => f.endsWith('.ts') && !isNodeTestFile(f)).length
+      ) {
+        report.add('missing-source', relativeFile)
+      }
+    } else {
+      if (first === 'qualification') {
         continue
       }
-      report.add(looksLikeKind ? 'unknown-kind' : 'legacy-location', relativeFile)
-      continue
-    }
-    if (segments.length < 3 || !pkg.tiers.includes(tier)) {
-      report.add('unknown-tier', relativeFile)
-      continue
-    }
-    if (LOCAL_ONLY_KINDS.has(first) && tier !== 'local') {
-      report.add('unit-outside-local', relativeFile)
-      continue
+      if (!pkg.kinds.includes(first)) {
+        const looksLikeKind =
+          segments.length > 2 && !pkg.tiers.includes(first) && first !== 'process'
+        if (pkg.legacyLayout && !looksLikeKind) {
+          continue
+        }
+        report.add(looksLikeKind ? 'unknown-kind' : 'legacy-location', relativeFile)
+        continue
+      }
+      if (segments.length < 3 || !pkg.tiers.includes(tier)) {
+        report.add('unknown-tier', relativeFile)
+        continue
+      }
+      if (LOCAL_ONLY_KINDS.has(first) && tier !== 'local') {
+        report.add('unit-outside-local', relativeFile)
+        continue
+      }
     }
     // A placed file runs in its tier's CI job and no other.
     const runBy = patterns ? collectors(patterns, relativeFile) : []
-    const collector = DEEP_TEST.test(relativeFile) ? 'test:deep' : TIER_SCRIPTS[tier]
+    const collector =
+      named && tier === 'local'
+        ? 'test:' + first
+        : !named && DEEP_TEST.test(relativeFile)
+          ? 'test:deep'
+          : TIER_SCRIPTS[tier]
     if (runBy.length > 0 && !(runBy.length === 1 && runBy[0] === collector)) {
       report.add('wrong-tier-script', relativeFile)
     }
@@ -602,9 +657,13 @@ function checkPackage(pkg, capabilitiesOf, report) {
     if (tier === 'pg' && !capabilities.has('db')) {
       report.add('pg-without-db', relativeFile)
     }
+    if (named && tier === 'pg' && capabilities.has('process')) {
+      report.add('integration-reaches-process', relativeFile)
+    }
     if (first === 'unit' || first === 'policy') {
+      const forbidden = named ? ['process'] : UNIT_FORBIDDEN
       const effectful = supportImports.some((support) =>
-        UNIT_FORBIDDEN.some((capability) => capabilitiesOf(support).capabilities.has(capability)),
+        forbidden.some((capability) => capabilitiesOf(support).capabilities.has(capability)),
       )
       if (effectful) {
         report.add('unit-imports-effectful-support', relativeFile)
@@ -684,6 +743,10 @@ function scriptRunnerArguments(script, packageDirectory, files) {
   const runnerArguments = []
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index]
+    // Fixtures supply their own reporter. Drop both members of every reporter pair.
+    if (/^--test-reporter(?:-destination)?=/.test(token)) {
+      continue
+    }
     if (token === '--import') {
       runnerArguments.push(token, absoluteImport(tokens[index + 1], packageDirectory))
       index += 1
@@ -717,7 +780,10 @@ function main() {
 }
 
 module.exports = {
+  collectors,
+  collectedPatterns,
   CI_TEST_SCRIPTS,
+  INTAKE_CI_SCRIPTS,
   PACKAGES,
   capabilityMap,
   checkPackages,

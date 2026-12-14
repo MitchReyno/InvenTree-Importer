@@ -1,0 +1,677 @@
+import { sessionList, sessionRow } from '#/test/agent-sessions'
+import { sessionPageHref } from '#/navigation/batch-route'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
+import { onlineManager } from '@tanstack/react-query'
+import {
+  validate,
+  type CaptureSnapshotDto,
+  type ProcessingQuestionDto,
+  type ProcessingSnapshotDto,
+  type SessionHistoryDto,
+} from '@invimport/contracts'
+import { ProcessingWorkspace } from './ProcessingWorkspace'
+import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
+import type { ProcessingClient } from '#/processing/types'
+import { ApiClientsProvider } from '#/context'
+import { agentSettings } from '#/test/agent-settings'
+import { attemptHeader, history as sessionHistory, input } from '#/test/session-history'
+import {
+  attemptId,
+  batch,
+  batchId,
+  clientFixture,
+  jobId,
+  mount,
+  mountInventoryDrawer,
+  mountView,
+  questionId,
+  scope,
+  snapshot,
+  subjectId,
+  waitingHistory,
+} from '#/test/processing-workspace'
+
+afterEach(() => {
+  onlineManager.setOnline(true)
+})
+
+test('the batch is shown paused from its own read, whatever the account-wide list holds', async () => {
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue({
+      ...snapshot,
+      jobs: [{ ...snapshot.jobs[0], session_state: 'running' }],
+      paused: true,
+    }),
+  }
+  render(
+    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+      <ApiClientsProvider
+        value={{
+          agents: {
+            sessions: vi.fn(async () =>
+              sessionList({ paused_batch_ids: [], paused_truncated: true }),
+            ),
+            settings: vi.fn(async () => agentSettings('1', null, { session_concurrency: 1 })),
+            pause: vi.fn(async () => undefined),
+          },
+        }}
+      >
+        <ProcessingWorkspace
+          batch={batch}
+          client={client as ProcessingClient}
+          view="overview"
+          navigate={vi.fn()}
+          onDirtyChange={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </ApiClientsProvider>
+    </ServerStateProvider>,
+  )
+  expect(await screen.findByRole('button', { name: 'Resume' })).toBeVisible()
+})
+
+/** Renders Overview with one Agents-list row for the job, then clicks it. */
+async function openListedRow(jobs: ProcessingSnapshotDto['jobs'], row: { attempt_id: string }) {
+  onTestFinished(() => {
+    location.hash = ''
+  })
+  const client = { ...clientFixture(), read: vi.fn().mockResolvedValue({ ...snapshot, jobs }) }
+  render(
+    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+      <ApiClientsProvider
+        value={{
+          agents: {
+            sessions: vi.fn(async () =>
+              sessionList({
+                sessions: [
+                  sessionRow({
+                    job_id: jobId,
+                    attempt_id: row.attempt_id,
+                    batch_id: batchId,
+                    subject_id: subjectId,
+                    stage: 'images',
+                    state: 'failed',
+                    session_state: 'failed',
+                  }),
+                ],
+              }),
+            ),
+            settings: vi.fn(async () => agentSettings('1', null, { session_concurrency: 1 })),
+            pause: vi.fn(async () => undefined),
+          },
+        }}
+      >
+        <ProcessingWorkspace
+          batch={batch}
+          client={client as ProcessingClient}
+          view="overview"
+          navigate={vi.fn()}
+          onDirtyChange={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </ApiClientsProvider>
+    </ServerStateProvider>,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: /^Open session: Images/ }))
+}
+
+test('a failed session whose lots wait for another claim opens its page, having no drawer', async () => {
+  await openListedRow(
+    [
+      {
+        id: jobId,
+        subject_id: subjectId,
+        stage: 'images',
+        revision: '3',
+        state: 'unclaimed',
+        proposals: [],
+        questions: [],
+      },
+    ],
+    { attempt_id: attemptId },
+  )
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId, attemptId))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a listed session whose lot has left the read opens its page', async () => {
+  await openListedRow([], { attempt_id: attemptId })
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId, attemptId))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a listed session older than the lot’s live one opens its page, not the newer drawer', async () => {
+  await openListedRow([{ ...snapshot.jobs[0], stage: 'images', session_state: 'running' }], {
+    attempt_id: '40000000-0000-4000-8000-000000000099',
+  })
+  // The older session's own page, not the lot's newer one.
+  expect(location.hash).toBe(
+    sessionPageHref(batchId, 'images', jobId, '40000000-0000-4000-8000-000000000099'),
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a question URL pins its first read without ever showing the question as unavailable', async () => {
+  const added: string[] = []
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      record.addedNodes.forEach((node) => added.push(node.textContent ?? ''))
+    }
+  })
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+  try {
+    const client = clientFixture()
+    const mounted = mount(client)
+    expect(await screen.findByLabelText('Quantity')).toBeVisible()
+    const newer = structuredClone(snapshot)
+    newer.capture_revision = '9'
+    client.read.mockResolvedValue(newer)
+    await act(async () => {
+      await mounted.cache.refetchQueries()
+    })
+    expect(screen.getByLabelText('Quantity')).toBeVisible()
+    observer
+      .takeRecords()
+      .forEach((record) => record.addedNodes.forEach((node) => added.push(node.textContent ?? '')))
+    expect(added.some((text) => text.includes('pinned question is unavailable'))).toBe(false)
+  } finally {
+    observer.disconnect()
+  }
+})
+
+test('returning to a route reopens only the session its link names, not an earlier drawer', async () => {
+  const withSession: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: [{ ...snapshot.jobs[0], session_state: 'waiting_input' }],
+  }
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(withSession),
+    history: vi.fn().mockResolvedValue(waitingHistory()),
+    chat: vi.fn(),
+  } as ProcessingClient
+  const cache = createServerQueryClient()
+  const props = {
+    batch,
+    client,
+    questionId,
+    navigate: vi.fn(),
+    onDirtyChange: vi.fn(),
+    onSaved: vi.fn().mockResolvedValue(undefined),
+  }
+  const view = render(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace {...props} view="overview" />
+    </ServerStateProvider>,
+  )
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Open session: Examine · Packet A' }),
+  )
+  expect(screen.getByRole('dialog', { name: 'Examine · Packet A' })).toBeInTheDocument()
+
+  // The link's route is the Examine step with the same question.
+  view.rerender(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace {...props} view="examine" />
+    </ServerStateProvider>,
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  view.rerender(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace {...props} view="overview" />
+    </ServerStateProvider>,
+  )
+  expect(screen.queryByRole('dialog', { name: 'Examine · Packet A' })).not.toBeInTheDocument()
+})
+
+/** An Inventory session waiting on one stepped question about Packet A. */
+function steppedInventorySnapshot() {
+  const value: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: [
+      {
+        ...snapshot.jobs[0],
+        stage: 'inventory',
+        session_state: 'waiting_input',
+        questions: [
+          {
+            id: questionId,
+            job_id: jobId,
+            attempt_id: attemptId,
+            input_sha256: 'a'.repeat(64),
+            revision: '1',
+            state: 'open',
+            subject_id: subjectId,
+            schema_version: 'bench-intake-question/2',
+            fields: ['identity'],
+            title: 'Packet A and stock #1712',
+            reason: 'Stock #1712 has the same Part, date code and bin.',
+            steps: [
+              {
+                id: 'same_tube',
+                prompt: 'Is Packet A the tube already in stock?',
+                assumption: 'Treating it as new until you say.',
+                answer: {
+                  kind: 'choice',
+                  options: [
+                    { id: 'same', label: 'Same tube as stock #1712' },
+                    { id: 'new', label: 'Different tube: add new stock' },
+                  ],
+                  other: false,
+                },
+              },
+              {
+                id: 'note',
+                prompt: 'Anything to add?',
+                assumption: 'Nothing to add.',
+                answer: { kind: 'text' },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  validate('ProcessingSnapshot', value)
+  return value
+}
+
+test('a stepped drawer question is answered with live option cards, and a refused step stays editable', async () => {
+  const user = userEvent.setup()
+  const { client } = mountInventoryDrawer(steppedInventorySnapshot())
+  client.answer
+    .mockRejectedValueOnce(new IntakeRequestError(422, 'invalid_answer', 'note'))
+    .mockRejectedValueOnce(new Error('lost acknowledgement'))
+  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const form = await within(drawer).findByRole('form', {
+    name: 'Session question: Packet A and stock #1712',
+  })
+  expect(within(form).getByText('Step 1 of 2')).toBeVisible()
+  // The options are live cards: picking one chooses it, sending waits for Send.
+  await user.click(within(form).getByRole('radio', { name: /Different tube: add new stock/ }))
+  expect(client.answer).not.toHaveBeenCalled()
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  await user.type(within(form).getByLabelText('Your answer'), 'Bent leads')
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  await user.click(within(form).getByRole('button', { name: 'Send 2 answers' }))
+
+  // Confirmed through perform(): the named step shows why and stays editable.
+  expect(await within(form).findByText('Step 2 of 2')).toBeVisible()
+  expect(within(form).getByText(/This answer wasn’t accepted/)).toBeVisible()
+  expect(within(drawer).queryByText(/Command not confirmed/)).toBeNull()
+  const box = within(form).getByLabelText('Your answer')
+  expect(box).toBeEnabled()
+  await user.clear(box)
+  await user.type(box, 'Leads are fine')
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  await user.click(within(form).getByRole('button', { name: 'Send 2 answers' }))
+
+  // An uncertain failure keeps the exact payload and key for the retry.
+  const retry = await within(form).findByRole('button', { name: 'Try again' })
+  const answered = steppedInventorySnapshot()
+  answered.jobs[0].questions[0].state = 'answered'
+  client.read.mockResolvedValue(answered)
+  await user.click(retry)
+  // Once saved, the question folds under Answered and focus goes to that heading.
+  await waitFor(() => expect(screen.queryByRole('form', { name: /^Session question/ })).toBeNull())
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('dialog')).getByRole('heading', { name: /^Answered/ }),
+    ).toHaveFocus(),
+  )
+  const calls = client.answer.mock.calls
+  expect(calls).toHaveLength(3)
+  expect(calls[1][2]).toEqual(
+    expect.objectContaining({
+      schema_version: 'bench-intake-answer/2',
+      steps: [
+        { step_id: 'same_tube', value: { kind: 'choice', option_id: 'new' } },
+        { step_id: 'note', value: { kind: 'text', text: 'Leads are fine' } },
+      ],
+    }),
+  )
+  expect(calls[2]).toEqual(calls[1])
+  expect(calls[1][3]).not.toBe(calls[0][3])
+})
+
+test('a refused stepped answer whose refresh then fails says it wasn’t accepted, not unconfirmed', async () => {
+  const user = userEvent.setup()
+  const { client } = mountInventoryDrawer(steppedInventorySnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const form = await within(drawer).findByRole('form', {
+    name: 'Session question: Packet A and stock #1712',
+  })
+  await user.click(within(form).getByRole('radio', { name: /Same tube as stock #1712/ }))
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  await user.type(within(form).getByLabelText('Your answer'), 'Bent leads')
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  client.answer.mockRejectedValueOnce(new IntakeRequestError(422, 'invalid_answer', 'note'))
+  client.read.mockRejectedValue(new Error('read failed'))
+  await user.click(within(form).getByRole('button', { name: 'Send 2 answers' }))
+  expect(
+    await screen.findByText(/The answer wasn’t accepted, and current status is unavailable/),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/original delivery identity are kept/)).toBeNull()
+  expect(within(form).getByLabelText('Your answer')).toHaveValue('Bent leads')
+})
+
+test('a stepped answer sent from the drawer leaves Needs you and shows in the history beside a /1 answer', async () => {
+  const user = userEvent.setup()
+  const answered = steppedInventorySnapshot()
+  answered.jobs[0].questions[0].state = 'answered'
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(steppedInventorySnapshot()),
+    history: vi.fn().mockResolvedValue(waitingHistory()),
+    chat: vi.fn(),
+    answer: vi.fn().mockImplementation(() => {
+      client.read.mockResolvedValue(answered)
+      // The next session read holds an earlier /1 answer and this /2 one.
+      client.history.mockResolvedValue(
+        sessionHistory(
+          [
+            input(2, 5, {
+              kind: 'answer',
+              answer: {
+                question_id: questionId,
+                answer_id: 'c0000000-0000-4000-8000-0000000000e3',
+                steps: [
+                  {
+                    step_id: 'same_tube',
+                    value: { kind: 'choice', option_id: 'same', label: 'Same tube as stock #1712' },
+                  },
+                  { step_id: 'note', value: { kind: 'text', text: 'Bent leads' } },
+                ],
+              },
+              effects: [],
+            }),
+            input(1, 4, {
+              kind: 'answer',
+              answer: {
+                question_id: 'c0000000-0000-4000-8000-0000000000e1',
+                answer_id: 'c0000000-0000-4000-8000-0000000000e2',
+                value: { kind: 'quantity', value: '12', basis: 'counted' },
+              },
+              effects: [],
+            }),
+          ],
+          { attempts: [attemptHeader({ state: 'queued', session_state: 'queued' })] },
+        ),
+      )
+      return Promise.resolve()
+    }),
+  } satisfies ProcessingClient
+  const { queryClient } = mountView(client, 'overview', jobId)
+  // Needs you is on the page behind the open drawer, so hidden from the accessibility tree.
+  const needsYou = await screen.findByRole('region', { name: 'Needs you', hidden: true })
+  expect(
+    within(needsYou).getByRole('link', { name: 'Answer: Packet A and stock #1712', hidden: true }),
+  ).toBeInTheDocument()
+  const drawer = await screen.findByRole('dialog')
+  const form = await within(drawer).findByRole('form', {
+    name: 'Session question: Packet A and stock #1712',
+  })
+  await user.click(within(form).getByRole('radio', { name: /Same tube as stock #1712/ }))
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  await user.type(within(form).getByLabelText('Your answer'), 'Bent leads')
+  await user.click(within(form).getByRole('button', { name: 'Next' }))
+  await user.click(within(form).getByRole('button', { name: 'Send 2 answers' }))
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole('region', { name: 'Needs you', hidden: true })).queryByRole('link', {
+        name: 'Answer: Packet A and stock #1712',
+        hidden: true,
+      }),
+    ).toBeNull(),
+  )
+  // The saved answer's batch event invalidates the scoped reads, the session's included.
+  await act(() => queryClient.invalidateQueries())
+  const log = await within(screen.getByRole('dialog')).findByRole('list', {
+    name: 'Session history',
+  })
+  // Each answer shows once, as the operator's bubble in the history.
+  await waitFor(() => expect(log).toHaveTextContent('Same tube as stock #1712 · Bent leads'))
+  expect(log).toHaveTextContent('12')
+  expect(log).not.toHaveTextContent('Answered:')
+  expect(client.answer).toHaveBeenCalledTimes(1)
+})
+
+const otherLot = 'f1000000-0000-4000-8000-00000000000f'
+const otherJob = 'f2000000-0000-4000-8000-00000000000f'
+const earlierAttempt = 'f4000000-0000-4000-8000-00000000000f'
+const twoLots: CaptureSnapshotDto = {
+  ...batch,
+  lots: [...batch.lots, { ...batch.lots[0], id: otherLot, label: 'Packet B' }],
+}
+
+/**
+ * Lot B's question, asked by the group's session unless another attempt is named. A group's
+ * question is stored under its lot's job (`principalForLot` in intake-server's
+ * `agents/tools/capability.ts`, inserted with `principal.jobId` in `agents/tools/handlers.ts`).
+ */
+function packetBQuestion(
+  prompt: string,
+  state: 'open' | 'answered',
+  { id = questionId, attempt = attemptId } = {},
+): ProcessingQuestionDto {
+  return {
+    ...snapshot.jobs[0].questions[0],
+    id,
+    job_id: otherJob,
+    attempt_id: attempt,
+    subject_id: otherLot,
+    state,
+    spec: { kind: 'clarification', prompt, reason: 'Two labels.' },
+  }
+}
+
+/**
+ * Packets A and B in one Research session. The read lists each lot's questions under its own job
+ * (`questionsByJob` in intake-server's `processing/read.ts`).
+ */
+function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
+  const research = (id: string, lot: string, questions: ProcessingQuestionDto[]) => ({
+    ...snapshot.jobs[0],
+    id,
+    subject_id: lot,
+    stage: 'research' as const,
+    state: waiting ? ('waiting_for_user' as const) : ('running' as const),
+    session_state: waiting ? ('waiting_input' as const) : ('running' as const),
+    questions,
+  })
+
+  const read: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: [research(jobId, subjectId, []), research(otherJob, otherLot, otherQuestions)],
+  }
+  validate('CaptureSnapshot', twoLots)
+  validate('ProcessingSnapshot', read)
+  return read
+}
+
+/**
+ * Research with the group's read, its drawer open on lot A or its page for lot A. The history names
+ * the attempt's lots as `historyAttempts` does, from `readSessionLots` (intake-server's
+ * `agents/tools/history.ts` and `agents/session/session-lots.ts`).
+ */
+function mountGroup(
+  read: ProcessingSnapshotDto,
+  { page = false, cache = createServerQueryClient() } = {},
+) {
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(read),
+    history: vi.fn().mockResolvedValue(
+      sessionHistory([], {
+        attempts: [
+          attemptHeader({
+            id: attemptId,
+            state: 'running',
+            session_state: 'running',
+            lots: [jobId, otherJob].map((job, index) => ({
+              job_id: job,
+              lot_id: [subjectId, otherLot][index],
+              state: 'running' as const,
+              membership: 'active' as const,
+              held: false,
+            })),
+          }),
+        ],
+      }),
+    ),
+    chat: vi.fn(),
+  } satisfies ProcessingClient
+  render(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace
+        batch={twoLots}
+        client={client}
+        view="research"
+        {...(page ? { sessionPageJobId: jobId } : { sessionId: jobId })}
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  return client
+}
+
+test.each(['the Processing read', 'the history'])(
+  'a group’s drawer kept for an unsaved answer stays on its session when %s lands first',
+  async (first) => {
+    const user = userEvent.setup()
+    const cache = createServerQueryClient()
+    const read = groupRead([packetBQuestion('Is Packet B a reel?', 'open')])
+    const client = mountGroup(read, { cache })
+    const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+    const form = await within(drawer).findByRole('form', {
+      name: 'Session question for Packet B: Is Packet B a reel?',
+    })
+    await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
+    await waitFor(() =>
+      expect(client.history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId),
+    )
+
+    // Lot A is released and claimed into a session of its own; the server's job history (unpinned)
+    // now reads that session as current, while the group's own read stays the group's.
+    const next = 'f8000000-0000-4000-8000-00000000000f'
+    const groupHistory: SessionHistoryDto = await client.history.mock.results[0].value
+    const nextHeader = attemptHeader({
+      id: next,
+      number: 2,
+      queued_at: '2026-12-08T23:00:00.000Z',
+      state: 'running',
+      session_state: 'running',
+    })
+    // A pinned read lists every attempt of the job, the later one included, as the server does.
+    const pinned = {
+      ...groupHistory,
+      session: {
+        ...groupHistory.session,
+        attempts: [nextHeader, ...groupHistory.session.attempts],
+      },
+    }
+    client.history.mockImplementation(
+      (_batch: string, _job: string, _before?: string, pin?: string) =>
+        Promise.resolve(
+          pin === attemptId ? pinned : sessionHistory([], { attempts: [nextHeader] }),
+        ),
+    )
+    const moved: ProcessingSnapshotDto = {
+      ...read,
+      jobs: read.jobs.map((job) =>
+        job.id === jobId ? { ...job, attempt_id: next, attempt_number: '2', questions: [] } : job,
+      ),
+    }
+    client.read.mockResolvedValue(moved)
+    const readKey = serverQueryKey(scope, 'processing', batchId)
+    const historyKey = serverQueryKey(scope, 'processing', batchId, 'history')
+    await act(async () => {
+      if (first === 'the history') {
+        await cache.refetchQueries({ queryKey: historyKey })
+      }
+      await cache.refetchQueries({ queryKey: readKey, exact: true })
+      await cache.refetchQueries({ queryKey: historyKey })
+    })
+
+    expect(screen.getByRole('dialog', { name: 'Research · 2 lots' })).toBeInTheDocument()
+    expect(within(drawer).getByRole('list', { name: 'Lots in this session' })).toBeVisible()
+    expect(client.history).not.toHaveBeenCalledWith(batchId, jobId, undefined, next)
+    expect(within(drawer).getByDisplayValue('Yes, a reel')).toBeVisible()
+    // The later session isn't one of this session's earlier attempts, and the full page is this one.
+    expect(within(drawer).queryByText(/earlier/)).toBeNull()
+    expect(within(drawer).getByRole('link', { name: 'Open full session' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/sessions/${jobId}/${attemptId}`),
+    )
+    await user.type(
+      within(drawer).getByRole('textbox', { name: /^Message/ }),
+      'Still there?{Enter}',
+    )
+    expect(client.chat).not.toHaveBeenCalled()
+    expect(within(drawer).getByText(/moved on from this session/)).toBeVisible()
+  },
+)
+
+test('a group’s drawer, opened from one lot, answers another lot’s question', async () => {
+  const user = userEvent.setup()
+  const client = mountGroup(groupRead([packetBQuestion('Is Packet B a reel?', 'open')]))
+
+  // The drawer names the session as its row does, and each form names its lot.
+  const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+  const lots = within(drawer).getByRole('list', { name: 'Lots in this session' })
+  expect(
+    within(lots)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual([expect.stringContaining('Packet A'), expect.stringContaining('Packet B')])
+  const form = await within(drawer).findByRole('form', {
+    name: 'Session question for Packet B: Is Packet B a reel?',
+  })
+  expect(form).toHaveTextContent('Packet B')
+  await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
+  await user.click(within(form).getByRole('button', { name: 'Save answer and queue continuation' }))
+  expect(client.answer).toHaveBeenCalledWith(
+    batchId,
+    questionId,
+    expect.objectContaining({ expected_capture_revision: '8' }),
+    expect.any(String),
+  )
+})
+
+// One session's questions, from every lot it served; an earlier session's stay on their own pages.
+const sessionAnswers = () =>
+  groupRead(
+    [
+      packetBQuestion('Is Packet B a reel?', 'answered'),
+      packetBQuestion('Is Packet B new?', 'answered', {
+        id: 'f3000000-0000-4000-8000-00000000000f',
+        attempt: earlierAttempt,
+      }),
+    ],
+    false,
+  )
+
+test('a group’s drawer lists its session’s answered questions from every lot, and no other session’s', async () => {
+  mountGroup(sessionAnswers())
+
+  const drawer = await screen.findByRole('dialog')
+  const answered = await within(drawer).findByRole('region', { name: 'Answered' })
+  expect(answered).toHaveTextContent('Is Packet B a reel?')
+  expect(answered).not.toHaveTextContent('Is Packet B new?')
+})
+
+test('a group’s page lists its sessions’ answered questions from every lot, and no other session’s', async () => {
+  mountGroup(sessionAnswers(), { page: true })
+
+  const answered = await screen.findByRole('region', { name: 'Answered' })
+  expect(answered).toHaveTextContent('Is Packet B a reel?')
+  expect(answered).not.toHaveTextContent('Is Packet B new?')
+})

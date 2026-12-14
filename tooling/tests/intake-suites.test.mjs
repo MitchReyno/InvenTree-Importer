@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import test from 'node:test'
+import { ESLint } from 'eslint'
+
+const root = resolve(import.meta.dirname, '../..')
+const imports = "import {describe,test} from 'node:test';"
+const bare = "test('outside',()=>{})"
+const wrapped = "describe('owner',()=>{test('inside',()=>{})})"
+const scripts = JSON.parse(readFileSync(join(root, 'intake-server/package.json'), 'utf8')).scripts
+
+for (const [label, source] of Object.entries({
+  direct: imports + bare,
+  dynamic: "const {test}=await import('node:test');" + bare,
+  helper: "import {register} from './helper.ts';register()",
+  wrapped: imports + wrapped,
+})) {
+  test('suite reporter checks ' + label + ' through the real intake script', (t) => {
+    const base = mkdtempSync(join(tmpdir(), 'intake-suites-'))
+    t.after(() => rmSync(base, { recursive: true, force: true }))
+    const cwd = join(base, 'intake-server')
+    mkdirSync(join(cwd, 'src'), { recursive: true })
+    mkdirSync(join(cwd, 'tests'))
+    symlinkSync(join(root, 'tooling'), join(base, 'tooling'), 'dir')
+    symlinkSync(join(root, 'intake-server/node_modules'), join(cwd, 'node_modules'), 'dir')
+    writeFileSync(join(cwd, 'package.json'), '{"type":"module"}')
+    writeFileSync(join(cwd, 'src/probe.test.ts'), source)
+    writeFileSync(join(cwd, 'src/helper.ts'), imports + 'export function register(){' + bare + '}')
+    const env = {
+      ...process.env,
+      PATH: join(cwd, 'node_modules/.bin') + ':' + process.env.PATH,
+      INTAKE_TEST_JUNIT: join(base, 'out.xml'),
+      INTAKE_TEST_INVENTORY: join(base, 'inventory.jsonl'),
+    }
+    delete env.NODE_TEST_CONTEXT
+    const result = spawnSync('sh', ['-c', scripts.test], {
+      cwd,
+      env,
+      encoding: 'utf8',
+      timeout: 30000,
+    })
+    assert.ifError(result.error)
+    assert.equal(result.status, label === 'wrapped' ? 0 : 1, result.stdout + result.stderr)
+    if (label !== 'wrapped') {
+      assert.match(result.stderr, /probe\.test\.ts|helper\.ts/)
+    }
+    if (label !== 'wrapped') {
+      assert.match(result.stderr, /outside/)
+    }
+    assert.match(readFileSync(env.INTAKE_TEST_JUNIT, 'utf8'), /testcase/)
+    assert.match(readFileSync(env.INTAKE_TEST_INVENTORY, 'utf8'), /inside|outside/)
+  })
+}
+
+test('intake lint checks the suite and case bindings', async () => {
+  const eslint = new ESLint({ cwd: root })
+  async function lint(code) {
+    const [result] = await eslint.lintText(code, { filePath: 'intake-server/src/x.test.ts' })
+    assert.equal(result.fatalErrorCount, 0, code)
+    return result.messages.filter((m) => m.ruleId === 'intake/suites')
+  }
+  for (const source of [
+    imports + bare,
+    imports + "test.test('x',()=>{})",
+    imports + 'const check=test',
+    imports + 'register(test)',
+    "import {test as check} from 'node:test'",
+    "import runner from 'node:test'",
+    "import * as runner from 'node:test'",
+    "import('node:test')",
+    "require('node:test')",
+    'function describe(){}',
+    'function local(test){}',
+    "import {test} from 'node:test'; const describe=()=>{};describe('x',()=>{" + bare + '})',
+  ]) {
+    assert.ok((await lint(source)).length, source)
+  }
+  for (const source of [
+    imports + wrapped,
+    imports + "describe('owner',()=>{for(const n of [1,2])test.skip(String(n),()=>{})})",
+    imports + "describe('owner',()=>{test('case',async t=>{await t.test('sub',()=>{})})})",
+    "import {suite,it} from 'node:test';suite('x',()=>{it.todo('later')})",
+  ]) {
+    assert.deepEqual(await lint(source), [], source)
+  }
+})

@@ -1,0 +1,142 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-11 UTC for write-to-real-inventree task 7. The origin is replaced by http://inventree.test; no tokens appear. A stock attachment uploaded with the writer token, then downloaded at its recorded attachment path with the writer token, the reader token, no token and an unknown token through the media proxy, and with the writer token straight from gunicorn. Requests marked \"through\": \"media_proxy\" went through the stack's Caddy proxy (tooling/inventree-dev/proxy/Caddyfile, run beside the stack on another loopback port for the recording); \"server\" went straight to gunicorn, as the stack served its InvenTree port before task 7. Headers are trimmed to content-type, content-disposition, content-length, location, server and via; a reply that isn't JSON is given as bytes_base64.",
+  "name": "sequence_media_proxy_download",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/attachment/",
+        "token": "writer",
+        "through": "server",
+        "body": "<multipart: model_type=stockitem, model_id=40, comment=bi04x-recording-51d508, attachment=bi04x-recording-51d508.png>"
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json",
+          "content-length": "426",
+          "server": "gunicorn"
+        },
+        "body": {
+          "pk": 15,
+          "attachment": "/media/attachments/stockitem/40/bi04x-recording-51d508.png",
+          "thumbnail": null,
+          "filename": "bi04x-recording-51d508.png",
+          "link": null,
+          "comment": "bi04x-recording-51d508",
+          "is_image": false,
+          "upload_date": "2026-12-11",
+          "upload_user": 3,
+          "user_detail": {
+            "pk": 3,
+            "username": "intake-writer",
+            "first_name": "",
+            "last_name": "",
+            "email": "intake-writer@localhost"
+          },
+          "file_size": 70,
+          "model_type": "stockitem",
+          "model_id": 40,
+          "tags": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/40/bi04x-recording-51d508.png",
+        "token": "writer",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "70",
+          "server": "Caddy"
+        },
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/40/bi04x-recording-51d508.png",
+        "token": "reader",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "70",
+          "server": "Caddy"
+        },
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/40/bi04x-recording-51d508.png",
+        "token": "none",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": "attachment",
+          "content-length": "12",
+          "server": "gunicorn",
+          "via": "1.1 Caddy"
+        },
+        "body": null,
+        "bytes_base64": "VW5hdXRob3JpemVk"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/40/bi04x-recording-51d508.png",
+        "token": "invalid",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": "attachment",
+          "content-length": "12",
+          "server": "gunicorn",
+          "via": "1.1 Caddy"
+        },
+        "body": null,
+        "bytes_base64": "VW5hdXRob3JpemVk"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/40/bi04x-recording-51d508.png",
+        "token": "writer",
+        "through": "server"
+      },
+      "response": {
+        "status": 302,
+        "headers": {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": "0",
+          "location": "/web",
+          "server": "gunicorn"
+        },
+        "body": null,
+        "bytes_base64": ""
+      }
+    }
+  ]
+}

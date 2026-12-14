@@ -23,7 +23,7 @@ function readinessLines(readiness: DebugInfoInput['readiness']) {
     `Deployment: ${readiness.deployment}`,
     `Media: ${readiness.media}`,
     `Web access: ${readiness.web}`,
-    `Inventory execution: ${readiness.apply}`,
+    `Inventory execution: ${readiness.apply}, writes to ${readiness.apply_target}`,
   ]
 }
 

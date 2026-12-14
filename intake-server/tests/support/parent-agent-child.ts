@@ -1,5 +1,5 @@
 // The parent's `AgentChild`, `src/agents/child.ts` at `c45d46ad`, kept verbatim except for its
-// relative imports, for `child-differential.test.ts` to compare the lifecycle machine against.
+// relative imports, for `child-differential.functional.test.ts` to compare the lifecycle machine against.
 // Never change it to match the new code.
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'

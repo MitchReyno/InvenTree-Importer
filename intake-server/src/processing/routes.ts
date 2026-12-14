@@ -46,6 +46,9 @@ function processingRefusalMessage(code: string) {
   if (code === 'update_required') {
     return UPDATE_REQUIRED_MESSAGE
   }
+  if (code === 'vm_agent_draining') {
+    return 'Agents are finishing their current work before an upgrade. Start this again once it is done.'
+  }
   return 'Processing request could not be accepted.'
 }
 

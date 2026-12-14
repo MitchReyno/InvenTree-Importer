@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import { and, eq, notExists, sql } from 'drizzle-orm'
+import { drainFenced } from '#/agents/vm-drain.ts'
 import type {
   CaptureSnapshotDto,
   RetainedSessionProposalDto,
@@ -273,6 +274,11 @@ export async function onLeadIdentity(
   }
   // One read decides what to queue and is sealed into every successor, so a save landing
   // meanwhile can neither roll back this proposal nor split the successors across revisions.
+  // A drained profile queues no successor; the identity stands for the switched profile's.
+  if (config.profileId && (await drainFenced(client, config.actorId, config.profileId))) {
+    await tellDependents()
+    return 'waiting'
+  }
   const settings = await settingsForSuccessors(client, config)
   const queueable = settings
     ? toQueue.filter((stage) => resolveSelection(settings, stage))

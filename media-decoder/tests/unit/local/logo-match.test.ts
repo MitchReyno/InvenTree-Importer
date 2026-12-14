@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
+import { sha256Hex } from '@invimport/test-kit'
 import {
   assertMediaLogoMatchOutputHeader,
   MEDIA_TOOLCHAIN,
@@ -9,12 +10,7 @@ import {
 } from '@invimport/contracts/media'
 import { LOGO_SET_DIRECTORY, matchLogo, SHEET_GEOMETRY } from '../../../src/logo-match.ts'
 import type { LogoMatchInput } from '../../../src/decoder-protocol.ts'
-import { fixtureBytes, parityFixtures, sha } from '../../support/parity.ts'
-
-const SKILL_DATA = new URL(
-  '../../../../.claude/skills/chip-logo-identification/data/',
-  import.meta.url,
-)
+import { fixtureBytes, parityFixtures } from '../../support/parity.ts'
 
 async function logoInput(
   bytes: Buffer,
@@ -24,7 +20,7 @@ async function logoInput(
   const metadata = await sharp(bytes).metadata()
   return {
     version: 'media-logo-match/1',
-    digest: sha(bytes),
+    digest: sha256Hex(bytes),
     width: metadata.width,
     height: metadata.height,
     bytes,
@@ -137,19 +133,6 @@ function markShape(image: Grey): Float64Array {
 function correlation(left: Float64Array, right: Float64Array) {
   return left.reduce((sum, value, index) => sum + value * right[index], 0)
 }
-
-// TODO(#658): this audit of the shipped assets belongs in a policy file.
-test('the bundled logo set is the skill reference set, byte for byte', async () => {
-  const bundledIndex = await readFile(new URL('index.json', LOGO_SET_DIRECTORY))
-  assert.ok(bundledIndex.equals(await readFile(new URL('index.json', SKILL_DATA))))
-  const index = JSON.parse(bundledIndex.toString('utf8')) as { file: string }[]
-  const bundledLogos = await readdir(new URL('logos/', LOGO_SET_DIRECTORY))
-  assert.equal(bundledLogos.length, index.length)
-  for (const entry of index) {
-    const bundled = await readFile(new URL(entry.file, LOGO_SET_DIRECTORY))
-    assert.ok(bundled.equals(await readFile(new URL(entry.file, SKILL_DATA))), entry.file)
-  }
-})
 
 test('degraded logos rank their maker first, as the script ranks them', async () => {
   const fixtures = await parityFixtures()
@@ -276,7 +259,7 @@ test('a reference matched against itself scores at most 1, within the output con
       width: sheet.width,
       height: sheet.height,
       byte_size: sheet.bytes.length,
-      digest: sha(sheet.bytes),
+      digest: sha256Hex(sheet.bytes),
     },
   })
 })

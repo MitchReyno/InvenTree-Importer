@@ -7,9 +7,10 @@ import {
   type AgentCatalogFailure,
   type AgentCatalogModelDto,
 } from '@invimport/contracts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** A read that failed, with the fixed code the table keeps; never the provider's text. */
-export class CatalogReadError extends Error {
+export class CatalogReadError extends IntakeError {
   constructor(readonly code: AgentCatalogFailure) {
     super(code)
   }

@@ -46,7 +46,7 @@ Non-goals: storage, retention and reads (PR-B to PR-D); the VM hand-off (PR-C); 
 
 Blocking bar: capture is dormant until PR-B sets `onRawOutput`, but this code decides what PR-B stores. A finding blocks when output a real Claude or Codex turn can produce puts a known value or any 10-character run of one, a credential, or structured reasoning text into the record, changes a turn's outcome, or holds the worker past the capture wait. Synthetic inputs a real CLI can't produce, and display-only differences, are recorded as follow-ups rather than blocking.
 
-The rule is enforced in two layers. Redaction now decodes `\uXXXX` and `\/` escapes before matching, in every string it redacts and in stderr, so a value spelled with escapes is found wherever it appears; kept text shows those characters decoded. The record's last check then reads each kept line as written, unescaped, and as the strings and keys it parses to, and replaces a line holding any 10-character piece of a known value (outside a credential's public `sk-…-` prefix) or a credential pattern with `[raw-output: line withheld, N bytes]`. The check's work is bounded by the record's own size and runs outside the work budget. `tests/unit/local/agents/raw-output-property.test.ts` builds 400 seeded turns mixing the shapes every earlier finding came from, and asserts both that the rule holds and that the redaction steps hold it without the last check withholding a line. Disabling the early-output cut fails the second assertion.
+The rule is enforced in two layers. Redaction now decodes `\uXXXX` and `\/` escapes before matching, in every string it redacts and in stderr, so a value spelled with escapes is found wherever it appears; kept text shows those characters decoded. The record's last check then reads each kept line as written, unescaped, and as the strings and keys it parses to, and replaces a line holding any 10-character piece of a known value (outside a credential's public `sk-…-` prefix) or a credential pattern with `[raw-output: line withheld, N bytes]`. The check's work is bounded by the record's own size and runs outside the work budget. `src/agents/raw-output-property.test.ts` builds 400 seeded turns mixing the shapes every earlier finding came from, and asserts both that the rule holds and that the redaction steps hold it without the last check withholding a line. Disabling the early-output cut fails the second assertion.
 
 Check of what these fixes could break, before round 4:
 
@@ -214,9 +214,9 @@ Adversarial pass, the calls after settlement: `take` (up to 500 ms), connect, `B
 
 Checks run on `1e4731c2` (code identical to the tested tree; the last edits were a `@planned` tag and task ticks):
 
-- `tests/integration/pg/agents/raw-output-storage.test.ts` and `tests/integration/pg/agents/raw-output-runner.test.ts`: 29 passed.
-- `tests/integration/pg/agents/supervisor-fence.test.ts`, `tests/integration/pg/agents/startup-timeouts.test.ts`, `tests/functional/pg/agents/session-schema.test.ts`: 30 passed.
-- `tests/integration/local/operations/operations-tools.test.ts`, `tests/policy/local/operations/migration-names.test.ts`, `tests/raw-output*.test.ts`: 127 passed.
+- `src/agents/raw-output-storage.functional.test.ts` and `src/agents/raw-output-runner.integration.test.ts`: 29 passed.
+- `src/agents/supervisor-fence.integration.test.ts`, `tests/agents/startup-timeouts.integration.test.ts`, `tests/agents/session-schema.integration.test.ts`: 30 passed.
+- `src/operations/pg-tools.functional.test.ts`, `src/operations/migration-files.policy.test.ts`, `tests/raw-output*.test.ts`: 127 passed.
 - `tsc --noEmit`, eslint (root and intake-server configs) on changed files, prettier, `pnpm lint:unused`, `pnpm test:known-issues`, remark on changed Markdown: clean.
 - Not run locally: the full PG and process tiers (CI), and task 3.5's dev-database migration (waits for Mitch).
 
@@ -239,7 +239,7 @@ Impact check before round 2:
 - What moved: the log-limit settings now run after the runner's grants instead of inside them. The session-row share lock adds a wait of at most the store's 2 s to a claim or other `agent_session` row update that lands during a store; a settlement never overlaps its own turn's store.
 - Set and cleared: unchanged; a row is still set only by the store and cleared only by the sweep.
 
-Checks on the fixed tree: both raw-output PG files 32 passed; `tests/unit/local/agents/raw-output-grants.test.ts` 2 passed; tsc, eslint, prettier, `lint:unused`, `test:known-issues`, remark clean.
+Checks on the fixed tree: both raw-output PG files 32 passed; `src/processing/grants.test.ts` 2 passed; tsc, eslint, prettier, `lint:unused`, `test:known-issues`, remark clean.
 
 Round 2 (GPT-6.2 Sol, on `07001f5b`): four blocking findings and one minor one.
 
@@ -284,7 +284,7 @@ Round 4 (GPT-6.2 Sol, on `933175c7`): one blocking finding, one minor.
 
 Merge of `main` (2026-12-10): `main` had taken `0067` for `0067_history_identity.sql`, so the raw-output migration is now `0068_agent_session_raw_output.sql`; earlier notes that say `0067` mean it. `main`'s refactor of `AgentChild` into one transition function (#385) already carries PR-A's recorder taps, so this branch keeps only its class-comment sentence there, and #533's marker moved to the `recordAccepted` effect in `child-lifecycle.ts`.
 
-Round-4 decision (Mitch, 2026-12-10): option 1 of three (a separate connection; staying in the shared pool but never waiting; or registering a known issue). The store, the startup check and the sweep now share one connection (`RAW_OUTPUT_CONNECTIONS`) in a pool of their own in the worker, and the processing role's connection limit is five: dev setup creates it so and raises an existing role at its next start (never lowering a higher one, such as the read-only setup's six), the PG fixture's runner role matches, and the deployment guide asks the same of a provisioned coordinator role. The runner's `rawOutputRetention` switch became `rawOutputPool`: records are stored only through that pool, which the worker sets only while `RAW_OUTPUT_RETENTION` is on and the startup check passed, so no caller can fall back to the turns' pool. The three uses take turns on the one connection, each within its own deadline, so a store behind a slow sweep batch or another store can lose its record; accepted in `design.md`. The limit raise lives in `dev/connection-limit.ts`, as `setup.ts` runs when imported; `tests/integration/pg/dev/dev-connection-limit.test.ts` checks it raises four to five and keeps six and unlimited. New test: a store waiting on a locked table holds the raw output connection while another turn claims and settles on a one-connection turns' pool; with the store moved back to the turns' pool it fails.
+Round-4 decision (Mitch, 2026-12-10): option 1 of three (a separate connection; staying in the shared pool but never waiting; or registering a known issue). The store, the startup check and the sweep now share one connection (`RAW_OUTPUT_CONNECTIONS`) in a pool of their own in the worker, and the processing role's connection limit is five: dev setup creates it so and raises an existing role at its next start (never lowering a higher one, such as the read-only setup's six), the PG fixture's runner role matches, and the deployment guide asks the same of a provisioned coordinator role. The runner's `rawOutputRetention` switch became `rawOutputPool`: records are stored only through that pool, which the worker sets only while `RAW_OUTPUT_RETENTION` is on and the startup check passed, so no caller can fall back to the turns' pool. The three uses take turns on the one connection, each within its own deadline, so a store behind a slow sweep batch or another store can lose its record; accepted in `design.md`. The limit raise lives in `dev/connection-limit.ts`, as `setup.ts` runs when imported; `tests/dev/dev-connection-limit.integration.test.ts` checks it raises four to five and keeps six and unlimited. New test: a store waiting on a locked table holds the raw output connection while another turn claims and settles on a one-connection turns' pool; with the store moved back to the turns' pool it fails.
 
 Round-5 impact check:
 
@@ -361,12 +361,12 @@ Round 11 (narrow, on `42b48f12`): no findings. Review loop clean.
 
 Open items filed at PR-B: #536 (Low, the seeded test's bare `turn_count` claim) and #537 (Low, no process test of retention off). The four retention-on limits stay with task 6.4.1 (design.md "Risks and open decisions").
 
-CI on PR-B (`1080118e`): `tests/functional/pg/agents/question-figures.test.ts` "a preview whose checkout or state read is slower…" failed. It filled the runner pool (4) and asserted the role was at its connection limit, which the fixture now sets to five. The test now also holds direct connections up to the role's limit; it passes locally (34). Search `grep -rln "rolconnlimit\|connection limit\|53300" intake-server/tests`: only this test, the raw output tests and the dev limit test depend on the limit.
+CI on PR-B (`1080118e`): `tests/agents/question-figures.integration.test.ts` "a preview whose checkout or state read is slower…" failed. It filled the runner pool (4) and asserted the role was at its connection limit, which the fixture now sets to five. The test now also holds direct connections up to the role's limit; it passes locally (34). Search `grep -rln "rolconnlimit\|connection limit\|53300" intake-server/tests`: only this test, the raw output tests and the dev limit test depend on the limit.
 Round 12 (narrow, on `396e7693`): the direct connections were closed without waiting, so the fixture could drop its database while one was still open. They are now awaited before `stop()`, which runs even if closing fails.
 
 ## PR-C (task 4), from 2026-12-10
 
-Branch `feat/capture-agent-raw-output-vm` from `main` at `f716186c` (PR-B merged as #538). Baseline (4.1): `tests/shared-vm-*.test.ts` and `tests/unit/local/live/live-frames.test.ts`, 161 passed.
+Branch `feat/capture-agent-raw-output-vm` from `main` at `f716186c` (PR-B merged as #538). Baseline (4.1): `tests/shared-vm-*.test.ts` and `src/live/frames.test.ts`, 161 passed.
 
 Grounding found at the start:
 
@@ -391,9 +391,9 @@ PR-C progress (2026-12-10), branch `feat/capture-agent-raw-output-vm`, not pushe
 - Built: `RawOutputSink.collect` takes a `RawOutputSource`; `shared-vm/raw-output-trailer.ts` (sender check and single serialization, receiver check with the withheld-route rule, `awaitTrailer` that owns the socket, never rejects and closes it, the cutoff as milliseconds left); the coordinator, guest, tool client and tool worker wiring; `tool-turn.sh` launching every container by the inspected image ID with `INTAKE_VM_RAW_OUTPUT_HANDSHAKE` from the `io.bench-intake.raw-output-handshake` label (`1` on `runner`, `0` on `controlled-lifecycle`).
 - Departure: no `onRawOutput` step in `nativeTurnOutcome`. Each process's sink is passed in the driver context instead, so the record reaches settlement however the error is classified, `resume_unavailable` included; `nativeTurn` itself is unchanged, as its caller takes the sink only after `proxy.close()` has run in `nativeTurn`'s `finally`.
 - Departure: the frame limit check before sending can't fail for a record within its field limits (escaped, the stdout and stderr caps come to about 2 MiB of the 4 MiB limit). It stays as a guard; its test uses a smaller limit.
-- Tests so far: `tests/integration/local/agents/shared-vm-raw-output.test.ts` (13; codec checks, reader drop cases, tool worker under and without the handshake, the tool client with an older worker, the guest asked and not asked, a probe matching the journaled command, the coordinator asking only an offering guest, settling at once, a trailer after the runner's abort, the cutoff stamped after a slow `recordChild`, a journal-settled turn with no record); `tooling/deployment/tests/test_tool_turn.py` (image ID and label); `tests/system/process/agents/shared-vm-raw-output.test.ts` (a direct API-key VM turn's canary record stored, redacted). Mutations checked: no digest strip, socket destroyed after hand-off, guest trailer not sent, handshake forced on.
+- Tests so far: `src/agents/shared-vm-raw-output.functional.test.ts` (13; codec checks, reader drop cases, tool worker under and without the handshake, the tool client with an older worker, the guest asked and not asked, a probe matching the journaled command, the coordinator asking only an offering guest, settling at once, a trailer after the runner's abort, the cutoff stamped after a slow `recordChild`, a journal-settled turn with no record); `tooling/deployment/tests/test_tool_turn.py` (image ID and label); `tests/agents/shared-vm-raw-output.functional.test.ts` (a direct API-key VM turn's canary record stored, redacted). Mutations checked: no digest strip, socket destroyed after hand-off, guest trailer not sent, handshake forced on.
 - Shared harness moved to `tests/support/vm-hops.ts`.
-- VM smoke mode `raw-output` (`smoke.sh`, `tests/system/process/agents/shared-vm-raw-output-vm.test.ts`), run on `bench-agent-m1-local` with this branch's `controlled-provider` image: a Claude subscription tool turn with two tokens saved mid-turn stores text with none of the three tokens and the capability redacted; a Codex subscription tool turn stores a withheld record. Its first run found a real defect: `nativeTurn` never set `claudeStoreDirectory`, so every Claude VM subscription record was withheld (fixed in this PR). Getting the Codex step to run needed the fake CLI to answer `account/read` and to report the sandbox and `-c` config it was started with in `guest-tools` mode, as the real app-server does (`session-adapters.ts` `account/read` and the thread policy check, `session-admission.ts` `requireCodexSessionConfig`); no Codex subscription turn had run on the fake before.
+- VM smoke mode `raw-output` (`smoke.sh`, `tests/agents/shared-vm-raw-output-vm.functional.test.ts`), run on `bench-agent-m1-local` with this branch's `controlled-provider` image: a Claude subscription tool turn with two tokens saved mid-turn stores text with none of the three tokens and the capability redacted; a Codex subscription tool turn stores a withheld record. Its first run found a real defect: `nativeTurn` never set `claudeStoreDirectory`, so every Claude VM subscription record was withheld (fixed in this PR). Getting the Codex step to run needed the fake CLI to answer `account/read` and to report the sandbox and `-c` config it was started with in `guest-tools` mode, as the real app-server does (`session-adapters.ts` `account/read` and the thread policy check, `session-admission.ts` `requireCodexSessionConfig`); no Codex subscription turn had run on the fake before.
 - Also added: Codex subscription text dropped at both receivers, shutdown during the guest's finalization and during the coordinator's wait, and `resume_unavailable` keeping its record.
 - Departure: no separate `proxy.close()` rejection test for the VM path. The adapter puts its record in the sink while the CLI runs, before `nativeTurn`'s `finally` closes the proxy, so a close rejection can't reach the sink; PR-B's adapter test of a callback rejection after output covers that order. `nativeTurn` would need module mocking to test directly.
 - Departure: a label forced to `1` on `controlled-lifecycle` no longer needs to fail qualification. With the handshake on and a legacy worker, the tool client waits at most 500 ms for a trailer that never comes and finishes the turn with no record (the "older worker sends none" case); it can't hang.
@@ -417,7 +417,7 @@ Impact check for round 2: `discarded` is read only by the two hand-offs (`grep -
 PR-C review round 2 (GPT-6.2 Sol, at `abb3cf33`): round 1's fixes confirmed; three findings, all fixed:
 
 1. Important (smoke only): the VM test could print the credential it was looking for, through capture excerpts in its progress lines and assertions that dump their input, and it never checked the capability itself was absent. Fixed: every assertion has a fixed message; the fake keeps the capability it was given beside what it printed (`printed`, as JSON), and the test checks the capability, the three tokens and the last token's body are each printed and each absent from the row.
-2. Minor (smoke only): the fake took any `auth.json` as a ChatGPT sign-in. Fixed: it requires the access and refresh tokens, as the CLI does; `smoke.sh` writes an inert, correctly shaped account with the canary as its access token. `tests/integration/local/agents/fake-codex-account.test.ts` covers no file, no tokens, malformed JSON, a missing refresh token and a shaped file.
+2. Minor (smoke only): the fake took any `auth.json` as a ChatGPT sign-in. Fixed: it requires the access and refresh tokens, as the CLI does; `smoke.sh` writes an inert, correctly shaped account with the canary as its access token. `tests/agents/fake-codex-account.functional.test.ts` covers no file, no tokens, malformed JSON, a missing refresh token and a shaped file.
 3. Minor: each hop added the command's transit time back to its cutoff. Fixed as the design says for the guest, which counts from its greeting. Departure: the tool worker sends no ready message; it counts from accepting the connection, since its supervisor stamps the cutoff only after connecting. That can trail the stamp by the local accept latency on the unix socket, and the coordinator's own cutoff still bounds the record. A test delays the command at each hop past most of a 400 ms budget and expects no trailer; reverting either anchor fails it.
 
 Impact check for round 3: `receivedCutoff` callers (`grep -rn receivedCutoff src`): the guest (greeting) and the worker (accept), both changed. `workerTurn` callers (`grep -rn "workerTurn(" src tests`): `runToolWorker` only. The fake's `printed` format: read only by `shared-vm-raw-output-vm.test.ts`. `account/read` is sent only by subscription turns (`session-adapters.ts`).
@@ -616,7 +616,7 @@ PR-E tasks 7.2 and 7.3 (startup budget, one connection):
   - A broken release, a socket error or the connection ending loses it: `raw_output_disabled` is logged once, every waiter fails with `RawOutputUnavailable`, and the writer and the sweep stop.
   - Nothing reopens it. A cut still sends one protocol cancel (a socket, no session).
 - **Per-turn admission:** the runner creates a turn's sink only while the writer is running (`running()`, which has no side effect, unlike `accepts()`), decided before the driver starts.
-- **Tests (`tests/integration/pg/agents/raw-output-connection.test.ts`):**
+- **Tests (`src/agents/raw-output-connection.integration.test.ts`):**
   - role and database headroom: the database case uses a database of its own, so other fixture pools can't change its count;
   - an idle disconnect: a waiting checkout fails, raw output never reconnects, and the loss is reported once;
   - a store cut at its deadline: a sweep queued before the cut fails without dialing, and raw output never has more than one backend.
@@ -765,7 +765,7 @@ Suites: unit 346; PG and process 106.
 PR-E code review round 10 (at `814db7ea`): one finding, fixed.
 
 1. **P1:** `relax` released each idle client as broken but didn't wait for its socket to end. pg-pool drops it from its count at once, so startup could open new connections while PostgreSQL still counted the old ones. `relax` now waits for each client's `end` event, at most 2 s each, before releasing the next.
-   - Tests: the stand-in pool's clients end after release, and `relax` must finish well inside the fallback wait. A real-PG test (`tests/integration/pg/db/db-relax.test.ts`) fills a role's limit of four, relaxes the pool and logs in again at once; it passed three times.
+   - Tests: the stand-in pool's clients end after release, and `relax` must finish well inside the fallback wait. A real-PG test (`src/db/database.integration.test.ts`) fills a role's limit of four, relaxes the pool and logs in again at once; it passed three times.
    - Departure: on loopback that test also passes without the wait, since PostgreSQL frees the slot faster than a new login completes, so it checks the boundary but can't catch the race. The fix rests on waiting for `end`.
 
 Suites: unit 346; PG and process 107.
@@ -1009,3 +1009,90 @@ Impact check for round 4: `leavesBracketUnclosed` is read only by `hasCutReasoni
 **Decision (Mitch, 2026-12-11):** file both and merge. The choices were widening the rule to any reasoning key outside JSON that parsed whole plus stripping colour codes, fixing colour only, or filing both. Filed #664 (preview leak, Medium), #665 (colour codes, Medium) and #666 (round 3's stray-bracket cost, Low), each related to #532, with `TODO(#n)` at their sites.
 
 Open items: #664, #665 and #666.
+
+## PR-F
+
+Started 2026-12-11, once #532 (#670) and #534 (#601) merged. `RAW_OUTPUT_RETENTION` is now `true`, and the change's deltas are synced into the main specs.
+
+- Delta check against PR-E's bounds and accepted limits: the deltas already state capture in bounded units after settlement, one raw output connection opened at startup when there is room, storage and the sweep stopping until restart once it is lost, and records that may be lost when the writer is full, behind a lock or shutting down. "A turn recovered during launch keeps no record" is covered by "decided once, before its CLI starts" with "raw output is off for the worker", as the writer is set only after launch. No delta changed.
+- Sync: all six capabilities, with every main-spec scenario kept. `pnpm openspec:overlap --change capture-agent-raw-output` reports no conflicts, before and after the sync. Its warnings name other active changes that touch the same capabilities but not the same requirements, so sync order doesn't change the result.
+- Open items carried into retention: #664 and #665 (reasoning text that reaches a record on two narrow routes) and #666 (over-withholding), filed when #532 merged by Mitch's decision. With retention on, the two leaks now reach stored records, which only operators can read, for 14 days.
+
+PR-F review round 1 (GPT-6.2 Sol, at `563354112`): three findings, all fixed.
+
+1. P2: the deployment guide still said this build opens no raw output connection. It now gives the rollout for the build that keeps raw output: the role limit of five, and what `raw_output_connection_unavailable` and `raw_output_logging_unsafe` mean.
+2. P2: the storage requirement left out the startup logging check, which leaves the sweep running and storage off (`session-worker-main.ts`). The requirement now says so, with a scenario.
+3. P3: "capture work SHALL run after settlement" held only on the host. The capture requirement now separates the live copy-and-count from finalization, which runs after settlement on the host and after the terminal frame on a VM.
+
+Impact check: the delta and the main spec got the same text. Search `git grep "after settlement\|after the turn's settlement commits"` over docs, ARCHITECTURE files and main specs found two more claims in `agents/ARCHITECTURE.md`, both fixed the same way. No code changed.
+
+PR-F review round 2 (GPT-6.2 Sol, at `f0b3008c4`): one P2 and three P3, all fixed.
+
+1. P2: the rollout refreshed only the coordinator's grants; the API role needs its read grant too, or the dialog can't open. The guide now names both roles.
+2. P3: "still sweeps" held only while the raw output connection stays open (a timed-out check can lose it). The guide, the requirement and its scenario now say so.
+3. P3: the debug-off exception in debug-mode and ui-design-system named failed sessions; Raw output is offered on failed attempts, earlier ones included. Both now say attempts.
+4. P3: "deleted by a sweep 14 days after capture" merged the read cutoff and deletion. The requirement now states each.
+
+Impact check: delta and main specs got the same text (`openspec validate --specs` passes). Search for other "failed session" raw output wording: `git grep -n "failed session" openspec/specs/{debug-mode,ui-design-system,agents-overview}` — the remaining matches are scenarios about a failed session's current attempt, which stay true. No code changed.
+
+PR-F review round 3 (GPT-6.2 Sol, at `ffadfa3ba`): three P3 and one non-blocking item, all fixed.
+
+1. The guide said the dialog fails to open without the API grant; it opens and says raw output is unavailable right now.
+2. `docs/agent-sessions.md` and the guide said records are kept 14 days; reads hide them at 14 days and the hourly sweep deletes them later.
+3. The capture requirement promised whole lines; a first or last line longer than its part is kept cut, with a marker (`buildHead`, `buildTail`).
+4. Non-blocking: the delivery checklist in `tasks.md` still had PR-E turning retention on. It now lists PR-E and PR-F apart, and task 7.6 and the overlap check are ticked.
+
+Rounds 2 and 3 both found wording that said more or less than the code does. The shared rule: each sentence PR-F adds states only what the code does, conditions included. Audit against it of every sentence PR-F adds (the constant's comment, `agents/ARCHITECTURE.md`, `docs/agent-sessions.md`, the guide, the spec additions): two more fixed. The constant's comment named only a lack of room, though a failed logging check also stops storage. The guide implied the two limits were the whole logging check, which also refuses `auto_explain`, pgAudit and non-UTF-8 encodings.
+
+Decision (Mitch, 2026-12-11, during PR-F's review): raw output records will keep the provider's readable reasoning, still through secret, known-value and base64 redaction, with encrypted reasoning kept only as a size marker. The rule against keeping reasoning was carried over from the agent-led intake plan's default ("private reasoning stay unretained, as today") with no reason of its own, and reasoning is often what explains a turn when debugging. A follow-up change after PR-F makes the switch and settles the stdout budgets, so that reasoning can't crowd the failure out of the tail. It supersedes #664 and #665, and likely #666, #429 and #430.
+
+PR-F review round 4 (GPT-6.2 Sol, at `16030cb76`): two P3 and one non-blocking item, all fixed.
+
+1. The capture requirement promised that an oversized first line is kept cut. The head takes lines by raw size, so an opening line too big for it goes to the tail ring and can be left out with the gap (`keep`, `buildTail`). The requirement now says how the two parts are chosen.
+2. "A capture failure SHALL only mark the record incomplete" held only for the live tap. A finalization that fails or misses its wait leaves no record (`take`). The requirement now says both.
+3. Non-blocking: section 7's delivery lines in `tasks.md` still gave PR-E the switch and the sync.
+
+Rounds 2 to 4 were all wording; each round found fewer and smaller cases (4, 3, 2). The follow-up change above rewrites the capture requirement's budget sentence anyway.
+
+PR-F review round 5 (GPT-6.2 Sol, at `4a3aa6ef6`): one P3 and two Low.
+
+1. P3, fixed: the credentials requirement named host API keys only; a direct VM guest on an API key keeps text too (`rawOutputRoute`, `keepsText` in the trailer). The requirement now says any API key from the CLI's environment, on the host or a direct VM guest.
+2. Low, fixed: the "Capture fails" scenario said the record keeps what was captured before the error. After a tap exception the recorder detaches, and stdout lines captured before it are kept only as size markers (`closeEntryText`). The scenario now says so.
+3. Low, filed as #685 (Medium by the register's definitions, as it needs a rare combination of events): concurrent stores from several workers sharing a database can pass the row cap. Marked `TODO(#685)` at the insert.
+
+Impact check: the delta and the main spec got the same text, and `openspec validate --specs` passes. The TODO is a comment only.
+
+PR-F review round 6 (GPT-6.2 Sol, at `8625195f0`): one P3, fixed. The guide and `docs/agent-sessions.md` didn't say that a worker which loses its raw output connection while running stops sweeping until it restarts, so expired rows stay in the database though reads hide them. Both now say so, and the guide tells operators to restart the session worker after `raw_output_disabled`.
+
+PR-F review round 7 (GPT-6.2 Sol, at `3c733f4bf`): one P3, fixed, and one filed.
+
+1. P3, fixed: the guide said the worker opens one connection more than before, which is its maximum but not what it holds. With retention on it holds every pool full from startup: the coordinator role's four plus raw output's one, the writer's four when configured, and the scheduler's four (thirteen, or nine without the writer). The guide now gives those counts and says the startup check doesn't reserve room for the API.
+2. Filed as #688 (Medium): a backup's `SHARE` lock on every table makes a store or sweep that overlaps it fail its lock wait. Store and sweep failures release the connection as broken, so raw output stops until restart. Turns are unaffected, and the guide already says to restart after `raw_output_disabled`. Marked `TODO(#688)` where the connection is released.
+
+PR-F review round 8 (GPT-6.2 Sol, at `ee8bef21f`): two P3, fixed, and one filed.
+
+1. P3: round 4's rewording put an opening line too long for the head among the lines left out, but it goes to the tail and is kept whole when it fits there (the 40 KiB opening-frame regression in `raw-output.test.ts`). The requirement now says a line that doesn't fit the head is offered to the tail. A repeat of round 4's case: I described the head without reading `keep` through to `buildTail`.
+2. P3: the guide sized only `max_connections`. The startup check also counts the database's `CONNECTION LIMIT`, and the server's reserved slots. The guide now names both limits.
+3. Filed as #690 (High by the register's definitions, though visual only): a failed session's page shows two Raw output buttons in debug mode, a PR-D defect. Marked `TODO(#690)` in `SessionPageHeader.tsx`.
+
+PR-F review round 9 (GPT-6.2 Sol, at `a08188c59`): one P3 and one Low, fixed.
+
+1. P3: the stdout sentence said a newest line over 224 KiB is kept cut, but a line over the step limit (a 1.7 MB image echo) is kept only as a size marker. This was the third finding on that sentence (rounds 4, 8, 9), each from describing how lines are chosen. The shared rule: the requirement should state the bounds and the markers, which hold on every path, and leave the mechanism to `design.md`. It now says "at most 32 KiB of stdout's opening lines and 224 KiB of its newest, with a marker wherever a line is left out, cut or kept only as its size". The scenarios keep the specific cases.
+2. Low: task 1's note on `RAW_OUTPUT_RETENTION` still gave the switch to PR-E.
+
+PR-F review round 10 (GPT-6.2 Sol, at `e0984277b`): one P3, fixed. The redaction scenarios didn't say they apply only on routes that keep text; a Codex subscription turn keeps totals only. The redaction requirement now says so once, and the Codex reasoning scenario names an API-key turn. Task 7.7's Codex check reads text only on an API-key route.
+
+PR-F review round 11 (GPT-6.2 Sol, at `d8205a767`): one P3 and one Low, fixed. The same class as round 10: the capture scenarios asserted markers without restricting them to routes that keep text, and two said the record "ends with" a marker, where a later discard marker can follow. The capture requirement now says text and markers appear only on routes that keep text, and those scenarios say the record "holds" the marker. Task 7.7 now checks a Codex subscription row as withheld instead of searching text it doesn't have. Class search: every other scenario asserting text (a failed VM tool turn, provider message text, raw output out of logs) is on a Claude subscription or API-key route, so the class is closed.
+
+PR-F review round 12 (GPT-6.2 Sol, at `170e849ab`): one P3, fixed, and one filed.
+
+1. P3: the capture requirement promised a marker for every refusal; refused stderr is counted only (`stderrChunk`). It now says so.
+2. Filed as #701 (High): the dialog's pane says "Nothing was printed" for a withheld turn that printed output, a PR-D defect. Marked `TODO(#701)` in `RawOutputDialog.tsx`.
+
+Rounds 5 to 12 have each found one or two new places where the synced spec's capture and redaction text (written and reviewed in PR-A to PR-E, synced here) says slightly more or less than the recorder does. Each is a P3 with no runtime effect. Raised with Mitch whether to stop the loop here.
+
+Decision (Mitch, 2026-12-11): stop PR-F's review loop after round 12 and ship. Every blocking finding since round 5 was a P3 mismatch in the capture and redaction text written in PR-A to PR-E, never a runtime problem. The follow-up change that keeps reasoning rewrites those requirements, and starts with a full audit of them against the recorder.
+
+## Requirements superseded by keep-agent-reasoning-in-raw-output (2026-12-12)
+
+`keep-agent-reasoning-in-raw-output` modified four of this change's synced requirements ("Raw provider output is captured per turn", "Raw output is redacted where the CLI runs", "Provider credentials never enter raw output", "VM turns carry their raw output") and synced them when it archived. This change's delta now carries the same text, so the overlap check still reads it as already applied and its archive changes nothing in the main spec.

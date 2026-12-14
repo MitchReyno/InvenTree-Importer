@@ -9,7 +9,8 @@
     "./client": "./generated/client.ts",
     "./api": "./generated/api.d.ts",
     "./media": "./src/media.ts",
-    "./research": "./src/research.ts"
+    "./research": "./src/research.ts",
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

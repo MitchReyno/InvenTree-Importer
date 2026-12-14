@@ -141,3 +141,31 @@ test('explicit larger JSON budgets keep the default HTTP limit and every structu
   assert.throws(() => strictJson('{"id":9007199254740993}', 2 * 1024 * 1024), /unsafe_json_number/)
   assert.throws(() => strictJson('{}', 9 * 1024 * 1024), /invalid_json_limit/)
 })
+
+test('readiness says approvals are separately supervised and names the class of target they write to', () => {
+  const readiness = {
+    status: 'ready',
+    api_version: 'bench-intake-app/1',
+    deployment: 'restricted-local-development',
+    identity: 'deferred_T11',
+    web: 'unavailable',
+    media: 'disabled',
+    updates: 'websocket-with-polling-fallback',
+    apply: 'separately-supervised',
+  }
+  for (const target of ['owned_test', 'local_inventree', 'designated_server', 'none']) {
+    validate('Readiness', { ...readiness, apply_target: target })
+  }
+  assert.throws(() => validate('Readiness', readiness))
+  assert.throws(() => validate('Readiness', { ...readiness, apply_target: 'production' }))
+  assert.throws(() =>
+    validate('Readiness', {
+      ...readiness,
+      apply: 'separately-supervised-owned-fake-only',
+      apply_target: 'owned_test',
+    }),
+  )
+  assert.throws(() =>
+    validate('Readiness', { ...readiness, apply_target: 'none', origin: 'http://x.test' }),
+  )
+})

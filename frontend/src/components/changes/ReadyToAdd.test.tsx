@@ -9,6 +9,7 @@ import type {
   PreparationTreeDto,
 } from '@invimport/contracts'
 import { render } from '#/test/render'
+import type { ApprovalTarget } from '#/header/approval-target'
 import { deferred } from '#/test/deferred'
 import { ReadyToAdd } from './ReadyToAdd'
 
@@ -109,6 +110,7 @@ function setup(
     current?: ManualPreviewDto[]
     tree?: PreparationNodeDto[] | null
     complete?: boolean
+    writesTo?: ApprovalTarget
   } = {},
 ) {
   const shown = options.shown === undefined ? preview(lots) : options.shown
@@ -130,12 +132,29 @@ function setup(
     prepareLots,
     approve,
     readTree,
+    writesTo: options.writesTo ?? { writes: 'owned_test' as const, label: null, writer: null },
   }
   const view = render(<ReadyToAdd {...props} />)
   return { ...view, props, prepareLots, approve }
 }
 
 describe('ReadyToAdd', () => {
+  it('names a designated server in the approval action, and shows no test-target note', async () => {
+    setup({
+      writesTo: {
+        writes: 'designated_server',
+        label: 'Workshop InvenTree',
+        writer: 'intake-writer',
+      },
+    })
+    expect(
+      screen.getByRole('button', { name: 'Approve 3 lots and add to Workshop InvenTree' }),
+    ).toBeVisible()
+    const footer = screen.getByRole('region', { name: 'Approve' })
+    await waitFor(() => expect(footer).toHaveTextContent('3 new · 1 update'))
+    expect(footer).not.toHaveTextContent(/Test InvenTree|owned test/)
+  })
+
   it('lists each lot as a row with its thumbnail and what it adds', () => {
     setup()
     const row = screen.getByRole('checkbox', { name: 'Packet B' }).closest('label')!

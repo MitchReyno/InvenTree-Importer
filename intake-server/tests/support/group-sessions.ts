@@ -8,13 +8,7 @@ import {
   type SessionContinuationWait,
 } from '@invimport/contracts'
 import { formedBatch, type Fixture } from './lot-pipeline.ts'
-import {
-  recordingScheduler,
-  jobRevision,
-  sendItem,
-  scriptedRunner,
-  setArchived,
-} from './continuation.ts'
+import { recordingScheduler, sendItem, scriptedRunner, setArchived } from './continuation.ts'
 import { forHeaderReadLevel } from '#/api/read-level.ts'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
@@ -28,7 +22,7 @@ import { syntheticSessionDriver, type SessionDriver } from '#/agents/session/ses
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 
 // Lot groups' sessions arranged through the runner and the real routes, for the PG tests of their
-// continuations (`functional/pg/agents/session-continuation-groups.test.ts`, `session-lot-standing.test.ts`).
+// continuations (`src/agents/session-continuation-groups.integration.test.ts`, `session-lot-standing.integration.test.ts`).
 
 export type GroupBatch = Awaited<ReturnType<typeof formedBatch>>
 
@@ -215,11 +209,23 @@ export async function arrangeGroup(
   }
   if (facts.left !== null) {
     const leaving = members[facts.left]
+    // An evidence edit may have requeued this job since the original group settled.
+    const snapshot = await fixture.db.pool.query<{
+      revision: string
+      current_attempt_id: string | null
+    }>('SELECT revision::text, current_attempt_id FROM processing_job WHERE id=$1', [
+      leaving.job_id,
+    ])
+    const { revision, current_attempt_id } = snapshot.rows[0]
     const cancelled = await fixture.http(
       `/batches/${batchId}/processing/${leaving.job_id}/cancellation`,
-      { expected_revision: await jobRevision(fixture, leaving.job_id), attempt_id: attemptId },
+      { expected_revision: revision, attempt_id: current_attempt_id ?? undefined },
     )
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+    assert.deepEqual(
+      (cancelled.value as { attempt_ids: string[] }).attempt_ids,
+      current_attempt_id ? [current_attempt_id] : [],
+    )
   }
   // A lot that left is no longer Match's to check.
   const held = facts.held.filter((position) => position !== facts.left)

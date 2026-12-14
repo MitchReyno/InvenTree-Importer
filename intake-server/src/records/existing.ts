@@ -78,16 +78,16 @@ async function readOne(
       return unavailable
     }
     if (response.status === 404) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return { key, status: 'not_found' }
     }
     if (!response.ok || !response.body) {
-      await response.body?.cancel()
+      await response.body?.cancel().catch(() => undefined)
       return unavailable
     }
     const bodyBudget = Math.min(BODY_DEADLINE_MS, remainingMs())
     if (bodyBudget <= 0) {
-      await response.body.cancel()
+      await response.body.cancel().catch(() => undefined)
       return unavailable
     }
     const bytes = await readBoundedBody(response.body, DETAIL_BODY_MAX_BYTES, bodyBudget)

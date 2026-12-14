@@ -1,0 +1,41 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-11 UTC for write-to-real-inventree task 7. The origin is replaced by http://inventree.test; no tokens appear. A stock attachment the recording uploaded and then deleted (204), its file then downloaded through the media proxy with the writer token. Requests marked \"through\": \"media_proxy\" went through the stack's Caddy proxy (tooling/inventree-dev/proxy/Caddyfile, run beside the stack on another loopback port for the recording); \"server\" went straight to gunicorn, as the stack served its InvenTree port before task 7. Headers are trimmed to content-type, content-disposition, content-length, location, server and via; a reply that isn't JSON is given as bytes_base64.",
+  "name": "sequence_deleted_attachment_file",
+  "steps": [
+    {
+      "request": {
+        "method": "DELETE",
+        "path": "/api/attachment/16/",
+        "token": "writer",
+        "through": "server"
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "content-length": "0",
+          "server": "gunicorn"
+        },
+        "body": null,
+        "bytes_base64": ""
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/attachments/stockitem/40/bi04x-recording-51d508-deleted.png",
+        "token": "writer",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-disposition": "attachment",
+          "content-length": "0",
+          "server": "Caddy"
+        },
+        "body": null,
+        "bytes_base64": ""
+      }
+    }
+  ]
+}

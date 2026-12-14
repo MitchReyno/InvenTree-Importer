@@ -121,7 +121,7 @@ After each event it checks the invariants in the table. It also checks that a wa
 | --- | --- | --- |
 | Prepared start rules and invariants | `LaneOffers` unit tests for the spec's scenarios, and the seeded sequence test above | Coordinator offer state. |
 | Prepared connections through the bridge | Bridge tests in `shared-vm-startup.test.ts` with the existing fake relay: an idle tool route gets one prepared connection, a plain route none, the off switch none. A turn takes the prepared connection and the route is prepared again. The 30 s unclaimed close skips it and the 10-minute close takes it. A failed prepared start causes the hold and the backoff. No memory report means no prepare. | Coordinator behaviour with real TLS framing, fake guests. |
-| Capacity | `shared-vm-turn-capacity.test.ts` cases for the grown allowance at the real `MemTotal` of the 2 GiB and 4 GiB VM settings | The allowance and the memory condition. |
+| Capacity | `shared-vm-turn-capacity.functional.test.ts` cases for the grown allowance at the real `MemTotal` of the 2 GiB and 4 GiB VM settings | The allowance and the memory condition. |
 | Validator warm-up | Contracts test that `warmContracts` compiles each name once and a later `validate` reuses it; a guest test that the supervisor greets only after warming | Cache path and greeting order. |
 | Credential read after the manifest | Existing native-turn credential tests, plus one case that changes the store after the worker starts but before its manifest | Credential freshness on a long-idle guest. |
 | Memory under load | Manual VM evidence for PR-3: idle RSS of a prepared set per route; then the VM at its turn capacity, from its real `MemTotal`, with both routes' prepared connections replenishing and a terminal probe running, at the 2 GiB and 4 GiB settings, with no OOM kill | Real VM. |
@@ -185,7 +185,7 @@ Moved unchanged from `faster-vm-agent-turns` tasks 3 and 4. Task, PR and section
     - **`LaneOffers` unit tests** for the spec's scenarios: prepared start; no second start while it starts; a leaving waiter doesn't stop it; backoff after a failed start; the draining wait after an unclaimed close.
     - **A seeded random sequence test** over the design's event list. After each event it checks the state table's invariants, and it prints the seed and sequence on failure.
     - **Bridge tests in `shared-vm-startup.test.ts`** with the existing fake relay, for the cases in the verification table.
-    - **`shared-vm-turn-capacity.test.ts`** cases at the real `MemTotal` of the 2 GiB and 4 GiB settings, with prepared guests on and off.
+    - **`shared-vm-turn-capacity.functional.test.ts`** cases at the real `MemTotal` of the 2 GiB and 4 GiB settings, with prepared guests on and off.
     - **Bridge cases** for a probe skipping the prepared connection, a stale stamp closing it, and a capacity-1 relay's turn requeued while its route drains.
   - **GREEN.** The coordinator, offer and constant changes make them pass.
   - **Regressions.** Every bug the sequence test finds gets a hand-written regression.
@@ -195,7 +195,7 @@ Moved unchanged from `faster-vm-agent-turns` tasks 3 and 4. Task, PR and section
   - `pnpm lint:readability`
   - `pnpm test:dev`
   - `guest-bundle-smoke.sh` on a rebuilt runner.
-  - A live run through `pnpm dev` with prepared connections on and off, on both routes. The fake-Lima process tests (`concurrent-relay-turns.test.ts`) run as regressions only.
+  - A live run through `pnpm dev` with prepared connections on and off, on both routes. The fake-Lima process tests (`concurrent-relay-turns.functional.test.ts`) run as regressions only.
   - **Manual VM evidence on the PR:**
     - peak RSS during start-up and idle RSS of a prepared set per route;
     - the VM at its turn capacity from its real `MemTotal`, with both routes replenishing and a terminal probe running, at 2 GiB and 4 GiB, with no OOM kill;

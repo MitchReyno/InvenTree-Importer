@@ -34,8 +34,8 @@ import { SessionRowItem } from './SessionRowItem'
 /**
  * Every surface's word for an interrupted session, read from responses this server produced: the
  * fixtures under `src/test/fixtures/sessions/` are captured by the intake server's PG tests
- * (`session-continuation-groups.test.ts`, `session-lot-standing.test.ts` and
- * `session-crash-wakes.test.ts`), which fail when they drift. One a message continues waits for you; one that can't resume, or only Start fresh
+ * (`session-continuation-groups.integration.test.ts`, `session-lot-standing.integration.test.ts` and
+ * `session-crash-wakes.integration.test.ts`), which fail when they drift. One a message continues waits for you; one that can't resume, or only Start fresh
  * continues after its crash limit, has failed.
  */
 type Captured = {
@@ -202,7 +202,7 @@ it('a lot Match holds in a crash-limited group reads Waiting on Match in every v
   expect(read.history.session.start_fresh).toEqual({ allowed: false, reason: 'match_waiting' })
 })
 
-// Captured by `session-lot-standing.test.ts`: a group with a lot it reads, one cancelled out of it
+// Captured by `session-lot-standing.integration.test.ts`: a group with a lot it reads, one cancelled out of it
 // and one Match holds, for each outcome its session can have while those lots stay in it, in a live
 // batch and in an archived one (whose jobs the Processing read shows as superseded).
 describe.each([

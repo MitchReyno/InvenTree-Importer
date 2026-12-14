@@ -27,6 +27,7 @@ import {
   LOCAL_DESIGNATED_ORIGIN,
   TokenEchoError,
 } from '#/inventory/transport.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** The writer's InvenTree rulesets (D2): parts and parameters, stock, locations, companies. */
 const REQUIRED_ROLES: readonly (readonly [string, string])[] = [
@@ -60,7 +61,7 @@ export type DesignationRefusalCode =
   | 'designation_gate_in_use'
 
 /** Carries only a fixed code and, for a missing permission, the ruleset names: never a token. */
-export class DesignationRefusal extends Error {
+export class DesignationRefusal extends IntakeError {
   readonly code: DesignationRefusalCode
   readonly missing: readonly string[]
 

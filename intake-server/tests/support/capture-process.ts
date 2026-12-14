@@ -79,8 +79,12 @@ export async function captureProcess(port: number, options: CaptureProcessOption
       await exited
     }
   }
-  async function start() {
-    child = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
+  async function start(build: 'current' | 'before-drain' = 'current') {
+    const preload =
+      build === 'before-drain'
+        ? ['--import', './tests/support/workers/drain-disabled-build.ts']
+        : []
+    child = spawn(process.execPath, ['--import', 'tsx', ...preload, 'src/main.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
         PATH: process.env.PATH,

@@ -20,7 +20,7 @@ This change adds no runtime behaviour. Its complexity is in the size of the move
 - Use cases live in `*.service.ts` files, and other modules reach an owner's data only through those services, apart from the listed exceptions.
 - **Behaviour neutrality.** Statement text, results, locks, transaction boundaries and statement order are unchanged. The [non-goals](proposal.md#scope-and-non-goals) list what is out.
 - The lock order and the "intent, send, checkpoint" sequence stay readable in the service that runs them.
-- Tests move once, into the [test-kinds layout](../test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area), and every tier keeps the same tests.
+- Tests move once, into the [test-kinds layout](../archive/2026-12-12-test-kinds-and-test-kit/design.md#intake-server-layout-kind-then-tier-then-source-area), and every tier keeps the same tests.
 - Each PR is reviewable as a mechanical move, and conflicts with in-flight work stay short.
 
 ## Decisions and alternatives
@@ -144,7 +144,7 @@ Rejected:
 
 ### The check: a policy test with statement fingerprints, plus ESLint
 
-The check is a best-effort guard against the common ways SQL ends up in the wrong module. It is not a completeness proof: its known gaps are listed below and reviewers cover them. It is a policy test, `tests/policy/local/db/table-ownership.test.ts`, which `test:policy` and the fast tier run. It reads the map and the migrations, and parses every non-test file in `intake-server/src` with the TypeScript compiler API, as `capture-boundaries.test.ts` does.
+The check is a best-effort guard against the common ways SQL ends up in the wrong module. It is not a completeness proof: its known gaps are listed below and reviewers cover them. It is a policy test, `tests/policy/local/db/table-ownership.test.ts`, which `test:policy` and the fast tier run. It reads the map and the migrations, and parses every non-test file in `intake-server/src` with the TypeScript compiler API, as `capture-boundaries.policy.test.ts` does.
 
 **Statements.** The test works on statements, not files:
 
@@ -279,7 +279,7 @@ Each PR runs after its predecessors because consumers call services that earlier
 
 The change adds no product tests and changes no assertion.
 
-- A unit test named after a module that is split or renamed moves to follow its source. For example, a test of `capture/repository.ts` validation that becomes `capture/lots.service.ts` goes to `tests/unit/local/capture/lots.service.test.ts`.
+- A colocated test of any kind named after a module that is split or renamed moves to follow its source. For example, a test of `capture/repository.ts` validation that becomes `capture/lots.service.ts` goes to `tests/unit/local/capture/lots.service.test.ts`.
 - Integration and functional tests are named after a seam or feature, so they keep their names and change only imports.
 - A test that calls a function now split across a service and a repository calls the service, which does what the old function did.
 - The placement check from BI-041 rejects any test file placed under the wrong kind.

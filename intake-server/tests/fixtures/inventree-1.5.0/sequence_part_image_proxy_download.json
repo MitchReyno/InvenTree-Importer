@@ -1,0 +1,86 @@
+{
+  "source": "Recorded from the local development InvenTree 1.5.0 (API 530, tooling/inventree-dev) on 2026-12-11 UTC for write-to-real-inventree task 7. The origin is replaced by http://inventree.test; no tokens appear. A Part image set with the writer token, then downloaded at the Part's recorded image path with the writer token, the reader token and no token through the media proxy. The PATCH reply is trimmed to pk, image and thumbnail; part_image_patch.json holds a whole one. Requests marked \"through\": \"media_proxy\" went through the stack's Caddy proxy (tooling/inventree-dev/proxy/Caddyfile, run beside the stack on another loopback port for the recording); \"server\" went straight to gunicorn, as the stack served its InvenTree port before task 7. Headers are trimmed to content-type, content-disposition, content-length, location, server and via; a reply that isn't JSON is given as bytes_base64.",
+  "name": "sequence_part_image_proxy_download",
+  "steps": [
+    {
+      "request": {
+        "method": "PATCH",
+        "path": "/api/part/14/",
+        "token": "writer",
+        "through": "server",
+        "body": "<multipart: image=bi04x-recording-51d508-image.png>"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "content-length": "1640",
+          "server": "gunicorn"
+        },
+        "body": {
+          "pk": 14,
+          "image": "/media/part_images/bi04x-recording-51d508-image.png",
+          "thumbnail": "/media/part_images/bi04x-recording-51d508-image.thumbnail.png"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/part_images/bi04x-recording-51d508-image.png",
+        "token": "writer",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "70",
+          "server": "Caddy"
+        },
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/part_images/bi04x-recording-51d508-image.png",
+        "token": "reader",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "content-disposition": "attachment",
+          "content-length": "70",
+          "server": "Caddy"
+        },
+        "body": null,
+        "bytes_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/media/part_images/bi04x-recording-51d508-image.png",
+        "token": "none",
+        "through": "media_proxy"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": "attachment",
+          "content-length": "12",
+          "server": "gunicorn",
+          "via": "1.1 Caddy"
+        },
+        "body": null,
+        "bytes_base64": "VW5hdXRob3JpemVk"
+      }
+    }
+  ]
+}

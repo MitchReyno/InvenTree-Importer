@@ -7,6 +7,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** A kind refuses more versions than this, so a stalled clean-up shows as a refusal. */
 export const MAX_VERSIONS_PER_KIND = 32
@@ -133,7 +134,9 @@ export interface NewSecretVersion {
 
 export type RemoveOutcome = 'removed' | 'is_default'
 
-export class VersionLimitError extends Error {
+export class VersionLimitError extends IntakeError {
+  readonly code = 'version_limit'
+
   constructor() {
     super('version_limit')
   }

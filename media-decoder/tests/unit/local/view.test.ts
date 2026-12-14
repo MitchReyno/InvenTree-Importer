@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import sharp from 'sharp'
+import { sha256Hex } from '@invimport/test-kit'
 import { createCanvas } from '@napi-rs/canvas'
 import {
   MEDIA_TOOLCHAIN,
@@ -29,8 +29,6 @@ const LOSSY_TOLERANCE = 24
 
 const PAGE_WIDTH = 1200
 const PAGE_HEIGHT = 800
-
-const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 /** A page in four flat quadrants: red, green on top; blue, yellow below. */
 async function quadrantPage(): Promise<Buffer> {
@@ -107,7 +105,7 @@ function viewInput(
 ): ViewInput {
   return {
     version: 'media-view/1',
-    digest: sha(bytes),
+    digest: sha256Hex(bytes),
     width: size.width,
     height: size.height,
     bytes,
@@ -276,7 +274,7 @@ for (const angle of [15000, -15000]) {
 test('a PDF page view cuts the decoded page like a photo', async () => {
   const decoded = await decode({
     version: 'media-decode/1',
-    digest: sha(onePagePdf(900, 600)),
+    digest: sha256Hex(onePagePdf(900, 600)),
     bytes: onePagePdf(900, 600),
   })
   assert.equal(decoded.state, 'ready')

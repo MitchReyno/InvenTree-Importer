@@ -1,3 +1,4 @@
+import { requireDrainComplete } from '#/agents/vm-drain.ts'
 import { constants } from 'node:fs'
 import { access, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -35,12 +36,14 @@ export async function migrateDevEffects(
   if (state.runnerConfig.profile.effectsCapability === STAGE_EFFECTS_CAPABILITY) {
     return 'current'
   }
+  await requireDrainComplete(pool, state.identity.actor, state.identity.target)
   // The dev state is replaced in its own directory after the switch, so that must be writable first.
   await access(root, constants.W_OK).catch(() => {
     throw new Error('development_state_unwritable')
   })
   // A fresh state's earlier writer may not have applied yet, so nothing has bound its gate. Setup
   // created that gate and this runs with the runner stopped, so no claim there means it has exited.
+  // TODO(#680): binds before the command proves this pool reaches the runner's database.
   if (!(await boundClaimRoot(pool, state.identity.target))) {
     await bindManualClaimLocation(pool, {
       runnerConfigPath: state.runnerConfigPath,

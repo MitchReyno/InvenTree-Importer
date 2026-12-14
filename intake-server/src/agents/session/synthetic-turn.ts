@@ -5,6 +5,7 @@ import { decodeMediaInputs } from '#/media/input-manifest.ts'
 import type { SessionDriverContext } from './session-runner.ts'
 import type { SessionTurn } from './session-adapters.ts'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 export interface SyntheticResult {
   ok: boolean
@@ -360,12 +361,15 @@ async function publishImages(
 }
 
 /** A preview or publication the tools refused, with the tool's error code. */
-class SyntheticRefusal extends Error {
+class SyntheticRefusal extends IntakeError {
+  readonly code: string
+
   constructor(
     message: string,
-    readonly code: string | undefined,
+    readonly toolError: string | undefined,
   ) {
     super(message)
+    this.code = message
   }
 }
 
@@ -473,12 +477,12 @@ async function syntheticGroupTurn(
       await lotWork(turn, lot.manifest, own, callForLot, modes.get(lot.lotId))
     } catch (error) {
       if (error instanceof SyntheticRefusal) {
-        if (error.code === 'stale') {
+        if (error.toolError === 'stale') {
           continue
         }
         // A lot may leave after read_inbox. Only an independently confirmed departure
         // excuses refused work; invalid content or a revoked session still fails.
-        if (error.code === 'validation_failed' || error.code === 'capability_refused') {
+        if (error.toolError === 'validation_failed' || error.toolError === 'capability_refused') {
           const scope = await call('read_lot', { lot_id: lot.lotId })
           if (!scope.ok && scope.error === 'tool_not_allowed') {
             continue

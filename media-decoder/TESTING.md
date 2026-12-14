@@ -17,6 +17,6 @@ The decoder's container, its resource limits and its dispatch are tested in the 
 The crop, grid, montage, logo-match and lit-view code ports the Python scripts of the image skills. `tests/fixtures/parity/` holds what those scripts produce, and the TypeScript ports are tested against it:
 
 - `generate.py` draws a synthetic bench photo and runs the skills' own scripts on it. It writes the inputs, the scripts' outputs, ground-truth renders and `expected.json`. Its docstring gives the command, run from the repository root.
-- `tests/support/parity.ts` loads `expected.json` and the fixture images, hashes bytes and turns any image into an 8-bit RGB raster for pixel comparison.
+- `tests/support/parity.ts` loads `expected.json` and the fixture images and turns any image into an 8-bit RGB raster for pixel comparison. Tests hash bytes with `sha256Hex` from [`@invimport/test-kit`](../test-kit/README.md).
 
 The fixtures come from the Python scripts, never from the code under test. Regenerate them only when a skill script changes, and review the changed images before committing them.

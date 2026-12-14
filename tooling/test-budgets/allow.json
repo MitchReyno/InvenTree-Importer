@@ -1,26 +1,66 @@
 [
   {
-    "file": "intake-server/tests/unit/local/agents/child-lifecycle.test.ts",
+    "file": "contracts/tests/unit/local/testing-builders.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/credential-command-channel.test.ts",
+    "file": "intake-server/src/agents/child-lifecycle.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/raw-output-property.test.ts",
+    "file": "intake-server/src/agents/credential-command-channel.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/raw-output-startup-check.test.ts",
+    "file": "intake-server/src/agents/raw-output-property.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/agents/raw-output.test.ts",
+    "file": "intake-server/src/agents/raw-output-startup-check.test.ts",
     "issue": 643
   },
   {
-    "file": "intake-server/tests/unit/local/live/projection-gate.test.ts",
+    "file": "intake-server/src/agents/raw-output.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead.limits.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead.resume.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead.retries.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead.sequence.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/agents/shared-vm/shared-vm-credential-intent.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/live/projection-gate.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/src/media/dispatcher-client.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/tests/agents/credential-routes.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/tests/events/request-recorder-sequence.test.ts",
+    "issue": 643
+  },
+  {
+    "file": "intake-server/tests/redaction/log-redaction-property.test.ts",
     "issue": 643
   },
   {
@@ -38,5 +78,25 @@
   {
     "file": "media-decoder/tests/unit/local/view.test.ts",
     "issue": 643
+  },
+  {
+    "file": "frontend/src/OperatorReview.test.tsx",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/components/settings/AgentsSection.test.tsx",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/electronics-current/scene.dom.test.ts",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/components/processing/fixtures/ProcessingProof.dom.test.ts",
+    "issue": 671
+  },
+  {
+    "file": "frontend/src/ProcessingShell.feature.test.tsx",
+    "issue": 774
   }
 ]

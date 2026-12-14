@@ -13,7 +13,11 @@ import { commandScope, lockLane } from './scope.ts'
 import { fail } from './model.ts'
 import { isSessionProfile } from './session-policy.ts'
 import { batchInputVersion } from './stage-policy.ts'
-import { createSessionAttempt, prepareSessionAttempt } from './session-attempts.ts'
+import {
+  createSessionAttempt,
+  prepareSessionAttempt,
+  refuseWhileDraining,
+} from './session-attempts.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.ts'
 import { matchGate } from './match/gate.ts'
 import { effectiveMatch, restartIdentity } from './match/modes.ts'
@@ -69,6 +73,7 @@ export async function replaceSession(
       commandScope(config, 'session_replace', `${batchId}:${jobId}`, key),
       input,
       async () => {
+        await refuseWhileDraining(client, config)
         const capture = await lockCaptureForInputs(
           client,
           config,

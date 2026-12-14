@@ -32,11 +32,8 @@ export interface ProcessingConfig extends CaptureBinding {
   /** Separate private runner-channel root, never a target/provider credential or DTO. */
   channelSecret: string
   profileId?: SelectedProcessingProfile
-  /**
-   * Test-only: `local` seals `/7` for new `synthetic-session/1` leads and lead-less batches, as
-   * the local synthetic driver serves them. Nothing in configuration sets it.
-   */
-  stageInputs?: 'local'
+  /** The shared API and worker route for the synthetic session profile. */
+  syntheticRoute?: 'local' | 'bridge'
   approvedSourceUrls?: readonly string[]
   sourceProtectedOrigins?: readonly string[]
 }

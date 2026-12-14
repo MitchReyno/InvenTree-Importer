@@ -22,7 +22,7 @@ const startWorker: StoreWorkerFactory = (source, workerData) =>
   new Worker(source, { eval: true, workerData })
 
 /**
- * The Claude credential store's current token, read off the main thread so a store held by a
+ * The token of the version mounted for the turn, read off the main thread so a store held by a
  * writer can't stall the turn. The worker never keeps the process alive. A read past `timeoutMs`,
  * or cancelled by `signal`, is abandoned: its result is ignored, a late error is discarded, and
  * termination is requested without waiting for it.
