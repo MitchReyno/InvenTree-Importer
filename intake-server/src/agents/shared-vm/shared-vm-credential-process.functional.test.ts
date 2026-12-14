@@ -1,6 +1,12 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createServer as httpServer, setGlobalProxyFromEnv } from 'node:http'
+import { createServer as httpsServer } from 'node:https'
+import { getCACertificates, setDefaultCACertificates } from 'node:tls'
+import { FIXTURES } from '#test/support/paths.ts'
+import { guestReader } from '#/agents/model-catalog/readers.ts'
+import { startManagementProxy } from './provider-proxy.ts'
+import { symlink, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
@@ -61,8 +67,8 @@ describe('shared-vm-credential-process', () => {
     return { targets, servers }
   }
 
-  /** The relay's byte pump from the status socket to the coordinator. */
-  async function relayStatus(t: TestContext, socketPath: string, port: number) {
+  /** The relay's byte pump from a guest service socket to the coordinator. */
+  async function relaySocket(t: TestContext, socketPath: string, port: number) {
     const guest = connectNet(socketPath)
     await once(guest, 'connect')
     const host = connectNet(port, '127.0.0.1')
@@ -100,6 +106,87 @@ describe('shared-vm-credential-process', () => {
     })
   }
 
+  test('paired Codex checks and lists use the API socket and mark pinned CLI models', async (t) => {
+    const root = await scratch(t)
+    await pairedCertificates(root)
+    const where = paths(root)
+    const key = 'sk-proj-controlled-fixture'
+    const received: boolean[] = []
+    const api = httpsServer(
+      {
+        cert: await readFile(join(where.pairDirectory, 'cert.pem')),
+        key: await readFile(join(where.pairDirectory, 'key.pem')),
+      },
+      (req, res) => {
+        received.push(
+          req.method === 'GET' &&
+            req.url === '/v1/models' &&
+            req.headers.authorization === 'Bearer ' + key,
+        )
+        res.setHeader('content-type', 'application/json')
+        res.setHeader('connection', 'close')
+        res.end(JSON.stringify({ object: 'list', data: [{ id: 'gpt-6.2-sol', object: 'model' }] }))
+      },
+    )
+    // Terminate CONNECT locally on the management Unix socket. No DNS or upstream dial.
+    const gateway = httpServer()
+    gateway.on('connect', (req, socket) => {
+      if (req.url !== 'bench-guest:443') {
+        socket.destroy()
+        return
+      }
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      api.emit('connection', socket)
+    })
+    gateway.listen(join(root, 'codex.sock'))
+    await once(gateway, 'listening')
+    t.after(() => gateway.close())
+    const env = { NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: 'http://127.0.0.1:' + (await freePort()) }
+    const restore = setGlobalProxyFromEnv(env)
+    t.after(() => restore())
+    const old = getCACertificates()
+    setDefaultCACertificates([await readFile(join(root, 'ca.pem'), 'utf8')])
+    t.after(() => setDefaultCACertificates(old))
+    const original = globalThis.fetch
+    // Use the disposable guest certificate's own name and the real proxied fetch.
+    t.mock.method(globalThis, 'fetch', (input: unknown, options: RequestInit) => {
+      assert.equal(input, 'https://api.openai.com/v1/models')
+      return original('https://bench-guest/v1/models', options)
+    })
+    const path = process.env.PATH
+    await symlink(join(FIXTURES, 'model-catalog-cli.cjs'), join(root, 'codex'))
+    process.env.PATH = root + ':' + path
+    t.after(() => {
+      process.env.PATH = path
+    })
+    const servers = await startCredentialProcess(
+      'codex',
+      where,
+      () => startManagementProxy(env, root),
+      idleKeeper,
+    )
+    t.after(() => {
+      for (const server of servers) server.close()
+    })
+    const port = await freePort()
+    const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+    t.after(() => bridge.close())
+    await relaySocket(t, where.commandSocket, port)
+    await relaySocket(t, where.catalogSocket, port)
+    const check = await bridge.credentialCommand(
+      { provider: 'codex', kind: 'key', action: 'check', key },
+      10000,
+    )
+    assert.ok(check.outcome === 'held', check.outcome)
+    // Simulate selection in the disposable store. Checking alone leaves it unselected.
+    await new VersionStore(join(where.codexVersions, 'key')).setDefault(check.version_id)
+    const list = await guestReader(bridge, 'codex', 'api_key').read(AbortSignal.timeout(10000))
+    assert.deepEqual(received, [true, true])
+    assert.equal(list.generation, check.version_id)
+    assert.equal(list.models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
+    assert.equal(list.models.find((model) => model.id === 'gpt-6.1-terra')?.usable, false)
+  })
+
   test('a fresh Claude credential process answers a paired status read from the store it creates', async (t) => {
     const root = await scratch(t)
     await pairedCertificates(root)
@@ -112,7 +199,7 @@ describe('shared-vm-credential-process', () => {
       startCredentialProcess('claude', where, async () => undefined, idleKeeper),
     )
 
-    await relayStatus(t, where.statusSocket, port)
+    await relaySocket(t, where.statusSocket, port)
     const status = await bridge.providerStatus()
 
     assert.equal(status.claude.state, 'not_saved')

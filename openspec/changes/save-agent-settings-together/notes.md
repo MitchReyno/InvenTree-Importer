@@ -1302,3 +1302,13 @@ At timestamp zero both providers incorrectly reported the old acceptance. The ma
 Traced both entrypoints, the keeper flags, synthetic and paired supervisor paths, socket cleanup and the fixture's egress root. Both production entrypoints and the controlled children now use startGuestProvider to select and start the listener from the keeper flags. Only the test socket directory and port differ. A negative control swapped the selected provider socket in memory for one test process. All four key child cases failed, and the two subscription thread controls passed. No source mutation was applied to the checkout.
 
 All 60 selected tests passed on the actual implementation. Typecheck, readability and test lint, guest build and strict validation passed.
+
+### PR-B review 5 and impact before review 6
+
+Read-only review of ea7defb9a found an escaped key in an overwritten JSON member, an active subscription tunnel revoked by public-only API address protection and a missing paired Codex management test. No unrelated findings.
+
+Reproduced ambiguous tool input reaching the callback. Key turns now use the contracts parser to reject duplicate members before forwarding. Checked the frame bound and the other MCP callers. Reproduced a held subscription stream closing on a public lookup with a shared address. Kept explicit protected names and their revocations in force. Only the public API alias rule exempts an approved subscription stream.
+
+Traced the launcher environment through the Codex management listener, key command and catalogue services, pinned CLI and worker reader. The management listener derives its port from the same loopback URL as Node fetch and refuses the account port. A disposable paired test sends both requests through that listener to a local TLS fixture in place of the models endpoint. It checks the selected key on both requests, with independent model IDs and CLI fixtures. No provider or VM is involved.
+
+All 108 simulated deployment and 31 selected intake tests passed. The seven credential-process tests passed again with the portable fixture directory. Typecheck, lint for tests and readability, formatting, guest build and strict validation passed.

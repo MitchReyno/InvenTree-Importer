@@ -700,6 +700,23 @@ class EgressPolicy(unittest.IsolatedAsyncioTestCase):
         writer.transport.abort.assert_called_once()
         client.transport.abort.assert_called_once()
 
+    async def test_public_api_alias_protection_preserves_open_subscription_stream(self):
+        self.write_policy(route="codex")
+        stream, remote, client, writer = await self.held_tunnel("chatgpt.com:443")
+        table = {"chatgpt.com": [OTHER_PUBLIC], "api.openai.com": [OTHER_PUBLIC],
+                 "www.ti.com": [PUBLIC]}
+        with patch.object(egress, "ROUTE", "codex"), patch.object(egress, "HOSTS", {"chatgpt.com"}), \
+                patch.object(socket, "getaddrinfo", side_effect=dns(table)), \
+                patch.object(egress.asyncio, "open_connection", AsyncMock(return_value=(remote, writer))):
+            provider = asyncio.create_task(egress.handle(stream, client))
+            await self.until_open(client, provider)
+            written, _ = await self.connect("www.ti.com:443", table)
+            self.assertTrue(written.startswith(b"HTTP/1.1 200"), written)
+            writer.transport.abort.assert_not_called()
+            client.transport.abort.assert_not_called()
+            remote.feed_eof()
+            await asyncio.wait_for(provider, 2)
+
     async def test_protected_answer_from_a_public_request_drops_an_open_provider_tunnel(self):
         self.write_policy(public_pages=True, protected_hosts=["inventory.example.com"])
         stream, remote, client, writer = await self.held_tunnel("api.anthropic.com:443")

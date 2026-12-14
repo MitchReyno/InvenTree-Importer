@@ -1,5 +1,5 @@
 import { startCredentialProcess } from './credential-process.ts'
-import { providerProxy } from './provider-proxy.ts'
+import { providerProxy, startManagementProxy } from './provider-proxy.ts'
 import { STATUS_SOCKET } from './provider-status.ts'
 import { COMMAND_SOCKET } from './credential-command.ts'
 import { CATALOG_SOCKET } from './model-catalog.ts'
@@ -10,7 +10,7 @@ const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'c
 // Node fetch for key checks and lists has its own API-only socket. Account CLI
 // processes keep the subscription proxy at 14316.
 if (provider === 'codex') {
-  await providerProxy(provider, { port: 14318, egressRoot: '/run/management-egress' })
+  await startManagementProxy(process.env)
 }
 await startCredentialProcess(
   provider,

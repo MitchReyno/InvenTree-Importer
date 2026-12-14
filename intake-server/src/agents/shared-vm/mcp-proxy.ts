@@ -9,9 +9,18 @@ import {
   stageToolImage,
   type EvidenceDelivery,
 } from './stage-evidence.ts'
-import { readBounded } from './frames.ts'
+import { strictJson } from '@invimport/contracts/json'
+import { frameLimit, readBounded } from './frames.ts'
 import { settled } from '#/events/settled.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
+
+function safeToolRequest(body: string, key: string) {
+  try {
+    return !body.includes(key) && !JSON.stringify(strictJson(body, frameLimit / 2)).includes(key)
+  } catch {
+    return false
+  }
+}
 
 /** Serializes provider tool responses with their delivery receipts for one guest turn. */
 export async function startMcpProxy(
@@ -39,10 +48,7 @@ export async function startMcpProxy(
           }
           const body = await readBounded(req)
           // Check the wire text and decoded JSON before the paired peer sees either.
-          if (
-            guestKey &&
-            (body.includes(guestKey) || JSON.stringify(JSON.parse(body)).includes(guestKey))
-          ) {
+          if (guestKey && !safeToolRequest(body, guestKey)) {
             res.writeHead(403).end()
             return
           }

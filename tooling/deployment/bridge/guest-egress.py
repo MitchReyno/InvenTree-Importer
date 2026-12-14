@@ -103,9 +103,13 @@ class Tunnel:
     connected to. Revoking aborts its streams at once, so no relay writes after it.
     """
 
-    def __init__(self, addresses, public_request):
+    def __init__(self, addresses, public_request, protected):
         self.addresses = {normalized(address) for address in addresses}
         self.public_request = public_request
+        # Public-only API alias checks must not revoke an approved subscription
+        # stream on a shared address. Explicit protected entries always apply.
+        self.public_api_only = (ROUTE == "codex" and not public_request
+                                and "api.openai.com" not in protected)
         self.revoked = False
         self.streams = []
         self.revocation = asyncio.Event()
@@ -186,7 +190,8 @@ class TurnProtection:
             else:
                 known |= added
                 self.recorded += len(added)
-                affected = [tunnel for tunnel in self.tunnels if tunnel.addresses & added]
+                affected = [tunnel for tunnel in self.tunnels if tunnel.addresses & added
+                            and not (name == "api.openai.com" and tunnel.public_api_only)]
         for tunnel in affected:
             tunnel.revoke()
 
@@ -207,7 +212,7 @@ class TurnProtection:
         blocked = self.blocked(protected)
         if any(normalized(address) in blocked for address in addresses):
             raise Refused("protected_destination")
-        tunnel = Tunnel(addresses, public_request)
+        tunnel = Tunnel(addresses, public_request, protected)
         self.tunnels.add(tunnel)
         return tunnel
 
