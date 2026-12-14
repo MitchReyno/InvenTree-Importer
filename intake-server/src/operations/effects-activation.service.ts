@@ -9,6 +9,7 @@ import { requireGateWitnesses } from '#/execution/cutover-bind.service.ts'
 import { selectClaimRoots } from '#/execution/cutover.service.ts'
 import {
   insertStageDeployment,
+  selectSameOriginListener,
   selectEarlierDeployment,
   selectRecordedDeployment,
   type DeploymentRow,
@@ -491,10 +492,7 @@ async function requireSameInventory(
   if (url.origin !== stage.origin || url.protocol !== 'http:' || url.hostname !== '127.0.0.1') {
     throw new Error('deployment_origin_not_canonical')
   }
-  const listeners = await pool.query<{ same: boolean }>(
-    'SELECT public.executor_origin_listener($1)=public.executor_origin_listener($2) AS same',
-    [deployment.origin, stage.origin],
-  )
+  const listeners = await selectSameOriginListener(pool, deployment.origin, stage.origin)
   if (!listeners.rows[0].same) {
     throw new Error('cutover_inventory_mismatch')
   }

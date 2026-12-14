@@ -64,6 +64,15 @@ Known issues from PR-A's review, all Low, each with a TODO at its site:
 - #823: a same-module copy of a fragment producer passes as the original.
 - #826: an import through a file that re-exports a repository function passes.
 
+Decision pending, from PR-B's review rounds:
+
+- Build PR-B's three placement checks into the policy test, so PR-C to PR-I meet the same rules mechanically:
+  - repositories bind only their parameters;
+  - services run no application SQL;
+  - a file that passes a connection to a service is a service.
+
+  Each review round of PR-B found more cases of one of these rules. Until the decision, each owner PR runs the same checks by hand and records them in its adversarial pass.
+
 ## Review rounds
 
 ### Adversarial pass before round 1 (2026-12-11T12:55+11:00)
@@ -564,3 +573,39 @@ Impact check of the round-2 fixes:
 - Order: the attempt number is computed from the same history read, inside the same transaction, just before the same insert. `journalResponse()` runs as an argument of the result insert, after `lockRun`, as the inline expressions did. `logicalEffectKey` is pure.
 - State: stored values are identical. The unit test pins the retention boundary, and a mutation of it fails the test.
 - Map: no fingerprint changed. Execution's own tables have no entries, and the reverted carry-over keeps its fingerprint. `entries-shrink.cjs` passes.
+
+### PR-B: review round 3 (2026-12-14, GPT-6.2 Sol, `c68a68037`)
+
+Bar as round 1. No runtime or test-discovery regression was found.
+
+1. **Blocking: repositories still supplied deployment values.** These were the designated and stage builds, the stage capability, the designated continuity and a generated activation epoch.
+2. **Blocking: `effects/effects-request.ts` runs the supported-request use case but was a plain module.** It passed pool-holding contexts to the journal services.
+3. **Blocking: `effects-activation.service.ts` ran `SELECT public.executor_origin_listener(...)` itself.**
+4. **Low: the PR body's verification section named an earlier head's results.**
+
+Rounds 1 to 3 found cases of the same three placement rules, each missed by a case-by-case or name-based search. So this round replaces the searches with checks that test each rule directly, by type and symbol, over every file in `execution` and `operations`, and fixes everything they report.
+
+- **Repositories bind only their parameters.** The TypeScript checker lists every identifier a repository function uses that is declared outside it, and every generator call (`randomUUID`, clocks, random). It allows tables and columns, query helpers, `sha256`, other repository functions and listed fragment producers, and flags everything else. Its first run found 14, all moved to services:
+  - `DESIGNATED_CONTINUITY`, `DESIGNATED_EFFECTS_BUILD`, `STAGE_EFFECTS_BUILD` (three statements) and `STAGE_EFFECTS_CAPABILITY`. `execution/deployments.service.ts`'s forwarders now supply the designated and stage rows, and `cutover-policy.service.ts` passes the stage build.
+  - `randomUUID()` for the designation epoch, the attachment verification and two assessment IDs. The epoch is generated in the forwarder, after `markTargetDesignated` and just before the insert, where the repository generated it.
+  - `effectStepKey(step)` in four supported-journal functions, which now take the operation key.
+
+  It now reports nothing. The earlier expression sweep still reports only the storage-level items and the `insertApplyCommand` carry-over recorded for PR-I.
+- **Services run no application SQL.** A search for `.query(`, `queryDatabase(`, `executeDatabaseQuery(` and `sql` in every non-repository file found:
+  - the origin-listener comparison, now `selectSameOriginListener` in `execution/deployments.repository.ts`, reached through `deployments.service.ts` with the same pool and arguments;
+  - transaction control and `SET LOCAL`;
+  - catalogue reads (`pg_roles`, `pg_class`, `has_*_privilege`, `current_database()`) and privilege commands, which the design exempts at the command level wherever they are;
+  - archive's listed `LOCK TABLE` exemption.
+- **A file that passes a connection to a service is a service.** The type checker lists every call from a non-service, non-repository, non-route, non-entrypoint file in the two modules to a service, repository or the transaction helper, where an argument is a `pg` `Pool`, `PoolClient` or `Client` or an object holding one under `pool`, `client` or `db`. It found `effects/effects-request.ts`, now `effects-request.service.ts` with its six importers and `structured-intake-logging/notes.md`'s citations; their cited lines are unchanged. The only other file it reports is `operations/readiness.ts`, the route, which calls services.
+
+The three checks are scripts kept with the review evidence, not in the repository. Building them into the policy test would hold PR-C to PR-I to the same rules mechanically. That is a tooling change outside PR-B's task, recorded under open items for a decision.
+
+Impact check of the round-3 fixes:
+
+- Readers:
+  - `insertDesignatedDeployment` and `insertStageDeployment` are reached only through `deployments.service.ts`, whose signatures are unchanged for `designate.service.ts` and `effects-activation.service.ts`;
+  - the other changed functions each have one or two callers, updated;
+  - no test calls them;
+  - typecheck passes.
+- Order: every moved value is pure or a fresh UUID, evaluated as an argument of the same call, so nothing moves across a statement. The epoch is still generated after the target update and before the deployment insert.
+- State: stored values are unchanged, and the constants are the same imports. Raw SQL texts are unchanged, so no fingerprint moved. `ownership.cjs check` reports 0 failures and `entries-shrink.cjs` passes.

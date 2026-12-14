@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, asc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -13,6 +12,7 @@ import type { verifyPartAttachment } from '#/execution/attachments/part-attachme
 
 export function insertSupportedAssessment(
   client: PoolClient,
+  id: string,
   intentId: string,
   createIntentId: string,
   runId: string,
@@ -22,7 +22,7 @@ export function insertSupportedAssessment(
 ) {
   return executeDatabaseQuery(
     queryDatabase(client).insert(supportedAssessments).values({
-      id: randomUUID(),
+      id,
       intentId,
       createIntentId,
       runId,
@@ -35,6 +35,7 @@ export function insertSupportedAssessment(
 
 export function insertPartAttachmentAssessment(
   client: PoolClient,
+  id: string,
   verification: NonNullable<Awaited<ReturnType<typeof verifyPartAttachment>>>,
   createIntentId: string,
   runId: string,
@@ -44,7 +45,7 @@ export function insertPartAttachmentAssessment(
 ) {
   return executeDatabaseQuery(
     queryDatabase(client).insert(supportedAssessments).values({
-      id: randomUUID(),
+      id,
       intentId: verification.resultIntentId,
       createIntentId,
       runId,

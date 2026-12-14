@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, desc, eq } from 'drizzle-orm'
 import { sha256 } from '#/digest.ts'
@@ -148,6 +147,7 @@ export function insertAttachmentEffect(
 
 export function insertAttachmentVerification(
   client: PoolClient,
+  id: string,
   intentId: string,
   createIntentId: string,
   context: JournalScope,
@@ -160,7 +160,7 @@ export function insertAttachmentVerification(
     queryDatabase(client)
       .insert(executorAttachmentVerifications)
       .values({
-        id: randomUUID(),
+        id,
         intentId,
         createIntentId,
         runId: context.runId,

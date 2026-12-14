@@ -16,14 +16,13 @@ import type {
 import type { JournalResponse } from '#/execution/journal-response.ts'
 import type { EffectOperation } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
-import { type EffectStep, effectStepKey } from './effects-step.ts'
 
 type JournalScope = Pick<SupportedJournalContext, 'runId'>
 
 export function selectPreviousSupportedIntents(
   client: PoolClient,
   context: JournalScope,
-  step: EffectStep,
+  operationKey: string,
   kind: SupportedRequestKind,
 ) {
   return executeDatabaseQuery(
@@ -36,7 +35,7 @@ export function selectPreviousSupportedIntents(
       .where(
         and(
           eq(supportedIntents.runId, context.runId),
-          eq(supportedIntents.operationKey, effectStepKey(step)),
+          eq(supportedIntents.operationKey, operationKey),
           eq(supportedIntents.kind, kind),
         ),
       ),
@@ -47,7 +46,7 @@ export function insertSupportedIntent(
   client: PoolClient,
   intentId: string,
   context: JournalScope,
-  step: EffectStep,
+  operationKey: string,
   recovery: SupportedRecovery | undefined,
   kind: SupportedRequestKind,
   attempt: number,
@@ -59,7 +58,7 @@ export function insertSupportedIntent(
       .values({
         id: intentId,
         runId: context.runId,
-        operationKey: effectStepKey(step),
+        operationKey,
         recoveryId: recovery?.id ?? null,
         kind,
         attempt,
@@ -69,7 +68,7 @@ export function insertSupportedIntent(
   )
 }
 
-export function selectSupportedCreates(client: PoolClient, runId: string, step: EffectStep) {
+export function selectSupportedCreates(client: PoolClient, runId: string, operationKey: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ certainty: supportedEffects.certainty })
@@ -78,7 +77,7 @@ export function selectSupportedCreates(client: PoolClient, runId: string, step: 
       .where(
         and(
           eq(supportedIntents.runId, runId),
-          eq(supportedIntents.operationKey, effectStepKey(step)),
+          eq(supportedIntents.operationKey, operationKey),
           eq(supportedIntents.kind, 'create'),
         ),
       ),
@@ -107,7 +106,7 @@ export function insertSupportedEffect(
   client: PoolClient,
   intentId: string,
   context: JournalScope,
-  step: EffectStep,
+  operationKey: string,
   certainty: 'none' | 'confirmed' | 'unknown',
   evidence: { pks: string[] },
 ) {
@@ -116,7 +115,7 @@ export function insertSupportedEffect(
     db.insert(supportedEffects).values({
       intentId,
       runId: context.runId,
-      operationKey: effectStepKey(step),
+      operationKey,
       certainty,
       remotePks: evidence.pks,
     }),

@@ -63,7 +63,12 @@ export async function authorizeSupportedRequest(
     if (kind === 'create') {
       await refuseUnrecoverableCreate(client, context, step, recovery)
     }
-    const previous = await selectPreviousSupportedIntents(client, context, step, kind)
+    const previous = await selectPreviousSupportedIntents(
+      client,
+      context,
+      effectStepKey(step),
+      kind,
+    )
     if (
       previous.some(
         (row) => row.requestBytes.equals(bytes) && (!recovery || row.recoveryId === recovery.id),
@@ -75,7 +80,7 @@ export async function authorizeSupportedRequest(
       client,
       intentId,
       context,
-      step,
+      effectStepKey(step),
       recovery,
       kind,
       previous.length + 1,
@@ -107,7 +112,7 @@ async function refuseUnrecoverableCreate(
   if (recovery?.kind === 'verify_effect') {
     throw new Error('assessment_is_read_only')
   }
-  const creates = await selectSupportedCreates(client, runId, step)
+  const creates = await selectSupportedCreates(client, runId, effectStepKey(step))
   if (creates.some((row) => row.certainty !== 'none')) {
     throw new Error('effect_create_not_recoverable')
   }
@@ -136,7 +141,7 @@ export async function checkpointSupportedRequest(
         client,
         intentId,
         context,
-        step,
+        effectStepKey(step),
         outcome === 'proven_not_sent' ? 'none' : evidence.confirmed ? 'confirmed' : 'unknown',
         evidence,
       )
@@ -157,6 +162,7 @@ export async function recordSupportedAssessment(
     await lockRun(client, runId)
     await insertSupportedAssessment(
       client,
+      randomUUID(),
       intentId,
       createIntentId,
       runId,

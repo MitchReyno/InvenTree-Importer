@@ -1,18 +1,10 @@
-import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
 import { deploymentDesignations, executorDeployments } from './schema.ts'
-import {
-  DESIGNATED_EFFECTS_BUILD,
-  STAGE_EFFECTS_BUILD,
-  STAGE_EFFECTS_CAPABILITY,
-} from './effects/effects-plan.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 import type { Designation } from './designation.service.ts'
-
-const DESIGNATED_CONTINUITY = 'designated-inventree-1'
 
 export interface DeploymentRow {
   id: string
@@ -137,13 +129,22 @@ export function selectOtherListenerDeployment(
   client: PoolClient,
   input: { targetId: string },
   deployment: { origin: string },
+  build: string,
 ) {
   return client.query(
     `SELECT 1 FROM executor_deployment
      WHERE target_id=$1 AND build<>$2
        AND public.executor_origin_listener(origin)<>public.executor_origin_listener($3)
      LIMIT 1`,
-    [input.targetId, STAGE_EFFECTS_BUILD, deployment.origin],
+    [input.targetId, build, deployment.origin],
+  )
+}
+
+/** Whether two origins reach the same inventory listener. */
+export function selectSameOriginListener(pool: Pick<Pool, 'query'>, origin: string, other: string) {
+  return pool.query<{ same: boolean }>(
+    'SELECT public.executor_origin_listener($1)=public.executor_origin_listener($2) AS same',
+    [origin, other],
   )
 }
 
@@ -194,19 +195,23 @@ export function selectTargetDeployment(
   )
 }
 
-export function insertDesignatedDeployment(client: PoolClient, designation: Designation) {
+export function insertDesignatedDeployment(
+  client: PoolClient,
+  designation: Designation,
+  row: { epoch: string; continuity: string; build: string },
+) {
   return client.query(
     `INSERT INTO executor_deployment(
          id, epoch, target_id, context_id, origin, continuity, build, capability
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [
       designation.deploymentId,
-      randomUUID(),
+      row.epoch,
       designation.targetId,
       designation.contextId,
       designation.origin,
-      DESIGNATED_CONTINUITY,
-      DESIGNATED_EFFECTS_BUILD,
+      row.continuity,
+      row.build,
       designation.capability,
     ],
   )
@@ -253,6 +258,7 @@ export function insertStageDeployment(
   client: PoolClient,
   deployment: DeploymentRow,
   stage: { id: string; epoch: string; origin: string },
+  row: { build: string; capability: string },
 ) {
   return client.query(
     `INSERT INTO executor_deployment(id,epoch,target_id,context_id,origin,continuity,build,capability)
@@ -264,8 +270,8 @@ export function insertStageDeployment(
       deployment.context_id,
       stage.origin,
       deployment.continuity,
-      STAGE_EFFECTS_BUILD,
-      STAGE_EFFECTS_CAPABILITY,
+      row.build,
+      row.capability,
     ],
   )
 }

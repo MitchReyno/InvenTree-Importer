@@ -9,7 +9,7 @@ import {
   type SupportedRecovery,
 } from './effects-journal.service.ts'
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
-import { performSupportedRequest } from './effects-request.ts'
+import { performSupportedRequest } from './effects-request.service.ts'
 import { dependencyMet, supportedStates, type SupportedState } from './effects-state.service.ts'
 import { recordGone } from '#/execution/response.ts'
 import { linkRecovery } from './link-recovery.ts'

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
@@ -8,7 +9,7 @@ import {
   type SupportedJournalContext,
   type SupportedRecovery,
 } from '#/execution/effects/effects-journal.service.ts'
-import { performSupportedRequest } from '#/execution/effects/effects-request.ts'
+import { performSupportedRequest } from '#/execution/effects/effects-request.service.ts'
 import type { EffectStep } from '#/execution/effects/effects-step.ts'
 import { effectStepKey, effectStepKind } from '#/execution/effects/effects-step.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
@@ -125,6 +126,7 @@ export async function recordPartAttachmentAssessment(
     await lockRun(client, runId)
     await insertPartAttachmentAssessment(
       client,
+      randomUUID(),
       verification,
       createIntentId,
       runId,

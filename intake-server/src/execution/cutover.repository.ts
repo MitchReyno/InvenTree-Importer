@@ -2,7 +2,6 @@ import type { Pool, PoolClient } from 'pg'
 import { eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { effectsCutovers, effectsSwitches, runRetirements } from './schema.ts'
-import { STAGE_EFFECTS_BUILD } from './effects/effects-plan.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 
 export function selectTargetCutover(client: Pool | PoolClient, targetId: string) {
@@ -24,13 +23,14 @@ export function selectTargetCutover(client: Pool | PoolClient, targetId: string)
 export function insertEffectsCutover(
   client: PoolClient,
   input: { cutoverId: string; targetId: string; deploymentId: string; actorId: string },
+  build: string,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client).insert(effectsCutovers).values({
       id: input.cutoverId,
       targetId: input.targetId,
       deploymentId: input.deploymentId,
-      build: STAGE_EFFECTS_BUILD,
+      build,
       actorId: input.actorId,
     }),
   )

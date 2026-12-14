@@ -1012,7 +1012,7 @@ Conventions used:
 | 15 | deliberately silent | invalid pk skipped among siblings |
 | 111 | deliberately silent | loose evidence → not confirmed |
 
-##### execution/effects/effects-request.ts
+##### execution/effects/effects-request.service.ts
 | line | class | reason |
 | --- | --- | --- |
 | 72 | propagated (drops cause) | `health()` failure → retained `proven_not_sent` — warn candidate |
@@ -1419,7 +1419,7 @@ Raw-code decisions flagged: 32 rows.
 - `media/worker.ts:300` — non-busy decode failure published as `interrupted`.
 - `media/figure-renders.ts:518` — non-busy render failure → `settleAttemptFailed`.
 - Unsure, likely absorbed: `db/database.ts:45` (pool idle-client errors), `execution/effects/effects-index.service.ts:193` (DB failure read as "reuse unusable"), `processing/lot-claim.ts:329` (any `ProcessingError` → skip).
-- Not strictly absorbed but lose the error while recording an outcome (warn candidates): `execution/apply.service.ts:173`, `:255`; `execution/attachments/attachment-apply.service.ts:48`, `:79`; `execution/effects/effects-request.ts:72`, `:89`; `execution/verification.service.ts:92`; `execution/worker-main.ts:62` (child error never written — the supervisor only sees exit code 1).
+- Not strictly absorbed but lose the error while recording an outcome (warn candidates): `execution/apply.service.ts:173`, `:255`; `execution/attachments/attachment-apply.service.ts:48`, `:79`; `execution/effects/effects-request.service.ts:72`, `:89`; `execution/verification.service.ts:92`; `execution/worker-main.ts:62` (child error never written — the supervisor only sees exit code 1).
 
 ##### Converted to public refusal (needs a `warn` naming the refusal code with the original)
 `dev/retained-grants.ts:41`, `media/decoder-dispatcher.ts:165`, `operations/readiness.ts:35`, `operations/designate.service.ts:200, 248, 278, 315, 422, 449, 482`, `processing/delivery.ts:114`, `processing/model.ts:332`.

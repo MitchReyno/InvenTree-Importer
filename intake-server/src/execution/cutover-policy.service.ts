@@ -55,7 +55,12 @@ export async function fenceEffectsCutover(
     throw new Error('cutover_deployment_invalid')
   }
   // A cutover keeps the target's inventory: every earlier deployment names the same listener.
-  const elsewhere = await selectOtherListenerDeployment(client, input, deployment)
+  const elsewhere = await selectOtherListenerDeployment(
+    client,
+    input,
+    deployment,
+    STAGE_EFFECTS_BUILD,
+  )
   if (elsewhere.rowCount) {
     throw new Error('cutover_inventory_mismatch')
   }
@@ -66,7 +71,7 @@ export async function fenceEffectsCutover(
     }
     return { cutoverId: existing.id }
   }
-  await insertEffectsCutover(client, input)
+  await insertEffectsCutover(client, input, STAGE_EFFECTS_BUILD)
   return { cutoverId: input.cutoverId }
 }
 

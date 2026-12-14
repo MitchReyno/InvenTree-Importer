@@ -136,6 +136,7 @@ export async function recordAttachmentVerification(
     await lockRun(client, context.runId)
     await insertAttachmentVerification(
       client,
+      randomUUID(),
       intentId,
       createIntentId,
       context,

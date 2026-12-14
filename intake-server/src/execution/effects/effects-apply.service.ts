@@ -18,7 +18,7 @@ import {
   type SupportedRecovery,
 } from './effects-journal.service.ts'
 import { cataloguePreconditionsComplete } from './effects-preconditions.service.ts'
-import { performSupportedRequest } from './effects-request.ts'
+import { performSupportedRequest } from './effects-request.service.ts'
 import { catalogueEffects, FOURTH_EFFECTS_VERSION, type EffectsPlan } from './effects-plan.ts'
 import { isFourthEffectKind } from './fourth-effects-scope.ts'
 import { applyStockLink, scanBeforeCreate } from './stock-attribution.service.ts'

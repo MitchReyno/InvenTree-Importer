@@ -6,7 +6,7 @@ import type {
   SupportedRecovery,
 } from '#/execution/effects/effects-journal.service.ts'
 import type { EffectOperation } from '#/execution/effects/effects-plan.ts'
-import { performSupportedRequest } from '#/execution/effects/effects-request.ts'
+import { performSupportedRequest } from '#/execution/effects/effects-request.service.ts'
 import {
   dependencyMet,
   supportedStates,
