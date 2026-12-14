@@ -60,10 +60,7 @@ function decodedComponent(text: string) {
   }
 }
 
-/**
- * Registers a database URL's passwords for redaction, and returns the URL unchanged.
- * @planned task 4.3 the dev state file's worker URLs are registered through it
- */
+/** Registers a database URL's passwords for redaction, and returns the URL unchanged. */
 export function secretFromUrl(url: string): Secret {
   for (const password of urlPasswords(url)) {
     registerSecret(password, 'database password')
@@ -74,26 +71,50 @@ export function secretFromUrl(url: string): Secret {
 /** Bytes of randomness in a generated role password. */
 const GENERATED_PASSWORD_BYTES = 24
 
+/** A key naming a credential in a private configuration file. */
+const CONFIG_CREDENTIAL_KEY = /secret|token|credential|password/i
+
 /**
- * A new random password, registered before it is returned.
- * @planned task 4.3 first-run setup's role passwords move onto it
+ * Registers every credential a parsed private configuration holds, at any depth, before it is
+ * checked: each `…Url` value's passwords and each value under a credential-looking key.
  */
+export function registerConfigSecrets(value: unknown, key = ''): void {
+  if (typeof value === 'string') {
+    if (key.endsWith('Url')) {
+      secretFromUrl(value)
+    } else if (CONFIG_CREDENTIAL_KEY.test(key) && value.length > 0) {
+      registerSecret(value, 'secret')
+    }
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      registerConfigSecrets(item, key)
+    }
+  } else if (value && typeof value === 'object') {
+    for (const [name, item] of Object.entries(value)) {
+      registerConfigSecrets(item, name)
+    }
+  }
+}
+
+/** A new random password, registered before it is returned. */
 export function generatePassword(): Secret {
   return registerSecret(randomBytes(GENERATED_PASSWORD_BYTES).toString('hex'), 'database password')
 }
 
-/**
- * A mounted secret file's trimmed contents, registered before they are returned.
- * @planned task 4.3 the deployment API password is read through it
- */
+/** A mounted secret file's trimmed contents, registered before they are returned. */
 export async function readSecretFile(path: string, kind = 'secret'): Promise<Secret> {
   return registerSecret((await readFile(path, 'utf8')).trim(), kind)
 }
 
-/**
- * SQL that sets a role's password. A guard test refuses any other site outside its allowlist.
- * @planned task 4.3 the pending role-password sites move onto it
- */
+/** A secret the container runtime mounts under `/run/secrets`, read through `readSecretFile`. */
+export function readMountedSecret(name: string, kind = 'secret'): Promise<Secret> {
+  if (!/^[a-z_]+$/.test(name)) {
+    throw new Error('invalid_secret_name')
+  }
+  return readSecretFile(`/run/secrets/${name}`, kind)
+}
+
+/** SQL that sets a role's password. A guard test refuses any other site that does. */
 export function rolePasswordSql(role: string, password: Secret) {
   if (!/^[a-z_][a-z0-9_]*$/.test(role)) {
     throw new Error('invalid_role_name')

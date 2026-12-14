@@ -24,6 +24,7 @@ import { lockMediaRevision } from './commands.ts'
 import { retainBlob } from './blob-reference.ts'
 import { decodeIsolated, type DispatchOptions } from './decoder-runner.ts'
 import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { MEDIA_TOOLCHAIN, type DecodedMedia } from '@invimport/media-decoder/protocol'
 import { DECODER_BUILD } from './repository.ts'
 import { retainedDerivedRecipe } from './projection.ts'
@@ -257,6 +258,11 @@ async function publishDecoded(
 
 export type MediaCommandOutcome = 'decoded' | 'deferred' | 'busy' | 'idle'
 
+/** How a media command dispatches, and where an interrupted decode is recorded. */
+export interface MediaCommandOptions extends DispatchOptions {
+  log?: EventLog
+}
+
 /**
  * Reserve a slot before claiming. An explicit busy refusal after the claim defers the command.
  * An ambiguous interruption retains its terminal outcome.
@@ -266,7 +272,7 @@ export async function runMediaCommand(
   store: BlobStore,
   binding: CaptureBinding,
   image: string,
-  dispatch: DispatchOptions = {},
+  dispatch: MediaCommandOptions = {},
 ): Promise<MediaCommandOutcome> {
   return withDecoderAdmission<MediaCommandOutcome>(image, 'decode', 'busy', () =>
     processAdmittedCommand(pool, store, binding, image, dispatch),
@@ -278,7 +284,7 @@ async function processAdmittedCommand(
   store: BlobStore,
   binding: CaptureBinding,
   image: string,
-  dispatch: DispatchOptions,
+  dispatch: MediaCommandOptions,
 ): Promise<MediaCommandOutcome> {
   const command = await claimCommand(pool, binding)
   if (!command) {
@@ -303,6 +309,8 @@ async function processAdmittedCommand(
       return 'deferred'
     }
     // Unknown infrastructure/library failures do not claim the source is malformed.
+    const log = (dispatch.log ?? discardLog()).child({ batch_id: command.batch_id })
+    log.write('media_decode_interrupted', { command_id: command.id, error })
     decoded = { state: 'interrupted', toolchain: MEDIA_TOOLCHAIN, pages: [] }
   }
   await publishDecoded(pool, store, binding, command, image, decoded)
@@ -315,7 +323,7 @@ export async function processMediaCommand(
   store: BlobStore,
   binding: CaptureBinding,
   image: string,
-  dispatch: DispatchOptions = {},
+  dispatch: MediaCommandOptions = {},
 ) {
   const outcome = await runMediaCommand(pool, store, binding, image, dispatch)
   return outcome === 'decoded' || outcome === 'deferred'

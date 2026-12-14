@@ -1,8 +1,14 @@
+import { IntakeError } from '#/errors/intake-error.ts'
+import type { LogRedactor } from '#/redaction/log-redaction.ts'
+import { processRedactor } from '#/redaction/secrets.ts'
+
 /** Bounds for a report that crosses the local decoder owner's process boundary. */
 const NAME_MAX = 80
 const MESSAGE_MAX = 500
 const CODE_MAX = 80
 const STACK_MAX = 4_000
+/** What a report says in place of a message that is not a string. */
+const UNREADABLE_MESSAGE = 'unreadable message'
 
 /** The fields safe to print. An error object can also carry connection configuration. */
 export interface StopReport {
@@ -21,20 +27,35 @@ function stringField(value: unknown, max: number) {
   return typeof value === 'string' ? clip(value, max) : undefined
 }
 
+/** Redacted before it is clipped, so a cut can never leave part of a credential behind. */
+function redactedClip(value: string, max: number, redactor: LogRedactor) {
+  return clip(redactor.redact(value), max)
+}
+
 function errcodeField(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined
 }
 
-/** Name, message, code and stack only. Other properties on the thrown value are left out. */
-export function stopReport(error: unknown): StopReport {
+/**
+ * Name, message, code and stack only; name, message and stack are redacted before they are
+ * clipped. Other properties on the thrown value are left out.
+ */
+export function stopReport(error: unknown, redactor: LogRedactor = processRedactor()): StopReport {
   if (!(error instanceof Error)) {
     return { name: 'unknown', message: 'unknown' }
   }
-  // TODO(#488): field types are trusted, so a null or undefined message throws here.
   const report: StopReport = {
-    name: clip(error.name || 'Error', NAME_MAX),
-    message: clip(error.message, MESSAGE_MAX),
+    name: redactedClip(
+      typeof error.name === 'string' && error.name ? error.name : 'Error',
+      NAME_MAX,
+      redactor,
+    ),
+    message:
+      typeof error.message === 'string'
+        ? redactedClip(error.message, MESSAGE_MAX, redactor)
+        : UNREADABLE_MESSAGE,
   }
+  // TODO(#781): a string code is clipped but not redacted.
   const code = stringField('code' in error ? error.code : undefined, CODE_MAX)
   if (code) {
     report.code = code
@@ -43,18 +64,10 @@ export function stopReport(error: unknown): StopReport {
   if (errcode !== undefined) {
     report.errcode = errcode
   }
-  if (error.stack) {
-    report.stack = clip(error.stack, STACK_MAX)
+  if (typeof error.stack === 'string' && error.stack) {
+    report.stack = redactedClip(error.stack, STACK_MAX, redactor)
   }
   return report
-}
-
-/**
- * One JSON line. Stack newlines stay escaped, so the dev terminal keeps one event per line. It
- * takes a built report, so the summary after it describes the same snapshot of the error.
- */
-export function stopEventLine(event: string, report: StopReport) {
-  return JSON.stringify({ event, ...report })
 }
 
 /** C0, DEL and C1 controls: a raw one could break the line or drive the terminal. */
@@ -100,15 +113,15 @@ function stopLabel(report: StopReport): unknown {
 }
 
 /**
- * The plain-text line after the JSON event. It uses the same bounded fields, never the stack,
- * and escapes control characters so the summary is always one line.
+ * The plain-text line after the stop record. It uses the report's redacted, bounded fields, never
+ * the stack, and escapes control characters so the summary is always one line.
  */
 export function stopSummary(report: StopReport) {
   if (isUnknownStop(report)) {
     return 'Development decoder stopped for an unknown reason. Inspect retained commands.'
   }
   const label = summaryText(stopLabel(report), 'unreadable error name')
-  const message = summaryText(report.message, 'unreadable message')
+  const message = summaryText(report.message, UNREADABLE_MESSAGE)
   return `Development decoder stopped: ${label}: ${message}. Inspect retained commands.`
 }
 
@@ -121,12 +134,17 @@ export function ownerFailureMessage(error: unknown): OwnerFailureMessage {
   return { failed: true, ...stopReport(error) }
 }
 
+/** The local decoder owner stopped before it was ready; its report is the cause. */
+export class LocalDecoderOwnerFailed extends IntakeError {
+  readonly code = 'local_decoder_owner_failed'
+}
+
 /**
- * The line the electing process should write, or undefined when the message is not a failure
- * report. A report is accepted only with its own string fields, so an unexpected message cannot
- * copy itself into the log.
+ * The error the electing process rejects with, its cause rebuilt from the owner's report, or
+ * undefined when the message is not a failure report. A report is accepted only with its own
+ * string fields, so an unexpected message cannot copy itself into the log.
  */
-export function ownerFailureLine(message: unknown) {
+export function ownerFailure(message: unknown): LocalDecoderOwnerFailed | undefined {
   if (!message || typeof message !== 'object' || Array.isArray(message)) {
     return undefined
   }
@@ -152,5 +170,13 @@ export function ownerFailureLine(message: unknown) {
   if (stack) {
     report.stack = stack
   }
-  return JSON.stringify({ event: 'local_decoder_owner_failed', ...report })
+  const cause = Object.assign(new Error(report.message), { name: report.name })
+  if (report.code !== undefined) {
+    Object.assign(cause, { code: report.code })
+  }
+  if (report.errcode !== undefined) {
+    Object.assign(cause, { errcode: report.errcode })
+  }
+  cause.stack = report.stack
+  return new LocalDecoderOwnerFailed('local_decoder_owner_failed', { cause })
 }

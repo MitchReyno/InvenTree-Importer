@@ -15,6 +15,7 @@ import { Agent, request } from 'node:http'
 import { test } from 'node:test'
 import type { AddressInfo } from 'node:net'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
+import { recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 
 describe('decoder-admission', () => {
@@ -265,5 +266,45 @@ describe('decoder-admission', () => {
     )
     assert.equal(ran, 0)
     assert.equal(released, 1)
+  })
+
+  test('a decode whose launch fails answers 502 and records the error', async (t) => {
+    const log = recordingLog({ role: 'decoder-dispatcher' })
+    const server = createDecoderDispatcher(
+      image,
+      1,
+      async () => {
+        throw Object.assign(new Error('No such image'), { code: 'ERR_DECODER_IMAGE' })
+      },
+      log,
+    )
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: (server.address() as AddressInfo).port,
+          method: 'POST',
+          path: '/decode',
+          headers: { 'x-decoder-image': image, 'content-length': 4 },
+        },
+        (res) => {
+          res.resume()
+          res.once('end', () => resolve(res.statusCode))
+        },
+      )
+      req.on('error', reject)
+      req.end('page')
+    })
+
+    assert.equal(status, 502)
+    assert.deepEqual(
+      log.records.map((record) => record.event),
+      ['decoder_decode_failed'],
+    )
+    const cause = (log.records[0].error as { cause: { message: string; code: string } }).cause
+    assert.deepEqual([cause.message, cause.code], ['No such image', 'ERR_DECODER_IMAGE'])
   })
 })

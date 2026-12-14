@@ -165,11 +165,11 @@ describe('runner-config', () => {
   test('the ready line names the runner’s profile kind', () => {
     assert.equal(
       runnerReadyLine({ kind: 'designated-inventree' }),
-      'Bench Intake manual runner ready (designated-inventree).\n',
+      'Bench Intake manual runner ready (designated-inventree).',
     )
     assert.equal(
       runnerReadyLine({ kind: 'owned-disposable' }),
-      'Bench Intake manual runner ready (owned-disposable).\n',
+      'Bench Intake manual runner ready (owned-disposable).',
     )
   })
 })

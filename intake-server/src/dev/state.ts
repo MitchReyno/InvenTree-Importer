@@ -8,6 +8,7 @@ import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
 import { effectsRunnerConfigNames } from '#/operations/effects-activation.ts'
 import { developmentRuntimeUrl } from './postgres-url.ts'
+import { registerConfigSecrets } from '#/redaction/secrets.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 
 export interface FakeDevState {
@@ -178,7 +179,9 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
   if (Buffer.byteLength(text) > DEV_STATE_MAX_BYTES) {
     throw new Error('private_dev_state_required')
   }
+  // TODO(#815): a parse error's message can quote credential text before it is registered.
   const value: unknown = JSON.parse(text)
+  registerConfigSecrets(value)
   if (
     !value ||
     typeof value !== 'object' ||

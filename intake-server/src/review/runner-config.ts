@@ -7,6 +7,7 @@ import {
   type EffectsCapability,
 } from '#/execution/effects/effects-plan.ts'
 import { isDesignatedOrigin } from '#/inventory/transport.ts'
+import { registerConfigSecrets } from '#/redaction/secrets.ts'
 import { capabilityAdmits, capabilityHeldBy } from '#/execution/effects/effects-capability.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { id } from '#/execution/plan.ts'
@@ -14,7 +15,7 @@ import type { ManualRunnerConfig } from './runner.ts'
 
 /** Development setup and the process tests wait for "manual runner ready" in this line. */
 export function runnerReadyLine(profile: Pick<ManualRunnerConfig['profile'], 'kind'>) {
-  return `Bench Intake manual runner ready (${profile.kind}).\n`
+  return `Bench Intake manual runner ready (${profile.kind}).`
 }
 
 /** Reads a manual runner's private config. Only a separately provisioned config contains an
@@ -43,6 +44,7 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
     throw new Error('private_manual_runner_configuration_required')
   }
   const parsed = strictJson(text)
+  registerConfigSecrets(parsed)
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('invalid_manual_runner_configuration')
   }

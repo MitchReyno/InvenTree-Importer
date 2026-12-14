@@ -19,6 +19,7 @@ import { DRAINED_PROFILE, drainFenceSet, drainFenced } from '#/agents/vm-drain.t
 import { configuredInputVersion } from './stage-policy.ts'
 import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.ts'
+import type { EventLog } from '#/events/log.ts'
 
 /** Failures that repeat until the batch's evidence changes. */
 const PERMANENT_CODES = new Set(['media_input_capacity', 'processing_input_capacity'])
@@ -116,13 +117,18 @@ export async function triggerExamine(
   pool: Pool,
   config: ProcessingConfig,
   {
+    log,
     quietMs = EXAMINE_QUIET_PERIOD_MS,
     skipped = new Map<string, string>(),
+    retrying = new Set<string>(),
   }: {
+    log: EventLog
     quietMs?: number
     /** Batches that failed, by evidence signature; the worker keeps one map across sweeps. */
     skipped?: Map<string, string>
-  } = {},
+    /** Batches whose last sweep failed and will be retried; the worker keeps one set too. */
+    retrying?: Set<string>
+  },
 ) {
   const profileId = config.profileId
   if (!profileId || !isSessionProfile(profileId)) {
@@ -134,10 +140,11 @@ export async function triggerExamine(
   // A filter only: each new lead still checks the fence under its lock below.
   const drained = profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
   for (const candidate of await candidates(pool, config, quietMs, skipped, !drained)) {
-    await transaction(pool, async (client) => {
+    // 'waiting' is a batch whose lead can't start yet: it is neither done nor failed.
+    const swept = await transaction(pool, async (client): Promise<'done' | 'waiting'> => {
       const capture = await captureInTransaction(client, config, candidate.batch_id, true)
       if (capture.snapshot.archived) {
-        return
+        return 'waiting'
       }
       const existing = await executeDatabaseQuery(
         queryDatabase(client)
@@ -152,6 +159,7 @@ export async function triggerExamine(
           .for('update'),
       )
       if (existing[0]) {
+        // TODO(#819): finding no notices left to post still counts as the retry's recovery.
         for (const version of await uncoveredVersions(client, candidate.batch_id, existing[0].id)) {
           await appendSessionInbox(
             client,
@@ -171,18 +179,18 @@ export async function triggerExamine(
       } else {
         // A drained profile forms no new lead; the batch waits for the switched profile.
         if (await drainFenced(client, config.actorId, profileId)) {
-          return
+          return 'waiting'
         }
         // No provider resolves: the lead session waits until the operator turns one on. The
         // read that decided is the one the attempt seals.
         const settings =
           profileId === 'synthetic-session/1' ? undefined : await readAgentSettings(client, config)
         if (settings && !resolveSelection(settings, 'examine')) {
-          return
+          return 'waiting'
         }
         const media = await lockBatchMediaInputs(client, config, candidate.batch_id)
         if (!media.versions.length) {
-          return
+          return 'waiting'
         }
         const jobId = randomUUID()
         const attempt = await createSessionAttempt(
@@ -219,30 +227,33 @@ export async function triggerExamine(
       await appendEvent(client, streams[0].streamId, 'processing_changed', {
         batch_id: candidate.batch_id,
       })
-    }).catch((error: unknown) => {
-      // A concurrent sweep created the lead job first; the next sweep sees it.
-      if ((error as { code?: string }).code === '23505') {
-        return
-      }
-      // One batch never stops the others. A batch that cannot fit (too much evidence for one
-      // lead input) is skipped until its evidence changes; anything else is retried next sweep.
-      // Only known codes are logged; anything else could carry data.
-      const code =
-        error instanceof CaptureError || error instanceof ProcessingError
-          ? error.code
-          : 'examine_trigger_failed'
-      if (PERMANENT_CODES.has(code)) {
-        skipped.set(candidate.batch_id, candidate.signature)
-      }
-      failed.push(candidate.batch_id)
-      process.stderr.write(
-        JSON.stringify({
-          event: PERMANENT_CODES.has(code) ? 'examine_trigger_skipped' : 'examine_trigger_retrying',
-          batch_id: candidate.batch_id,
-          code,
-        }) + '\n',
-      )
-    })
+      return 'done'
+    }).then(
+      (outcome) => outcome === 'done',
+      (error: unknown) => {
+        // A concurrent sweep created the lead job first; the next sweep sees it.
+        if ((error as { code?: string }).code === '23505') {
+          return true
+        }
+        // One batch never stops the others. A batch that cannot fit (too much evidence for one
+        // lead input) is skipped until its evidence changes; anything else is retried next sweep.
+        const code =
+          error instanceof CaptureError || error instanceof ProcessingError ? error.code : undefined
+        failed.push(candidate.batch_id)
+        if (code && PERMANENT_CODES.has(code)) {
+          skipped.set(candidate.batch_id, candidate.signature)
+          retrying.delete(candidate.batch_id)
+          log.write('examine_trigger_skipped', { batch_id: candidate.batch_id, error })
+        } else if (!retrying.has(candidate.batch_id)) {
+          retrying.add(candidate.batch_id)
+          log.write('examine_trigger_retrying', { batch_id: candidate.batch_id, error })
+        }
+        return false
+      },
+    )
+    if (swept && retrying.delete(candidate.batch_id)) {
+      log.write('examine_trigger_recovered', { batch_id: candidate.batch_id })
+    }
   }
   return { created, notified, failed }
 }

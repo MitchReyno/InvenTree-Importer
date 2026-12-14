@@ -7,6 +7,7 @@ import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.
 import { designate } from '#/operations/designate.ts'
 import { refreshApplyGrants } from '#/operations/retained-apply.ts'
 import { grantManual } from '#/review/grants.ts'
+import { generatePassword, rolePasswordSql } from '#/redaction/secrets.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { localRunnerConfigPath, type LocalDevState, type LocalWriterState } from './state.ts'
 
@@ -73,11 +74,12 @@ async function runnerRole(
   purpose: 'runner' | 'apply',
 ) {
   const name = localRoleName(databaseName, purpose)
-  const password = randomUUID()
+  const password = generatePassword()
   const found = await pool.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [name])
   const verb = found.rowCount ? 'ALTER' : 'CREATE'
+  // One simple query, so the role never stands without its new password.
   await pool.query(
-    `${verb} ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6`,
+    `${verb} ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6; ${rolePasswordSql(name, password)}`,
   )
   await grantManual(pool, name, purpose)
   const url = new URL(databaseUrl)
@@ -204,7 +206,7 @@ export async function startLocalWriter(
       await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [key])
     } catch (error) {
       if ((error as { code?: string }).code === '55P03') {
-        throw new Error('local_writer_setup_busy')
+        throw new Error('local_writer_setup_busy', { cause: error })
       }
       throw error
     }

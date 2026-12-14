@@ -14,7 +14,8 @@ import {
   type LogRecord,
 } from '#/events/log.ts'
 import { errorRecord, type ErrorRecord } from '#/events/error-record.ts'
-import { failureRun } from '#/events/failure-run.ts'
+import { failureRun, keyedFailureRun } from '#/events/failure-run.ts'
+import { generator } from '#test/support/continuation.ts'
 import { fastifyLogger } from '#/events/fastify-logger.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { ProjectionAborted } from '#/live/projection-gate.ts'
@@ -435,6 +436,85 @@ describe('event-log', () => {
       log.records.map((record) => record.event),
       ['match_scan_failed', 'match_scan_recovered', 'match_scan_failed'],
     )
+  })
+
+  test('keyedFailureRun warns once per failing key and recovers each key on its own success', () => {
+    const log = recordingLog()
+    const run = keyedFailureRun(log, {
+      failed: 'lot_claim_retrying',
+      recovered: 'lot_claim_recovered',
+    })
+    run.failed('a', { error: new TestFailure('a') })
+    run.failed('a', { error: new TestFailure('a again') })
+    run.failed('b', { error: new TestFailure('b') })
+    // A key that never failed, or another key's success, records nothing for b.
+    run.succeeded('c', { stage: 'c' })
+    run.succeeded('a', { stage: 'a' })
+    run.succeeded('a', { stage: 'a twice' })
+    // Work that ended for good is forgotten without a recovery, and warns again if it recurs.
+    run.gone('b')
+    run.failed('b', { error: new TestFailure('b again') })
+    assert.deepEqual(
+      log.records.map((record) => [
+        record.event,
+        (record.error as { message?: string } | undefined)?.message ?? record.stage,
+      ]),
+      [
+        ['lot_claim_retrying', 'a'],
+        ['lot_claim_retrying', 'b'],
+        ['lot_claim_recovered', 'a'],
+        ['lot_claim_retrying', 'b again'],
+      ],
+    )
+  })
+
+  test('keyedFailureRun keeps its per-key invariants over seeded random event sequences', () => {
+    const KEYS = ['a', 'b', 'c']
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const random = generator(seed)
+      const log = recordingLog()
+      const run = keyedFailureRun(log, {
+        failed: 'lot_claim_retrying',
+        recovered: 'lot_claim_recovered',
+      })
+      const failing = new Set<string>()
+      const steps: string[] = []
+      for (let step = 0; step < 60; step += 1) {
+        const before = log.records.length
+        const action = random.pick(['failed', 'succeeded', 'gone'] as const)
+        const key = random.pick(KEYS)
+        steps.push(`${action}:${key}`)
+        const context = `seed ${seed}: ${steps.join(' ')}`
+        if (action === 'failed') {
+          run.failed(key, { error: new TestFailure(key) })
+        } else if (action === 'succeeded') {
+          run.succeeded(key, { stage: key })
+        } else {
+          run.gone(key)
+        }
+        const written = log.records.slice(before)
+        // A key warns only when it starts failing, and recovers only on its own success.
+        const expected =
+          action === 'failed' && !failing.has(key)
+            ? [['lot_claim_retrying', key]]
+            : action === 'succeeded' && failing.has(key)
+              ? [['lot_claim_recovered', key]]
+              : []
+        assert.deepEqual(
+          written.map((record) => [
+            record.event,
+            (record.error as { message?: string } | undefined)?.message ?? record.stage,
+          ]),
+          expected,
+          context,
+        )
+        if (action === 'failed') {
+          failing.add(key)
+        } else {
+          failing.delete(key)
+        }
+      }
+    }
   })
 
   test('the Fastify adapter writes framework events and never runs Fastify serializers', () => {

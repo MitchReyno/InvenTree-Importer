@@ -16,21 +16,20 @@ export function writeMarker(stream: InterfaceStream, text: string) {
 }
 
 /**
- * A command's JSON result, read by a script or test. Its `event` and keys are fixed; every other
- * string value is dynamic, so it is redacted.
- * @planned task 4.4 command results move here with identical bytes
+ * A command's JSON result, read by a script or test, in its keys' order. Its keys and any `event`
+ * are fixed; every other string value is dynamic, so it is redacted.
  */
 export function writeResult(
   stream: InterfaceStream,
-  result: { event: string } & Record<string, unknown>,
+  result: Record<string, unknown>,
   redactor: LogRedactor = processRedactor(),
 ) {
-  const { event, ...values } = result
-  writeWhole(FDS[stream], `${JSON.stringify({ event, ...redactedValues(values, redactor) })}\n`)
-}
-
-function redactedValues(value: unknown, redactor: LogRedactor): Record<string, unknown> {
-  return redacted(value, redactor) as Record<string, unknown>
+  // TODO(#780): machine values such as paths and timestamps are redacted like free text.
+  const values = Object.entries(result).map(([key, value]) => [
+    key,
+    key === 'event' ? value : redacted(value, redactor),
+  ])
+  writeWhole(FDS[stream], `${JSON.stringify(Object.fromEntries(values))}\n`)
 }
 
 function redacted(value: unknown, redactor: LogRedactor): unknown {

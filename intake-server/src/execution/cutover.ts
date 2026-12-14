@@ -220,8 +220,8 @@ export async function switchEffectsDeployment(
     // An earlier writer may have drained since the caller checked the gate; with its claim released,
     // the journal it left must still be one the next writer accepts.
     if (input.claimRoot !== undefined) {
-      await reconcileWitnesses(client, input.claimRoot).catch(() => {
-        throw new Error('claim_location_witnesses_refused')
+      await reconcileWitnesses(client, input.claimRoot).catch((error: unknown) => {
+        throw new Error('claim_location_witnesses_refused', { cause: error })
       })
     }
     for (const { runId, reason } of retire) {

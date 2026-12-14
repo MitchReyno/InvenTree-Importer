@@ -97,8 +97,8 @@ export async function requireDesignatedWriter(
   let user: Awaited<ReturnType<typeof readCurrentUser>>
   try {
     user = await readCurrentUser(reads, profile)
-  } catch {
-    throw new Error('writer_identity_unreadable')
+  } catch (error) {
+    throw new Error('writer_identity_unreadable', { cause: error })
   }
   if (user.userId !== designation.writerUserId || user.username !== designation.writerUsername) {
     throw new Error('writer_identity_changed')

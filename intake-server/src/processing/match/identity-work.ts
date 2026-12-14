@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { IntakeError } from '#/errors/intake-error.ts'
 import { and, eq, isNull } from 'drizzle-orm'
 import { strictJson } from '@invimport/contracts/json'
 import {
@@ -38,6 +39,8 @@ import { operatorKeys, noteKeys, searchable, strongKey } from './keys.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.ts'
 import { pinsOf } from './queue.ts'
+import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
+import type { EventLog } from '#/events/log.ts'
 import { processingIdentityWork, processingIdentityWorkSettlements } from './schema.ts'
 import { openMatchQuestion, settleWithoutReads, tellOutcome } from './settle.ts'
 import {
@@ -740,28 +743,62 @@ async function applyNote(
   return { settlement: 'merged', revision: requested.identityRevision }
 }
 
+/** One or more pieces of identity work failed in a pass; each stays pending for the next. */
+export class IdentityWorkFailed extends IntakeError {
+  readonly code = 'identity_work_failed'
+}
+
+/** The read of pending work, keyed apart from any proposal. */
+const PENDING_READ = 'pending'
+
+/** Each pending proposal's failure, and the pending read's, kept until that work goes through. */
+export type IdentityWorkRuns = KeyedFailureRun<'identity_work_retrying', 'identity_work_recovered'>
+
+export function identityWorkRuns(log: EventLog): IdentityWorkRuns {
+  return keyedFailureRun(log, {
+    failed: 'identity_work_retrying',
+    recovered: 'identity_work_recovered',
+  })
+}
+
 /**
  * The session worker's writer loop: applies the pending identity work of this actor, target and
  * context, oldest first, each in its own transaction. A piece that fails is left pending for the
- * next pass; the first failure is rethrown after the rest have had their turn.
+ * next pass. With `runs`, each piece's failure is recorded under its proposal and recovered only
+ * when that piece goes through; without, `IdentityWorkFailed` is thrown after the rest have had
+ * their turn, with every failure of the pass as its cause.
  */
 export async function applyPendingIdentityWork(
   pool: Pool,
   config: ProcessingConfig,
   limit = IDENTITY_WORK_LIMIT,
+  runs?: IdentityWorkRuns,
 ) {
-  const pending = await pool.query<{ proposal_id: string }>(
-    `SELECT w.proposal_id FROM public.processing_identity_work w
+  const pending = await pool
+    .query<{ proposal_id: string }>(
+      `SELECT w.proposal_id FROM public.processing_identity_work w
      JOIN public.capture_batch b ON b.id=w.batch_id
      WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
        AND NOT EXISTS (SELECT 1 FROM public.processing_identity_work_settlement s
                        WHERE s.proposal_id=w.proposal_id)
      ORDER BY w.recorded_at, w.proposal_id
      LIMIT $4`,
-    [config.actorId, config.targetId, config.targetContextId, limit],
-  )
+      [config.actorId, config.targetId, config.targetContextId, limit],
+    )
+    .catch((error: unknown) => {
+      const failure = new IdentityWorkFailed('identity_work_failed', { cause: error })
+      if (!runs) {
+        throw failure
+      }
+      runs.failed(PENDING_READ, { error: failure })
+      return undefined
+    })
+  if (!pending) {
+    return []
+  }
+  runs?.succeeded(PENDING_READ)
   const outcomes: string[] = []
-  let failure: unknown
+  const failures: unknown[] = []
   for (const work of pending.rows) {
     try {
       const outcome = await transaction(pool, (client) =>
@@ -770,13 +807,27 @@ export async function applyPendingIdentityWork(
       if (outcome) {
         outcomes.push(outcome)
       }
+      // TODO(#814): a proposal another sweep settled first still counts as recovered.
+      runs?.succeeded(work.proposal_id, { proposal_id: work.proposal_id })
     } catch (error) {
-      // TODO(#698): later failures in the pass are dropped, and the caller swallows the first.
-      failure ??= error
+      const failure = new IdentityWorkFailed('identity_work_failed', {
+        cause: error,
+        context: { proposal_id: work.proposal_id },
+      })
+      if (runs) {
+        runs.failed(work.proposal_id, { error: failure })
+      } else {
+        failures.push(failure)
+      }
     }
   }
-  if (failure !== undefined) {
-    throw failure
+  if (failures.length === 1) {
+    throw failures[0]
+  }
+  if (failures.length > 1) {
+    throw new IdentityWorkFailed('identity_work_failed', {
+      cause: new AggregateError(failures, 'identity_work_failed'),
+    })
   }
   return outcomes
 }

@@ -6,6 +6,10 @@ import { executeRun } from './apply.ts'
 import { ExternalGate, WriterConnection } from './ownership.ts'
 import type { WorkerInput } from './supervisor.ts'
 import { settled } from '#/events/settled.ts'
+import { processLog, type EventLog } from '#/events/log.ts'
+import { registerConfigSecrets } from '#/redaction/secrets.ts'
+
+let log: EventLog | undefined
 
 let started = false
 let stopping = false
@@ -29,6 +33,10 @@ process.on(
         return
       }
       started = true
+      // Registered before anything can fail: the URL, the target credential and the claim token.
+      registerConfigSecrets(input)
+      const runLog = processLog({ role: 'apply', level: input.logLevel })
+      log = runLog
       const db = database(input.databaseUrl)
       const writer = new WriterConnection(input.databaseUrl)
       try {
@@ -59,7 +67,8 @@ process.on(
             ),
           )
         }
-      } catch {
+      } catch (error) {
+        runLog.write('apply_run_failed', { run_id: input.runId, error })
         process.exitCode = 1
       } finally {
         await writer.close()
@@ -71,7 +80,7 @@ process.on(
     },
     // A failed cleanup may leave connections open, so exit now, as the unhandled rejection did.
     (error) => {
-      console.error(error)
+      ;(log ?? processLog({ role: 'apply', level: 'error' })).write('process_stopped', { error })
       process.exit(1)
     },
   ),

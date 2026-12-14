@@ -45,6 +45,7 @@ import {
   MAX_PENDING_PREVIEWS,
   MAX_RENDER_ATTEMPTS,
   RENDER_LEASE_MS,
+  figureRenderRuns,
   renderFigureStep,
   sweepFigureRenders,
   collectReleasedBlob,
@@ -58,6 +59,7 @@ import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { stageEvidence } from '#/agents/shared-vm/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
+import { recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 
 describe('question-figures', () => {
@@ -1504,8 +1506,10 @@ describe('question-figures', () => {
         [exhausted!.id, randomUUID(), new Date(t0.getTime() + 3_600_000), MAX_RENDER_ATTEMPTS],
       )
       const ok = fakeRenderer()
+      const renderLog = recordingLog()
+      const renderRuns = figureRenderRuns(renderLog)
       const step = (clock: () => Date, render: RenderView = ok) =>
-        renderFigureStep(media.pool, store, binding, render, clock)
+        renderFigureStep(media.pool, store, binding, render, clock, renderRuns)
 
       assert.equal(await step(at(0)), 'idle', 'every lease is held')
       let events = await processingChanged(fixture, setup.batchId)
@@ -1545,6 +1549,17 @@ describe('question-figures', () => {
         outcomes.push(await step(at(RENDER_LEASE_MS + ms), failing))
       }
       assert.deepEqual(outcomes, ['retrying', 'idle', 'retrying', 'failed'])
+      // The first failed attempt is recorded with the renderer's error as its cause; the request
+      // then fails for good, which is not a recovery.
+      const [retried, ...rest] = renderLog.records
+      assert.deepEqual(rest, [])
+      assert.equal(retried.event, 'figure_render_attempt_failed')
+      assert.equal(retried.render_id, flaky!.id)
+      assert.equal(retried.batch_id, setup.batchId)
+      assert.equal(
+        (retried.error as { cause: { message: string } }).cause.message,
+        'decoder_dispatch_refused',
+      )
       const failed = await figureRender(setup, asked.id!, 2)
       assert.deepEqual([failed!.state, failed!.attempts], ['failed', MAX_RENDER_ATTEMPTS])
       assert.equal(await processingChanged(fixture, setup.batchId), events + 1)

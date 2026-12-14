@@ -25,21 +25,11 @@ describe('grants', () => {
 
   test('a provisioner that cannot set the log limits still grants the runner everything else', async () => {
     const { pool, statements } = delegatedProvisioner()
-    const written: string[] = []
-    const write = process.stderr.write.bind(process.stderr)
-    process.stderr.write = ((chunk: string) => {
-      written.push(chunk.toString())
-      return true
-    }) as typeof process.stderr.write
-    try {
-      await grantProcessing(pool, 'intake_delegated', 'runner')
-    } finally {
-      process.stderr.write = write
-    }
+    const outcome = await grantProcessing(pool, 'intake_delegated', 'runner')
     // The refused settings come last, after every grant.
     assert.match(statements.at(-1)!, /log_parameter_max_length/)
     assert.ok(statements.slice(0, -1).some((sql) => sql.includes('agent_session_raw_output')))
-    assert.equal(written.join(''), '{"event":"raw_output_parameter_logging_unset"}\n')
+    assert.equal((outcome.parameterLoggingUnset as { code?: string }).code, '42501')
   })
 
   test('any other provisioning failure of the log limits is not hidden', async () => {

@@ -43,6 +43,7 @@ import {
   stampDrainCompleted,
 } from '#/agents/vm-drain.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('vm-agent-drain', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -304,7 +305,10 @@ describe('vm-agent-drain', () => {
       }),
       { code: 'vm_agent_draining', statusCode: 409 },
     )
-    const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(),
+      quietMs: 0,
+    })
     assert.deepEqual(swept.created, [])
     assert.equal(await vm3Attempts(fixture), before)
     // The replaced attempt was not superseded: the refusal came before any write.
@@ -358,7 +362,10 @@ describe('vm-agent-drain', () => {
       },
     )) as { attempt_id: string }
     assert.notEqual(replaced.attempt_id, interrupted.attempt)
-    const swept = await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(),
+      quietMs: 0,
+    })
     assert.equal(swept.created.length, 1)
     // The interrupted attempt, Start's, the replacement and the new lead.
     assert.equal(await vm3Attempts(fixture), 4)
@@ -877,7 +884,8 @@ describe('vm-agent-drain', () => {
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
     assert.equal(
-      (await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })).created.length,
+      (await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 }))
+        .created.length,
       1,
     )
     const lead = await leadOf(fixture, capture.batch.id)
@@ -910,7 +918,8 @@ describe('vm-agent-drain', () => {
     const { fixture, deps, scheduler } = await drainFixture(t)
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Front')
-    const trigger = () => triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const trigger = () =>
+      triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
     assert.equal((await trigger()).created.length, 1)
     const lead = await leadOf(fixture, capture.batch.id)
     const scheduled = scheduler()
@@ -934,7 +943,8 @@ describe('vm-agent-drain', () => {
     const { fixture, deps, scheduler } = await drainFixture(t)
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
-    const trigger = () => triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    const trigger = () =>
+      triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
     assert.equal((await trigger()).created.length, 1)
     const lead = await leadOf(fixture, capture.batch.id)
     // The lead's first turn, run by its command workflow, sees chat arrive and settles queued.

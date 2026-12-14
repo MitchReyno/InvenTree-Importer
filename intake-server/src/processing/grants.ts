@@ -1,11 +1,36 @@
 import type { Pool } from 'pg'
+import type { EventLog } from '#/events/log.ts'
 import { grantCaptureAgentWrites, grantCaptureInputLocks } from '#/capture/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantResearch } from '#/research/grants.ts'
 
+/** What provisioning could not do, for its caller to record. */
+export interface ProcessingGrantOutcome {
+  /** The runner's parameter-logging limits were refused for want of superuser; the error. */
+  parameterLoggingUnset?: unknown
+}
+
+/** Records what a processing grant could not do on the provisioner's log. */
+export function reportProcessingGrant(
+  log: EventLog,
+  role: string,
+  outcome: ProcessingGrantOutcome,
+) {
+  if (outcome.parameterLoggingUnset !== undefined) {
+    log.write('raw_output_parameter_logging_unset', {
+      database_role: role,
+      error: outcome.parameterLoggingUnset,
+    })
+  }
+}
+
 /** Provisioning only. A research coordinator cannot manufacture a human answer or input. */
-export async function grantProcessing(pool: Pool, role: string, purpose: 'api' | 'runner' = 'api') {
+export async function grantProcessing(
+  pool: Pool,
+  role: string,
+  purpose: 'api' | 'runner' = 'api',
+): Promise<ProcessingGrantOutcome> {
   if (!/^intake_[a-z0-9_]{1,55}$/.test(role)) {
     throw new Error('invalid_runtime_role')
   }
@@ -127,8 +152,9 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       GRANT UPDATE(revision) ON capture_batch TO ${role};`)
     // PostgreSQL SELECT FOR UPDATE requires UPDATE privilege on at least one column.
     // An unchanged revision column is enough; human title/archive/selection remain denied.
-    await restrictParameterLogging(pool, role)
+    return restrictParameterLogging(pool, role)
   }
+  return {}
 }
 
 /**
@@ -137,7 +163,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
  * a provisioner without that right still grants everything else, and the store, which checks both
  * limits on every connection, stores nothing until a superuser sets them.
  */
-async function restrictParameterLogging(pool: Pool, role: string) {
+async function restrictParameterLogging(pool: Pool, role: string): Promise<ProcessingGrantOutcome> {
   try {
     await pool.query(`ALTER ROLE ${role} SET log_parameter_max_length = 0;
       ALTER ROLE ${role} SET log_parameter_max_length_on_error = 0;`)
@@ -145,8 +171,9 @@ async function restrictParameterLogging(pool: Pool, role: string) {
     if ((error as { code?: unknown }).code !== '42501') {
       throw error
     }
-    process.stderr.write(`${JSON.stringify({ event: 'raw_output_parameter_logging_unset' })}\n`)
+    return { parameterLoggingUnset: error }
   }
+  return {}
 }
 
 /**

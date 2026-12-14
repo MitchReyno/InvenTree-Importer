@@ -24,6 +24,7 @@ import { scopedConnectionStatus } from '#/header/binding.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { drainMedia } from '#/media/drain.ts'
+import { discardLog } from '#/events/log.ts'
 import {
   enqueueFigureRenders,
   renderFigureStep,
@@ -333,7 +334,7 @@ async function run() {
     worker = (
       profile === 'original'
         ? legacy()
-        : drainMedia(media.pool, store, binding, image!, slots, stop.signal)
+        : drainMedia(media.pool, store, binding, image!, slots, stop.signal, discardLog())
     ).catch((e) => {
       workerFailure ??= e
       stop.abort()

@@ -31,6 +31,7 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
+import { discardLog } from '#/events/log.ts'
 
 describe('stage-outputs-publication', () => {
   /** Waits until some other backend is blocked on a lock the holder's connection holds. */
@@ -373,7 +374,7 @@ describe('stage-outputs-publication', () => {
     // released; the lead's own turn already fetched and released the tray.
     await photoWithNote(fixture, batchId, 'Bag', '10k resistor', batch.store)
     await photoWithNote(fixture, batchId, 'Box', '1N4148 diode', batch.store)
-    await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
     const versions = await fixture.db.pool.query<{
       label: string
       evidence_id: string

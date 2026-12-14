@@ -59,7 +59,7 @@ export async function readPrivateFile(path: string, maxBytes = 16384): Promise<s
     if ((error as { code?: string }).code === 'ENOENT') {
       return undefined
     }
-    throw new Error('private_owned_state_required')
+    throw new Error('private_owned_state_required', { cause: error })
   }
   if (
     !stat.isFile() ||
