@@ -21,6 +21,7 @@ import { attemptNotHeld } from '#/processing/match/held.ts'
 import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { claimGate } from './claim-gate.ts'
+import { crashLimitSql } from './crash-limit.ts'
 import { groupMembers, type GroupMember } from './group-members.ts'
 import { lookAtPin, memberBlock, memberClaim, memberWork } from './group-turn.ts'
 import { deliveryLineages, resumeOwed, resumeWithdrawn } from './lot-delivery.ts'
@@ -40,6 +41,8 @@ export interface ContinuationFacts {
   job: JobStanding
   paused: boolean
   archived: boolean
+  /** The session is crash-limited (`crashLimitSql`): the sweep never wakes it again. */
+  crashLimited: boolean
   /** A lot group's lots, with the viewing job's; null for a session of one job's lineage. */
   group: { viewerJobId: string; members: readonly GroupMember[] } | null
   /**
@@ -108,11 +111,39 @@ const BY_STATE: Record<SessionStateDto, Action> = {
   waiting_for_login: 'fresh',
 }
 
-const STOPPED: Partial<Record<SessionStateDto, NonNullable<SessionContinuationDto['stopped']>>> = {
+type Stopped = NonNullable<SessionContinuationDto['stopped']>
+
+const STOPPED: Partial<Record<SessionStateDto, Stopped>> = {
   failed: 'failed',
   resume_unavailable: 'resume_unavailable',
   cancelled: 'cancelled',
   waiting_for_login: 'waiting_for_login',
+}
+
+/**
+ * The continuation a crash-limited `interrupted` session has, whatever else holds: only Start
+ * fresh continues it. Reads that count sessions without working out their whole continuation
+ * (`processingSummary`, the header) take this, so they agree with it.
+ */
+export function crashedStop(state: SessionStateDto | null, crashLimited: boolean) {
+  return state === 'interrupted' && crashLimited
+    ? ({ action: 'fresh', stopped: 'crashed' } as const)
+    : undefined
+}
+
+/**
+ * The action the committed state gives, and what stopped the session when only a fresh one
+ * continues it: a crash-limited `interrupted` session no message or wake continues.
+ */
+function stateStep(
+  state: SessionStateDto,
+  facts: ContinuationFacts,
+): { action: Action; stopped?: Stopped } {
+  const crashed = crashedStop(state, facts.crashLimited)
+  if (crashed) {
+    return crashed
+  }
+  return { action: BY_STATE[state], stopped: STOPPED[state] }
 }
 
 /** A turn still in flight settles its own cancel; the session row follows it. */
@@ -150,64 +181,75 @@ function prerequisites(action: Action, state: SessionStateDto, facts: Continuati
   return needs
 }
 
+/** The viewing lot's standing in its group's session, with how it left when it has. */
+type LotStanding = Omit<NonNullable<SessionContinuationDto['lot']>, 'via'>
+
 /**
- * Where the viewing lot stands with a group's session: whether the inbox takes its own sends, and
- * if not, why, and a lot whose send it takes instead, one whose items wake a turn first.
+ * Where the viewing lot stands in its group's session, whatever the session's outcome: Match holds
+ * it, it has left (and how, from its retained membership), or (null) the session reads it. A lot
+ * the session doesn't read keeps this on every outcome, so each view of the lot reads the same
+ * standing (`readsLot` refuses the same lots) and names its departure the same way.
  */
-function groupRoute(
-  group: NonNullable<ContinuationFacts['group']>,
-  gates: ContinuationGates,
-): { own: LotGate | null; standing?: 'held' | 'departed'; peer?: LotGate | null } {
-  const own = gates.lots.find((lot) => lot.jobId === group.viewerJobId)
-  if (!own || own.reads) {
-    return { own: own ?? null }
+function viewerStanding(group: ContinuationFacts['group']): LotStanding | null {
+  const viewer = group?.members.find((member) => member.jobId === group.viewerJobId)
+  if (!viewer) {
+    return null
   }
-  const viewer = group.members.find((member) => member.jobId === group.viewerJobId)
-  const standing: 'held' | 'departed' = viewer?.membership === 'active' ? 'held' : 'departed'
+  if (viewer.membership !== 'active') {
+    return { standing: 'departed', departure: viewer.membership }
+  }
+  return viewer.held ? { standing: 'held' } : null
+}
+
+/**
+ * A group lot still in the session whose message the session takes instead of the viewing lot's,
+ * one whose items wake a turn first; null when none takes one.
+ */
+function peerRoute(group: NonNullable<ContinuationFacts['group']>, gates: ContinuationGates) {
   const peers = gates.lots.filter((lot) => lot.jobId !== group.viewerJobId && lot.reads)
-  const peer = peers.find((lot) => lot.waits.length === 0) ?? peers[0] ?? null
-  return { own, standing, peer }
+  return peers.find((lot) => lot.waits.length === 0) ?? peers[0] ?? null
 }
 
 const via = (peer: LotGate | null) => (peer ? { job_id: peer.jobId, lot_id: peer.lotId! } : null)
 
 /**
- * A group's message from the viewing lot, or, when the inbox refuses the lot's own, through a
+ * A group's message from the viewing lot, or, when the session doesn't read the lot, through a
  * peer. When none takes one, nothing until Match clears a lot.
  */
 function throughPeer(
   continuation: SessionContinuationDto,
   group: NonNullable<ContinuationFacts['group']>,
   gates: ContinuationGates,
+  standing: LotStanding | null,
 ): SessionContinuationDto {
-  const route = groupRoute(group, gates)
-  if (!route.standing) {
-    return withWaits(continuation, route.own?.waits ?? [])
+  if (!standing) {
+    const own = gates.lots.find((lot) => lot.jobId === group.viewerJobId)
+    return withWaits(continuation, own?.waits ?? [])
   }
-  if (!route.peer) {
+  const peer = peerRoute(group, gates)
+  if (!peer) {
     return withWaits(
-      { action: 'none', needs: continuation.needs, lot: { standing: route.standing, via: null } },
+      { action: 'none', needs: continuation.needs, lot: { ...standing, via: null } },
       group.members.some((member) => member.held) ? ['match'] : [],
     )
   }
-  return withWaits(
-    { ...continuation, lot: { standing: route.standing, via: via(route.peer) } },
-    route.peer.waits,
-  )
+  return withWaits({ ...continuation, lot: { ...standing, via: via(peer) } }, peer.waits)
 }
 
 /**
- * A queued group's turn, parked by the claim's gates; a lot whose sends the inbox refuses says so,
+ * A queued group's turn, parked by the claim's gates; a lot the session doesn't read says so,
  * since the turn doesn't read its items either.
  */
 function queuedGroup(
   continuation: SessionContinuationDto,
   group: NonNullable<ContinuationFacts['group']>,
   gates: ContinuationGates,
+  standing: LotStanding | null,
 ): SessionContinuationDto {
-  const route = groupRoute(group, gates)
-  return route.standing
-    ? { ...continuation, lot: { standing: route.standing, via: via(route.peer ?? null) } }
+  // TODO(#542): drops the viewing lot's own delivery block, so a lot a Capture edit took out of
+  // delivery reads as read by the queued turn.
+  return standing
+    ? { ...continuation, lot: { ...standing, via: via(peerRoute(group, gates)) } }
     : continuation
 }
 
@@ -231,13 +273,23 @@ function stateAction(facts: ContinuationFacts): Action {
   if (facts.job === 'unclaimed' || facts.attemptState === 'superseded') {
     return 'history'
   }
-  return BY_STATE[committedState({ ...facts, sessionState: facts.sessionState })]
+  return stateStep(committedState({ ...facts, sessionState: facts.sessionState }), facts).action
 }
 
 /** Whether a view's decision reads the runner's gates: a message or the queue continues it. */
 export const readsGates = (facts: ContinuationFacts) => {
   const action = stateAction(facts)
   return action === 'message' || action === 'queued'
+}
+
+/** Lots other than the viewing one still active in the session and still holding it. */
+function othersActive(group: ContinuationFacts['group']) {
+  return (
+    group?.members.some(
+      (member) =>
+        member.jobId !== group.viewerJobId && member.membership === 'active' && member.current,
+    ) ?? false
+  )
 }
 
 /** The one decision of how a session continues, from one job's view of it. */
@@ -253,15 +305,19 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     return { action: 'history', needs: [] }
   }
   const state = committedState({ ...facts, sessionState: facts.sessionState })
-  const action = BY_STATE[state]
-  const stopped = STOPPED[state]
+  const { action, stopped } = stateStep(state, facts)
+  // Decided once, apart from the outcome: every outcome that keeps the lot in its group carries it.
+  const standing = viewerStanding(facts.group)
   // An archived batch is the first refusal, and a step the operator takes; the rest wait.
   const refusal = facts.freshRefusal === 'batch_archived' ? null : facts.freshRefusal
   const continuation: SessionContinuationDto = {
     action,
     needs: prerequisites(action, state, facts),
     ...(action === 'fresh' && stopped ? { stopped } : {}),
+    ...(stopped === 'crashed' && othersActive(facts.group) ? { lot_group: true as const } : {}),
     ...(action === 'fresh' && refusal ? { fresh_refusal: refusal } : {}),
+    // A message's peer route is filled in below; no lot routes a running or stopped session's.
+    ...(standing ? { lot: { ...standing, via: null } } : {}),
   }
   if (action !== 'message' && action !== 'queued') {
     return continuation
@@ -279,11 +335,11 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
   const idles = action === 'queued' && gates.claim.length === 0 && gates.idles
   if (!idles && (action === 'queued' || gates.wakes)) {
     const queued = withWaits({ ...continuation, action: 'queued' }, gates.claim)
-    return facts.group ? queuedGroup(queued, facts.group, gates) : queued
+    return facts.group ? queuedGroup(queued, facts.group, gates, standing) : queued
   }
   const idle = idles ? { ...continuation, action: 'message' as const } : continuation
   if (facts.group) {
-    return throughPeer(idle, facts.group, gates)
+    return throughPeer(idle, facts.group, gates, standing)
   }
   return withWaits(idle, gates.lots[0]?.waits ?? [])
 }
@@ -374,9 +430,10 @@ async function readFacts(client: PoolClient, views: readonly ContinuationView[])
     current_attempt_id: string | null
     paused: boolean
     archived: boolean
+    crash_limited: boolean
   }>(
     `SELECT v.attempt_id, v.job_id, a.batch_id, s.session_state, s.turn_count::text, a.state AS attempt_state,
-            j.current_attempt_id, b.archived,
+            j.current_attempt_id, b.archived, COALESCE(${crashLimitSql('s')}, false) AS crash_limited,
             EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id = a.batch_id) AS paused
        FROM unnest($1::uuid[], $2::uuid[]) AS v(attempt_id, job_id)
        JOIN public.processing_attempt a ON a.id = v.attempt_id
@@ -397,6 +454,7 @@ async function readFacts(client: PoolClient, views: readonly ContinuationView[])
       job: jobStanding(row.current_attempt_id, row.attempt_id),
       paused: row.paused,
       archived: row.archived,
+      crashLimited: row.crash_limited,
       group: group ? { viewerJobId: row.job_id, members: group } : null,
       freshRefusal: null,
       gates: null,

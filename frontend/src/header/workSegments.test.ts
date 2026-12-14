@@ -10,6 +10,7 @@ import {
   mostPressing,
   workPill,
   workState,
+  sessionAwareState,
   processingSegments,
   stageCountText,
   stagePillWord,
@@ -160,6 +161,19 @@ describe('processingSegments', () => {
     expect(jobState(unresumable)).toBe('failed')
     // One a message resumes still waits for the operator.
     expect(jobState(job('research', 'interrupted', 3))).toBe('waiting_for_you')
+  })
+
+  it('reads a cancelled job by its own state, even flagged with its former session’s standing', () => {
+    // An older server flags every job sharing the attempt; a cancelled lot still isn't failed.
+    const cancelled = {
+      ...job('research', 'cancelled', 2),
+      resume_unavailable: true as const,
+    }
+    const steps = processingSegments([cancelled], undefined, false)
+
+    expect(jobState(cancelled)).toBe(jobState(job('research', 'cancelled', 2)))
+    expect(jobState(cancelled)).not.toBe('failed')
+    expect(steps[1].state).not.toBe('failed')
   })
 
   it('reads Examine waiting on questions as waiting for you, even with its lead job ready', () => {
@@ -315,6 +329,21 @@ describe('workPill', () => {
     ['running', 'running', { state: 'working' }],
   ] as const)('reads a %s attempt whose session is %s as %o', (state, sessionState, pill) => {
     expect(workPill(state, sessionState)).toEqual(pill)
+  })
+
+  it('reads an interrupted attempt past its crash limit as failed, as its continuation says', () => {
+    const crashed = { action: 'fresh', stopped: 'crashed' } as const
+    expect(workPill('interrupted', 'interrupted', { continuation: crashed })).toEqual({
+      state: 'failed',
+    })
+    expect(sessionAwareState('interrupted', 'interrupted', crashed)).toBe('resume_unavailable')
+    // A message still continues one below the limit, or one cancelled after it reads cancelled.
+    expect(workPill('interrupted', 'interrupted', { continuation: { action: 'message' } })).toEqual(
+      { state: 'waiting_for_you', label: 'Interrupted' },
+    )
+    expect(
+      sessionAwareState('cancelled', 'cancelled', { action: 'fresh', stopped: 'cancelled' }),
+    ).toBe('cancelled')
   })
 })
 

@@ -127,7 +127,12 @@ export function ProcessingJobCard({
             />
           )}
         </Title>
-        <StatePill {...workPill(job.state, job.session_state ?? null, { paused })} />
+        <StatePill
+          {...workPill(job.state, job.session_state ?? null, {
+            paused,
+            continuation: job.continuation,
+          })}
+        />
       </Row>
       <Small>{attemptLine}</Small>
       {earlier}

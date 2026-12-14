@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
+import {
+  SESSION_LOT_DEPARTURES,
+  type SessionContinuationDto,
+  type SessionStateDto,
+} from '@invimport/contracts'
 import {
   decideContinuation,
   type ContinuationFacts,
@@ -8,6 +12,7 @@ import {
   type LotGate,
 } from '#/agents/session/continuation.ts'
 import type { GroupMember } from '#/agents/session/group-members.ts'
+import { crashStreakAfter } from '#/agents/session/crash-limit.ts'
 import { describe } from 'node:test'
 
 describe('session-continuation', () => {
@@ -39,6 +44,7 @@ describe('session-continuation', () => {
       job: 'current',
       paused: false,
       archived: false,
+      crashLimited: false,
       group: null,
       freshRefusal: null,
       gates: OPEN,
@@ -132,6 +138,71 @@ describe('session-continuation', () => {
     )
   })
 
+  test('a crash-limited interrupted session needs Start fresh, whatever its gates say', () => {
+    // Gates that would wake it are not read: the sweep never queues a crash-limited session.
+    const waking: ContinuationGates = { ...OPEN, wakes: true }
+    for (const batch of [
+      {},
+      { paused: true },
+      { archived: true },
+      { paused: true, archived: true },
+    ]) {
+      const continuation = decideContinuation(
+        facts('interrupted', { ...batch, crashLimited: true, gates: waking }),
+      )
+      assert.deepEqual(
+        continuation,
+        {
+          action: 'fresh',
+          needs: 'archived' in batch ? ['unarchive'] : [],
+          stopped: 'crashed',
+        },
+        JSON.stringify(batch),
+      )
+    }
+    assert.deepEqual(
+      decideContinuation(
+        facts('interrupted', { crashLimited: true, freshRefusal: 'match_waiting' }),
+      ),
+      { action: 'fresh', needs: [], stopped: 'crashed', fresh_refusal: 'match_waiting' },
+    )
+    // Only a crash-limited session with other lots still active in it is marked shared.
+    const crashed = (members: GroupMember[]) =>
+      decideContinuation(
+        facts('interrupted', { crashLimited: true, group: { viewerJobId: 'a', members } }),
+      ).lot_group
+    assert.equal(crashed([member('a'), member('b')]), true)
+    // A one-lot group, and the last lot left in one, have no other lot to name.
+    assert.equal(crashed([member('a')]), undefined)
+    assert.equal(crashed([member('a'), member('b', { membership: 'released' })]), undefined)
+    assert.equal(crashed([member('a'), member('b', { membership: 'cancelled' })]), undefined)
+    // A lot started fresh has moved to another session.
+    assert.equal(crashed([member('a'), member('b', { current: false })]), undefined)
+    assert.equal(
+      decideContinuation(
+        facts('failed', { group: { viewerJobId: 'a', members: [member('a'), member('b')] } }),
+      ).lot_group,
+      undefined,
+    )
+    // Cancellation, a newer attempt and a requeue come first; other states ignore the fact.
+    assert.equal(
+      decideContinuation(facts('interrupted', { crashLimited: true, attemptState: 'cancelled' }))
+        .stopped,
+      'cancelled',
+    )
+    assert.equal(
+      decideContinuation(facts('interrupted', { crashLimited: true, job: 'moved_on' })).action,
+      'replaced',
+    )
+    for (const state of STATES.filter((state) => state !== 'interrupted')) {
+      assert.deepEqual(
+        decideContinuation(facts(state, { crashLimited: true })),
+        decideContinuation(facts(state)),
+        state,
+      )
+    }
+  })
+
   test('a group lot that Match holds or that left is sent through a peer, or waits when none can take it', () => {
     // The inbox takes an active, unheld lot's send (`readsLot`); a held or departed lot's it refuses.
     const group = (viewer: string, members: GroupMember[]) => ({
@@ -168,7 +239,11 @@ describe('session-continuation', () => {
       {
         action: 'message',
         needs: ['resume_agents'],
-        lot: { standing: 'departed', via: { job_id: 'a', lot_id: 'lot-a' } },
+        lot: {
+          standing: 'departed',
+          departure: 'cancelled',
+          via: { job_id: 'a', lot_id: 'lot-a' },
+        },
       },
     )
     assert.deepEqual(decideContinuation(facts('interrupted', group('b', [held, departed]))), {
@@ -196,6 +271,80 @@ describe('session-continuation', () => {
     )
     // Only a message needs a lot that reads; a stopped group is replaced through any of its lots.
     assert.equal(decideContinuation(facts('failed', group('b', [held]))).action, 'fresh')
+  })
+
+  test("a group lot's standing is the same on every outcome that keeps it in the group", () => {
+    // A departed lot's job state is deliberately not its membership: how it left comes from the
+    // membership whatever the job reads now (a later session's state, or superseded once archived).
+    type StandingCase = [
+      string,
+      GroupMember,
+      NonNullable<SessionContinuationDto['lot']> | undefined,
+    ]
+    const departures = SESSION_LOT_DEPARTURES.map((departure): StandingCase => [
+      `departed (${departure})`,
+      member('v', { membership: departure, state: 'superseded' }),
+      { standing: 'departed', departure, via: null },
+    ])
+    const standings: StandingCase[] = [
+      ['held', member('v', { held: true }), { standing: 'held', via: null }],
+      ['reading', member('v'), undefined],
+      ...departures,
+      [
+        'departed (cancelled, job since queued)',
+        member('v', { membership: 'cancelled', state: 'queued' }),
+        { standing: 'departed', departure: 'cancelled', via: null },
+      ],
+    ]
+    const peer = member('p')
+    for (const [standing, viewer, expected] of standings) {
+      const members = [viewer, peer]
+      // The inbox takes an active, unheld lot's send (`readsLot`).
+      const gates: ContinuationGates = {
+        lots: members.map((item) =>
+          lot(item.jobId, { reads: item.membership === 'active' && !item.held }),
+        ),
+        claim: [],
+        wakes: false,
+        idles: false,
+      }
+      for (const state of STATES) {
+        for (const crashLimited of [false, true]) {
+          for (const archived of [false, true]) {
+            const label = `${standing} viewer, ${state}${crashLimited ? ', crash-limited' : ''}${archived ? ', archived' : ''}`
+            const continuation = decideContinuation(
+              facts(state, {
+                crashLimited,
+                archived,
+                gates,
+                group: { viewerJobId: 'v', members },
+              }),
+            )
+            if (!expected) {
+              assert.equal(continuation.lot, undefined, label)
+              continue
+            }
+            const routed = continuation.action === 'message' || continuation.action === 'queued'
+            assert.deepEqual(
+              continuation.lot,
+              { ...expected, via: routed ? { job_id: 'p', lot_id: 'lot-p' } : null },
+              label,
+            )
+          }
+        }
+      }
+      // A session the lot's job no longer holds, or one every lot left, is not the lot's to stand in.
+      for (const ended of [
+        { job: 'moved_on' },
+        { job: 'unclaimed' },
+        { attemptState: 'superseded' },
+      ] as const) {
+        const continuation = decideContinuation(
+          facts('interrupted', { ...ended, gates, group: { viewerJobId: 'v', members } }),
+        )
+        assert.equal(continuation.lot, undefined, `${standing} viewer, ${JSON.stringify(ended)}`)
+      }
+    }
   })
 
   test('Start fresh refused for a reason no step clears says so; an archived batch is a step', () => {
@@ -327,5 +476,20 @@ describe('session-continuation', () => {
       ),
       { action: 'queued', needs: ['resume_agents'] },
     )
+  })
+
+  test('the crash streak grows on an interruption, clears on a clean settlement and keeps otherwise', () => {
+    assert.equal(crashStreakAfter('interrupted', 2), 3)
+    for (const clean of ['finished', 'waiting_input', 'queued'] as const) {
+      assert.equal(crashStreakAfter(clean, 2), 0, clean)
+    }
+    for (const other of [
+      'failed',
+      'cancelled',
+      'resume_unavailable',
+      'waiting_for_login',
+    ] as const) {
+      assert.equal(crashStreakAfter(other, 2), 2, other)
+    }
   })
 })

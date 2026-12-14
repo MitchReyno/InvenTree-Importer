@@ -16,7 +16,8 @@ import { fail } from '#/processing/model.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
 import { lotGroupOf } from '#/processing/lot-groups.ts'
-import { groupNeedsWake } from './lot-delivery.ts'
+import { crashLimitSql } from './crash-limit.ts'
+import { resumeOwed } from './lot-delivery.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
 import {
   agentBatchPauses,
@@ -91,9 +92,39 @@ async function liveWorkflow(scheduler: DBOSClient, workflowID: string) {
   return status ? LIVE_WORKFLOW.has(status.status) : undefined
 }
 
+/** How many waiting lineages, and how many groups, one sweep pass wakes at most. */
+const WAKE_PAGE = 20
+
+/**
+ * Failures that mean another writer held the wake's rows: a deadlock, a serialization conflict, the
+ * wake's own lock timeout, or a statement timeout. The transaction rolled back whole.
+ */
+const CONTENDED = new Set(['40P01', '40001', '55P03', '57014'])
+
+/**
+ * Queues one lineage's session if it is owed a turn. A wake that lost to another writer's locks
+ * rolled back whole and changed nothing, so it is logged and left for the next sweep, and the sweep
+ * goes on with the other lineages. Any other failure ends the sweep: it says the wake itself or
+ * the database is broken, which the next lineage would meet too.
+ */
+async function wakeLineage(pool: Pool, lineageId: string) {
+  try {
+    await transaction(pool, (client) => queueSessionResume(client, lineageId))
+  } catch (error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code !== 'string' || !CONTENDED.has(code)) {
+      throw error
+    }
+    process.stderr.write(
+      `${JSON.stringify({ event: 'session_wake_contended', lineage_id: lineageId, code })}\n`,
+    )
+  }
+}
+
 /**
  * Makes sure every session that has work to do has a live workflow. Sessions waiting, finished
- * or interrupted with inbox items after their cursor are re-queued; queued sessions with no live
+ * or interrupted with inbox items after their cursor are re-queued, except a crash-limited one
+ * (`crashLimitSql`), which waits for Start fresh; queued sessions with no live
  * workflow (a turn that settled to queued, a crash between commit and enqueue, a workflow that
  * ended without claiming) get a fresh one. A duplicate run is harmless: only one claim of a
  * queued session can move it to running.
@@ -137,6 +168,8 @@ export async function wakePendingSessions(
           sql`NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})`,
           sql`${processingAttempts.number} = (SELECT max(latest.number) FROM ${processingAttempts} latest WHERE latest.job_id = ${processingAttempts.jobId})`,
           inArray(agentSessions.sessionState, ['waiting_input', 'finished', 'interrupted']),
+          // A crash-limited session waits for Start fresh; it takes no place in this page.
+          sql`NOT ${sql.raw(crashLimitSql('agent_session'))}`,
           gt(
             agentSessionInbox.seq,
             sql`COALESCE((SELECT ${agentSessionCursors.ackedSeq} FROM ${agentSessionCursors} WHERE ${agentSessionCursors.sessionLineageId} = ${agentSessions.sessionLineageId}), 0)`,
@@ -146,7 +179,7 @@ export async function wakePendingSessions(
         ),
       )
       .orderBy(asc(agentSessions.sessionLineageId))
-      .limit(20),
+      .limit(WAKE_PAGE),
   )
   // Idle sessions owed a turn in a mode they acknowledged, whatever their inbox holds.
   const owed = await pool.query<{ lineage_id: string }>(
@@ -174,7 +207,7 @@ export async function wakePendingSessions(
   ])
   await settleCancelledIdleSessions(pool, config)
   for (const lineageId of [...lineages].sort()) {
-    await transaction(pool, (client) => queueSessionResume(client, lineageId))
+    await wakeLineage(pool, lineageId)
   }
   const queued = await wakeCandidates(pool, config, limit)
   let woken = 0
@@ -280,7 +313,8 @@ export async function wakeCandidates(
 
 /**
  * Idle lot-group sessions with something to do: an item on the group's lineage or on a lot it can
- * work on now. A held lot's items don't count, unless its `match` item ends the wait.
+ * work on now. A held lot's items don't count, unless its `match` item ends the wait, and a
+ * crash-limited group's don't either (`resumeOwed`).
  */
 async function pendingGroups(pool: Pool, config: ProcessingConfig) {
   const idle = await pool.query<{ attempt_id: string }>(
@@ -314,11 +348,13 @@ async function pendingGroups(pool: Pool, config: ProcessingConfig) {
   for (const row of idle.rows) {
     const pending = await transaction(pool, async (client) => {
       const group = await lotGroupOf(client, row.attempt_id)
-      return group && (await groupNeedsWake(client, group)) ? group.lineageId : undefined
+      // As `queueSessionResume` decides, so a group it won't queue takes no place in the page.
+      const owed = group && (await resumeOwed(client, group.attemptId, group.lineageId, group))
+      return owed ? group.lineageId : undefined
     })
     if (pending) {
       lineages.push(pending)
-      if (lineages.length >= 20) {
+      if (lineages.length >= WAKE_PAGE) {
         break
       }
     }

@@ -526,9 +526,7 @@ describe('InstructionField', () => {
         onDirtyChange={vi.fn()}
       />,
     )
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Sent to 2 sessions; 1 finished one is woken to apply it.',
-    )
+    expect(screen.getByRole('status')).toHaveTextContent('Sent to 2 sessions.')
   })
 
   it('heads the progress card with who is working and draws the steps as one bar', () => {

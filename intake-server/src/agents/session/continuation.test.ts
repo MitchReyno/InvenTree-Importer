@@ -28,6 +28,7 @@ describe('continuation', () => {
       paused: view.paused,
       archived: view.archived,
       group: null,
+      crashLimited: false,
       freshRefusal: null,
       gates: OPEN_GATES,
     }

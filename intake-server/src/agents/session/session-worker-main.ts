@@ -63,6 +63,7 @@ import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
 import { drivingTurns } from './driving-turns.ts'
+import { requireSessionRoleGrants } from './crash-limit.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
@@ -241,6 +242,7 @@ async function main() {
       throw new Error('database_version_quarantined')
     }
     // Before the state root, the lock and any recovery: nothing is admitted or written.
+    await requireSessionRoleGrants(db.pool)
     await refuseFenceWithoutDrain(db.pool, config.actorId, VM_AGENT_DRAIN_ENABLED)
     await privateDirectory(host.stateRoot)
     const lock = await lockAgentSupervisor(db.pool, config)
@@ -700,6 +702,7 @@ main().catch((error: unknown) => {
     'agent_database_required',
     'local_agent_database_required',
     'database_version_quarantined',
+    'session_role_grants_stale',
     'agent_supervisor_lock_lost',
     'agent_supervisor_writes_in_flight',
     'vm_agent_drain_disabled',

@@ -1008,7 +1008,7 @@ The details read now reads the failure, the group's lots and the gates in one sn
 
 ### Open items
 
-- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the generator's exclusion and the peer-turn regression in `src/agents/session-continuation-groups.integration.test.ts`.
+- [#542](https://github.com/MitchReyno/InvenTree-Importer/issues/542) (Medium): a queued group's unread answer note promises Resume reads it, though a Capture edit took its lot out of delivery. `TODO(#542)` marks the production site, `queuedGroup` in `intake-server/src/agents/session/continuation.ts`, and the generator's exclusion and the peer-turn regression in `src/agents/session-continuation-groups.integration.test.ts`.
 - [#543](https://github.com/MitchReyno/InvenTree-Importer/issues/543) (Medium): a retained `shared-vm-agent/2` session reads as continuing by message, but its claim fails it. `TODO(#543)` at `readGates` in `continuation.ts`.
 - [#544](https://github.com/MitchReyno/InvenTree-Importer/issues/544) (Medium): on a server without continuations, an interrupted step card says to start a new attempt. `TODO(#544)` at the card's fallback in `ProcessingJobCard.tsx`.
 
@@ -1064,3 +1064,1224 @@ Within a probe, the calls are: send, sweep, claim, clear steps, an optional send
 - a peer's send, which the probes don't make on the same copy.
 
 Each copy runs one probe. No new event class was found.
+
+## 2026-12-10T20:05+11:00 — #550 post-merge review (at a563030c)
+
+The post-merge review of [#550](https://github.com/MitchReyno/InvenTree-Importer/pull/550) found four things and no runtime defect in the merged code:
+
+1. **Test weakness (Medium).** The seeded group check accepts any wait in the batch-wide `causes` list, so a viewing lot blocked by `identity` while Match holds its peers can read as waiting for `match`, and after Match clears the check accepts advice that drops the identity wait. Filed as [#551](https://github.com/MitchReyno/InvenTree-Importer/issues/551).
+2. **Test weakness (Medium).** The queued-send probe checks only that the tracked item is taken and eventually delivered, so a paused session that a chat wrongly woke before Resume would still pass. Filed as [#552](https://github.com/MitchReyno/InvenTree-Importer/issues/552).
+3. **Marker (Low).** The `TODO(#542)` markers named only the test exceptions. Fixed: a `TODO(#542)` now sits at `queuedGroup` in `intake-server/src/agents/session/continuation.ts`, where the viewing lot's delivery block is dropped, and the #542 open item above points there.
+4. **Spec wording (Low).** The requirement "The server works out how each session continues" read as if every failure read renders `recovery` from the continuation. Fixed: failure reads keep their shape, render an `interrupted`-category failure's recovery from the continuation when it gives advice, and otherwise keep the stored recovery, as `recoveryFor` (`intake-server/src/agents/failure-model.ts`) does for `resources` and `provider_network`.
+
+### Open items
+
+- [#551](https://github.com/MitchReyno/InvenTree-Importer/issues/551) (Medium): the generated group cases accept a batch-wide gate instead of the probed lot's own wait. `TODO(#551)` marks `assertAgrees`' causes check in `tests/support/continuation.ts`; the issue also covers `tests/functional/pg/agents/session-continuation-groups.test.ts`. These are the helpers the #527 generator extension also touches.
+- [#552](https://github.com/MitchReyno/InvenTree-Importer/issues/552) (Medium): the queued-send probe can pass when a paused session's message is delivered before Resume. `TODO(#552)` marks the queued case's send check in `assertAgrees` (`tests/support/continuation.ts`), in the same helpers.
+
+## 2026-12-10T20:25+11:00 — #527: a crashing session stops waking ([#527](https://github.com/MitchReyno/InvenTree-Importer/issues/527))
+
+The design is in design.md, "A session whose turns keep crashing stops waking". This entry records the choice, the evidence and the impact check.
+
+### Choice: derived from failure rows, and Start fresh continues it
+
+- **Derived, not stored.** A session is crash-limited when each of its last three turns (`CRASHED_TURN_LIMIT`) has an `agent_session_failure` row; it stops waking when it is also `interrupted`, the only state the sweep wakes that follows a failed turn. The runner already writes one row per failed turn, keyed by attempt and turn, and a finished turn writes none, so the rows hold exactly "consecutive crashed turns with no successful turn". A stored counter would need set and clear rules on every settlement path (finished, crashed, worker interruption, startup-timeout requeue, Start fresh) and a state-table row of its own; the derived run needs neither, and a fresh attempt starts with no rows, so Start fresh clears it by construction.
+- **Start fresh, not a message.** Letting a message continue a crash-limited session needs to know which items arrived after the crash. No stored fact says so: `created_at` is the append transaction's start, and an append and a settlement serialise on the job row in either order, so a message appended after the crash can carry an earlier time than the failure row and would never wake the session. A per-lineage watermark would be new stored state, one per lineage for a group. So the continuation is `fresh`, stopped `crashed`, and a further message is kept for the fresh session, which reads everything the crashed turns left unread.
+- **One rule, one place.** `crashLimitSql` (`intake-server/src/agents/session/crash-limit.ts`) is the only definition. `resumeOwed` calls it (through `crashLimited`), which every wake goes through (`queueSessionResume`); the sweep's capped pending-inbox query filters on it; the capped pending-groups scan now counts a group only when `resumeOwed` would queue it; `readFacts` reads it for the continuation.
+- **Contract.** `crashed` joins `SESSION_STOPPED_CAUSES`, with `CRASHED_TURN_LIMIT` in the contracts. Older tabs refuse unknown enum values, so `READ_LEVEL` moves to 2 and `forReadLevel` gives a level-1 request `failed` in its place.
+- **No backoff.** With three turns at most, a delay only spreads them out.
+
+### Departures from the brief
+
+- The owed-modes candidate query has no cap, so it got no filter: `queueSessionResume` refuses what it finds. A filter there would be a guard no test could tell apart from its absence.
+- Pending-groups scan (`pendingGroups`) now counts a group only when `resumeOwed` would queue it, so crash-limited groups take no place in its page of 20. Mutation M7 (back to `groupNeedsWake`) survives: no test has 21 groups, and a formed group costs about 10 s, so one would add about 4 minutes to a file of about 7. `queueSessionResume` still refuses such a group, so what M7 loses is only the page place.
+
+### Limits, deferred
+
+- A turn requeued after a startup timeout has no failure row, so it breaks the run: a session that alternates startup timeouts with crashes isn't bounded by this rule. Each startup-timeout run is bounded by `MAX_STARTUP_RETRIES`, and the alternation needs admission to time out on every other claim. Recorded in design.md's section; no follow-up owns it yet.
+- Worker restarts during the same session's turns count as crashes, so three in a row stop it. Accepted: a worker killed by the turn's input is the same loop.
+
+### Evidence
+
+- RED on a563030c plus the new test file: "the sweep stops waking a session whose turns keep crashing on the same message" failed with rounds `['interrupted' ×5]` against the expected `['interrupted' ×3, 'not woken', 'not woken']`.
+- GREEN with the fix: that test passes, with the crowding test and the seeded sequence test (seed 527, 8 sequences of 16 steps: `{"limited":9,"fresh":22,"landed":73,"refusedAtLimit":19}`). A larger search of 24 sequences passed with `{"limited":12,"fresh":69,"landed":174,"refusedAtLimit":23}`.
+- The one-lot continuation generator (seed 490) draws the crash run (2, or the limit twice as often) for `interrupted` cases and reached `fresh+stopped:crashed`; the group file passed 17 of 17, including the group regression.
+- The crowding test first failed on its own fixture: slot claims take first turns oldest first, so claiming in job-id order left one session `queued`. It now claims every first turn in creation order, then sends in job-id order.
+
+### Mutations
+
+Each on the worktree file, restored from a copy taken before it and checked with `cmp`; never `git checkout`. Every restore compared identical.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| M1 | `resumeOwed` skips `crashLimited` | the single-session regression; the group regression (run separately) |
+| M2 | the sweep's pending-inbox query drops the `crashLimitSql` filter | the crowding test |
+| M3 | `stateStep` never returns `crashed` | the single-session regression and the sequence test |
+| M4 | `stateStep` drops the `interrupted` check | the unit test "a crash-limited interrupted session needs Start fresh, whatever its gates say" |
+| M5 | `forReadLevel` drops the level-1 downgrade | the single-session regression's level-1 reads |
+| M6 | the limit needs one more failure row | all three crash-wake tests |
+| M7 | `pendingGroups` back to `groupNeedsWake` | survives; see Departures |
+
+### Pre-review impact check
+
+- **Readers of what changed.** `queueSessionResume` (`session-runner.ts`), the only production caller that queues, through `resumeOwed`; `pendingGroups` and the pending-inbox query in `wakePendingSessions`; `readGates`' `wakes` for one-lot and group sessions (`continuation.ts`, both through `resumeOwed`), so the read projection agrees with the sweep; `readFacts`, which feeds `decideContinuation` and `stateAction`, and through them the failure read's `recoveryFor`; `forReadLevel`, used by the processing read and the session history and failure routes; the frontend's continuation rendering, which shows `STOPPED_WORDS` and the Start fresh button for any `fresh` action without a refusal.
+- **Siblings by search.** `git grep -nE "resumeOwed|queueSessionResume|groupNeedsWake|crashLimit"` under `intake-server/src`:
+  - `continuation.ts:475` and `:520`, `resumeOwed` for one-lot and group `wakes`: applies through `resumeOwed`.
+  - `lot-delivery.ts:63`, `groupNeedsWake`: now read only by `resumeOwed`; unchanged.
+  - `lot-delivery.ts:90`, `resumeOwed`: the guard itself.
+  - `session-execution.ts:177`, the sweep's `queueSessionResume`: applies.
+  - `session-execution.ts:288`, `pendingGroups`: now `resumeOwed`.
+  - `session-runner.ts:607`, `queueSessionResume`: applies through `resumeOwed`.
+  - `crash-limit.ts`: the definition; the pending-inbox query and `readFacts` use `crashLimitSql`.
+  - The owed-modes query in `wakePendingSessions` has no cap and doesn't filter; `queueSessionResume` refuses.
+- **What moved.** `pendingGroups` decides with `resumeOwed`, so a group's page place follows the same rule as its wake. `crashLimitSql` dropped its `session_state` check: the sweep's candidates are idle states already, and of those only `interrupted` follows a failed turn; the continuation checks `interrupted` itself (M4).
+- **Set and cleared.** The bound reads `turn_count` and failure rows, both written in the turn's settlement transaction, and `session_state`. A settlement commits them together, so the sweep can't see a crashed state without its failure row. Start fresh makes a new attempt, with no failure rows. A finished turn adds no row and raises `turn_count`, so it breaks the run in the same commit.
+
+### Adversarial pass
+
+The sweep reads its candidates, then queues each in its own transaction. Events that can land between them: a message (the session stays limited; `resumeOwed` refuses), Start fresh (the old attempt is retired; `queueSessionResume` finds the new lineage's state instead), a crashing or finishing turn (only a queued session can claim, so none can run between a limited session's read and its write). The sequence test injects message and Start fresh at that point; a turn can't land there for a session the sweep has not queued.
+
+## 2026-12-10T22:03+11:00 — #527 review round 1 (at f586a15f)
+
+The review found four blockers and two verification gaps; all six are fixed here. Its scope and bar were the brief's: no unbounded wake loop, and a blocking finding is one a real worker reaches in normal use.
+
+### Findings and decisions
+
+1. **High: admission timeouts broke the derived run.** A requeued admission timeout writes no failure row, so one timeout every two crashes kept the loop alive. A refused diagnostic insert, which `retainSessionFailure` survives by design, did the same (the review's out-of-scope note; the same rule covers it). Rule: only a clean settlement or a new attempt ends a run; the absence of a diagnostic is not evidence of recovery. No authoritative per-turn outcome existed to derive from: the failure rows have the gap above, and `agent_session_raw_output` is written after the settlement commits and may be dropped. So the run is stored: `agent_session.crash_streak` (migration `0069`), set only in the transaction that writes the state it follows. `crashStreakAfter` (`session/crash-limit.ts`) holds the rule; the settlement and `interruptSessionState` write it. design.md's #527 section has the state table. This departs from round 0's "derived, not stored" choice, above.
+2. **Important: a stale sweep could queue a fourth turn during takeover.** `queueSessionResume` now takes settlement's locks in settlement's order (batch shared, the group's jobs, the attempt's job, the attempt, the session row) before it reads anything it decides on, then reads the lineage's latest session again, compares it with the plan (same attempt, still idle) and asks `resumeOwed`. A settlement that lands meanwhile waits for the wake's commit, or is wholly before the reads.
+3. **Important: group Start fresh.** Read `session-replacement.ts` and `supersede.ts`: Start fresh on a `/7` group's lot restarts only that lot (`restartLot` queues it for the next group); the group keeps its other lots, and the last lot's Start fresh supersedes the group's attempt. Every peer still reads `fresh`, stopped `crashed`, and can be started fresh, so the operator can always finish the recovery: per lot, no group-wide replacement. The spec and the `crashed` sentence now say so ("A fresh session starts for this lot only, with its unread messages; any other lot in this session needs its own."). Messages sent from the lot are on its own lineage and go with it; items on the group's own lineage stay with the group.
+4. **Important: spec read levels.** The requirement now states all three levels (none at 0 or unset, `failed` for `crashed` at 1, all at 2), and two scenarios separate a server older than continuations (no field) from a level-1 server (the level-1 vocabulary, a subset of level 2's).
+5. **M7.** `pendingGroups` is exported with a page size (default `WAKE_PAGE`, 20), and a new regression passes 1: a crash-limited Research group with a pending message is older than the batch's healthy Images group, and only the healthy one takes the place.
+6. **RED.** See "RED setup" below. The crash drivers now take the pending items, report their delivery and then crash; the regression asserts each crashed turn was offered the same item ID.
+
+Also fixed: the trailing blank line at the end of this file, and `deliverInstructions`' `woken` count, which counted a crash-limited session as one the sweep wakes (found by the sibling search below).
+
+### RED setup
+
+RED for the regression ran on a563030c with the new `tests/functional/pg/agents/session-crash-wakes.test.ts` and this shim, nothing else:
+
+- In the test file, `import { CRASHED_TURN_LIMIT, READ_LEVEL_HEADER } from '@invimport/contracts'` becomes `import { READ_LEVEL_HEADER } from '@invimport/contracts'` plus `const CRASHED_TURN_LIMIT = 3`, since a563030c exports no such constant.
+- In `tests/support/continuation.ts`, `async function sendItem(` becomes `export async function sendItem(`.
+
+Run alone with `--test-name-pattern='same message'`: the rounds were `['interrupted' ×5]` against `['interrupted' ×3, 'not woken' ×2]`. Round 0's RED ran before the contracts export existed, with the same local constant in the test.
+
+### Mutations (round 1)
+
+Each on the worktree file, restored from a copy taken before it and checked with `cmp`; every restore compared identical.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| R1 | An admission-timeout requeue clears the streak | the admission-timeout and refused-diagnostic regression; the sequence test |
+| R2 | `crashLimitSql` back to round 0's failure-row count | the same regression |
+| R3 | `interruptSessionState` doesn't add to the streak | the lost-worker regression |
+| R4 | `queueSessionResume` takes none of settlement's locks | the forced-order takeover regression (a fourth turn ran) |
+| R5 | `queueSessionResume` uses its unlocked read as the re-read | survives, as an equivalent mutant. With the locks held, `resumeOwed` reads afresh and `setSessionState` writes only from a resumable state and refuses a cancelled or replaced attempt, so every case the re-read catches is refused anyway. Kept as the explicit plan check the review asked for. |
+| R6 | `deliverInstructions` counts a crash-limited session as woken | the single-session regression |
+| R7 | A clean settlement to `queued` keeps the streak | survived the first batch; killed by the new regression "a clean turn that settles queued for a message sent during it ends the crash run" |
+| M1–M3, M5, M6 | Round 0's, on the new predicate | each killed as before (M6 now raises the streak threshold) |
+| M7 | `pendingGroups` back to `groupNeedsWake` | the group page regression |
+| M1 (groups) | `resumeOwed` guard off | the group regression |
+
+### Pre-review impact check
+
+- **Readers of `crash_streak` (through `crashLimitSql`).** `resumeOwed`, and so `queueSessionResume`, `pendingGroups` and both `readGates` wakes projections; the sweep's pending-inbox page; `readFacts` for the continuation; `liveInstructions` in `instructions.ts`, whose `woken` count now leaves crash-limited sessions out (the instruction relay reads the same view and ignores the column).
+- **Writers, by search.** `git grep -nE "startupTimeouts: 0|startupTimeouts \}|crashStreak"` in `session-runner.ts`, the sibling counter's writers:
+  - `interruptSessionState`: a turn lost with its worker; adds one. Applies.
+  - The claim's withdrawn-wake path (`resumeWithdrawn`): no turn ran; leaves the streak. Not a settlement.
+  - The settlement's final update: `crashStreakAfter(settled, …)`. Applies.
+  - `requeueStartupTimeout`: leaves the streak (R1). `requeueUnstartedTurn`: leaves it, and writes nothing to it.
+  - A new attempt's row (`session-attempts.ts` inserts): the column default, 0.
+- **Queue writers, by search.** `git grep -nE "setSessionState\([^)]*'queued'|sessionState: 'queued'"` under `intake-server/src`:
+  - `queueSessionResume`: the fix applies.
+  - `requeueUnstartedTurn`, `requeueStartupTimeout` and the settlement's `queued` for a pending message: all inside the settlement transaction, under its locks and supervisor fence. Not applicable.
+  - `session-attempts.ts:292` and `:415`: a new attempt's first row. Not applicable.
+  - The claim's `setSessionState(…, ['queued'])` calls move a session out of `queued`, never into it.
+  - `wakePendingSessions`' workflow pass for queued sessions enqueues a workflow, not a state; a claim still needs `queued`, and only one claim can take it.
+- **What moved.** `queueSessionResume` reads its plan, then locks, then reads again; `resumeOwed` now runs under the locks, so a wake holds the job and session rows for its duration. `pendingGroups` takes a page size. The `crashed` sentence is longer.
+- **Set and cleared in another transaction?** The streak is written only with the state it follows, in the same transaction, and read under the session row's lock by the wake. The continuation reads it without that lock, as it reads the state; both come from one committed snapshot.
+
+### Adversarial pass
+
+A sweep pass reads its candidates (the pending-inbox page, the owed modes, the group page, each group checked in its own transaction), then for each one runs `queueSessionResume`: plan read, locks, re-read, `resumeOwed`, conditional write, wake record, commit. The worker then enqueues, and a claim runs the turn, whose settlement writes state and streak together.
+
+- **Between the candidate read and the plan read.** A message adds work (harmless). Start fresh makes a new latest attempt: the re-read finds a different attempt and refuses. A settlement from another worker is in the streak the locked reads see. A cancellation leaves a state that isn't resumable.
+- **Between the plan read and the locks.** The same events, all caught by the re-read under the locks. The forced-order regression lands a whole wake, claim and settlement just after the eligibility read (R4).
+- **Under the locks.** Settlement, Start fresh and a cancellation wait on the job or session row. A message append doesn't change what the wake decides, beyond adding work.
+- **After the commit, before the claim.** A second wake finds `queued` and refuses. Start fresh can replace the queued session; the claim then finds the attempt replaced. Only one claim moves `queued` to `running`.
+- **Settlement.** An admission timeout requeues with the streak unchanged (R1); a refused diagnostic settles `interrupted` and counts (the regression; the generator's `unkept` turn); a clean turn that ends `queued` clears it (R7).
+- **Takeover.** The old worker's wake serialises with the new worker's settlement on the same rows (R4); the old worker's own settlement is refused by its fence, as before.
+- **Generator.** The sequence test draws crashes, refused-diagnostic crashes, admission timeouts (including a third in a row, which fails the session), finished turns, messages and Start fresh, with a message or Start fresh landing between the sweep's candidate read and its wake transaction. The forced-order regression covers a whole settlement inside the wake transaction.
+
+### Open items
+
+- Planned worker restarts count toward the limit. A draft known issue (Medium) went to the coordinator; nothing is filed from this change.
+
+## 2026-12-10T22:50+11:00 — #527 review round 2 (at e6bc5b28)
+
+Five findings, all fixed here; scope and bar as round 1. Round 3 is the last under the stopping rule.
+
+### Findings and decisions
+
+1. **High: the wake and the claim took the attempt and job locks in opposite orders.** The claim wrote its slot before it locked its job, and the slot's foreign key share-locks the attempt; a stale wake holding the job then waited for the attempt while the claim waited for the job. **Decision: the claim follows the wake's order**, not the other way round. The wake already takes settlement's order, which tool calls, answers and recoveries share; the claim's slot write comes after its gates, which a wake doesn't run, so matching the claim would mean a second order for everything else. One helper, `lockSessionAttempt` (`session-runner.ts`), now holds the order (a group's jobs by id, the attempt's own job, the attempt). `setSessionState`, the claim (before `claimSessionSlot`), the wake, settlement and the start sweep's `interruptLeftRunning` use it. The slot advisory lock (`agent-slots:<actor>`) is taken only by `claimSessionSlot`, now after the claim's own rows; while it is held the claim touches only free slot rows (`SKIP LOCKED`) and rows it already holds. design.md has the lock table. The sweep now runs each wake through `wakeLineage`: a wake that loses a deadlock or serialization conflict (`40P01`, `40001`) is logged (`session_wake_contended`) and the sweep goes on; any other error still ends the pass.
+2. **High: the upgrade grant.** As `startup_timeouts` (`0049`) did: the deployment provisioner refreshes only `intake_api`, and the coordinator role is pre-provisioned, so the documented step is to refresh its grants the way they were provisioned. `tooling/deployment/README.md` now says so for `0069`, and design.md's rollout section, which still said "no database migration", names the migration and the step. Dev setup already reapplies `grantProcessing(…, 'runner')` on every run. The regression revokes `UPDATE(crash_streak)` from a fixture's runner role, the exact grants a role provisioned before `0069` holds, since `grantProcessing` added only that column, and checks that settlement is refused (`42501`, the session left `running`), then refreshes the grants and settles a turn. It can't migrate a role from before `0069` directly: today's `grantProcessing` names the new column, so it fails on that schema.
+3. **Medium: R5 was not equivalent.** The reviewer's sequence is now a regression: a wake plans from `interrupted`; another worker wakes the session and its turn settles `finished`; an evidence item arrives, the old wake queues for it, and the item is withdrawn before the claim. The claim must put the session back to `finished`. With R5 it went back to `interrupted`. Round 1's note calling R5 equivalent was wrong; it covered refusals, not what the wake records.
+4. **Medium: recovery counted a cancelled turn.** `recordCrashStreak` (`crash-limit.ts`) now reads the streak under the session row's lock and writes `crashStreakAfter` of the state committed; settlement and `interruptSessionState` both call it, so a recovery that commits `cancelled` leaves the streak. Regression: cancel, then lose the worker; the next supervisor's recovery leaves the session `cancelled` with the streak at two.
+5. **Medium: the stopped advice named a lot for the batch's Examine lead.** The sentence now reads "A fresh session starts with its unread messages. If this session works on several lots, the fresh session is for the selected lot only, and each other lot needs its own.", true for a one-lot session, a lead and a group. Every place the copy appears was re-read: `STOPPED_WORDS` in `contracts/src/session-continuation.ts` (the only source; the frontend and failure reads render it through `continuationAdvice`), the `CRASHED_TURN_LIMIT` doc comment, the spec's Start fresh requirement (retitled, with a lead scenario), design.md's Start fresh paragraph and the agents architecture. A new regression crashes a batch lead to the limit, checks its advice and Start fresh, and that the fresh lead reads the unread message.
+
+### Mutations (round 2)
+
+Each on the worktree file, restored from a copy taken before it and checked with `cmp` (every one returned 0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| L1 | The claim locks its rows after its slot write, as before | "a wake planned before a claim waits for the claim's locks without a deadlock": the wake got `40P01`, the reviewer's deadlock |
+| L2 | The sweep calls `queueSessionResume` without `wakeLineage` | "a wake that loses a deadlock leaves its session for the next sweep" |
+| L3 | `wakeLineage` swallows every error | the same test's `XX000` case |
+| R5 | The wake uses its plan as the re-read | "a wake planned from an earlier idle state keeps the state it found under the locks" (`interrupted` against `finished`) |
+| S1 | `interruptSessionState` counts the turn whatever was committed | "a turn cancelled before its lost worker is recovered adds nothing to the crash run" (3 against 2) |
+| G1 | `grantProcessing` leaves out `crash_streak` | "a coordinator role granted before the crash streak settles turns once its grants are refreshed" |
+| A1 | The `crashed` sentence back to "for this lot only" | "a crash-limited batch Examine lead is advised to start a fresh session, with no lot named" |
+
+L1 is also the RED for finding 1: on e6bc5b28's claim order the test reproduces the deadlock.
+
+### Pre-review impact check
+
+- **Callers of what changed order.** `lockSessionAttempt`: `setSessionState` (and so every claim exit, `interruptSessionState`, `settleCancelledIdleSessions`, the requeues and settlement's state write), the claim before `claimSessionSlot`, `queueSessionResume`, settlement and `interruptLeftRunning`. `claimSessionSlot`: only the claim (tests call it directly in bare transactions, unaffected). `interruptLeftRunning`: only `interruptRunningSessions`. `queueSessionResume`: only `wakeLineage`, only from the sweep. Search: `grep -rn "lockSessionAttempt\|setSessionState(\|claimSessionSlot\|interruptLeftRunning\|queueSessionResume" intake-server/src`.
+- **Siblings of the rule, by search.** `grep -rn "lockGroupJobs(\|lockProcessingAttempt(" intake-server/src`:
+  - `session-runner.ts`: now all through `lockSessionAttempt`. Applies.
+  - `commands.ts` (cancel), `messages.ts` (runner envelopes), `answers.ts`, `session-answers.ts`, `continuations.ts`, `runner.ts` (`/1` lane), `tools/handlers.ts` (two): one job then its attempt. Cancel and envelopes take the batch exclusively first; the rest lock one lot's job, which is the same order. Not applicable.
+- **Streak writers, by search.** `grep -rn "crashStreak\|crash_streak" intake-server/src`: the schema, the grant, `crashLimitSql`, and `recordCrashStreak`'s two callers. No other writer.
+- **What moved.** The claim now holds its job and attempt while it waits for the slot advisory lock, and a claim that finds no free slot holds them until it rolls back; a settlement, wake or tool call for that session waits that long (one short transaction). A claim no longer waits on its attempt's key-share while holding the actor's slot lock. Settlement's streak write is a separate statement after its state write, in the same transaction.
+- **Set and cleared in another transaction?** No change: the streak is still written only with the state it follows.
+
+### Adversarial pass on locks
+
+Every pair of writers that share a session's rows, with the order each takes (design.md's table):
+
+- **Wake and claim:** same order now (batch shared; jobs; attempt; session; the claim's slot last). The forced-order regression (L1) covers the claim paused after its slot write.
+- **Wake and settlement, wake and held-slot recovery, wake and start sweep:** same order. `interruptLeftRunning` took the anchor job before the group's jobs; for a group whose anchor isn't its lowest job id that inverted with a wake or settlement holding a lower job. Fixed in this round (same helper), found by this pass.
+- **Wake, claim or settlement with Cancel or Start fresh:** those take the batch exclusively first, and every other writer takes the batch shared before any row, except held-slot recovery and the start sweep, which take no batch lock and so never wait for one.
+- **Claim and claim:** the slot advisory lock comes after each claim's own rows; while holding it a claim waits for nothing another claim holds.
+- **Claim and held-slot recovery:** recovery updates a held slot's row; the claim locks only free slot rows, with `SKIP LOCKED`.
+- **Tool calls, answers and envelopes with a wake or settlement:** one lot's job then the attempt; a wake waiting on that job holds only lower jobs, which those writers don't take next.
+- **Not changed, reported:** the claim's group gate (`claimGroupLots` → `leaveGroup`) can update a departing lot's job before `lockSessionAttempt`, when a lot was retired or its identity broke at the claim. With a wake or settlement holding a lower job of the same group, that can deadlock. It predates #527 (settlement had the same partner), so it is reported to the coordinator, not fixed here.
+- **Generator.** The sequence test now also lands another worker's whole wake and turn between the sweep's candidate read and its first write (`otherWorkerTurn`), or after the sweep enqueued, when the sweep's own workflow then finds the session no longer queued. Seeds 527, 528 and 9001 passed.
+
+### Open items
+
+- Planned worker restarts count toward the limit (round 1's draft known issue, Medium; nothing filed).
+- The claim's group-gate lock order above, reported for follow-up.
+
+## 2026-12-11 — #527 review round 3 (at 61e61081)
+
+Six findings, all fixed here. Locking has come up in every round, so this round writes the rule down once (design.md, "The lock rule") and tests it directly with a pairwise overlap test, instead of patching one more case. Mitch approved this pass and a round 4.
+
+### Findings and decisions
+
+1. **High: a claim blocked chat to another batch.** The claim held its job and attempt while it waited for the actor-wide slot advisory lock, so a message to its lot (whose append locks that job) waited behind another batch's claim. **Decision:** the claim only tries the slot lock (`pg_try_advisory_xact_lock`); when it is held, `claimSessionSlot` throws `SlotLockBusy`, the claim transaction rolls back, releasing its rows (and any group-gate writes, redone on the retry), and the claim loop tries again as for no free slot. The fairness count stays under the lock. Bound and backoff: one try every `SLOT_WAIT_MS` (500 ms) for up to `SLOT_WAIT_LIMIT_MS` (30 s), so at most about 60 short transactions per workflow, then the session stays `queued` and the sweep starts another workflow. The slot lock is held only for one claim transaction, so a retry is held off only while some claim commits. Regression: "a claim holding the slot lock doesn't hold up a message to another batch's session" (claim A paused after its slot write; B's message must be taken within 2 s). `startup-timeouts`'s slot-lock test now checks that a claim finding the lock held reads no capacity and rejects with `SlotLockBusy`, and reads the new capacity once it has it. `session-slots`'s concurrent-claims test accepts `busy` as the loser's outcome.
+2. **High: one lock rule.** design.md now states the order once (fence; batch shared or exclusive, then lane for the exclusive writers; group jobs by id, the attempt's job; the attempt; the session row; and last, only in the claim, the slot advisory lock and a free slot row), says which locks are only tried (the slot advisory lock and the `SKIP LOCKED` slot row), and has every writer's steps in a table matching the code, including the claim's slot steps before its session-row update. The previous text put the session row before the slot; the table now says why the claim's order doesn't change the order between writers. `tests/integration/pg/agents/session-lock-pairs.test.ts` overlaps every ordered pair of the nine writers (settlement, claim, wake, Start fresh, Cancel, held-slot recovery, start sweep, delivery, inbox append) on two connections: the first pauses after its 1st, 2nd, 4th and 8th locking statement (`SESSION_LOCK_PAIRS_EXHAUSTIVE=1` tries all), the second runs until it finishes or waits for a lock, then both must finish within 15 s with no `40P01`/`40001`. Pairs that act in a common session state share one session; the rest (settlement, recovery or the start sweep with a wake or claim; wake with claim) meet on two sessions of one batch. One-lot sessions only: the #559 group-departure path is left out, as are lot-group pairs.
+3. **Medium: R5's fixture.** The regression is now in `stage-briefs.test.ts` with the real `/7` flow: a group's instruction saved and delivered by `deliverInstructions`, and withdrawn by an ungroup through `editMedia` (`withdrawGroupInstructions`). It asserts no driver was invoked and the turn count didn't move. The fabricated-item test is gone. `landingAfterQuery` moved to `tests/support/landing.ts` for both files.
+4. **Medium: rollout steps.** The README's migration rollout is now numbered steps; step 3 grants `UPDATE(crash_streak)` with a `psql` command and step 4 checks it as the coordinator's role (`has_column_privilege`). Both were run against a scratch database on the test server. The session worker also checks at start (`crashStreakWritable`) and refuses with `session_role_grants_stale`; the grant regression asserts the check before and after the refresh.
+5. **Important: the delivery receipt.** `woken` now comes from a read after the appends, under the job locks they hold, so a turn that settled meanwhile is counted as it stands; the frontend no longer claims a wake ("Sent to N sessions."), since the wake is the sweep's and each session's continuation says whether it runs. The contract's doc says `woken` is no promise. Forced-order regression: the third crash lands between delivery's session read and its first write; the receipt is `{sessions: 1, woken: 0}`.
+6. **Medium: advice and invariant.** The continuation carries `lot_group: true` with `crashed` only for a lot group's session; `continuationAdvice` adds "This session works on several lots: a fresh session is for this lot only, and each other lot needs its own." only then. A level-1 read drops it with `crashed`. The lead test asserts the plain sentence, the group test the group one, and a unit test the flag. The streak invariant is qualified: a live session at the limit is `interrupted`; a terminal one may keep its streak, which nothing reads. Regression: cancelling a crash-limited idle session leaves streak 3, reads `fresh`/`cancelled`, and Start fresh starts at 0.
+
+### Mutations (round 3)
+
+Each on the worktree file, restored from a copy taken before it and checked with `cmp` (every one returned 0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| T1 | The claim waits for the slot advisory lock | "a claim holding the slot lock doesn't hold up a message to another batch's session" (`timed out`) |
+| R5b | The wake uses its plan as the re-read | the new `/7` R5 regression (`interrupted` against `finished`) |
+| T5 | `woken` counted from delivery's first read | "a delivery that reads a session before its third crash settles counts no wake for it" (`woken: 1`) |
+| P1 | The inbox append locks its job before the batch | the pairwise test: Start fresh paused at its 2nd locking statement, then the append, `deadlock detected` |
+| P2 | The wake locks its rows before the batch | the pairwise test: Cancel paused at its 2nd locking statement, then the wake, `deadlock detected` |
+| G2 | The start check always passes | the grant regression |
+| A2 | `lot_group` set for every crash-limited session | the Examine lead advice test |
+| A3 | `lot_group` never set | the group crash test |
+
+### Pre-review impact check
+
+- **Callers of the claim and slot code**, by `grep -rn "claimSessionSlot(\|releaseSessionSlot(\|SlotLockBusy\|agent-slots:\|runSessionTurn(" intake-server/src`: `claimSessionSlot` only in the claim (`session-runner.ts`), which catches `SlotLockBusy` in its `claim` wrapper; tests call it directly (`session-slots`, `lot-groups`, `startup-timeouts`), and only the concurrent-claims test can meet the busy lock. `releaseSessionSlot`: the claim's cancelled exit, settlement, the requeues and `releaseConfirmedSlot`; unchanged, none takes the advisory lock. `agent-slots:` appears only in `claimSessionSlot`. `runSessionTurn`: the command workflow (`session-execution.ts`) and the worker; its outcomes are unchanged, a busy lock reads as no slot.
+- **What moved.** A claim no longer waits while holding its rows; a busy lock rolls back its group-gate writes and hints, which the retry redoes. Delivery's count moved after its appends. The crashed advice's lot sentence moved behind `lot_group`.
+- **Readers of the changed state.** `woken`: the agents route, Operator Review's delivery (ignores it), the frontend message (no longer shows it). `lot_group`: `continuationAdvice`, read-level stripping, every read that carries a continuation.
+- **Set and cleared in another transaction?** No stored state is added; `lot_group` is derived per read.
+
+### Adversarial pass on the claim's retry
+
+What can land between a failed try-lock (rolled back) and the retry 500 ms later, and what the retry does:
+
+- **Cancel or Start fresh:** the retry finds the attempt cancelled or superseded and settles the session `cancelled`, as a claim always did.
+- **Archive or pause:** the retry returns `archived`/`paused`, leaving it queued.
+- **A duplicate workflow claims it:** the retry finds it no longer `queued` (`session_not_queued`), as before.
+- **A message or delivery:** taken at once now, since the claim holds nothing; the turn reads it.
+- **A wake:** refuses, the session is `queued`.
+- **Another claim takes the last slot:** the retry finds no free slot, the fairness count under the lock keeps queue order.
+- **A steady stream of claims:** each holds the lock for one transaction, so the retry succeeds once none is committing; at worst the 30-second bound returns the session to the sweep.
+
+### Open items
+
+- Planned worker restarts count toward the limit (Medium; reported, nothing filed).
+- #559, the claim's group-gate lock order, rated High by the round-3 reviewer; outside the pairwise test.
+- The pairwise test covers one-lot sessions; lot-group pairs are not overlapped.
+
+## 2026-12-11 — #527 review round 4 (at 5c25a4e9)
+
+Six findings. Classification: finding 1 is a defect already on main; findings 2–6 are this branch's and are fixed here. A confirming round runs on these fixes only.
+
+### Findings and decisions
+
+1. **High (reviewer), Medium (filed): the claim's cancel exit supersedes before it locks the job.** `claimGate` returning `cancel` calls `supersedeJobAttempts`, which writes the attempt before its job is locked, so a stale wake holding the job can deadlock with it. It predates this branch and is on main, so it is #567 (Medium), not fixed here; `TODO(#567)` marks the line in `session-runner.ts`, and design.md's lock rule names it with #559.
+2. **High: a wake's lock wait could stop the coordinator.** A wake waiting past the 5 s statement timeout raised `57014`, which `wakeLineage` rethrew, ending the sweep and the worker. **Decision:** the wake sets `lock_timeout` to `WAKE_LOCK_TIMEOUT_MS` (1 s) before its first lock; `wakeLineage` treats `55P03` and `57014` as contended, with `40P01` and `40001`: the transaction rolled back, the lineage is logged (`session_wake_contended`) and left for the next sweep, and the pass goes on. Any other error still ends the pass, since it means the wake or the database is broken; design.md says which and why. Regression: a held job makes the first lineage's wake time out, the pass ends within the lock timeout plus 2 s, and the same pass queues the second lineage; the next sweep queues the first. The injected-code test also covers `55P03` and `57014`.
+3. **Medium: the receipt counted wakes per row.** `woken` now counts each session given a new item in this delivery once (`wakesDue`), by the gate a wake asks (`resumeOwed`), for a session idle in a batch not paused, read under the appends' job locks. A replay that appends nothing counts 0. Regression in `session-continuation-groups`: a batch whose group sessions have several lots each gets `woken` ≤ `sessions`, at least 1, and a replay gets 0.
+4. **Medium: the lock-pairs harness hid failures.** It now runs claims through its own runner, which keeps rejections, with a driver per attempt, and checks every outcome against the writer's explicit list (`allowed`); anything else, a deadlock, a timeout or any other error, fails the test, all collected and printed together. The wait for the first pause is bounded as well as completion. The lists, each from what the run produced and why: settlement `finished`/`cancelled`/`interrupted`/`queued` (a message arrived during the turn)/`running` (the start sweep took it after its setup freed the slot); claim `finished`/`cancelled`/`queued`; wake `queued`/`none`; Start fresh `ok`/`session_not_replaceable`/`stale_attempt`; Cancel `ok`/`stale_attempt`/`attempt_terminal`; recovery, start sweep, delivery and inbox append `ok` only. A second test injects a `40P01` into the claim's slot write and a `57014` into the inbox insert and asserts the harness records each as a failure.
+5. **Medium: the stale-grant code was not logged.** `session_role_grants_stale` is in the worker's startup allowlist. A process test starts the real worker under a role without `UPDATE(crash_streak)` and asserts it exits 1 with `{event: session_agent_stopped, code: session_role_grants_stale}`.
+6. **Medium: the lock rule still put the session row before the slot.** design.md now gives the shared order through the attempt, then branches: the claim tries the slot lock and a free slot row before its session update; settlement and held-slot recovery update the session row, then release their own slot row; every other writer updates the session row and takes no slot. Checked against `session-runner.ts` (claim, settlement), `held-capacity.ts` (`releaseConfirmedSlot`) and `slots.ts`.
+
+Found while rerunning checks: round 3 added `lot_group` to the contract without regenerating `contracts/generated` (its drift check ran before that edit). Regenerated here; `generate.cjs --check` passes.
+
+Also found while rerunning: round 3's change to `session-slots`'s concurrent-claims test assumed the first claim wins. Either can, and with the try-lock both can lose one try (one busy, the other behind an older queued session). The test now asserts at most one wins, retries a busy claim once as the claim loop does, and then exactly one holds the slot; it passed four runs in a row.
+
+### Mutations (round 4)
+
+Each restored from a copy taken before it and checked with `cmp` (all 0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| W1 | No `lock_timeout` on the wake | "a wake that can't get a held job's lock in time…" (the pass took past its bound) |
+| D1 | `woken` counted per destination row | the group delivery regression (`woken` 4 against 3 sessions) |
+| D2 | `woken` counted over every session, not those given an item | the same test's replay (`woken: 2`) |
+| H1 | The harness runner turns a claim's rejection into a string, as `scriptedRunner` does | "the overlap check fails when the claim loses a deadlock or a writer hits a database timeout" |
+
+### Pre-review impact check
+
+- **Lock waits this branch added, and their failure scope** (search: `git diff origin/main...HEAD -- intake-server/src | grep -n "FOR UPDATE\|FOR SHARE\|lockSessionAttempt\|advisory"`):
+  - the wake's batch, job, attempt and session locks: bounded by `lock_timeout` 1 s; a timeout defers one lineage (fixed here);
+  - the claim's `lockSessionAttempt` before its slot (round 2): bounded by the 5 s statement timeout; a timeout fails that claim's workflow step, which the sweep starts again; it never reaches the sweep loop or the worker;
+  - `interruptLeftRunning` through `lockSessionAttempt` (round 2): runs at worker start, where a timeout refuses that start, as it did before;
+  - `recordCrashStreak`'s session row lock: taken in transactions that already hold the row; no new wait;
+  - delivery's post-append reads and `wakesDue`: plain reads, no lock; the slot try-lock: never waits.
+- **Readers of `woken`:** the agents route, Operator Review's delivery (ignores it), the frontend (no longer shows it).
+- **`CONTENDED`'s callers:** only `wakeLineage`.
+- **What moved:** the wake's lock timeout now applies to every statement after it in the wake's transaction (the session update and the resume record), all inside the 1 s per-lock bound.
+
+### Open items
+
+- Planned worker restarts count toward the limit (Medium); to be filed at merge.
+- #559, the claim's group-gate lock order (Medium).
+- #567, the claim's cancel exit supersedes before locking its job (Medium).
+
+## 2026-12-11 — #527 review round 5 (at d4bc6495)
+
+Three findings, all introduced by this branch and fixed here. The receipt has drawn a finding three rounds running, so this round closes the class: design.md now states one rule for the delivery receipt, "it reports only this request's own effects", and checks each field against it.
+
+### Findings and decisions
+
+1. **Important: a concurrent replay took credit for another request's wake.** The retry read no committed copy, another delivery then inserted the item and the session crashed below the limit, and the retry's append replayed that item but still counted the session. **Decision:** `appendSessionInboxItem` (`tools/inbox.ts`) returns, beside the unchanged wire receipt, whether this call inserted the item or replayed one, decided under the lineage's append lock; `appendSessionInbox` returns only the receipt, so its other callers are unchanged. Delivery counts `woken` only for sessions it inserted an item for that `resumeOwed` owes a turn, idle in a batch not paused, under the append locks. `sessions` is a state, not an effect (how many live sessions hold the current instructions after the request), so the rule doesn't apply to it; design.md says so. Regressions: a concurrent replay (the other delivery inserts and the turn crashes between the retry's copy check and its append) reports `woken: 0`; a sequential replay before the sweep reports `woken: 0`; the group regression now asserts the exact receipt (the batch's other sessions queued, so the group is the only one counted: `{sessions: 3, woken: 1}`, then `{sessions: 3, woken: 0}`).
+2. **Medium: the injected-error cases didn't prove the next lineage is woken.** Each SQLSTATE case (`40P01`, `40001`, `55P03`, `57014`) now starts with two fresh idle sessions, asserts the second is `interrupted` before the pass and `queued` after it, then archives both batches so the next case starts clean. The `XX000` case asserts the second stays `interrupted`. The real held-lock regression is kept.
+3. **Medium: design drift.** The bound now says an admission-timeout requeue leaves the streak and a committed interruption adds one whether or not its diagnostic was kept (`recordCrashStreak` follows the state `setSessionState` returned). The lock table splits held-slot recovery (session row, then its own slot) from idle cancellation (session row, no slot). The whole state table and lock table were re-read against the code: the streak's readers now name `crashLimited` in `resumeOwed` (delivery no longer reads `crashLimitSql` itself), and recovery reaches `lockSessionAttempt` through `interruptSessionState`.
+
+### Mutations (round 5)
+
+Each restored from a copy taken before it and checked with `cmp` (all 0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| M1 | A replayed item counts as inserted | "a delivery that replays another's item counts no wake, though the session crashed meanwhile" (`woken: 1`) |
+| D1b | `woken` counted per destination row | the group regression's exact receipt (`woken: 3`) |
+| M2 | The wake loop stops after a contended wake (`wakeLineage` returns `stop`, the loop breaks) | "a wake that loses a deadlock leaves its session for the next sweep" (`40P01: the next is woken`) |
+
+### Pre-review impact check
+
+- **Callers of the append**, by `grep -rn "appendSessionInbox(\|appendSessionInboxItem(" intake-server/src`: `examine-trigger.ts`, `currentness.ts`, `session-answers.ts` and `submitSessionInbox` use `appendSessionInbox`, whose return is unchanged; delivery's `appendInstructions` uses `appendSessionInboxItem`. `appendInstructions`'s other callers (`instructNewSession`, `deliverMissingInstructions`) ignore its new boolean.
+- **Readers of `woken`:** the agents route, Operator Review's delivery (ignores it), the frontend (no longer shows it).
+- **Other receipt fields against the rule:** `sessions` is a state, as above; the inbox receipt (`item_id`, `seq`) names the item whichever request inserted it, which is its documented replay meaning.
+- **What moved:** nothing in the runner; the wake loop and the lock order are unchanged this round.
+
+### Open items
+
+- Fixes #578: an idle sequential replay claimed a wake (on main); the sequential replay test covers it.
+- Planned worker restarts count toward the limit (Medium); to be filed at merge.
+- #559, the claim's group-gate lock order (Medium).
+- #567, the claim's cancel exit supersedes before locking its job (Medium).
+
+## 2026-12-11 — #527 review round 6 (at 6dc98b2f)
+
+Three Medium findings introduced by this branch, fixed here. Two more are on main and filed, out of scope: #585 and #586.
+
+### Findings and decisions
+
+1. **A one-lot session got the several-lots advice.** The claimer makes a group even for one lot, and `lot_group` was set for any group. It is now set only when another lot is still active and current in the session (`othersActive` in `continuation.ts`), and the sentence reads "This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh.", since the claimer may group lots restarted separately. Regressions: a one-lot group at the limit reads `fresh`/`crashed` with no `lot_group` and no other lot named; in the group crash test, once all but one lot are started fresh, the last reads the same with the plain advice. Unit cases cover released, cancelled and replaced (`current: false`) members.
+2. **The exact receipt test fabricated a queued lead.** The batch's other idle sessions are now each given a real chat message and queued by the real wake sweep (asserted `queued` and enqueued), before the instruction is saved. The exact receipts stay (`{sessions: 3, woken: 1}`, then `{sessions: 3, woken: 0}`), and the test checks the instruction landed on every one of the group's lot inboxes.
+3. **The receipt design promised a commit-time count.** design.md and the contract doc now describe `sessions` as the destinations delivery selected when it started, not re-read at commit; a session whose turn fails after the selection is still counted (#585). The frontend's "Sent to N sessions." promises only that the instruction was sent. `agents/ARCHITECTURE.md` now says continuations come with read level 1 or higher.
+
+### Mutations (round 6)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| A4 | `lot_group` for any group again | "a one-lot group that reaches the crash limit names no other lot" and the group crash test's last-lot read |
+
+### Pre-review impact check
+
+- **Readers of `lot_group`:** `continuationAdvice`, the level-1 downgrade (unchanged), every read that carries a continuation. `othersActive` reads `facts.group`, which `readFacts` fills for group sessions only.
+- **`GroupMember.current` and `membership`** are the same facts the continuation's gates already use (`memberWork`, `memberClaim`).
+- **Copy:** `STOPPED_WORDS.crashed` is unchanged; only `GROUP_FRESH_WORDS` changed, and its two expectations (group test, unit test) were updated.
+
+### Open items
+
+- Fixes #578.
+- #585: a receipt counts a session whose turn failed during delivery (Medium, on main); `TODO(#585)` in `instructions.ts`.
+- #586: a wake selected just before Pause still queues (Medium, on main); `TODO(#586)` in `queueSessionResume`.
+- Planned worker restarts count toward the limit (Medium); to be filed at merge.
+- #559 and #567 (Medium).
+
+## 2026-12-11 — #527 review round 7 (at 8dccaf91)
+
+Two documentation findings introduced by this branch, fixed here; no runtime change.
+
+### Findings and decisions
+
+1. **Docs promised a message continues a crash-limited session.** The crash-limit requirement now says its continuation is `fresh`, stopped `crashed`, whatever it is sent (kept out of the continuation requirement, which strict validation holds to 500 characters), and the scenarios that promise `message` or a wake on a message (the failure read, "The continuation follows what happens next", pause and archive, a message no turn reads yet) are qualified as below the crash limit, the failure read also with no wake already owed. `agents/ARCHITECTURE.md` names the exception where it says a message continues the `RESUMABLE` states. design.md's "No claim needs the check" and the `crashLimitSql` comment now say a live session at the limit is `interrupted`, and one cancelled after it keeps a streak of three that nothing reads, as the state table records.
+2. **The stale-wake scenario promised the wake waits for the claim.** It now says the wake finds the session running if the claim commits within its 1 s lock timeout, and otherwise rolls back with `55P03` and is deferred; either way it queues nothing. The settlement-while-deciding scenario adds the same third outcome, and "A claim holds the slot lock" now says the second claim rolls back and tries again rather than waiting.
+
+Also found by `format:check`: round 3's copy change left `frontend/src/OperatorReview.test.tsx` unformatted; formatted here.
+
+### Claims checked against the code
+
+Searched the change's design, proposal and spec, `agents/ARCHITECTURE.md`, `intake-server/README.md` and `ARCHITECTURE.md`, `tooling/deployment/README.md`, the main `processing-agent-sessions` spec and the contract docs (`session-continuation.ts`, `agents.ts`, `client-agents.ts`) for "message continues / wakes / resumes", "continue it", "woken", "wakes it", "re-queues" and "wake waits / takes":
+
+- design.md's continuation table (`interrupted` and crash-limited → `fresh` first, then the sweep-wake and message rows): matches `stateStep` and `decideContinuation`'s order. Unchanged.
+- design.md's receipt rule (`woken`): matches `wakesDue`. Unchanged.
+- spec: the failure read, "continuation follows what happens next", pause and archive, and "a message the inbox takes but no turn reads yet": qualified (finding 1). "A message after the limit" and the requirement's run rules: already right. The stale-wake, settle-while-deciding and slot-lock scenarios: fixed (finding 2). "A wake waits too long for a held job": right. The interrupted-session advice scenario (line 293) is conditioned on a `message` continuation: right.
+- `agents/ARCHITECTURE.md`: the worker's sweep paragraph already excepts crash-limited sessions and describes the deferral; the continuation paragraph is fixed (finding 1).
+- Contracts: `message`'s action doc, the `via` lot doc and the advice copy describe the action, not a state: right. `CRASHED_TURN_LIMIT`'s doc and the `woken` and `deliverInstructions` docs: right.
+- `intake-server/ARCHITECTURE.md:154` ("woken by the notification") is about the media render worker; not this change. The READMEs make no such claim.
+
+### Open items
+
+Unchanged from round 6: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 8 (at d57b20a4)
+
+Three Medium findings introduced by this branch, fixed here; no runtime change.
+
+### Findings and decisions
+
+1. **The stale-wake scenario promised a state the wake need not see.** It now says what `queueSessionResume` does: under the locks it works out the committed state and pending work again. If the claimed turn is still running it queues nothing; if that turn already settled below the limit with work pending, it queues the session again, which is right; if its 1 s lock timeout passes first, it rolls back with `55P03` and is deferred.
+2. **The state table.** The `crash_streak` row now separates reading from deciding: `recordCrashStreak` reads the value to work out the next one; `crashLimitSql` is evaluated by `resumeOwed` (wake and delivery count), the sweep's page and `readFacts` for every continuation, but decides recovery only for `interrupted` (`stateStep`; the wake and sweep act only on idle sessions), so a cancelled, replaced or historical continuation evaluates it and ignores it. design.md's "No claim needs the check" paragraph and the `crashLimitSql` comment say the same. A new row records `agent_session_resume.from_state` (migration `0039`): written by `queueSessionResume` from the session re-read under settlement's locks, overwritten by a later wake; deleted by settlement of a turn that ran (a requeue before that point keeps it); read by the claim's withdrawn path (`resumeWithdrawn`, `stateBeforeWake`), which sets the session back to it. Every row was re-checked against `session-runner.ts` (wake insert, `stateBeforeWake`, the settlement delete after the startup-timeout requeue), `crash-limit.ts` and `continuation.ts` (`readFacts`, `stateStep`).
+3. **The cross-batch regression could pass without the contention.** The one-second sleep is replaced by a bounded barrier: the runner's pool notes a transaction whose `pg_try_advisory_xact_lock` returned false and then rolled back, and the test waits up to 10 s for it while asserting A's claim is still paused, before and after chat is taken. The spec scenario now says B tries again after A commits and still needs a free slot; the test's limit leaves one.
+
+### Mutations (round 8)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| T1b | The claim waits for the slot advisory lock | "a claim holding the slot lock doesn't hold up a message to another batch's session": the barrier timed out ("B's claim tried the held slot lock and rolled back") |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 9 (at 6d1d90b5)
+
+Five Medium findings, all in docs and tests and introduced by this branch; no runtime change. Doc wording has drifted three rounds running and test barriers two, so this round also shrinks the surface: the spec now states only what an operator or caller can observe, and lock order and timing live only in design.md's lock rule and the tests.
+
+### What was trimmed
+
+- The requirement "A wake decides under the locks settlement takes" and its six scenarios (settle-while-deciding, stale wake and claim, the state a wake leaves, the slot lock, the wake lock timeout, a lost deadlock) are replaced by one requirement, "A wake queues only a session owed a turn", with four observable rules, each with one scenario: a wake queues only if the same latest attempt is still idle, below the limit and owed a turn when it commits (no fourth turn after a third crash lands mid-wake); a session whose pending items are withdrawn before its claim goes back to the idle state the wake found, with no turn; a wake another writer keeps out changes nothing and the sweep goes on; a message doesn't wait for another batch's claim. Lock order, try-locks, `55P03`, the 1 s timeout and retries are gone from the spec; design.md's lock rule and the tests keep them.
+- Each remaining sentence of the requirement was checked against `queueSessionResume` (same latest attempt, `RESUMABLE`, `resumeOwed` with the crash limit), the claim's withdrawn path (`stateBeforeWake`), `wakeLineage`'s contended codes and the slot try-lock. Pause isn't part of "owed a turn", so the rule doesn't claim it (#586).
+
+### Findings and decisions
+
+1. **The stale-wake scenario promised a requeue a non-resumable settlement wouldn't get.** Collapsed into the requirement's first rule, which conditions queueing on the same latest attempt still idle, below the limit and owed a turn.
+2. **The `from_state` row.** It now says what the row records (the idle state the session was in when a wake last queued it, read under its locks), that ordinary turn settlement deletes it, that a requeue before that point, a withdrawn claim and a worker-loss interruption leave it and the next wake overwrites it, and that its presence doesn't mean a wake is still queued.
+3. **Start fresh's per-lot rule** is scoped to a lot group's session; a batch's Examine lead is replaced whole. The requirement's title says lot group.
+4. **The withdrawal regression** now asserts the wake stored `from_state = 'finished'` before the ungroup.
+5. **Lock barriers.** The stale-wake test now waits for its landing to finish, takes the PID of the connection waiting at the slot-write pause (an advisory wait on the pause key in this test's database), waits until a connection in this test's database is blocked by that PID (`pg_blocking_pids`), and checks the claim is still paused before releasing it. The cross-batch test finds A's paused claim the same way. Every other barrier in this PR's tests counted lock waiters cluster-wide (`pg_locks WHERE NOT granted`): `finishedOrBlocked` and `lockWaiters` in `session-crash-wakes` and `lockWaiters` in `session-lock-pairs` now count only this test's database (`pg_stat_activity` with `datname = current_database()` and `wait_event_type = 'Lock'`); each test owns its database.
+
+### Mutations (round 9)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| R6 | The wake doesn't write `from_state` | "a wake planned from an earlier idle state restores the state it found once its group instruction is withdrawn" (`[]` against `[{from_state: 'finished'}]`) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 10 (at 761dfdb0)
+
+Four Medium findings, introduced by this branch; no runtime change.
+
+Before this round, `session-lock-pairs` ran on 761dfdb0 as asked: sampled, 268 overlaps, 2 passed; with `SESSION_LOCK_PAIRS_EXHAUSTIVE=1`, the matrix test reached the per-test timeout (600 s) inside `timeout 900` with no outcome reported unexpected, so the whole matrix doesn't fit one run. It now runs exhaustively one first writer at a time (below).
+
+### Findings and decisions
+
+1. **Withdrawal rule.** The spec now says the claim puts the session back idle, with no turn, only if the withdrawals leave it no turn owed; an owed turn (an acknowledged mode, or a first turn still owed its opening after a startup timeout) still runs, as `resumeWithdrawn` decides. The scenario says the ungroup leaves no other turn owed.
+2. **Hanging tests.** `slotWritePause` returns its client even if the unlock fails, and releases it if taking the lock fails. The stale-wake test now releases the pause in `finally`, before the fixture is disposed. Every client or lock this branch's tests take was checked: the cross-batch test already released in `finally`; the wake-timeout test rolls back and releases in `finally`; `startup-timeouts`' slot-lock test released only on success and now rolls back and releases in `finally`; the lock-pairs harness releases the supervisor lock's client in `finally`; the landing and tracking pools only wrap the callers' own checkouts.
+3. **Lock-pair barrier.** The harness notes each writer's backend PIDs (by its context) and any failed slot try-lock. After starting the second writer it waits up to 2 s for one of: the second finished, one of its own connections waits on a lock in this database, or it found the slot lock held. If none is seen, the case is reported as not observed and the test fails. A fault case runs a second writer delayed past the window ("late append") and asserts the harness reports it; mutation H2, crediting an unseen overlap, fails that case.
+4. **Paths into `queued`.** design.md states the invariant directly: new and Start fresh attempts are inserted `queued` with a streak of 0; the wake can't queue an idle attempt at the limit (`resumeOwed` under its locks); a settlement that leaves a session `queued` clears the streak in the same transaction; and the requeues that aren't settlements (an admission timeout, an unstarted turn) start from a claimed running attempt, which was queued below the limit.
+
+### Exhaustive matrix
+
+Run one first writer at a time (`SESSION_LOCK_PAIRS_EXHAUSTIVE=1 SESSION_LOCK_PAIRS_FIRST=<writer>`), each alone under `timeout 900`: settlement 160 overlaps, claim 328, wake 128, Start fresh 72, Cancel 112, recovery 128, start sweep 152, delivery 56, inbox append 48 (1184 in all). No deadlock, timeout or unobserved overlap. The claim's first run found one outcome outside its list: paused at its 20th or 21st locking statement (inside the turn it started, past the claim's own transaction), held-slot recovery took the turn and the claim ended `interrupted`. That is recovery working as designed, so the claim's list now allows `interrupted`, with the reason; the claim's exhaustive run then passed (328).
+
+### Mutations (round 10)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| H2 | The harness credits an overlap it never saw | "the overlap check fails when … the second writer arrives late" |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 11 (at b5d98a7d)
+
+Four Medium findings introduced by this branch; no runtime change.
+
+### Findings and decisions
+
+1. **The stale-wake test could still leak its lock holder.** The pause is now taken in the test body, before the stale wake starts, so `finally` always finds it. `finally` releases it first, then drains the claim and the wake the test started (`Promise.allSettled`), then disposes the runner and fixture.
+2. **The lock matrix could hang in setup.** Setting up a running session now races the driver's entry against the claim ending without a turn and a 15 s deadline; if the turn doesn't start, it lets the turn go, drains the claim (bounded) and fails the case with the claim's outcome. The other test-side waits on a promise only a driver resolves, searched with `git diff origin/main...HEAD -- intake-server/tests | grep -nE "^\+.*await (started|held\.started|entered|crashed|released|stopped|claimPaused|ready)\b"`: the concurrent-replay test's `await started` is now raced against the turn ending and a 30 s deadline the same way; the stale-wake test's `claimPaused` wait was already bounded (`within`, 30 s); `await stopped`, `await crashed` and `await released` are inside drivers, waiting for the test, which always resolves them.
+3. **The level-1 regression didn't cover a multi-lot group.** The group crash test now reads every lot's history at read level 1 and asserts `{action: 'fresh', needs: [], stopped: 'failed'}` with no `lot_group`, and validates the whole response with `levelOneIssues` (`tests/support/read-level-one.ts`): today's schema without `crashed` and `lot_group`. A unit test checks that derivation equals the continuation schema `origin/main` shipped before level 2, saved as `tests/fixtures/level-1-session-continuation.schema.json`.
+4. **The design's compatibility text.** A level-1 request now gets both changes stated (`crashed` becomes `failed`, and `lot_group` is dropped); a newer tab on a level-1 server gets that server's continuation, and only a server from before continuations sends none. The contract paragraph says the same.
+
+### Mutations (round 11)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| L2 | A level-1 read keeps `lot_group` | the group crash test's level-1 read (`additionalProperty: 'lot_group'`) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 12 (at 30b0e74a)
+
+Three findings introduced by this branch: one High (read level 2 clashed with main's), two Medium.
+
+### Findings and decisions
+
+1. **High: read level 2 meant different things here and on main.** Merged `origin/main` (whose level 2 reads Match work and parked jobs). `forReadLevel` now uses main's field table (`FIELD_LEVEL`), adds `lot_group: 3`, and gives any request below level 3 `failed` for a continuation stopped `crashed`; `READ_LEVEL` is 3. Main's level-2 behaviour is unchanged (its fields keep their levels and the same filter). Contracts regenerated. Both rollout directions are checked against the schemas main shipped: `tests/unit/local/api/read-level-schemas.test.ts` checks that today's three session reads without the crash vocabulary equal `origin/main`'s generated `AgentSessionList`, `ProcessingSnapshot` and `SessionHistory` (saved as `tests/fixtures/level-2-reads.schema.json`), so a level-2 tab takes this server's level-2 response and a tab from this build takes everything a level-2 server sends; and that the continuation equals the level-1 one shipped before (`level-1-session-continuation.schema.json`). The crash-wakes test reads all three reads at levels 1 and 2 and validates them (`beforeCrashIssues`); at level 2 the response is today's with `crashed` read as `failed`. The group crash test reads each lot at levels 1 and 2. design.md, the spec and `agents/ARCHITECTURE.md` describe level 3.
+2. **Held drivers escaped cleanup.** A shared helper (`tests/support/latches.ts`) gives each test latches its drivers wait on, honouring the turn's abort signal, and tracks each claim as soon as it starts; `drain` releases every latch, then waits (bounded, 15 s) for the tracked work, in the same `finally` as the fixture's disposal and before it. Held drivers in this PR's tests, by `grep -n "await stopped\|await crashed\|await released\|heldTurn\|await held\b"`:
+   - `session-crash-wakes`: "a turn the next supervisor recovers…" (`stopped`), "a turn cancelled before its lost worker…" (`stopped`), "a delivery that replays another's item…" (`crashed`): each now a latch with `wait(context.signal)`, its claim tracked, drained in `finally`. The cross-batch test now tracks both claims and releases the pause and drains them in its outer `finally`; the stale-wake test already took its pause before the wake and drains its claim and wake after releasing it.
+   - `session-lock-pairs`: `heldTurn` uses the overlap's latches; `sessionIn` tracks each claim as it starts; the whole overlap, setup included, sits under one `finally` that releases the pause and every latch, drains, then archives the batch and frees its slots.
+3. **Test-only page override.** `pendingGroups` is private again with its page fixed at `WAKE_PAGE`. The regression now runs the real sweep through a test-side pool that notes the lineage of every wake it starts (the latest-session read `queueSessionResume` makes first): the healthy group is woken and enqueued, and the stopped group never reaches a wake. Mutation M7b, the page counting groups `resumeOwed` refuses, fails it.
+
+### Merge conflicts checked
+
+Conflicts in `client-level.ts` and `read-level.ts`, resolved as above. Main's changes elsewhere in the runner, continuation, inbox and sweep, by `git diff --stat <merge>^1 <merge> -- intake-server/src`: none in `session-runner.ts`, `session-execution.ts`, `continuation.ts`, `lot-delivery.ts`, `inbox.ts` or `instructions.ts`. Main's `processing/read.ts`, `processing/steps.ts` and `header/processing.ts` now classify an `interrupted` job as waiting for the operator's message unless its session is `resume_unavailable`, in step counts and the header's `resume_unavailable` flag. A crash-limited `interrupted` session can't continue on a message either, so those counts and the header show it waiting rather than failed, though its continuation (and advice) says Start fresh. Not changed here; reported to the coordinator for a decision.
+
+### Mutations (round 12)
+
+Restored from a copy taken before it and checked with `cmp` (0), run alone under `timeout 900`.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL3 | A level-2 request keeps `crashed` (`CRASHED_STOP = 2`) | "the sweep stops waking a session whose turns keep crashing on the same message" (its level-2 reads) |
+| M7b | `pendingGroups` keeps groups `resumeOwed` refuses | "crash-limited groups take no place in the sweep's page of groups" (the stopped group reached a wake) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567. Main's step counts and header treating a crash-limited session as waiting: fixed in the follow-up below.
+
+### Follow-up: crash-limited sessions in main's counts (coordinator's decision)
+
+The crash limit is this branch's, so a crash-limited `interrupted` session counted as waiting for a message by main's step counts and header is introduced here; fixed rather than deferred.
+
+- **One rule.** `interruptedCannotResume(sessionState, continuation)` in `contracts/src/session-continuation.ts`: an interrupted session can't continue on a message when its session is `resume_unavailable`, or its continuation is `fresh`, stopped `crashed`. Both sides call it, so the counts follow the continuation the advice renders. Where a read has the continuation (the Processing read's jobs, the history's attempts, group lots), it passes it. The two server reads that count without working out whole continuations (`processingSummary` for the header's current jobs, and the header's other interrupted jobs) take `crashedStop(state, crashLimited)` from `agents/session/continuation.ts`, the same function `stateStep` uses to decide a continuation, with `crashLimitSql`; so there is no second copy of the crash-limit rule.
+- **Readers of main's interrupted-waiting rule**, by `grep -rn "resume_unavailable" intake-server/src frontend/src` and `grep -rn "sessionAwareState\|stageJobState\|countStageWork\|unresumable\|ENDED_SESSIONS"`:
+  - `processing/steps.ts` `stageJobState`: now asks the rule with the job's continuation. Its callers: the header's `countStageWork` (summary jobs, now carrying the crash stop), attention's `stepWork` and Review records' `stageWork` (the Processing read's jobs, with their continuations).
+  - `processing/read.ts` `processingSummary`: its interrupted jobs now carry the crash stop beside their session state.
+  - `header/processing.ts`: the current batch's `resume_unavailable` flag asks the rule; the other batches' flag (`unresumable`) now reads each interrupted session's state and crash limit and asks the rule.
+  - Frontend `header/workSegments.ts` `sessionAwareState` and `workPill` take the continuation; their callers pass it: `processing/source.ts` step counts, `processing/lot-steps.ts` (two), `ProcessingJobCard`, `LotStatusPill` (via `SessionLotStatus.continuation`, set from the Processing read's member or the group lot's continuation), and the history attempt pill. `jobState` and the stage steps read the header's `resume_unavailable` flag, which the server now sets.
+  - `ENDED_SESSIONS` (sessions that won't read another message): a new `sessionEnded` adds a crash-limited interrupted session; status lines (`subjectStatuses`) and Review › Records' chat target use it.
+  - Not readers of this rule: the recovery sets (`RECOVERABLE`, `NEEDS_RECOVERY`, `FAILED_SESSION_STATES`) already include `interrupted`; the raw output and failure-text lists name the state.
+- **Regressions.** PG: "a crash-limited interrupted session counts as failed, not waiting, in the header and the step counts" (below the limit: the header flag false and the research step waiting 1, inside the batch and from outside it, and the Processing read's step count; at the limit: flag true, failed 1, waiting 0 in all three). Frontend: `workPill`/`sessionAwareState` with a crashed continuation, the step counts in `retainedJobsSource`, and `subjectStatuses` treating a crash-limited session as ended.
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| C1 | The rule ignores the continuation | the PG count test (every read waiting 1) |
+| C2 | The summary drops the crash stop | the PG count test (inside the batch) |
+| C3 | The header's other-batch flag drops the crash stop | the PG count test (from outside the batch) |
+| F1 | `sessionAwareState` ignores the continuation | the frontend pill and step-count tests |
+
+## 2026-12-11 — #527 review round 13 (at f514d575)
+
+Three blockers and two Medium test races, all introduced by this branch.
+
+### Findings and decisions
+
+1. **High: pills that disagreed.** `SourceSession` now carries the continuation from both projections (the Processing read's jobs and the session list's rows). The Examine lead summary (`stepSummary`), Processing's session rows (`SessionRowItem`) and the Agents table (`rowState`, both its ended-attempt branch and its session branch) now classify through `sessionAwareState`, and so `interruptedCannotResume`. Every frontend place that renders a session's state word or pill, by `grep -rn "workState(\|<StatePill\|workPill(\|'Interrupted'\|Waiting for you" frontend/src`:
+   - Through the shared rule: `lot-steps.ts` (the lot pill word, the lot state, the lead summary, the older Examine jobs), `ProcessingJobCard`, `LotStatusPill` and `LotTable` (from lot steps), `SessionRowItem`, `AgentSessionTable`, the history attempt pill (`attemptPill`, used by `SessionDrawerHeader` and `SessionPageHeader`), `StepPage` (its summary and focus come from `stepSummary` and lot steps), the masthead's job pills (`jobState`, from the server's `resume_unavailable` flag, which the server now sets for crash-limited sessions too).
+   - Justified, left as they are: `AttemptDivider` and `EarlierAttempts` name how a past attempt ended (`interrupted` is what happened to it, not whether it waits); `AgentLine` shows a status line's pill, and `subjectStatuses` no longer offers a crash-limited session's line (`sessionEnded`); `ActivityPopover`'s `stateWord` is the raw state under Details, for diagnostics; `workSummary.ts`'s session count and `workSegments.ts`' cause status line choose by attempt state the same way for `resume_unavailable` on main, and a crash-limited session's job is a header work item with the server's flag; `session-list.ts`' `FILTER_LABELS` and `StatePill`'s own words are labels, not classifications.
+   - Tests: `InterruptedSessionSurfaces.test.tsx` gains a crash-limited case (session `interrupted`, continuation `fresh`, stopped `crashed`) beside the ordinary interruption and `resume_unavailable`, on every surface it already covered, and a new check of the session row (from the snapshot and the list), the Agents table and the Examine lead summary. Mutations P1 (the row ignores the continuation), P2 (the table's ended branch ignores it) and P3 (the lead summary ignores it) each fail it.
+2. **Examine fixture.** The Examine lead regression now starts the lead as Processing does (a settled photo, then `triggerExamine`) rather than editing a Research input, and asserts the replacement is given the exact unread chat item, by its ID.
+3. **Docs.** `frontend/ARCHITECTURE.md` and `tasks.md` say current browsers send level 3 and levels 1 and 2 both read `crashed` as `failed` without `lot_group`; design.md's `crash_streak` row names `processingSummary` and the header's other-batch read as readers, through `crashedStop`.
+4. **Cancelled-worker race.** The simulated lost worker's driver now waits on a latch that ignores the turn's abort, released only after recovery or at teardown, so a live watcher's cancel can't settle it first.
+5. **Shared driver.** `scriptedRunner` keeps each claim's driver by the attempt it claims, and a claim clears only its own, so concurrent claims (the cross-batch test's A and B) never reset each other's.
+
+### Mutations (round 13)
+
+Frontend mutations restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| P1 | `SessionRowItem` ignores the continuation | the surfaces test's row check |
+| P2 | The Agents table's ended branch reads the attempt state alone | the surfaces test's table check (both can't-resume cases) |
+| P3 | The lead summary ignores the continuation | the surfaces test's lead check |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 14 (at e4eb2dc1)
+
+Two findings introduced by this branch, and `origin/main` merged.
+
+### Merge check
+
+Merged `origin/main` (the stock-details change, migrations `0070` and `0071`, and new contracts). No conflicts. Main had already added a migration numbered `0069` (`0069_designated_inventree.sql`, from the round-12 merge), so this branch's `0069_crash_streak.sql` is renamed `0072_crash_streak.sql`, after main's last, with every reference (README rollout, design.md, tasks.md, `agents/ARCHITECTURE.md`, the schema comment, two test comments). The repository's `tests/policy/local/operations/migration-names.test.ts` refuses two migrations sharing a number, so the duplicate would have failed the fast suite (it ran before the round-12 merge brought main's `0069`, and wasn't rerun after it); it passes with `0072`. `0072` also keeps the applied order the same as the name order. Contracts regenerated after the merge; `generate.cjs --check` passes; both typechecks pass.
+
+### Findings and decisions
+
+1. **High: a held lot's pill differed by view.** For a crash-limited group, the continuation of a lot Match holds now also carries `lot: {standing: 'held', via: null}` beside `fresh`, stopped `crashed` (and its refusal, `match_waiting`), so the Processing read has the hold the session list and history carry as `held`. The advice is unchanged (`continuationAdvice` doesn't read `lot` for `fresh`); the contract doc says so. On the frontend one function, `groupLotStatus` (`processing/source.ts`), holds the precedence (left, then held, then the job through the session's state and continuation), and the three projections (`snapshotLotStatus` for the Processing read, `lotStatus` for the list and the history) only supply its facts. PG regression: "a Match-held lot of a crash-limited group reads Waiting on Match from every view" reads the held lot's continuation from the history, the Processing read and the list, and the list's and history's `held`; mutation H3 (the crashed continuation drops the hold) fails it. Frontend: the surfaces test reads the same held, crash-limited lot from the snapshot, the list and the history; mutation P4 (the snapshot ignores the hold) fails it.
+2. **Surface test gaps.** The group lot pill check now also renders the list path's lots (`listedSessions` with real group lots); mutation P5 (the list's lots drop their continuation) fails it. The Examine lead fixture now has its own batch-level continuation and no `lot_group`, as the server gives a lead.
+
+### Mutations (round 14)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| H3 | The crashed continuation drops a held lot's standing | the PG held-lot regression |
+| P4 | The Processing projection ignores the hold | the frontend held-lot test and the group pill test |
+| P5 | The list's lots drop their continuation | the frontend group pill test (list path) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 15 (at f155167a)
+
+Three Medium findings introduced by this branch; fixed here.
+
+Before this round, the fast suite ran on f155167a as asked (`pnpm test` under `timeout 1500`): its frontend part failed 4 tests in `HeaderStatus.test.tsx` (5 s timeouts, "Workflow activity" not found), which stopped the run before its other parts; a separate frontend run failed 3 others (`App.media`, `ProcessingSessionRows`, `BatchReload`). None of those files is one this branch touches. Rerun together, `HeaderStatus`, `ProcessingSessionRows` and `BatchReload` passed and `App.media` failed again; `App.media` then passed alone. The intake part (`test:intake`) passed 1372, 0 failed, and the backend part (`test:backend`) 1955 passed, 1 skipped.
+
+### Findings and decisions
+
+1. **Level-1 and level-2 tabs read a crash-limited session as interrupted.** The shipped classifier (`origin/main`'s `workSegments.ts`: `sessionAwareState`, `workPill`, `workState`) counts an interrupted session as failed only when its `session_state` is `resume_unavailable`, and every other surface there reads through it or through the header's `resume_unavailable` flag, which this server already sets. `forReadLevel` now sends, below level 3, `resume_unavailable` as the `session_state` of any object whose continuation is stopped `crashed` and whose state is `interrupted` (Processing jobs, the session list's rows, the history's attempts); the retained state is unchanged. The test copies main's classifier functions verbatim into `tests/fixtures/main-level-2-classifier.ts` and runs them on every object with a state and session state in the level-1 and level-2 reads of a crash-limited session: each says failed. Mutation RL4, without the projection, fails it. design.md, the spec scenario and `agents/ARCHITECTURE.md` say so.
+2. **Held-lot fixture.** The Agents row is now keyed to the group's unheld lot (its job, subject and attempt, as the server picks it), with that lot's continuation; the held continuation is only on the held member; the list is validated as a whole list. The history goes through `groupLots` from a validated `SessionHistory`. Both lots' pills are asserted by lot ID in all three views. Mutation P6 (the history adapter drops the hold) fails it.
+3. **Instruction wake promise.** `agents/ARCHITECTURE.md` says the sweep wakes an idle session for an instruction only when `resumeOwed` lets it (not paused, archived or crash-limited), and a crash-limited session keeps the instruction unread for the fresh session Start fresh begins. A further grep of the change's docs, the architecture files, the READMEs, the main specs and the contract docs for "resumes it / wakes it / is woken / message continues" found two more: design.md's remap note now says a message continues an interrupted session below the crash limit, and the delivery client's doc says the sweep wakes the idle sessions it may. The main spec's instruction scenario names a finished session, which no limit stops.
+
+### Mutations (round 15)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL4 | No `session_state` projection below level 3 | "the sweep stops waking a session whose turns keep crashing on the same message" (main's classifier says waiting) |
+| P6 | `groupLots` drops the hold | the frontend held-lot test (history) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 16 (at 1852c82d)
+
+Three findings introduced by this branch (one High); fixed here.
+
+### Findings and decisions
+
+1. **High: an old Agents tab still badged a crash-limited session Waiting for you.** Main's Agents table reads an ended attempt by the attempt's own `state` and ignores `session_state`. Below level 3, `forReadLevel` now also sends `failed` for the `state` of an object whose continuation is stopped `crashed` and whose state is `interrupted` (the Agents row's attempt, the Processing job, the history attempt, a group lot's job), beside `resume_unavailable` for its `session_state`; retained state is unchanged. The fixture `tests/fixtures/main-level-2-classifier.ts` now copies main's shipped selectors verbatim: `workSegments.ts`' classifier; the Agents table's `rowState` with `ENDED`; `session-list.ts`' `needsRecovery`; the Examine lead summary; Processing's session row pill; and the sets that decide the session page's failed header, Processing's ended sessions and the card's Start fresh (`FAILED_SESSION_STATES`, `ENDED_SESSIONS`, `RECOVERABLE`). The PG test runs every one of them on every object with a state and session state in the level-1 and level-2 reads; all say failed. Mutation RL5 (no `state` projection) fails it at the Agents row.
+   Main's other readers, by grepping its frontend for `workPill(`, `workState(`, `sessionAwareState(`, `needsRecovery(`, `NEEDS_RECOVERY`, `FAILED_SESSION_STATES`, `RECOVERABLE`, `ENDED.has` and `ENDED_SESSIONS`: `AgentSessionCell` (`needsRecovery`, covered), `SessionRowItem` (`NEEDS_RECOVERY` on the session state, covered by `needsRecovery`'s set), `AttemptDivider`, `SessionPageHeader` and `SessionPanel` (`FAILED_SESSION_STATES`, covered), `ProcessingWorkspace` (`RECOVERABLE`, covered), `RecordsStage` and `subjectStatuses` (`ENDED_SESSIONS`, covered), `lot-steps.ts` and `source.ts` counts (`sessionAwareState`/`workPill`, covered), `ProcessingJobCard` and `LotStatusPill` (`workPill`, covered). The header's work items and steps read the server's `resume_unavailable` flag, which this server already sets; `ActivityPopover`'s `stateWord` is the raw diagnostic word; `workSummary.ts` counts header sessions not among the work items, and a crash-limited session's job is a work item with that flag; `EarlierAttempts` reads past attempts, which the crash limit doesn't change; `AgentLine` shows only status lines `subjectStatuses` keeps, and it drops a `resume_unavailable` session.
+2. **The held-lot fixture's Agents row was impossible.** The PG held-lot test now asserts the server's row: keyed to an unheld lot, whose continuation (`fresh`, stopped `crashed`, `lot_group`) has no refusal, with `start_fresh: {allowed: true}`; only the held lot's continuation carries `match_waiting` and its standing. The frontend fixture now matches it. Every row fixture in this PR's frontend tests was checked for `start_fresh` against its continuation: the surfaces test's other rows are interrupted sessions with no refusal, so they now say `allowed: true` too (the helper's default, `session_not_replaceable`, is a running or queued session's).
+3. **The instruction docs named the wrong gate.** `agents/ARCHITECTURE.md` now names both gates: the sweep selects only sessions in batches that aren't paused or archived (`wakePendingSessions`), and each wake asks `resumeOwed`, which refuses a crash-limited session and one owed no turn.
+
+### Mutations (round 16)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL5 | No `state` projection below level 3 | "the sweep stops waking a session whose turns keep crashing on the same message" (main's Agents row says waiting) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 17 (at 7b9c58f9)
+
+Three findings introduced by this branch (one High); fixed here.
+
+### Findings and decisions
+
+1. **High: a level-1 masthead read a crash-limited work item as waiting.** A header work item has no continuation, and below level 2 the `resume_unavailable` flag is stripped, so the level-1 build reads the item by its own `interrupted` state. The header now marks a crash-limited item as it builds it, from the same `crashedStop` it already computes (a symbol property, `CRASH_LIMITED`, that no response serializes), and the header route answers through `forHeaderReadLevel`, which for a build below level 2 sends that item's `interrupted` state and its steps' as `failed`, then applies `forReadLevel`. Retained state is unchanged. The fixture `tests/fixtures/main-level-1-header.ts` copies the level-1 build's header selectors (`b1e350ea`: `jobState`, and the step states `segmentSteps` and `retainedState` read); `main-level-2-classifier.ts` gains level 2's `jobState` and its stage steps' flag rule. The PG count test projects the header read inside the batch and from outside it at levels 0 to 3 and runs the matching build's selectors: each says failed, and the read itself keeps `interrupted`. Mutations RL6 (no header projection) and RL7 (the other-batch items left unmarked) fail it.
+   Every endpoint the downgrade touches (`forReadLevel` and `forHeaderReadLevel` callers): the Processing read, the Agents list and a history (crash vocabulary and the state rewrites; legacy selectors tested in "the sweep stops waking a session whose turns keep crashing on the same message", at levels 0, 1 and 2); the header read (the item rewrite above; tested at levels 0 to 3); the attention read and `/processing-activity` (main's Match fields only: neither carries a continuation, so no crash projection applies; attention's step counts are the server's own, and no browser code reads `/processing-activity`'s job states).
+2. **The held lot's history said Start fresh was allowed.** The frontend fixture now passes `start_fresh: {allowed: false, reason: 'match_waiting'}` for the held lot's history, and the PG held-lot test asserts the same on the server's history response.
+3. **The level-0 scenario.** The spec scenario for a build that declares no read level now says the read leaves continuations out and sends a crash-limited interrupted session as `failed` with session state `resume_unavailable`. The crash-wakes test pins it: each of the three reads without the header carries no continuation, and every object with a state and session state reads `failed` and `resume_unavailable`.
+
+### Mutations (round 17)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL6 | `forHeaderReadLevel` projects nothing | "a crash-limited interrupted session counts as failed, not waiting, in the header and the step counts" (level 0, inside the batch) |
+| RL7 | The header leaves other batches' crash-limited items unmarked | the same test (level 0, outside the batch) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 18 (at e3c0b79a)
+
+Two Medium findings, both in tests and introduced by this branch; no runtime change.
+
+### Findings and decisions
+
+1. **The masthead regression bypassed `/header-work`.** The PG count test now serves the real route (`registerHeader` on a dev server, its work function the real `headerWork`) and makes `/header-work` requests with and without `batch_id` at levels 0 to 3 (level 0 without the header). On each serialized response it runs the matching build's header selectors (level 1's from `b1e350ea` below level 2, level 2's otherwise): each says failed, and the item's state is `failed` below level 2 and `interrupted`, with its flag, from level 2. The route unit test (`tests/functional/local/header/header-routes.test.ts`) gains a marked crash-limited item: `failed` with failed steps and no flag at level 1 and without a level, `interrupted` with its flag at levels 2 and 3. Mutation RL8 reverts only the route's call to `forReadLevel` (and its import): it fails both tests.
+2. **The Agents-row fixtures.** Both list checks in the surfaces test now use one `groupRow`, built as the server builds the row (`sessions.ts`): keyed to the group's first lot's job (`H.job`, subject `H.lot`), with the group's attempt (`H.attempt`) and batch (`H.batch`), that job's continuation, `start_fresh` allowed (an interrupted session's continuation has no refusal) and the group's lots, validated as a whole `AgentSessionList`. The row's State cell is asserted directly, since the row now also shows its lots' pills. Agents-row fixtures in this PR's frontend tests, by `grep -c "sessionRow("` over the test files the branch changes: only `InterruptedSessionSurfaces.test.tsx` builds rows, in `groupRow` (both list checks) and the held-lot test's row (keyed to the unheld peer, round 16); `source.test.ts` has two rows (`listedSessions` cases) that are main's own and unchanged by this branch, with no continuation or group lots; `OperatorReview.test.tsx`, `ProcessingOverview.test.tsx` and `workSegments.test.ts` build none.
+
+### Mutations (round 18)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL8 | `/header-work` answers through `forReadLevel` again | the PG count test (through the route) and `header-routes.test.ts` |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 19 (at caeb122c)
+
+Four Medium findings, in tests and the spec, introduced by this branch; no runtime change. Hand-built fixtures had recurred across rounds, so the class is closed: this branch's interrupted-session fixtures are now captured from the server.
+
+### Findings and decisions
+
+1. **The route test could miss the open batch.** The PG count test's route now records the batch each request asks for and asserts it is the one given, and a finished job that only the open batch's read lists (a second lot session that finished) appears over HTTP with `batch_id` and not without it. Mutation RL9 (the route always asks for no batch) fails it.
+2. **Server-produced fixtures.** The frontend's interrupted-session fixtures are captured from real reads:
+   - `session-continuation-groups.test.ts` builds four group states through the runner and the real routes (an ordinary interruption, `resume_unavailable`, crash-limited, and crash-limited with a lot Match holds) and captures for each the batch's lots, the Processing read, the Agents list (with its counts and batch summary), the viewed lot's history and the header read (with its batch steps). `session-crash-wakes.test.ts` captures an Examine lead after one crash and at the limit (Processing read and Agents list).
+   - The captures are written to `frontend/src/test/fixtures/sessions/*.json` with their IDs, digests and times made stable (`tests/support/session-fixtures.ts`). Each capture test also checks the stored file against what the server produces now: it compares both with every ID, digest and time replaced and every array sorted (a run's IDs and their order aren't stable), and fails naming the file. Regenerate with `UPDATE_SESSION_FIXTURES=1` on those two PG files, each alone (for example `UPDATE_SESSION_FIXTURES=1 pnpm --filter @invimport/intake-server exec tsx --test --test-global-setup=tests/support/global-setup.ts --test-name-pattern="fixture" tests/functional/pg/agents/session-continuation-groups.test.ts` with the PG test environment), then review the diff. A fixture edited by hand fails the check (a `crashed` changed to `failed` did).
+   - `CapturedSessionSurfaces.test.tsx` reads those files, validates each read against the contracts, and checks every surface the hand-built tests did: the card, session page and drawer; the lot table, step summary and step counts; each group lot's pill from the Processing read, the list and the history (`groupLots`); the session row from the Processing read and the list; the Agents table's State cell; the held lot (Waiting on Match, its peers Failed, its history refusing Start fresh); and the Examine lead's summary and Agents row, interrupted and crash-limited. The hand-built rows and cases this branch had added to `InterruptedSessionSurfaces.test.tsx` are removed; that file is back to main's. Mutations F2 to F7 (the row, the table, the Processing read's hold, the history's hold, the lead summary, and the list's lot continuation each ignoring the crash limit) each fail the new test.
+3. **The header unit stub.** `header-routes.test.ts` is back to main's for its existing tests; a new test serves the captured crash-limited header read (its items, counts and batch steps from one state), marks its crash-limited items as the header does, and checks levels 1 and none read them `failed` with `failed` steps and no flag, with the research step's failed count equal to those items, and levels 2 and 3 read `interrupted` with the flag; it also checks the route passes the batch on. Mutation RL8 (the route answers through `forReadLevel`) fails it.
+4. **The Start fresh scenario** now says the unread messages are kept and given to the fresh session to read, not that its first turn reads them all.
+
+### Mutations (round 19)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| RL9 | The route always calls `work(undefined)` | the PG count test ("the route asks for the batch it was given") |
+| RL8 | The route answers through `forReadLevel` | the new `header-routes` test |
+| D3 | `group-crash-limited.json` edited by hand (`crashed` to `failed`) | its capture test (drift) |
+| F2 | `SessionRowItem` ignores the continuation | `CapturedSessionSurfaces` (row) |
+| F3 | The Agents table's ended branch reads the attempt state alone | `CapturedSessionSurfaces` (table, three cases) |
+| F4 | The Processing read ignores the hold | `CapturedSessionSurfaces` (held lot) |
+| F5 | `groupLots` drops the hold | `CapturedSessionSurfaces` (held lot) |
+| F6 | The lead summary ignores the continuation | `CapturedSessionSurfaces` (crash-limited lead) |
+| F7 | The list's lots drop their continuation | `CapturedSessionSurfaces` (list lots) |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 20 (at afdf1d97)
+
+Two Medium findings, both in tests and introduced by this branch; no runtime change.
+
+### Findings and decisions
+
+1. **The drift check hid order and reference changes.** `tests/support/session-fixtures.ts` now compares as follows:
+   - **IDs by what they name.** The batch, each lot (by its label), each job (by its stage and lot) and each attempt (by its stage and lots) get a stable name taken from the capture itself; every other ID becomes a token in order of first appearance, the same token wherever it appears. A lot ID changed to an unrelated UUID no longer compares equal.
+   - **Times and digests only at named fields** (`*_at`, `at`, `*_since`, `*_time`; `*sha256*`, `*digest*`), in the stored file and in the comparison.
+   - **Order kept where the server sets it.** A group's lots keep their anchor first; the anchor is pinned in the fixture builder (`pinClaimOrder` sets the queued lots' `unclaimed_since` by label before the claim, through a new `beforeClaim` hook on `formedBatch` and `settleClear`, so the claim anchors the group on the same lot every run). Lots the claim took together join at one time and the server orders them by random job ID, so after the anchor they compare as a set; `joined_at` can't be pinned (the database refuses a membership change). A capture's views must also list each group's lots in one order (`sameGroupOrder`, checked on the stored file and the fresh capture). Arrays the server orders by random IDs (jobs, sessions, work, proposals, questions, batch steps, a batch's lots) compare as sets; every other array keeps its order.
+   - **Pinned positions.** A pinned group's members are ordered by label, so the held lot, the sender and the viewed lot are the same lots every run.
+   Negative tests (`tests/unit/local/support/session-fixtures.test.ts`): a stored fixture whose history lists the group's lots reversed fails, and one whose held lot's `lot_id` is changed to an unrelated UUID fails. All six fixtures were regenerated with `UPDATE_SESSION_FIXTURES=1`: the four group files changed (each a fresh run, so arrays the server orders by random IDs come in another order and IDs are renumbered, now with the pinned anchor); reviewing the diff found no change in the reads beyond that. The two lead files came out byte-identical. Two runs in a row then passed the check.
+2. **Exact lot sets.** `CapturedSessionSurfaces.test.tsx` now asserts that the Processing read's session, the list's row and the history each give exactly the group's lots, each once (and, in the held case, the held lot among them), before checking any pill. Mutation F8 (the history mapper drops the held lot) fails it.
+
+### Mutations (round 20)
+
+Restored from a copy and checked with `cmp` (0).
+
+| ID | Mutation | Killed by |
+| --- | --- | --- |
+| F8 | `groupLots` drops a held lot | `CapturedSessionSurfaces` (held lot, history) |
+
+The two negative drift tests stand in for mutations of the stored fixture.
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 21 (at ceb28117)
+
+Three Medium findings, from this change or its interaction with current `origin/main`; no runtime change.
+
+### Findings and decisions
+
+1. **Migration number.** Merged `origin/main`, which added `0072_fourth_effects_attribution.sql` and `0073_fourth_link_recovery.sql`, so this branch's crash-streak migration is now `0074_crash_streak.sql`, after main's last, with every reference updated (README rollout, design.md, tasks.md, `agents/ARCHITECTURE.md`, the schema comment, two test comments). `tests/policy/local/operations/migration-names.test.ts` passes on the merged tree. The merge had no conflicts; in this area, main changed the runner's raw output capture (`session-runner.ts`) and the worker's start (`session-worker-main.ts`), and the crash-streak start check and its `session_role_grants_stale` code are intact there. Contracts regenerate unchanged; both typechecks pass.
+2. **Peer order.** Each capture now records each group's members in the order the server sorts them (`memberOrder`, read from the database: the anchor, then join time, then job ID, as `group-members.ts` orders them), and `sameGroupOrder` checks every view of a group in the capture (the list's rows and the history's attempts) against it, on the fresh capture and on the stored file. Stable IDs are now assigned in the raw IDs' own sorted order, so an order the server sets by job ID holds for the stable IDs too. The fixtures were regenerated; they now hold an order the server can emit. The cross-run comparison still keeps the anchor first and compares tied peers as a set. A negative test swaps the two peers after the anchor in every view of the held-lot capture: it fails.
+3. **Spec.** The group-lot pill and every-lot-held scenarios now apply to a session a message can still continue. A new scenario says a held lot of a stopped group reads Waiting on Match in every view while its card advises Start fresh, refused while Match holds the lot.
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 22 (at 1e459a31)
+
+Two Medium findings introduced by this change; no runtime change.
+
+### Findings and decisions
+
+1. **The stored order was checked against itself.** A capture no longer stores an ordered member list. It records each group's sort keys from the database (`groups`: the anchor job, and each member's job ID and join time), and `sameGroupOrder` works the server's order out from those keys by the rule `group-members.ts` applies (anchor first, then join time, then ascending job ID; `serverMemberOrder`) and checks every view against it, on the fresh capture and the stored file. Peers a claim took together tie on join time, so they must come in ascending job ID after the anchor; stable IDs and times keep the raw IDs' and times' order, so the rule holds on the stored file. Negative tests: a stored capture whose views swap the two peers after the anchor fails, and so does one whose views and recorded group both swap them. The group fixtures were regenerated (the `groups` keys replace `memberOrder`) and two runs passed the check.
+2. **The all-held scenario.** Its precondition now reads: a session a message would continue once Match clears a lot. That keeps the all-held state, where no lot can take a message, and excludes stopped sessions.
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 23 (at 780eea6b)
+
+One Medium test finding introduced by this change; no runtime change.
+
+### Finding and decision
+
+**The comparison erased join-time ties.** Lots a claim takes together are inserted in one transaction with one `now()`, so the server lists them by ascending job ID. The drift comparison replaced every time with one token, so a fixture whose peers were swapped and given join times to match compared equal. It now replaces, in each array of objects, each time field by its dense rank among that array's values of the field (`rankTimes`): equal instants share a rank and order is kept, so a fresh capture and a stored one must agree on which members' join times tie and in what order, and likewise for attempts' queue times and questions' ask times. A first try ranked every time across the whole capture; that drifted between runs (unrelated events landed in a different order), so ranks are kept within each array, and a time outside any array becomes one token. `sameGroupOrder` still works the order out from the recorded sort keys. Negative test: swapping the peers in every view and giving the now-first peer an earlier join time passes the order rule but fails the comparison with the original. Mutation T23 (ranks back to one token) fails that test. Two runs in a row of the group capture tests, and one of the lead capture test, passed the ranked comparison against the stored files, which needed no regeneration (the stored times already kept their order and ties).
+
+### Fields the normalizer rewrites
+
+| Field | Stored file (`stableFixture`) | Comparison (`fixtureShape`) | Does the frontend or a sort depend on it? |
+| --- | --- | --- | --- |
+| Every UUID, in any field or text | Mapped in the raw IDs' own sorted order, the same stable ID everywhere | Batch, lots, jobs and attempts named from the capture (lot label, stage); every other ID a token by first appearance, the same everywhere | Yes: the frontend joins on them (lots to labels, jobs to attempts, rows to members) and the server breaks member join ties by job ID. Both kept: references stay consistent in both forms, and the stored mapping keeps ID order. Arrays the server orders by random ID compare as sets |
+| Times (`*_at`, `at`, `*_since`, `*_time`, including `joined_at`, `queued_at`, `asked_at`, `state_since`) | Mapped to fixed times in their original order, ties kept | In an array of objects, dense rank among that array's values of the field, ties kept; elsewhere one token | Yes: the frontend sorts attempts by `queued_at` and questions by `asked_at`, and the server orders group members by `joined_at`; each of those sorts runs within one array, where the rank keeps order and ties. A time outside an array (an `observed_at`, a row's `state_since`) feeds no sort |
+| Digests (`*sha256*`, `*digest*`) | Mapped by first appearance, the same token for the same digest | One token | Only by equality (an answer echoes its question's `input_sha256`) and debug display; no sort reads them. Equality is kept in the stored file |
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 merge of main (#652)
+
+Merged `origin/main` at c4ba787f, which includes #652 (intake tests moved to `tests/<kind>/<tier>/<area>/`, `intake-server/TESTING.md`). No runtime change.
+
+### Conflicts and how each was resolved
+
+| File | Both sides | Resolution |
+| --- | --- | --- |
+| `intake-server/src/agents/ARCHITECTURE.md` | This branch rewrote the continuation paragraph (crash limit, read levels); main changed only its test path | This branch's text, with main's path |
+| `notes.md`, the #542 open item | This branch named the production site; main changed the test path | Both: the production site and the new path. Every other line of main's notes is unchanged; a line-by-line comparison against `origin/main` finds only this line differing, so the BI-032 PR-D sections keep both sides |
+| `tests/functional/local/header/header-routes.test.ts` | Imports: this branch added `CRASH_LIMITED`; main moved the support import | Both, at main's depth |
+| `tests/functional/pg/agents/session-continuation-groups.test.ts`, `session-continuation.test.ts`, `tests/functional/pg/processing/stage-briefs.test.ts` | Imports: this branch added imports; main changed the depth | This branch's imports at main's depth |
+| `tests/pg/session-crash-wakes.test.ts`, `tests/pg/session-lock-pairs.test.ts` | Added here in a directory main removed | Placed by kind, below |
+
+### Files this branch adds, placed by kind
+
+The rule is `intake-server/TESTING.md`'s: functional when the test file itself sends a request to, or starts, one of the server's entry points; unit when it calls functions with values and reads only fixtures.
+
+| Was | Now | Why |
+| --- | --- | --- |
+| `tests/pg/session-crash-wakes.test.ts` | `tests/functional/pg/agents/session-crash-wakes.test.ts` | Sends its own requests (`fixture.http`, `app.inject`) |
+| `tests/pg/session-lock-pairs.test.ts` | `tests/integration/pg/agents/session-lock-pairs.test.ts` | Calls the writers on two connections; no request to an entry point |
+| `tests/read-level-schemas.test.ts` | `tests/unit/local/api/read-level-schemas.test.ts` (moved again to `contracts/tests/contract/local/` in round 24) | Derives schemas in memory and reads fixture files |
+| `tests/session-fixtures.test.ts` | `tests/unit/local/support/session-fixtures.test.ts` | Calls the fixture normaliser with values; area `support`, as main's `integration/local/support/owned-resources.test.ts` |
+
+Support and fixture files stay where they were, since `tests/support/` and `tests/fixtures/` hold them in the new layout: `support/{session-fixtures,read-level-schemas,landing,latches}.ts` and `fixtures/{main-level-2-classifier,main-level-1-header}.ts` and the two schema JSON files. Only their importers' relative depth changed.
+
+Two changes the placement rules forced:
+
+- **The fixture writer moved to its own module.** `tests/support/session-fixtures.ts` imported `writeFile` for `checkSessionFixture`, so the static placement check refused a unit test importing it (a unit file reaches no support module that writes files). `checkSessionFixture` is now in `tests/support/session-fixture-check.ts`, imported by the two PG capture tests; `session-fixtures.ts` keeps the pure normaliser and `sessionFixtureFile`.
+- **Fixture paths no longer count depth.** `read-level-schemas.test.ts` reads its schemas through `FIXTURES` (`tests/support/paths.ts`), and `header-routes.test.ts` reads `group-crash-limited.json` through `sessionFixtureFile` instead of a URL relative to its own file.
+
+Main's frontend `lint:tests` now runs `@stylistic/padding-line-between-statements` on test files; it refused one statement this branch added to `frontend/src/processing/source.test.ts`, which now has the blank line it asks for.
+
+Paths in `notes.md`, `design.md`, `tasks.md`, `intake-server/src/agents/ARCHITECTURE.md` and comments were rewritten from main's move table plus the four moves above.
+
+### Open items
+
+Unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 24 (at 550ac149)
+
+Two Medium findings; no runtime change.
+
+### Findings and decisions
+
+1. **Migration number, again.** After the #652 merge, main added `0074_catalogue_drafts.sql`, so the two trees together broke `migration-names`' unique-number rule. Merged `origin/main` (e8b0f103) with no conflicts and renamed the crash-streak migration to `0075_crash_streak.sql`. The number is updated in `intake-server/src/agents/schema.ts`, `intake-server/src/agents/ARCHITECTURE.md`, `tooling/deployment/README.md` (the rollout grant steps), `design.md`, `tasks.md` and the comments in `session-crash-wakes.test.ts` and `stale-slots.test.ts`. Search: `grep -rn 0074` over `intake-server/src`, `intake-server/tests`, `tooling` and this change. Its only remaining matches are main's `0074_catalogue_drafts.sql`, escaped `t` strings in `raw-output.test.ts`, and round 21's notes, which record the number at that time. No migration list or digest names the file.
+2. **The schema comparisons were in the wrong kind.** `read-level-schemas.test.ts` compared contract schemas with recorded ones and called no server code, so it is a contract test.
+   - **Moved to contracts:**
+     - the test, to `contracts/tests/contract/local/read-level-schemas.test.ts`;
+     - its fixtures, to `contracts/tests/fixtures/` (`level-1-session-continuation.schema.json`, `level-2-reads.schema.json`);
+     - `beforeCrashVocabulary`, to `contracts/tests/support/read-level-schemas.ts`.
+   - **`beforeCrashIssues` now compiles the recorded level-2 schemas directly.** It stays in `intake-server/tests/support/read-level-schemas.ts` and no longer derives them from today's schemas. The PG tests therefore check real responses against what level-2 builds shipped, and the contract test checks that today's schemas reduce to those.
+   - **The server projection is still covered at every level:**
+     - `session-crash-wakes.test.ts` reads each of the three session reads at levels 0 (no continuation; the session failed and can't resume), 1 and 2 (`beforeCrashIssues`, `failed` in place of `crashed`, and level 2 equal to today's read apart from the crash vocabulary) and today's level 3 (`crashed`);
+     - its header test reads `/header-work` at levels 0–3;
+     - `session-continuation-groups.test.ts` checks a group's histories at levels 1 and 2;
+     - `header-routes.test.ts` checks `forHeaderReadLevel` on the captured header.
+
+Impact check. `beforeCrashVocabulary` had one other reader, intake's `beforeCrashIssues`, which now reads the recorded schemas instead. `beforeCrashIssues`' readers are `session-crash-wakes.test.ts` and `session-continuation-groups.test.ts`; both pass (below). The intake support reads a file in `contracts/`, as `session-fixtures.ts` reads the frontend's fixtures; it reads through `PACKAGE_ROOT` and doesn't count its own depth.
+
+### Open items
+
+- **Re-check the migration number against `origin/main` immediately before the PR merges.** Main keeps adding migrations, and two have collided with this branch already.
+- Otherwise unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 25 (at 4c2b7287)
+
+Two Medium documentation findings; no runtime change.
+
+### Findings and decisions
+
+1. **`intake-server/ARCHITECTURE.md` said only `resume_unavailable` counts an interrupted job as failed.** A crash-limited session also counts as failed, though its session state stays `interrupted` (`interruptedCannotResume` in `processing/steps.ts` and `header/processing.ts`). The paragraph now separates the two:
+   - the header's `resume_unavailable` flag is derived and set for either reason;
+   - the stored session state and the work item's `state` stay `interrupted`;
+   - below read level 2, `forHeaderReadLevel` sends a crash-limited item's state and steps as `failed`.
+2. **`design.md` said only a finished turn moves the inbox cursor.** `read_inbox` acknowledges during a turn (`readSessionInbox` in `tools/inbox.ts`; `acknowledgeGroupLane` in `lot-delivery.ts`), and those commits stand if the turn then crashes. The design now says that settlement acknowledges steered items only for a `finished` turn (`session-runner.ts`, the `next === 'finished' && live` branch), and that earlier acknowledgements stand. It also says the sweep wakes the session only while unread items remain or the group is owed other work (`resumeOwed`).
+
+### Claims checked against the code
+
+Search: every sentence mentioning acknowledgement, cursors, `acked_seq`, counting as failed or waiting, `resume_unavailable` or crash-limited in:
+
+- `design.md` and the spec delta;
+- `intake-server/ARCHITECTURE.md`, `intake-server/src/agents/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md`;
+- `tooling/deployment/README.md`.
+
+| Claim | Where | Checked against | Result |
+| --- | --- | --- | --- |
+| Settlement acknowledges a turn's steered items only when it finished; `read_inbox` acknowledgements stand | design.md | `session-runner.ts` settlement; `readSessionInbox`; `acknowledgeGroupLane` | Fixed (finding 2) |
+| The ack log row is written by `acknowledgeSessionInbox` for `read_inbox` and a steered turn's settlement | agents ARCHITECTURE | `acknowledgeGroupLane` delegates to `acknowledgeSessionInbox` for a lane it holds | Holds |
+| A waiting, finished or interrupted session with an unread item is woken, gated by `wakePendingSessions` and `resumeOwed`, which refuses a crash-limited session | agents ARCHITECTURE, design.md | The pending-inbox query filters `NOT crashLimitSql`; `queueSessionResume` asks `resumeOwed`; `pendingGroups` asks `resumeOwed` | Holds |
+| A crash-limited session keeps the instruction unread; Start fresh's session is given it | agents ARCHITECTURE | Replacement keeps the lineage's cursor (same section); the crash-wakes Start fresh tests | Holds |
+| `crashLimitSql` readers: `resumeOwed`, the sweep page, `readFacts`, `processingSummary`, the header's other batches | design.md | `crash-limit.ts` importers | Holds |
+| An interrupted job counts as failed when no message continues it; the header flag is derived and the retained state stays `interrupted` | intake ARCHITECTURE | `stageJobState` (`processing/steps.ts`); `header/processing.ts` open-batch and other-batch paths | Fixed (finding 1) |
+| Below level 3 a crashed stop reads `failed`, with no `lot_group`, and the session state `resume_unavailable`; below level 2 the header sends `failed` | design.md, agents ARCHITECTURE | `forReadLevel`, `forHeaderReadLevel` (`api/read-level.ts`) | Holds |
+| Frontend: an interrupted job whose session "can't resume (`resume_unavailable`)" reads Failed | frontend ARCHITECTURE | `sessionAwareState` takes the continuation and counts a `crashed` stop as failed too | **Same class as finding 1; fixed.** It now names both reasons and says the retained states stay as sent. The header-flag sentence says the server sets the flag for a crash-limited item, whose `state` stays `interrupted` |
+| "`interrupted` keeps the session resumable with the unacknowledged item still pending" | design.md, PR-B section (from main) | One interrupted settlement; the limit needs `CRASHED_TURN_LIMIT` in a row | Holds for that settlement; left as main wrote it |
+| Live cursors, revision acknowledgements, history cursors, credential and receipt acknowledgements | Both ARCHITECTURE files, deployment README | Not touched by this change | Out of scope; unchanged |
+| The spec's scenarios ("the message stays unread", "is given the unread message") | spec delta | Settlement doesn't acknowledge an interrupted turn's steered items; the scenario's message is never read | Holds |
+
+### Open items
+
+Unchanged: re-check the migration number against `origin/main` immediately before the PR merges. Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 26 (at e29cb6b7)
+
+One Medium runtime finding and one Minor doc finding.
+
+### Findings and decisions
+
+1. **A lot cancelled out of a group took the session's standing.** Cancellation keeps the cancelled job's attempt pointer for its history, and the readers attached the session's classification by attempt to every job sharing it. A lot cancelled out of a crash-limited or `resume_unavailable` group then read in the header as `state: 'cancelled'` with `resume_unavailable: true`, which builds at level 2 or later count as Failed while the stage counts and the lot pill say Cancelled.
+   - The crash-limited case is this change's. The `resume_unavailable` case was already on main and is now #699, which this branch fixes.
+   - **Fix: the classification is per job.**
+     - `processingSummary` (`processing/read.ts`) attaches the session state and the crash-limited continuation only to a job whose own effective state is `interrupted`.
+     - The header's work items take the `resume_unavailable` flag and the crash marker through one helper, `interruptedFlags` in `header/processing.ts`. It gives nothing unless the job itself is `interrupted`, on both the open-batch and the other-batches paths.
+     - The frontend's `jobState` (`header/workSegments.ts`) reads the flag only on an interrupted item, so a build reading an older server's leaked flag still reads a cancelled lot by its own state.
+   - **Other readers that map a per-attempt classification onto jobs.** Search: `grep -rn "interruptedCannotResume(\|crashedStop(\|sessionAwareState(\|resume_unavailable: true\|CRASH_LIMITED\]"` over `intake-server/src`, `frontend/src` and `contracts/src`.
+     - `processing/steps.ts` `stageJobState` gates on `job.state === 'interrupted'`.
+     - `continuation.ts` decides per job and attempt (`viewKey`).
+     - Every frontend `sessionAwareState` gates on `state === 'interrupted'`: `source.ts`, `lot-steps.ts`, `AgentSessionTable.tsx` and `workPill`.
+     - `sessionEnded` and the Examine lead in `lot-steps.ts` read the session, not a job.
+     - `workSegments.ts`' uncounted step (the `step.state === 'interrupted'` check) was already gated.
+     - The full Processing read still sends `session_state` on every job of the attempt, as main does. Its readers all go through `sessionAwareState`.
+   - **Regressions.** `session-continuation-groups.test.ts` has "a lot cancelled out of a crash-limited group reads Cancelled in /header-work, not failed" and its `resume_unavailable` twin. Each cancels a lot after its peers settle; the crash-limited one cancels after the limit, so the crashed turns take only the message. Each then checks three things:
+     - the summary: the cancelled job is `cancelled`, with no session state or continuation, and the peers keep theirs;
+     - the real `/header-work` route at levels 0–3, inside and outside the batch: the cancelled item reads `cancelled` with `cancelled` steps and no flag, and the peers read `interrupted` and flagged at level 2 or later;
+     - agreement: the header's research counts equal `countStageWork` over the Processing read, where the peers count as failed and the cancelled lot doesn't.
+
+     `workSegments.test.ts` adds "reads a cancelled job by its own state, even flagged with its former session's standing".
+   - **Mutations,** each restored from a backup and confirmed with `cmp`:
+     - **Both server gates removed:** both regressions fail ("level 2, inside the batch").
+     - **The `processingSummary` gate alone:** both fail, at the summary assertion.
+     - **The header helper's gate alone:** both pass. Its open-batch inputs are already gated by the summary, and the other-batches path only lists jobs in active states or a held lane, where an interrupted session's attempt can't be. So it is a second line for that path, kept so both paths follow one rule, and not observable alone.
+     - **The frontend gate:** the new `workSegments` test fails.
+   - The captured fixtures have no cancelled member, so they are unchanged, and their drift checks pass (below).
+2. **The rollout docs said every settlement writes the streak.** The early requeues return before `recordCrashStreak` (`session-runner.ts`, `requeueUnstartedTurn` and `requeueStartupTimeout`): a turn refused capacity before its work started, or an admission timeout with retries left. The fix keeps the claim that ordinary settlement and worker-loss interruption need the grant, and says the early requeues leave the streak untouched, in:
+   - `tooling/deployment/README.md` (the migration note and step 4);
+   - `intake-server/src/agents/ARCHITECTURE.md` (the worker);
+   - `design.md` (the migration paragraph);
+   - the `crashStreakWritable` comment in `crash-limit.ts`.
+
+   The startup gate is unchanged.
+
+The intake and frontend ARCHITECTURE files also say the header flag applies only to an interrupted item.
+
+### Open items
+
+- Fixes #699.
+- Re-check the migration number against `origin/main` immediately before the PR merges.
+- Otherwise unchanged: Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 27 (at ea1f97b9)
+
+Two Medium findings, both introduced. The first is the second round in a row of the same class, so the fix is structural (Mitch's decision).
+
+### The shared rule
+
+A group lot's own standing (Match holds it, or it has left) was decided inside `decideContinuation`'s outcome branches, so each branch had to remember to carry it. Round 26 leaked a session's flags onto a cancelled lot; round 27 found the `fresh`/`crashed` branch carried `held` but not `departed`. The rule is now one helper, `viewerStanding` (`continuation.ts`), read once before any outcome is decided. Every outcome that keeps the lot in its group (all but `none` with no session, `replaced`, `history` and a claim that settles the session) attaches `lot: { standing, via }` from it. Only the `message`, `queued` and `none` paths add a peer `via`, through `peerRoute`, as before.
+
+### Findings and decisions
+
+1. **A cancelled lot of a crash-limited group read Not started in Processing's session list.** Its `fresh`/`crashed` continuation carried no standing, so `snapshotLotStatus` (`frontend/src/processing/source.ts`) read it by its job, while the Agents list and history read its `cancelled` membership as Cancelled.
+   - **Fix:** the standing rule above. The same mismatch beside a `resume_unavailable` peer was already on main (the reviewer's out-of-scope note); the same rule closes it, so it is fixed here and needs no known issue. A held or departed lot of a `running`, `failed` or `cancelled` session now carries its standing too.
+   - **Unit table:** `session-continuation.test.ts` "a group lot's standing is the same on every outcome that keeps it in the group" enumerates held, departed and reading viewers over every session state, crash-limited or not, and the ended cases.
+   - **PG table:** the new `functional/pg/agents/session-lot-standing.test.ts` runs one group per outcome (crash-limited, `resume_unavailable`, interrupted and resumable, and active, a session waiting for input), each with a lot the session reads, one cancelled and one Match holds. For each lot it checks that the Processing read's continuation, the Agents list's lot and the history's lot and attempt agree, that the list's and history's membership and hold are the arrangement's, and that the standing is the expected one. It then checks that no job that isn't interrupted carries a session state or continuation in `processingSummary`, or a flag or projected state in `/header-work` at levels 0–3. Each assertion names its outcome and lot.
+   - **Pills:** the PG table writes one captured fixture per outcome (`group-standing-*.json`). `CapturedSessionSurfaces.test.tsx` renders each lot's pill from the snapshot's session list, the Agents list and the history, requires the three to agree, and requires Cancelled and Waiting on Match on the cancelled and held lots.
+   - The `active` outcome needed a repeatable turn: the shared support's new `asking` ending runs the synthetic turn with its lots in label order, since the claim ties them on random job IDs and the synthetic questions follow that order.
+2. **The cancelled-group regressions could pass without the outside-batch response.** `session-continuation-groups.test.ts`' two "a lot cancelled out of a … group" tests now require, at every level inside and outside the batch:
+   - the exact group job IDs: the peers and the cancelled lot inside the batch, and only the peers outside;
+   - each peer's state and steps: `failed` at levels 0 and 1 for a crash-limited group, otherwise `interrupted`, with the flag at level 2 or later only;
+   - the batch's research counts, written from the arrangement (two failed, none waiting), in both modes, and the same from `countStageWork` over the Processing read.
+
+   They have no "if present" guards.
+
+The group arrangement helpers (`arrangeGroup`, `crashGroupToLimit`, `captureReads`, the header route app) moved unchanged to `tests/support/group-sessions.ts`, which both PG files import.
+
+### Mutations
+
+Each was restored from a backup and confirmed with `cmp`.
+
+- **`continuation.ts` from `ea1f97b9`:** the unit table fails ("held viewer, running"), and the PG table fails for crash-limited and `resume_unavailable` at "departed lot: Processing read". The interrupted and active outcomes pass, as they did before the fix.
+- **The crash-limited fixture without the cancelled job's `lot`** (what the old server sent): the frontend test fails with "Not started" against "Cancelled", the finding's symptom.
+- **The other-batches path lists no item** (`header/processing.ts`): both cancelled-group tests fail at "level 0, outside the batch".
+- **`batch_steps` only for the open batch** (`header/work.ts`): both fail at "outside the batch: the batch is counted".
+- **No `failed` projection below level 2** (`forHeaderReadLevel`): the crash-limited test fails at level 0; the `resume_unavailable` one passes, as it should.
+
+### Adversarial pass (mine, before review)
+
+- **What changed:** `viewerStanding` and `peerRoute` replace `groupRoute`'s standing; the base continuation carries `lot` on every outcome past `history`; the contract's `lot` description and `design.md` say so.
+- **Equivalence with the inbox:** the old standing came from `own.reads` (`readsLot`). With the job current (every path past `replaced` and `history`), `readsLot` refuses exactly the lots whose membership isn't active or that Match holds, and `groupMembers` reads `held` with the same `matchHolds`, in the same repeatable-read transaction for the list and the Processing read. So the `message` and `queued` paths give the same standing as before; the unit and PG group cases are unchanged.
+- **A viewer missing from the members:** `viewerStanding` gives none, as `groupRoute` did, since `gates.lots` is built from the same members.
+- **New `lot` on `running` and `fresh`:** each reader was checked.
+  - `continuationAdvice` ignores `lot` for `running` (null) and `fresh`.
+  - `continuationNeedsSaying` is then true for a running session, but `continuationNote` gives null and both callers (`nextStep`, `sessionReason`) return nothing.
+  - `deliveryNote` says a departed lot's answer isn't read while it is out of the session, which is now also true on `running` and `fresh`; a held lot's `running` and `fresh` wording is unchanged.
+  - `sessionSendReason` gives "isn't reading this lot's messages", which the inbox's refusal (`readsLot`) confirms for these lots.
+  - `nextStep`'s `fresh` flag is set by the action either way.
+- **Older builds:** `lot` was in the level-1 schema with no tie to the action, so a level-1 or level-2 tab validates it (the read-level schema checks in the PG files pass).
+- **Ordering:** `decideContinuation` is pure, and its facts are read before it runs. Under the repeatable-read reads, a cancel or hold landing mid-read is not seen at all. A read-committed caller could see a cancel between `groupMembers` and the inbox gates and give one read with `own.reads` false and no standing. That read sends the message from the lot itself, and the next read corrects it. Before, the same gap gave a wrong `held`. No new gap is added.
+
+### Pre-review impact check
+
+- **Readers of the changed continuation output:**
+  - Server: `processing/read.ts` (snapshot jobs), `agents/session/sessions.ts` (Agents rows and lots), `agents/session/session-lots.ts`, `agents/tools/history.ts`, `agents/failures.ts` (advice only) and `api/read-level.ts` (no `lot` rule).
+  - Frontend: `source.ts` `snapshotLotStatus`, `continuation.ts` (`continuationNeedsSaying`, `continuationNote`, `deliveryNote`), `session-history.ts` `sessionSendReason`, `SessionChatPanel` `nextStep` and `ProcessingJobCard` `sessionReason`.
+  - Each was checked above.
+- **Sibling call sites:** `grep -rn "standing\b\|standing:"` over `intake-server/src`, `frontend/src` and `contracts/src`.
+  - The only decision of a group lot's standing is `continuation.ts`; the old `heldViewer` and `groupRoute` are gone.
+  - The other matches are Match's `MatchStanding`, `ValidationStanding` and `QuestionStanding`, the round-26 comments, and the readers listed above. They are unrelated rules, or readers of `lot`.
+  - `lot_group` (`othersActive`) is a separate rule about the other lots and is unchanged.
+- **What moved, and what runs before or after it:** the standing is read once after `committedState` and `stateStep`, before the gates. `SETTLED` still returns no `lot`, since the claim ends the session.
+- **Set and cleared:** the field is derived on each read and never stored.
+
+### Open items
+
+- Unchanged: Fixes #699; re-check the migration number against `origin/main` immediately before the PR merges; Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+
+## 2026-12-11 — #527 review round 28 (at a1eed2f6)
+
+Round 28 found two blockers, both introduced. The first is the round-27 class again: round 27 made `viewerStanding` the one place that decides held or departed, but how a departed lot left was still worked out twice.
+
+### Findings and decisions
+
+1. **A cancelled lot read Left this session in Processing once its batch was archived.** The Agents list and the history name a departed lot by its retained membership. Processing's snapshot list named it from its job's state through `LEFT_BY_JOB`, and the Processing read gives every job of an archived batch as `superseded`, which that table doesn't list, so the lot fell back to `released`. The same gap shows wherever a departed lot's job has moved on since it left.
+   - **Rule:** how a lot left is part of its standing, decided once, from the retained membership. `viewerStanding` now returns `{ standing: 'departed', departure: <membership> }`, and the continuation's `lot` carries `departure`. The snapshot list reads it (`snapshotLotStatus`); `LEFT_BY_JOB` is gone. The list and the history already read the same membership, and the PG table requires their continuation to equal the Processing read's.
+   - **Contract:** `lot.departure` (`SESSION_LOT_DEPARTURES`: released, finished, cancelled, failed), present exactly when `standing` is `departed`. It is read level 3's (`FIELD_LEVEL`), since a level-1 or level-2 tab's schema refuses an unknown field; level 3 is this branch's and hasn't shipped. The contracts' `beforeCrashVocabulary` drops it with `lot_group`, so the recorded level-1 and level-2 schemas still equal today's reduced ones.
+   - **Older server:** a tab from this build on a server that sends no `departure` reads a departed lot as Left this session, rather than guessing from the job's state. That window is a rollback only.
+   - **Already on main:** a resumable group's cancelled lot in an archived batch read the same way. That is fixed here too, and needs no known issue.
+2. **The `/1` native worker recovered held capacity without the grant check.** `requireFreeCapacity` releases a slot with `interruptSessionState`, which writes `crash_streak`. Under a role granted before `0075`, the write was refused, the release rolled back, and the worker stopped with the generic `agent_database_permission_denied`. With nothing to release, the same stale role started.
+   - **Fix:** one helper, `requireSessionRoleGrants` (`session/crash-limit.ts`), throws `session_role_grants_stale`. Both entrypoints call it right after the schema check and before the supervisor lock and recovery. `worker-main.ts` adds the code to its startup allowlist. The rollout README, `agents/ARCHITECTURE.md` and design.md's rollout paragraph now name both workers.
+   - **Test:** `stale-slots.test.ts` starts the real `/1` worker under a role without `UPDATE(crash_streak)`. It must exit 1 with `{event: native_agent_stopped, code: session_role_grants_stale}`, beside the session worker's existing case. It has no releasable slot. The check runs before recovery, so a slot doesn't change the path, and without the check the worker starts, which the test catches.
+
+### Tests
+
+- **Unit table** (`session-continuation.test.ts`): the departed viewer now runs once per departure. Each one's job state is deliberately unlike its membership: `superseded`, and `queued` for a cancelled lot. Every state, crash-limited or not and archived or not, must give exactly `{ standing, departure, via }`.
+- **PG table** (`session-lot-standing.test.ts`): every outcome also runs once its batch is archived, after the group has its outcome. That makes eight cases.
+  - The Processing read's `departure` must be the membership's, and the departed job reads `superseded` there.
+  - Each of the three reads at levels 1 and 2 must pass the recorded schemas (`beforeCrashIssues`) and carry `standing` without `departure`.
+  - The summary and header checks expect `superseded` in an archived batch.
+- **Pills** (`CapturedSessionSurfaces.test.tsx`): there are four new fixtures (`group-standing-*-archived.json`). In an archived batch only the held and cancelled lots are compared across the three views, and the out-of-scope finding below says why.
+
+### Mutations (each on a copy, restored from backup and checked with `cmp`)
+
+- **`viewerStanding` without `departure`:** the PG table fails for both crash-limited cases at "departed lot: how it left".
+- **`snapshotLotStatus` inferring from the job's state again:** all four archived frontend cases fail, showing "Left this session" where they expect "Cancelled". The live cases pass, as on main.
+- **`departure` left out of `FIELD_LEVEL`:** the PG table fails at "AgentSessionList at 1", since the recorded level-1 schema refuses the field.
+- **No grant check in `worker-main.ts`:** the `/1` test fails because the worker reaches "supervisor ready" and keeps running. The session worker's test still passes.
+
+### Adversarial pass (mine, before review)
+
+- **What changed:** `viewerStanding`'s result now includes `departure`, and every `lot` spreads it. `FIELD_LEVEL` gains `departure`. The frontend's snapshot fallback reads it. The grant check is one helper that both workers call.
+- **Membership values:** `departure` is the membership narrowed past `active`, so it is always one of the four the contract lists. The type checks this, and the unit table runs each value.
+- **A departed lot whose job moved on:**
+  - In another session, or ready, its departure is still this group's membership, as the list says. Before, the snapshot read Finished for a released lot whose job was ready, where the list read Left this session, which is the same class, now closed.
+  - A job a newer attempt holds gives `replaced` and no `lot`.
+- **Name collision:** `forReadLevel` strips by key anywhere in a response. A search of `contracts/src` for a `departure` property found none other; `left` was taken (media and sessions counts), which is why the field isn't called that.
+- **Mixed versions:**
+  - A level-1 or level-2 tab on this server gets no `departure`, which the PG table checks against the recorded schemas.
+  - This build on a main server gets none either, and reads Left this session.
+  - This build on this server always gets it with `departed`.
+- **Grant check order:** it runs after `compatibleSchema`, so a schema before `0075` (no column, where `has_column_privilege` would raise) still stops as `database_version_quarantined`.
+  - It runs before the supervisor lock, so a refused start takes no lock and releases nothing.
+  - A missing grant raises no SQL error (the check returns false), so the 42501 mapping doesn't relabel it.
+- **Ordering:** `departure` is read with `held` and `membership` in `groupMembers`, in the same transaction as the standing, so no gap is added. Between two separate requests a lot can leave, and the next read converges, as with the standing.
+
+### Pre-review impact check
+
+- **Readers of the changed continuation output:**
+  - Frontend: `snapshotLotStatus` (now reads `departure`), `deliveryNote` and `continuationAdvice` (standing only, unchanged), and `LotStatusPill` (maps `how`, unchanged).
+  - Server: `forReadLevel` (strips `departure` below level 3), and the three reads that carry the continuation unchanged.
+- **Sibling derivations of how a lot left, by search:**
+  - `grep -rn "LEFT_BY_JOB\|kind: 'left'\|'departed'\|how: '\|'released'"` over `frontend/src`, `intake-server/src` and `contracts/src`.
+  - `grep -rn "Left this session\|has left\|LEFT\["` over the same folders.
+  - Matches:
+    - `source.ts` `snapshotLotStatus` (fixed) and `lotStatus` (retained membership, unchanged).
+    - `LotStatusPill` `LEFT` (renders `how`).
+    - `continuation.ts` `viewerStanding` (now the one source).
+    - `workSegments.ts` `jobState`, which reads a header item's own job state and names no departure.
+    - The membership writers `lot-groups.ts`, `lot-work.ts`, `supersede.ts` and `group-turn.ts` (`leaveGroup`), which record how a lot left, the fact the projection reads.
+    - The `lot_left` control notice (its own `why`).
+  - No other code works out how a lot left from its job's state.
+- **Sibling recovery call sites, by search:**
+  - `grep -rn "requireFreeCapacity\|recheckSettledCapacity\|interruptSessionState\|recordCrashStreak("` over `intake-server/src`, and `grep -rln lockAgentSupervisor intake-server/src`.
+  - `worker-main.ts` and `session-worker-main.ts` now check first. `recheckSettledCapacity` runs only in the session worker, after its check.
+  - `worker.ts` `acquireAgentSupervisor` (lock plus recovery) has no production caller, only PG tests whose roles have the grant, so it is unchanged.
+  - Settlement's `recordCrashStreak` runs only in workers that checked at start.
+- **What moved:** the grant check in `session-worker-main.ts` is the same check, behind the shared helper, in the same place.
+- **Set and cleared:** `departure` is derived on each read and never stored. The grant check stores nothing.
+
+### Found outside #527 (reported, not fixed or filed)
+
+- **An archived group's reading lot shows a different pill in Processing's snapshot list than in the Agents list and the history.** The snapshot shows its job as the Processing read gives it, `superseded` ("Queued"). The other two show the job's stored state: Failed, Interrupted or Waiting for you. This is the job's own state, not its standing, and main does the same: its `snapshotLotStatus` and `lotStatus` read `member.state` and `lot.state` as they do here. Suggested priority: Medium. The archived pill comparison leaves that lot out until it is fixed.
+
+### Open items
+
+- Unchanged: Fixes #699; re-check the migration number against `origin/main` immediately before the PR merges; Fixes #578; #585; #586; the planned-restarts limit (to file at merge); #559; #567.
+- The archived reading-lot pill mismatch above, for the coordinator to file.
+
+## 2026-12-14 — #527 review round 29 (at 6532318e)
+
+The review is `r527-r29`. Mitch chose the structural fix for the standing class: one projection for every surface.
+
+### Merge of `origin/main` (fc27585f), committed alone as 2e5e9918
+
+- Main took migration `0075` (drain fence), so the crash streak is now `0076_crash_streak.sql`. It adds a column with a default and backfills nothing. References in `schema.ts`, `src/agents/ARCHITECTURE.md`, design.md, tasks.md, the deployment README and test comments now say `0076`.
+- Main moved the intake tests next to their code. Each of this change's test diffs was ported to its new path, and the four new files were moved to the layout (`src/agents/session-lot-standing.integration.test.ts`, `tests/agents/session-crash-wakes.integration.test.ts`, `tests/agents/session-lock-pairs.integration.test.ts`, `tests/support/session-fixtures.test.ts`), each with one outer `describe`.
+- Main's behaviour and tests are kept:
+  - its new groups test (a requeued research lot leaving a failed group);
+  - its `executedTuples` report;
+  - its cancel helper's current-revision change;
+  - its `wakeCandidates`;
+  - its `IntakeError` rule (`SlotLockBusy` now extends it);
+  - its continuation vector test (its facts gain `crashLimited: false`).
+- `queueSessionResume` keeps main's drain-fence check, before this change's attempt lock.
+- The merge left a duplicate `IntakeError` import in `slots.ts`; this round removes it.
+
+### Database contents rule
+
+The older-server fallback below is a read-level rule about what a response from an older server carries. It is not compatibility with stored rows: there is no backfill, no dual read and no shim for an old stored shape, and `0076` backfills nothing. AGENTS.md's stop on new compatibility work covers stored shapes, and read levels already exist on main, so the fallback was built.
+
+### 1. One projection for every lot pill
+
+- `groupLotStatus` in `frontend/src/processing/source.ts` is the one rule. The Processing read (`snapshotLotStatus`), the Agents list (`listedLots`) and the history (`groupLots`) all reach it through `lotStatus`:
+  - On a current continuation, the server's standing decides: `departed` with its `departure` reads how the lot left, `held` reads Waiting on Match, and anything else reads the lot's own job.
+  - `retainedOutcome` is the one place for everything else. A lot whose continuation is `replaced` or `history` reads its retained membership or hold, as the history keeps them. So does a payload from a level-1 or level-2 server, which names a standing only with `message`, `queued` and `none`, and no departure. Its labels are main's: membership in the list and history; `LEFT_BY_JOB` (cancelled, failed, finished, else released) on the Processing read.
+  - A level-3 server names every current held or departed lot's standing, so for its current reads `retainedOutcome` only returns the job.
+- Whether lots show:
+  - The Processing read builds lots for a session with more than one current member, or with a lone member whose continuation names a standing. This fixes the held lot left alone after its peers start fresh. It also fixes main's resumable lone held lot, which had no pill, by the same rule, so no known issue is needed.
+  - `shownLots` shows a lone lot whose pill is not its job's (held or left), not only a held one.
+- The client can't tell an older server's read apart per payload. `lot_group` is sent only with `stopped: 'crashed'`, so the fallback applies wherever a current continuation names no standing.
+- The search for every pill or standing derivation: `git grep -nE "\.membership|\.held\b|\.standing|departure|lotStatus\(|snapshotLotStatus|shownLots\(|kind: 'left'|kind: 'held'|LotStatusPill"` over `frontend/src`, without tests. Each match:
+  - `source.ts` `groupLotStatus`, `retainedOutcome`, `snapshotLotStatus` and `lotStatus`: the projection.
+  - `listedLots` and `groupLots`: call `lotStatus`.
+  - `shownLots` and its callers (`listedSessions`, `AgentSessionTable.tsx:85`, `SessionPage.tsx:145`, `SessionDrawerTop.tsx:45`): read the projected status.
+  - `SessionLots.tsx` and `LotStatusPill.tsx`: render it.
+  - `continuation.ts` `deliveryNote`: reads `lot.standing` for its sentence; it draws no pill.
+  - `useNavigationGuard.ts`: an unrelated "departure".
+- Vector table: not extended. The pills are checked against server-captured fixtures, and contracts/TESTING.md keeps lot-group cases hand-set in the frontend.
+- Tests:
+  - A new server-captured fixture, `group-crash-limited-held-alone`, comes from the groups PG test. It is a crash-limited group with one held lot, after Start fresh on both peers. The three-surface test shows Waiting on Match for the held lot on each surface, and Left this session for the peers where the list and history list them.
+  - Older-server cases use the live `group-standing-*` fixtures stripped to what a level-2 server sends. The list and history read the cancelled lot Cancelled, and the Processing read agrees where the continuation is `queued`. With `fresh`, main's Processing read showed the cancelled lot's own job ("Not started"), and so does this one.
+  - Source unit tests cover a lone departed lot (shown as Cancelled), a lone resumable held lot (shown), and a lone lot with no standing (not shown).
+  - The hand-built lots in `InterruptedSessionSurfaces.test.tsx` that were held or released with no standing now carry the standing a level-3 server sends with them.
+
+### 2. Grant tests
+
+- Both grant tests in `src/agents/stale-slots.functional.test.ts` now seed a running `/3` session holding slot 0 through a `none` turn. Startup recovery releases a slot like this, and `/1` recovers the actor's shared session slots too. Each test asserts that the worker exits 1 with `session_role_grants_stale` and leaves the slot and its running session unchanged.
+- The `/1` test now cancels its losing 60 s timer through an `AbortController`.
+
+### 3. Rollout guide
+
+Step 3 of the deployment README's rollout now names both workers' roles:
+
+- the session worker's `INTAKE_AGENT_DATABASE_URL` user, which needs the grant for settlement and worker-loss interruption;
+- the `/1` worker's own `INTAKE_AGENT_DATABASE_URL` user, which needs it for shared session-slot recovery.
+
+It grants each role when the two differ, and step 4 checks each. The `0076` paragraph says the same.
+
+### Mutations (each on the file, restored from a backup and confirmed with `cmp`)
+
+| Mutation | Caught by |
+| --- | --- |
+| M1: the Processing read builds lots only for more than one member | the held-alone three-surface test and the lone-lot unit test |
+| M2: `shownLots` shows a lone lot only when held | the lone-lot unit test |
+| M3: the projection ignores the standing | 14 tests, including the held-alone, crash-limited held and hand-built held tests |
+| M4: no `LEFT_BY_JOB` fallback for a departure the read doesn't name | the older-server `interrupted` and `active` cases |
+| M5: no retained membership | the held-alone test, the listed-group unit test and the older-server cases |
+| M6: both workers check grants after `requireFreeCapacity` | both grant tests, through the stopped event (`agent_database_permission_denied`) |
+
+In M6, recovery's own write is refused by the same missing grant and rolls back, so the slot assertion holds under the mutation; the event code is what fails.
+
+### Adversarial pass and impact check (my own)
+
+- **What the change does:** one projection for the lot pills on the three surfaces, presence of a lone lot from the standing, one legacy rule, the grant tests' recoverable slot, the README roles, and the duplicate import removed.
+- **Inputs tried:**
+  - each continuation action, with and without `lot`, with and without `departure`;
+  - with and without retained facts;
+  - a lone member with a null subject (lots empty, so nothing is shown and the title is the lot's own);
+  - `replaced` and `history` on the Processing read (no retained facts, so the job is shown);
+  - a departed standing whose retained membership is still active (`LEFT_BY_JOB`, as main's snapshot).
+- **Readers:**
+  - every pill and presence reader in the search above;
+  - `sessionSubject` (counts only more than one lot, unchanged);
+  - `deliveryNote` and `continuationAdvice` (read the continuation, unchanged).
+- **Ordering and gaps:** none new. This is a pure render of one response, and the server is unchanged this round apart from tests.
+- **Found and kept as a decision for the coordinator:**
+  - After Start fresh, the list and history list the peers that moved on as Left this session, through their `replaced` continuation's retained membership. The Processing read can't list them, since their jobs are on new attempts, so the held-alone session shows one lot there and three in the list.
+  - The session title differs in the same way ("Research · Packet C" against "3 lots"). Main does the same.
+  - The brief keeps a retained outcome for `replaced` lots in the history; the list follows the same rule. Dropping `replaced` lots from the list's pills would make the list match the Processing read, at the cost of the list's record of the group.
+
+### Checks (on the round's staged tree)
+
+- Each file run alone under `timeout 900`:
+  - `src/agents/session-continuation-groups.integration.test.ts`: 27 passed. It checks the new fixture against what the server reads.
+  - `tests/agents/session-slots.integration.test.ts`: 6 passed.
+  - `src/agents/stale-slots.functional.test.ts`: 9 passed.
+  - `tests/support/session-fixtures.test.ts`: 5 passed.
+- `pnpm test:frontend`: 301 files, 3299 tests passed (1 expected fail).
+- Static checks passed: `typecheck`, `lint:tests`, `lint:readability`, `lint:frontend`, `lint:unused`, `format:check`, `lint:markdown` and `contracts:check`. The merge's `SlotLockBusy` class-member spacing was fixed here.
+- Not run: the full PG and process tiers, which are left to CI.
+
+### Open items
+
+- Unchanged from round 28, including the archived reading-lot pill mismatch for the coordinator to file.
+- New: the `replaced` peers' presence in the list against the Processing read (above), for the coordinator to decide.
+
+## 2026-12-14 — #527: main merged at 5f760219 (#803), known issues marked
+
+- The merge of `origin/main` (#803, VM lanes per credential version) was clean. It overlapped with this branch only in `session-runner.ts` (an optional `credentialVersion` on the driver context), `stale-slots.functional.test.ts`, the deployment README and `src/agents/ARCHITECTURE.md`. `0076` is still this change's alone. The merged `stale-slots.functional.test.ts`, run alone, passed 10.
+- The coordinator filed round 29's open decision as #820 (Low, related to #736) and kept the choice. `TODO(#820)` and `TODO(#736)` now mark `groupLotStatus`.
+- The draft PR is opened before the next review round, per main's rule.

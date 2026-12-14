@@ -1,3 +1,4 @@
+import { interruptedCannotResume, type ContinuationStop } from '@invimport/contracts'
 /** The redesigned Processing tab's steps, in plan order. */
 export const STEPS = ['examine', 'research', 'images', 'inventory'] as const
 
@@ -76,6 +77,8 @@ type StageJob = {
   state: string
   parked?: true
   session_state?: string
+  /** The session's continuation, or the part of it a count needs. */
+  continuation?: ContinuationStop
 } & (
   | { questions: readonly { state: string }[]; open_questions?: never }
   | { open_questions: number; questions?: never }
@@ -83,7 +86,8 @@ type StageJob = {
 
 /**
  * Whether a job waits for the operator: an answer, a sign-in, or a message to resume an
- * interrupted session. An interrupted session that can't resume has failed; a parked job waits
+ * interrupted session. An interrupted session that can't resume, or that only Start fresh
+ * continues after its crash limit, has failed (`interruptedCannotResume`); a parked job waits
  * for Match or its group's continuation, so it is queued.
  */
 function stageJobState(job: StageJob): 'waiting' | 'queued' | 'failed' | undefined {
@@ -94,7 +98,7 @@ function stageJobState(job: StageJob): 'waiting' | 'queued' | 'failed' | undefin
     return 'failed'
   }
   if (job.state === 'interrupted') {
-    return job.session_state === 'resume_unavailable' ? 'failed' : 'waiting'
+    return interruptedCannotResume(job.session_state, job.continuation) ? 'failed' : 'waiting'
   }
   if (WAITING_FOR_OPERATOR.has(job.state)) {
     return 'waiting'

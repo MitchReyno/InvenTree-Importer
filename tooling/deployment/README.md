@@ -191,6 +191,8 @@ Migration `0075` adds `agent_vm_drain_fence`, which every database-backed start 
 
 Migration `0049` adds `agent_session.startup_timeouts`, which the coordinator's runner role updates in every turn's settlement. Apply it, then refresh the coordinator role's grants the way they were provisioned, before starting the new build's session worker: without the grant, every settlement is refused and its slot stays held. Deploy the relays, the coordinator and the runner image from the same build, since the relays' lane offers need this coordinator.
 
+Migration `0076` adds `agent_session.crash_streak`, which the coordinator's runner role updates when a turn settles and in each recovery of a lost worker's turn; the early requeues (a turn refused capacity before its work started, or an admission timeout with retries left) leave it untouched. The deployment provisioner refreshes only the API role's grants, so apply the migration, then grant the new column to the role of each agent worker you run (the session worker's, and the `/1` native worker's if it logs in as another role) as step 3 of the [rollout steps](#verify-a-release-or-roll-back-the-image-pair) shows, before starting the new build's session worker. Without the grant, every such settlement and recovery would be refused, so both agent workers, the session worker and the `/1` native worker, refuse to start (`session_role_grants_stale`).
+
 ### Model lists from the guest
 
 The session worker reads each signed-in provider's model list in the guest, without a turn, and serves it at `GET /api/v1/agents/models`. The read is served on a private catalogue socket, and the subscription relay carries two connections for it beside the status one, so a read of several seconds holds neither a status read nor the worker's sign-in check.
@@ -287,7 +289,32 @@ The verifier uses Python 3 and exports the selected platform when the engine rep
 
 Keep the previous image pair and its manifest, with the launcher checkout that matches them, until the replacement has completed a turn. The runner's launch commands change with it, so an image-only rollback would leave bundle launchers on a runner without bundles. For a rollback, drain active sessions, stop the coordinator and then the relays, verify the previous pair, and check out the matching launchers. Rolling back across credential versions (`save-agent-settings-together`) first needs `bridge/credential-rollback.sh VM GUEST_DIRECTORY IMAGE`, run from this release's checkout with this release's image. It closes and drains the turn keeper and removes both credential management containers. It converts only once Docker confirms both gone; a Docker listing that still fails after its retries, or a container still listed, stops it with admission closed. It then rebuilds `claude-store` and `codex-state/account`, threads included, from the guest defaults, which the older image reads. Reprovision the provider services from that checkout (`personal-claude.sh` and `personal-codex.sh`, which replace their containers), then restart with those two references and the same pairing, session and credential directories. The API and both agent workers refuse, when they start, a database whose migrations differ from their own, so an older one can't start on a database a newer build migrated; rolling back across a migration, such as `0040`, needs the database backup taken before it. The check runs only at start: it does not stop a process that is already running.
 
-To roll out a build with a migration, drain and stop every process of the old build (API, coordinator and any other worker) before applying it. Stop the coordinator while its relays are still running, so its turns can settle, and stop the relays once it has exited. Then apply the migration and start the matching build.
+To roll out a build with a migration:
+
+1. Drain and stop every process of the old build (API, coordinator and any other worker). Stop the coordinator while its relays are still running, so its turns can settle, and stop the relays once it has exited.
+2. Apply the migration.
+3. Refresh the grants of every role the migration's notes above name, the way each was provisioned. The deployment's provisioner refreshes only the API role. For `0076`, which adds `agent_session.crash_streak`, grant the new column to the role of each agent worker you run:
+
+   - the session worker (the coordinator), the user in its `INTAKE_AGENT_DATABASE_URL`. It writes the column when a turn settles and when it interrupts a lost worker's turns;
+   - the `/1` native worker (`intake-server/src/agents/worker-main.ts`, `pnpm --filter @invimport/intake-server agents:run`), the user in its own `INTAKE_AGENT_DATABASE_URL`. It writes the column when it recovers the actor's held session slots at start, which it shares with the session worker.
+
+   When both workers log in as one role, one grant covers both; otherwise grant each role. Connect as the database owner (`$owner_url`) and run this once per role:
+
+   ```sh
+   psql "$owner_url" -v ON_ERROR_STOP=1 -v role="$worker_role" <<'SQL'
+   GRANT UPDATE(crash_streak) ON public.agent_session TO :"role";
+   SQL
+   ```
+
+4. Check the grant as each worker's role before starting it, with that worker's `INTAKE_AGENT_DATABASE_URL`. This prints `t`:
+
+   ```sh
+   psql "$INTAKE_AGENT_DATABASE_URL" -tAc \
+     "SELECT has_column_privilege('public.agent_session','crash_streak','UPDATE')"
+   ```
+
+   The session worker and the `/1` native worker make the same check when they start, before they recover held capacity, and refuse to run without it (`session_role_grants_stale`), since every settlement and recovery they made, other than an early requeue, would be refused and leave its session running.
+5. Start the matching build.
 
 Stop the agent workers of the old build before starting new ones even when no migration ships, and never run two builds' workers for one actor. A starting worker waits for a lost worker's claims and settlements still in flight only when those writes check the supervisor lock, which builds before this one don't (`intake-server/src/agents/supervisor-fence.ts`).
 

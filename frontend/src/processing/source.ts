@@ -1,12 +1,16 @@
 import {
+  interruptedCannotResume,
   oldestQuestionFirst,
   questionView,
   type AgentSessionDto,
+  type ContinuationStop,
   type ProcessingJobDto,
   type ProcessingSnapshotDto,
   type SessionFailureSummaryDto,
   type SessionGroupLotDto,
   type SessionHistoryAttemptDto,
+  type SessionContinuationDto,
+  type SessionLotDeparture,
   type SessionStateDto,
 } from '@invimport/contracts'
 import { sessionAwareState } from '#/header/workSegments'
@@ -66,6 +70,8 @@ export type SourceSession = {
   /** The active lot the session works on; null for the Examine lead session. */
   lotId: string | null
   state: NonNullable<Job['session_state']>
+  /** How the session continues, so a pill reads a crash-limited one as failed (`sessionAwareState`). */
+  continuation?: ContinuationStop
   /** The session's newest status line, if it has posted one. */
   status: string | null
   /** From the session list only: the current attempt's failure and the attempts before it. */
@@ -96,9 +102,11 @@ export type SessionLotStatus =
       state: Job['state']
       /** The session the lot is in, so an attempt that can't resume reads as failed. */
       sessionState?: SessionStateDto | null
+      /** How the session continues from this lot, so a crash-limited one reads as failed too. */
+      continuation?: ContinuationStop | null
     }
   | { kind: 'held' }
-  | { kind: 'left'; how: 'released' | 'finished' | 'cancelled' | 'failed' }
+  | { kind: 'left'; how: SessionLotDeparture }
 
 /**
  * The jobs' questions asked in the given sessions, each job keeping only those. A session view
@@ -116,9 +124,9 @@ export function questionsInSessions(
     .filter((job) => job.questions.length > 0)
 }
 
-/** The lots a row lists: a group's, or a lone lot's while Match holds it, which its title can't say. */
+/** The lots a row lists: a group's, or a lone lot's while it has a standing (held or left), which its title can't say. */
 export function shownLots(lots: readonly SessionLot[] | undefined) {
-  return lots && (lots.length > 1 || lots.some((lot) => lot.status.kind === 'held'))
+  return lots && (lots.length > 1 || lots.some((lot) => lot.status.kind !== 'job'))
     ? lots
     : undefined
 }
@@ -160,6 +168,22 @@ export const ENDED_SESSIONS: ReadonlySet<string> = new Set([
   'resume_unavailable',
 ])
 
+/**
+ * Whether a job's session will not read another message: an ended state, or an interrupted session
+ * only Start fresh continues after its crash limit (`interruptedCannotResume`).
+ */
+export function sessionEnded(job: {
+  session_state?: string | null | undefined
+  continuation?: ContinuationStop | undefined
+}) {
+  return (
+    !!job.session_state &&
+    (ENDED_SESSIONS.has(job.session_state) ||
+      (job.session_state === 'interrupted' &&
+        interruptedCannotResume(job.session_state, job.continuation)))
+  )
+}
+
 /** The batch's Examine lead job: the batch-level Examine job that runs as a session. */
 export function examineLead(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
   return (
@@ -177,7 +201,7 @@ export function subjectStatuses(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
       job.subject_id === null ||
       !job.session_state ||
       job.session_state === 'finished' ||
-      ENDED_SESSIONS.has(job.session_state) ||
+      sessionEnded(job) ||
       !job.latest_status
     ) {
       continue
@@ -233,9 +257,10 @@ export function retainedJobsSource(
 
   const sessions: SourceSession[] = sessionJobs(snapshot.jobs).map((members) => {
     const [job] = members
-    // A group's lots share its attempt; each lot's continuation says whether it reads it now.
+    // A group's lots share its attempt; each lot's continuation says whether it reads it now. A
+    // lot left alone on it still shows the standing its continuation names.
     const lots =
-      members.length > 1
+      members.length > 1 || members.some((member) => member.continuation?.lot)
         ? members.flatMap((member) =>
             member.subject_id === null
               ? []
@@ -257,6 +282,7 @@ export function retainedJobsSource(
       subject: sessionSubject(lots, subject(job)),
       lotId: job.subject_id !== null && activeLotIds.has(job.subject_id) ? job.subject_id : null,
       state: job.session_state,
+      ...(job.continuation ? { continuation: job.continuation } : {}),
       status: job.latest_status?.text ?? null,
       ...(lots ? { lots } : {}),
     }
@@ -284,9 +310,13 @@ export function retainedJobsSource(
         queued: count((job) => QUEUED.has(job.state)),
         running: count((job) => job.state === 'running'),
         // TODO(#558): a parked group member counts as waiting here; read its `parked`.
-        waiting: count((job) => WAITING.has(sessionAwareState(job.state, job.session_state))),
+        waiting: count((job) =>
+          WAITING.has(sessionAwareState(job.state, job.session_state, job.continuation)),
+        ),
         ready: count((job) => job.state === 'ready'),
-        failed: count((job) => FAILED.has(sessionAwareState(job.state, job.session_state))),
+        failed: count((job) =>
+          FAILED.has(sessionAwareState(job.state, job.session_state, job.continuation)),
+        ),
         questions: questions.filter((question) => question.step === step).length,
         readyLots: readyLots.size,
         lots: activeLotIds.size,
@@ -355,13 +385,68 @@ export function groupLots(
   }))
 }
 
-/** How a lot that has left its session reads, from its own job's state now. */
-const LEFT_BY_JOB: Partial<
-  Record<Job['state'], Extract<SessionLotStatus, { kind: 'left' }>['how']>
-> = {
+/** What a view knows of one group lot: the server's continuation, and what it retained. */
+type LotFacts = {
+  continuation: (ContinuationStop & { lot?: SessionContinuationDto['lot'] }) | undefined
+  state: Job['state']
+  sessionState: SessionStateDto | null | undefined
+  /** The lot's membership and Match hold, where the payload carries them (the list and history). */
+  retained?: { membership: SessionGroupLotDto['membership']; held: boolean }
+}
+
+const LEFT_BY_JOB: Partial<Record<Job['state'], SessionLotDeparture>> = {
   cancelled: 'cancelled',
   failed: 'failed',
   ready: 'finished',
+}
+
+/**
+ * A lot's outcome from what its payload retained, for the reads the server names no standing on:
+ * a lot whose continuation is `replaced` or `history` (an earlier attempt's lots, in the
+ * history), and a read from a server before level 3, which names a standing only with
+ * `message`, `queued` and `none`, and no departure. Its labels are those builds': the retained
+ * membership and hold where the payload has them (the list and history), else the job's state.
+ * A level-3 server names every current held or departed lot's standing, so for its current reads
+ * this only ever returns the lot's job.
+ */
+function retainedOutcome(lot: LotFacts, departed: boolean): SessionLotStatus | null {
+  const membership = lot.retained?.membership
+  if (membership && membership !== 'active') {
+    return { kind: 'left', how: membership }
+  }
+  if (departed) {
+    return { kind: 'left', how: LEFT_BY_JOB[lot.state] ?? 'released' }
+  }
+  return lot.retained?.held ? { kind: 'held' } : null
+}
+
+/**
+ * A group lot's pill, the same in every view, from the standing the server names on the lot's
+ * current continuation: a lot that left reads how it left, a lot Match holds reads Waiting on
+ * Match, any other its own job.
+ */
+function groupLotStatus(lot: LotFacts): SessionLotStatus {
+  // TODO(#820): the list keeps a `replaced` lot as Left this session; Processing's read can't list it.
+  const current =
+    lot.continuation &&
+    lot.continuation.action !== 'replaced' &&
+    lot.continuation.action !== 'history'
+  const standing = current ? lot.continuation?.lot : undefined
+  const outcome =
+    standing?.standing === 'held'
+      ? { kind: 'held' as const }
+      : standing?.departure
+        ? { kind: 'left' as const, how: standing.departure }
+        : retainedOutcome(lot, standing?.standing === 'departed')
+  // TODO(#736): an archived reading lot reads its job here, superseded on Processing, stored elsewhere.
+  return (
+    outcome ?? {
+      kind: 'job',
+      state: lot.state,
+      sessionState: lot.sessionState,
+      ...(lot.continuation ? { continuation: lot.continuation } : {}),
+    }
+  )
 }
 
 /** Where a lot of the Processing read stands in its group's session, from its continuation. */
@@ -369,25 +454,20 @@ function snapshotLotStatus(
   member: Job,
   sessionState: SessionStateDto | undefined,
 ): SessionLotStatus {
-  const standing = member.continuation?.lot?.standing
-  if (standing === 'held') {
-    return { kind: 'held' }
-  }
-  if (standing === 'departed') {
-    return { kind: 'left', how: LEFT_BY_JOB[member.state] ?? 'released' }
-  }
-  return { kind: 'job', state: member.state, sessionState }
+  return groupLotStatus({ continuation: member.continuation, state: member.state, sessionState })
 }
 
-/** Where a listed lot stands in its session (`sessionState`), from its membership, Match and its own job. */
+/** Where a listed lot stands in its session (`sessionState`), from its continuation. */
 export function lotStatus(
   lot: SessionGroupLotDto,
   sessionState: SessionStateDto | null = null,
 ): SessionLotStatus {
-  if (lot.membership !== 'active') {
-    return { kind: 'left', how: lot.membership }
-  }
-  return lot.held ? { kind: 'held' } : { kind: 'job', state: lot.state, sessionState }
+  return groupLotStatus({
+    continuation: lot.continuation,
+    state: lot.state,
+    sessionState,
+    retained: { membership: lot.membership, held: lot.held },
+  })
 }
 
 /** The batch's session list as Processing's session rows, each with its earlier attempts. */
@@ -413,6 +493,7 @@ export function listedSessions(
       ...(shownLots(lots) ? { lots } : {}),
       lotId: row.subject_id !== null && activeLotIds.has(row.subject_id) ? row.subject_id : null,
       state: row.session_state,
+      ...(row.continuation ? { continuation: row.continuation } : {}),
       status: row.latest_status?.text ?? null,
       ...(row.failure ? { failure: row.failure } : {}),
       earlier: { count: row.earlier_attempt_count, attempts: earlierFromList(row) },

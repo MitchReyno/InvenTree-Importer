@@ -10,6 +10,7 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { laneOffer, offerGuest, rawGuest, realGuest } from '#test/support/vm-lanes.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
+import { nativeProfileId } from '#/agents/policy.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { ownedResources, type Own } from '@invimport/test-kit/owned'
@@ -592,4 +593,153 @@ describe('stale-slots', () => {
       assert.deepEqual(await heldSlot(fixture), [])
     },
   )
+
+  /**
+   * A running `/3` session holding slot 0 through a turn that started nothing outside the worker:
+   * startup recovery releases it and interrupts the session, so a worker that recovered before
+   * checking its grants leaves a trace.
+   */
+  async function recoverableSlot(fixture: Fixture) {
+    const capture = await fixture.seedCapture()
+    const { attempt } = await lotSession(fixture, capture, capture.packetA, {
+      state: 'running',
+      profile: {
+        id: 'shared-vm-agent/3',
+        agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+        settingsRevision: '1',
+      },
+    })
+    await fixture.db.pool.query(
+      `INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at,turn,turn_child)
+       VALUES($1,0,$2,now(),1,'none')`,
+      [fixture.identity.actor, attempt],
+    )
+    return attempt
+  }
+
+  /** The slot and session a refused start must leave as they were. */
+  async function slotAndSession(fixture: Fixture, attemptId: string) {
+    const rows = await fixture.db.pool.query<{
+      attempt_id: string | null
+      turn_child: string | null
+      session_state: string
+    }>(
+      `SELECT s.attempt_id,s.turn_child,a.session_state
+         FROM agent_session a LEFT JOIN agent_slot s ON s.attempt_id=a.attempt_id
+        WHERE a.attempt_id=$1`,
+      [attemptId],
+    )
+    return rows.rows
+  }
+
+  test(
+    'a worker whose role was granted before the crash streak refuses to start, naming why',
+    { timeout: 120_000 },
+    async (t) => {
+      // Short: the pairing directory sits in it.
+      const root = await mkdtemp('/tmp/stale-grants-')
+      t.after(() => rm(root, { recursive: true, force: true }))
+      await pairedCertificates(root)
+      await mkdir(join(root, 'state'), { mode: 0o700 })
+      const own = ownedResources(t)
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      own(() => fixture.dispose())
+      // The grants a role provisioned before migration 0076 holds.
+      const attemptId = await recoverableSlot(fixture)
+      await fixture.db.pool.query(
+        `REVOKE UPDATE(crash_streak) ON agent_session FROM ${fixture.runner.name}`,
+      )
+      const worker = startWorker(own, fixture, root, await freePort())
+      const [code] = await worker.exited
+      assert.equal(code, 1, worker.output())
+      assert.deepEqual(stoppedEvents(worker.output(), 'session_agent_stopped'), [
+        { event: 'session_agent_stopped', code: 'session_role_grants_stale' },
+      ])
+      // Refused before recovery: the slot is still held and its session still running.
+      assert.deepEqual(await slotAndSession(fixture, attemptId), [
+        { attempt_id: attemptId, turn_child: 'none', session_state: 'running' },
+      ])
+    },
+  )
+
+  test(
+    'a `/1` native worker whose role was granted before the crash streak refuses to start, naming why',
+    { timeout: 120_000 },
+    async (t) => {
+      const root = await mkdtemp('/tmp/stale-grants-native-')
+      t.after(() => rm(root, { recursive: true, force: true }))
+      await mkdir(join(root, 'state'), { mode: 0o700 })
+      const own = ownedResources(t)
+      const fixture = await processingFixture({ profileId: nativeProfileId })
+      own(() => fixture.dispose())
+      // `/1` recovers the actor's shared session slots too.
+      const attemptId = await recoverableSlot(fixture)
+      await fixture.db.pool.query(
+        `REVOKE UPDATE(crash_streak) ON agent_session FROM ${fixture.runner.name}`,
+      )
+      const worker = startNativeWorker(own, fixture, root)
+      // A worker that passed the check would recover held capacity and stay up.
+      const timer = new AbortController()
+      const exited = await Promise.race([
+        worker.exited,
+        delay(60_000, null, { signal: timer.signal }).catch(() => null),
+      ])
+      timer.abort()
+      assert.ok(exited, `the worker kept running: ${worker.output()}`)
+      assert.equal(exited[0], 1, worker.output())
+      assert.deepEqual(stoppedEvents(worker.output(), 'native_agent_stopped'), [
+        { event: 'native_agent_stopped', code: 'session_role_grants_stale' },
+      ])
+      assert.deepEqual(await slotAndSession(fixture, attemptId), [
+        { attempt_id: attemptId, turn_child: 'none', session_state: 'running' },
+      ])
+    },
+  )
+
+  /** The `event` lines a worker wrote, parsed. */
+  function stoppedEvents(output: string, event: string) {
+    return output
+      .split('\n')
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as { event?: string; code?: string }]
+        } catch {
+          return []
+        }
+      })
+      .filter((line) => line.event === event)
+  }
+
+  /** The `/1` native agent worker (`agents/worker-main.ts`), with no provider it may run. */
+  function startNativeWorker(own: Own, fixture: Fixture, root: string) {
+    const worker = spawn(process.execPath, ['--import', 'tsx', 'src/agents/worker-main.ts'], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        USER: process.env.USER,
+        INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
+        INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
+        INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
+        INTAKE_ACTOR_ID: fixture.config.actorId,
+        INTAKE_TARGET_ID: fixture.config.targetId,
+        INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
+        INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret!,
+        INTAKE_PROCESSING_PROFILE: nativeProfileId,
+        INTAKE_CLAUDE_EXECUTABLE: '/host-provider-must-never-run',
+        INTAKE_CODEX_EXECUTABLE: '/host-provider-must-never-run',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let output = ''
+    worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+    worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+    const exited = once(worker, 'exit') as Promise<[number | null, NodeJS.Signals | null]>
+    own(async () => {
+      if (worker.exitCode === null && worker.signalCode === null) {
+        worker.kill('SIGKILL')
+        await exited
+      }
+    })
+    return { worker, exited, output: () => output }
+  }
 })

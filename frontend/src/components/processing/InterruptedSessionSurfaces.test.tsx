@@ -93,6 +93,28 @@ function groupLot(lot: string, sessionState: SessionStateDto = 'interrupted'): S
   }
 }
 
+/**
+ * A group lot with the standing the server names on its continuation (`viewerStanding`), beside
+ * the retained membership or Match hold it comes from. A lot a session can message names the
+ * group's other lot as the one that takes its messages.
+ */
+function standingLot(
+  lot: string,
+  sessionState: SessionStateDto,
+  standing: { held: true } | { membership: 'released' },
+): SessionGroupLotDto {
+  const base = groupLot(lot, sessionState)
+  const own = base.continuation!
+  const via = own.action === 'message' ? { job_id: jobB, lot_id: lotB } : null
+  return 'held' in standing
+    ? { ...base, held: true, continuation: { ...own, lot: { standing: 'held', via } } }
+    : {
+        ...base,
+        membership: 'released',
+        continuation: { ...own, lot: { standing: 'departed', departure: 'released', via } },
+      }
+}
+
 function session(sessionState: SessionStateDto) {
   const read = history([], {
     attempts: [
@@ -170,13 +192,16 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
 
   it("never overrides a held or departed lot's own pill", () => {
     const held = render(
-      <LotStatusPill status={lotStatus({ ...groupLot(H.lot), held: true }, pair)} paused={false} />,
+      <LotStatusPill
+        status={lotStatus(standingLot(H.lot, pair, { held: true }), pair)}
+        paused={false}
+      />,
     )
     expect(held.container).toHaveTextContent('Waiting on Match')
     held.unmount()
     const left = render(
       <LotStatusPill
-        status={lotStatus({ ...groupLot(H.lot), membership: 'released' }, pair)}
+        status={lotStatus(standingLot(H.lot, pair, { membership: 'released' }), pair)}
         paused={false}
       />,
     )
@@ -201,7 +226,7 @@ it('a lot Match holds reads Waiting on Match from the Processing read and the hi
     new Map(batch.lots.map((lot) => [lot.id, lot.label])),
     new Set([H.lot, lotB]),
   ).sessions[0].lots!.map((lot) => lot.status)
-  const fromHistory = lotStatus({ ...groupLot(H.lot), held: true }, 'interrupted')
+  const fromHistory = lotStatus(standingLot(H.lot, 'interrupted', { held: true }), 'interrupted')
   for (const status of [fromSnapshot, fromHistory]) {
     const pill = render(<LotStatusPill status={status} paused={false} />)
     expect(pill.container).toHaveTextContent('Waiting on Match')

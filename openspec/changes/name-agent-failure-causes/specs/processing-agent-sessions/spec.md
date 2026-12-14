@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: The server works out how each session continues
 
-The server alone SHALL work out how a session continues, from the runner's own gates (inbox, delivery, wake sweep and claim) with pause, archive and Start fresh's eligibility. The Processing, session list and history reads SHALL carry it as `continuation` only at read level 1. Failure reads SHALL keep their shape and render `recovery` from it.
+The server alone SHALL work out how a session continues, from the runner's gates (inbox, delivery, wake sweep, claim), pause, archive and Start fresh's eligibility. Processing, session list and history reads SHALL carry it as `continuation` by read level: none below 1, `crashed` as `failed` below 3. Failure reads SHALL keep their shape, render an interruption's `recovery` from it when it advises, and otherwise keep the stored one (as for `resources` or `provider_network`).
 
 #### Scenario: A host crash is stored as the writer recorded it
 
@@ -74,7 +74,7 @@ The server alone SHALL work out how a session continues, from the runner's own g
 
 #### Scenario: A read projects the crash's advice from the continuation
 
-- **GIVEN** that failure, on a session still current, in a live batch
+- **GIVEN** that failure, on a session still current, in a live batch, below the crash limit and with no wake already owed
 - **WHEN** its failure is read, as a summary or as its details
 - **THEN** the session's continuation is `message`, and the failure's recovery says to send the session a message to continue it, while the retained diagnostic is unchanged
 
@@ -86,13 +86,13 @@ The server alone SHALL work out how a session continues, from the runner's own g
 
 #### Scenario: The continuation follows what happens next
 
-- **GIVEN** an `interrupted` session whose failure is retained
+- **GIVEN** an `interrupted` session below the crash limit whose failure is retained
 - **WHEN** it is read after a message wakes it, after its turn starts running, after its cancellation commits but before the worker settles its row, or after Start fresh replaces it
 - **THEN** its continuation is, in turn, `queued`, `running` (its recovery says to wait until the process is confirmed stopped), `fresh` with `cancelled` as what stopped it, and `replaced`, offering neither a message nor Start fresh
 
 #### Scenario: Pause and archive come first, in order
 
-- **GIVEN** an `interrupted` session in a batch whose agents are paused, in an archived batch, or both
+- **GIVEN** an `interrupted` session below the crash limit in a batch whose agents are paused, in an archived batch, or both
 - **WHEN** it is read
 - **THEN** its continuation is still `message`, preceded by resuming the batch's agents, pressing Resume archived batch, or both in that order; once the inbox holds a message for it, the continuation is `queued` with the same steps, since the wake sweep continues it when they are cleared; a stopped session in an archived batch needs only Resume archived batch before Start fresh
 
@@ -108,9 +108,15 @@ The server alone SHALL work out how a session continues, from the runner's own g
 - **WHEN** that lot's view of the session is read
 - **THEN** its continuation names the lot's standing and a lot still in the session to message instead, or, when no lot can take a message, the action `none`, with any batch step first, until Match clears one
 
+#### Scenario: A group lot's standing on every outcome
+
+- **GIVEN** a lot group's session that has crashed to its limit, can't resume, was interrupted, or is waiting for a message, with one lot Match holds and one cancelled out of it, in a live or an archived batch
+- **WHEN** either lot is read in the Processing read, the Agents list or its history
+- **THEN** each read gives it the same standing, held or departed, and a departed lot how it left from its membership, so its pill reads Waiting on Match or Cancelled in every view whatever its job reads now, and a job that isn't interrupted itself carries no session's standing
+
 #### Scenario: A message the inbox takes but no turn reads yet
 
-- **GIVEN** an idle session whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back
+- **GIVEN** an idle session below the crash limit whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back
 - **WHEN** it is read
 - **THEN** its continuation is `message` with what it waits for: the message is queued, and no turn reads it until that gate clears
 
@@ -126,6 +132,120 @@ The server alone SHALL work out how a session continues, from the runner's own g
 - **WHEN** it is read
 - **THEN** its continuation is `fresh` after Resume archived batch, with the refusal the replacement route gives once the batch is unarchived; the route refuses the archive first
 
+### Requirement: A session whose turns keep crashing waits for Start fresh
+
+The wake sweep SHALL NOT queue an `interrupted` session whose last three settled turns each ended interrupted, for any pending item, new message, owed mode or group repair. Only a turn that settles finished, waiting for input or queued for its next message, or a new attempt, SHALL end that run; a turn requeued after an admission timeout, and a failure whose diagnostic wasn't kept, SHALL NOT. Its continuation SHALL be `fresh`, stopped `crashed`, whatever it is sent.
+
+#### Scenario: The same message crashes the CLI each time
+
+- **GIVEN** a host session whose CLI crashes on a chat message, so each turn settles `interrupted` and the message stays unread
+- **WHEN** the wake sweep runs after the third such turn
+- **THEN** it doesn't queue the session, no further turn starts, and its continuation is `fresh`, stopped `crashed`
+
+#### Scenario: A message after the limit
+
+- **GIVEN** that session
+- **WHEN** the operator sends it another message
+- **THEN** the inbox takes the message, the sweep still doesn't queue the session, and the continuation still says to start a fresh session
+
+#### Scenario: Start fresh keeps what the crashed turns left
+
+- **GIVEN** that session
+- **WHEN** the operator starts a fresh session
+- **THEN** every message the crashed turns left unread is kept and given to the fresh session to read, and it can crash three more times before it stops waking
+
+#### Scenario: A finished turn ends the run
+
+- **GIVEN** a session that crashed twice, then finished a turn, then crashed again
+- **WHEN** the wake sweep runs with an item pending
+- **THEN** it queues the session, because only one turn since the finished one crashed
+
+#### Scenario: An admission timeout between crashes
+
+- **GIVEN** a session that crashed twice, then had a turn whose CLI didn't start in time, so the runner put it back in the queue
+- **WHEN** its next turn crashes
+- **THEN** the sweep doesn't queue it again, because the timeout didn't end the run
+
+#### Scenario: A crash whose diagnostic couldn't be kept
+
+- **GIVEN** a session whose crashed turn settles `interrupted` while its failure diagnostic is refused
+- **WHEN** the crashes reach three
+- **THEN** the sweep stops waking it as if every diagnostic had been kept
+
+#### Scenario: A cancelled turn whose worker is lost
+
+- **GIVEN** a session that crashed twice, whose third turn the operator cancels while its worker is lost
+- **WHEN** the next worker recovers the turn
+- **THEN** the session settles `cancelled`, and its run of crashes stays at two
+
+#### Scenario: A crash-limited idle session is cancelled
+
+- **GIVEN** a session whose crashes reached three, idle
+- **WHEN** the operator cancels it and the worker settles its row
+- **THEN** it reads `fresh`, stopped `cancelled`, its run stays at three, and Start fresh starts a session with none
+
+#### Scenario: A delivery overlaps the third crash
+
+- **GIVEN** a session that crashed twice, idle with a message, and a saved instruction being delivered
+- **WHEN** its third crash settles after delivery read the sessions and before it writes
+- **THEN** the receipt counts the session but no wake for it, and the session reads `fresh`, stopped `crashed`
+
+#### Scenario: An older tab reads the stopped session
+
+- **GIVEN** a tab built before `crashed` was a stopped cause, sending read level 1 or 2
+- **WHEN** it reads that session, alone or in a lot group
+- **THEN** its continuation is `fresh`, stopped `failed`, with no `lot_group`, and its session state reads `resume_unavailable` and its attempt's state `failed`, so the tab validates it and shows the session as failed on every surface
+
+### Requirement: A wake queues only a session owed a turn
+
+A wake SHALL queue a session only if, when it commits, the lineage's same latest attempt is still idle, below the crash limit and owed a turn. If withdrawals before its claim leave a queued session no turn owed, the claim SHALL put it back in the idle state the wake found, with no turn. A wake another writer keeps out SHALL change nothing, and the sweep SHALL go on. A message SHALL NOT wait for another batch's claim.
+
+#### Scenario: A turn settles while a wake decides
+
+- **GIVEN** a session that crashed twice, and a wake that has found it owed a turn
+- **WHEN** another worker queues it and its third turn crashes before the first wake commits
+- **THEN** no fourth turn starts, and the session reads `fresh`, stopped `crashed`
+
+#### Scenario: A wake's only item is withdrawn before its claim
+
+- **GIVEN** a wake that planned from `interrupted`, and another worker that has since run a turn that settled `finished`
+- **WHEN** a lot group's instruction arrives, the wake queues the session for it, and an ungroup withdraws the instruction before the claim, leaving it no other turn owed
+- **THEN** the claim runs no turn and the session is `finished` again
+
+#### Scenario: Another writer holds a session the sweep would wake
+
+- **GIVEN** two sessions the sweep would wake, the first of which another writer holds
+- **WHEN** the sweep runs
+- **THEN** it queues the second and leaves the first as it was, and a later sweep queues the first
+
+#### Scenario: A message while another batch's session is claimed
+
+- **GIVEN** one batch's session being claimed
+- **WHEN** the operator messages another batch's session
+- **THEN** the message is taken at once
+
+### Requirement: Start fresh restarts a stopped session, one lot at a time for a lot group
+
+Start fresh SHALL start a new session given the stopped session's unread messages. For a lot group's session it SHALL restart only the lot it is pressed for, with that lot's unread messages, and the group's other lots SHALL stay on it, stopped, until each is started fresh; a batch's Examine lead SHALL be replaced whole. The stopped advice SHALL name other lots only while some are still active in the session.
+
+#### Scenario: Start fresh from a group's lot
+
+- **GIVEN** a lot group whose turns keep crashing on a message from one of its lots
+- **WHEN** the operator starts a fresh session for that lot
+- **THEN** that lot's advice says the fresh session is for that lot only, that lot's next session is given the unread message, and the group's other lots still read `fresh`, stopped `crashed`
+
+#### Scenario: The last lot of a group stops
+
+- **GIVEN** a crash-limited lot group, or a group of one lot, with no other lot still active in it
+- **WHEN** its advice is read
+- **THEN** it names no other lot
+
+#### Scenario: A batch's Examine lead stops
+
+- **GIVEN** a batch's Examine lead whose turns keep crashing on a message
+- **WHEN** its advice is read and the operator starts it fresh
+- **THEN** the advice names no lot, and the fresh lead is given the unread message
+
 ### Requirement: Every surface renders the session's continuation
 
 Every surface that says how a session continues SHALL render only the continuation of its latest read, never working it out from other facts. A send SHALL confirm only that the message is queued. State pills MAY classify the session's state but SHALL NOT contradict the continuation.
@@ -139,8 +259,20 @@ Every surface that says how a session continues SHALL render only the continuati
 #### Scenario: A build that doesn't read continuations
 
 - **GIVEN** an open tab on a build from before continuations, whose schemas refuse unknown fields
-- **WHEN** it reads Processing, the Agents list or a history without declaring read level 1
-- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it; a newer tab on an older server gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
+- **WHEN** it reads Processing, the Agents list or a history without declaring a read level
+- **THEN** each read leaves `continuation` out everywhere, and a crash-limited interrupted session's state reads `failed` and its session state `resume_unavailable`; it is otherwise the same, so the tab's validation accepts it and shows that session failed
+
+#### Scenario: A newer tab on a server older than continuations
+
+- **GIVEN** a tab declaring read level 3, and a server from before continuations, which ignores the level
+- **WHEN** the tab reads a session
+- **THEN** no read carries `continuation`, so the tab gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
+
+#### Scenario: A newer tab on a server at read level 1 or 2
+
+- **GIVEN** a tab declaring read level 3, and a server that knows read level 1 or 2 but not `crashed`
+- **WHEN** the tab reads a session
+- **THEN** each read carries that server's continuation and fields, which the tab validates, since level 3 only adds to them
 
 #### Scenario: A pill kept as history
 
@@ -180,13 +312,19 @@ Every surface that says how a session continues SHALL render only the continuati
 
 #### Scenario: A group lot's pill
 
-- **GIVEN** a lot group whose lot Match holds
+- **GIVEN** a lot group whose lot Match holds, whose session a message can still continue
 - **WHEN** the lot's pill is shown from the Processing read and from the session reads
 - **THEN** both read Waiting on Match, and the lot's card says to send the message from a lot still in the session
 
+#### Scenario: A held lot of a stopped group
+
+- **GIVEN** a lot group whose lot Match holds, whose session has reached the crash limit
+- **WHEN** the lot's pill and card are shown from the Processing read, the session list and the history
+- **THEN** each pill reads Waiting on Match, and the card advises Start fresh, refused while Match holds the lot, rather than a message from another lot
+
 #### Scenario: Every lot of a group held
 
-- **GIVEN** a lot group whose every lot Match holds
+- **GIVEN** a lot group whose every lot Match holds, and whose session a message would continue once Match clears a lot
 - **WHEN** a lot's page or drawer is shown
 - **THEN** its message box says only that the session isn't reading this lot's messages, and its advice says no lot can take a message until Match clears one, naming no lot to send from
 

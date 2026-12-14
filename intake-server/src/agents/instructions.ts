@@ -6,24 +6,29 @@ import { appendEvent, inStreamOrder } from '#/db/authority.ts'
 import { captureBatches, captureInstructions } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
-import { appendSessionInbox } from './tools/inbox.ts'
+import { appendSessionInboxItem } from './tools/inbox.ts'
 import { activeMediaGroups } from '#/media/context.ts'
+import { resumeOwed } from './session/lot-delivery.ts'
+import { lotGroupOfLineage } from '#/processing/lot-groups.ts'
 
 /** Each live session's instruction destinations. Group members keep their own inboxes. */
-const liveInstructions = `SELECT s.attempt_id, s.session_state, w.batch_id,
+const liveInstructions = `SELECT s.attempt_id, s.session_state,
+    w.batch_id,
     CASE WHEN w.group_lineage_id IS NULL THEN s.session_lineage_id ELSE w.job_id END AS lineage_id
   FROM public.processing_lot_work w JOIN public.agent_session s ON s.attempt_id=w.attempt_id
   WHERE s.session_lineage_id IS NOT NULL AND s.session_state NOT IN ('cancelling','cancelled','failed')
     AND (w.group_lineage_id IS NULL OR w.membership_state='active')`
 
-/** Sessions the wake sweep resumes when an unread inbox item arrives. */
+/** Sessions the wake sweep resumes when an unread inbox item arrives, unless crash-limited. */
 const WOKEN = new Set(['waiting_input', 'finished', 'interrupted'])
 
 /**
  * Sends the batch's current instructions to each of its sessions' inboxes, once per saved version.
  * A running session reads them as it works, a queued one when it starts, and a waiting or finished
  * one is woken by the wake sweep to apply them. It runs after the instruction is saved, so a
- * failed delivery never undoes the instruction.
+ * failed delivery never undoes the instruction. `woken` counts the idle sessions due a wake as
+ * the delivery commits; the wake itself is the sweep's, and each session's continuation says
+ * whether it runs.
  */
 export async function deliverInstructions(
   pool: Pool,
@@ -60,37 +65,61 @@ export async function deliverInstructions(
       session_state: string
       lineage_id: string
     }>(`SELECT * FROM (${liveInstructions}) live WHERE batch_id=$1 ORDER BY lineage_id`, [batchId])
-    const sessions = new Map<string, string>()
+    // TODO(#585): a session whose turn fails after this selection is still counted and sent to.
+    const sessions = new Set<string>()
+    // Sessions this delivery gave a new item; a group's lots share one.
+    const given = new Set<string>()
     for (const destination of destinations) {
-      sessions.set(destination.attempt_id, destination.session_state)
+      sessions.add(destination.attempt_id)
       const lineage = destination.lineage_id
       const saved = await instructionsFor(client, batchId, lineage, instructions)
-      const given = await client.query<{ id: string }>(
+      const earlier = await client.query<{ id: string }>(
         `SELECT payload->>'instruction_id' AS id FROM public.agent_session_inbox
          WHERE session_lineage_id=$1 AND kind='instruction'
            AND payload->>'instruction_id' = ANY($2::text[])`,
         [lineage, saved.map((instruction) => instruction.id)],
       )
-      const delivered = new Set(given.rows.map((row) => row.id))
-      await appendInstructions(
-        client,
-        config,
-        batchId,
-        lineage,
-        saved.filter((item) => !delivered.has(item.id)),
-      )
+      const delivered = new Set(earlier.rows.map((row) => row.id))
+      const fresh = saved.filter((item) => !delivered.has(item.id))
+      if (await appendInstructions(client, config, batchId, lineage, fresh)) {
+        given.add(destination.attempt_id)
+      }
     }
     if (sessions.size && instructions.length) {
       await appendEvent(client, batch.streamId, 'session_inbox_changed', { batch_id: batchId })
     }
-    return {
-      sessions: sessions.size,
-      woken: [...sessions.values()].filter((state) => WOKEN.has(state)).length,
-    }
+    return { sessions: sessions.size, woken: await wakesDue(client, [...given].sort()) }
   })
 }
 
 type Binding = Pick<ProcessingConfig, 'actorId' | 'targetId' | 'targetContextId'>
+
+/**
+ * How many of the sessions this request inserted a new item for (never one it only replayed) the
+ * wake sweep is due to wake, by the gate a wake itself asks (`resumeOwed`), read under the job
+ * locks the appends took: idle, in a batch not paused, and owed a turn. A turn that settled
+ * meanwhile, such as a crash reaching the limit, is counted as it now stands.
+ */
+async function wakesDue(client: PoolClient, attemptIds: string[]) {
+  let due = 0
+  for (const attemptId of attemptIds) {
+    const { rows } = await client.query<{ lineage_id: string }>(
+      `SELECT s.session_lineage_id AS lineage_id FROM public.agent_session s
+       JOIN public.processing_attempt a ON a.id=s.attempt_id
+       WHERE s.attempt_id=$1 AND s.session_state = ANY($2::text[])
+         AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)`,
+      [attemptId, [...WOKEN]],
+    )
+    const lineageId = rows[0]?.lineage_id
+    if (
+      lineageId &&
+      (await resumeOwed(client, attemptId, lineageId, await lotGroupOfLineage(client, lineageId)))
+    ) {
+      due += 1
+    }
+  }
+  return due
+}
 
 /** The latest version of each instruction: the whole batch's and each evidence group's. */
 /** The batch's latest saved instructions: the whole batch's and each evidence group's. */
@@ -120,8 +149,10 @@ async function appendInstructions(
   instructions: Awaited<ReturnType<typeof currentInstructions>>,
   attemptId?: string,
 ) {
+  // Whether this call inserted any item; a replay of one another request inserted is not ours.
+  let inserted = false
   for (const instruction of instructions) {
-    await appendSessionInbox(
+    const appended = await appendSessionInboxItem(
       client,
       {
         binding,
@@ -141,7 +172,9 @@ async function appendInstructions(
       },
       { publish: false },
     )
+    inserted ||= appended.inserted
   }
+  return inserted
 }
 
 /**

@@ -1,28 +1,51 @@
 import { test } from 'node:test'
+import type { Pool, PoolClient } from 'pg'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import {
-  type CaptureSnapshotDto,
+  continuationAdvice,
+  CRASHED_TURN_LIMIT,
+  READ_LEVEL_HEADER,
+  type HeaderWorkDto,
+  type AgentSessionListDto,
   type ProcessingSnapshotDto,
   type SessionContinuationDto,
-  type SessionContinuationWait,
   type SessionHistoryDto,
 } from '@invimport/contracts'
-import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
+import { clientLevel } from '#test/support/client-level.ts'
+import { PLAN_READ } from '#test/support/landing.ts'
+import { beforeCrashIssues } from '#test/support/read-level-schemas.ts'
+import { checkSessionFixture } from '#test/support/session-fixture-check.ts'
+import {
+  arrangeGroup,
+  captureReads,
+  crashGroupToLimit,
+  editLotEvidence,
+  headerApp,
+  crashAfterReading,
+  ITEM_ID,
+  type GroupBatch,
+  researchMembers,
+  type GroupCase,
+} from '#test/support/group-sessions.ts'
+import { countStageWork } from '#/processing/steps.ts'
+import { processingSummary } from '#/processing/read.ts'
+import { captureInTransaction } from '#/capture/repository.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { syntheticSessionDriver, type SessionDriver } from '#/agents/session/session-runner.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { deliverInstructions } from '#/agents/instructions.ts'
 import {
   SEED,
   GROUP_CASES,
   generator,
   recordingScheduler,
   captureRevision,
-  setArchived,
   sessionState,
+  jobRevision,
   send,
+  sendItem,
   scriptedRunner,
   type Probe,
   probe,
@@ -36,39 +59,6 @@ import { executedTuples } from '@invimport/test-kit'
 import { describe } from 'node:test'
 
 describe('session-continuation-groups', () => {
-  /** Lot groups' continuations against their gates; see `../../../support/continuation.ts`. */
-  type GroupBatch = Awaited<ReturnType<typeof formedBatch>>
-
-  /** The research lots of a group batch and the attempt holding them, in job order. */
-  async function researchMembers(fixture: Fixture, batchId: string) {
-    const rows = await fixture.db.pool.query<{
-      job_id: string
-      lot_id: string
-      attempt_id: string | null
-    }>(
-      `SELECT j.id AS job_id, j.subject_id AS lot_id, j.current_attempt_id AS attempt_id
-       FROM processing_job j WHERE j.batch_id=$1 AND j.stage='research' ORDER BY j.id`,
-      [batchId],
-    )
-    return rows.rows
-  }
-
-  /** How a group's turn ends: the synthetic agent's own turn (finished or asking), or a crash. */
-  type GroupOutcome = 'idle' | 'interrupted' | 'failed' | 'queued'
-
-  type GroupCase = {
-    outcome: GroupOutcome
-    /** Lots, by position, whose observations a Capture edit changes after the turn. */
-    edited: readonly number[]
-    /** Lots, by position, Match holds after the turn (`/match/checks`). */
-    held: readonly number[]
-    /** A lot that left through the cancellation route, by position; never the anchor. */
-    left: number | null
-    viewer: number
-    paused: boolean
-    archived: boolean
-  }
-
   function groupCase(random: ReturnType<typeof generator>): GroupCase {
     const outcome = random.pick(['idle', 'idle', 'interrupted', 'failed', 'queued'] as const)
     return {
@@ -80,144 +70,6 @@ describe('session-continuation-groups', () => {
       paused: random.chance(0.3),
       archived: random.chance(0.25),
     }
-  }
-
-  /** Changes a lot's evidence count through a Capture edit, which breaks the identity it was pinned to. */
-  async function editLotEvidence(fixture: Fixture, batchId: string, lotId: string) {
-    const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-    const lot = snapshot.lots.find((item) => item.id === lotId)!
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
-    )!
-    const edited = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: snapshot.revision,
-      change: {
-        kind: 'observation',
-        observation_id: observation.id,
-        evidence_version_id: observation.evidence_version_id,
-        page: observation.page,
-        region: observation.region,
-        visible_count: (observation.visible_count ?? 0) + 10,
-      },
-    })
-    assert.equal(edited.status, 200, JSON.stringify(edited.value))
-  }
-
-  /** The driver a group's turn ends with each outcome. */
-  /** How the group's turn ends; a queued one is submitted from `sender`, pinned so copies agree. */
-  function groupEnding(
-    fixture: Fixture,
-    outcome: GroupOutcome,
-    batchId: string,
-    sender: string,
-  ): SessionDriver {
-    switch (outcome) {
-      case 'idle':
-        return syntheticSessionDriver
-      case 'interrupted':
-        return async () => {
-          throw new NativeSessionError('agent_process_failed')
-        }
-      case 'failed':
-        return async () => {
-          throw new NativeSessionError('agent_input_invalid')
-        }
-      case 'queued':
-        return async (turn, context) => {
-          await syntheticSessionDriver(turn, context)
-          await submitSessionInbox(fixture.db.pool, {
-            binding: fixture.config,
-            batchId,
-            lineageId: sender,
-            actorId: fixture.config.actorId,
-            idempotencyKey: `chat:${randomUUID()}`,
-            kind: 'chat',
-            payload: { text: 'One more thing' },
-          })
-        }
-    }
-  }
-
-  /** A three-lot research group, its turn settled through the runner, then the case's facts. */
-  async function arrangeGroup(t: Parameters<typeof formedBatch>[0], facts: GroupCase) {
-    const batch: GroupBatch = await formedBatch(t, {
-      stageInputs: true,
-      note: '16 MHz crystal; LED 0603 red ×500; 1N4148 diode reel',
-      lotsPerSession: { research: 3, images: 3 },
-    })
-    const { fixture, batchId } = batch
-    const members = await researchMembers(fixture, batchId)
-    const attemptId = members[0].attempt_id!
-    assert.ok(
-      members.every((member) => member.attempt_id === attemptId),
-      'one group holds the lots',
-    )
-    const runner = await scriptedRunner(batch.deps)
-    t.after(() => runner.dispose())
-    const settled = await runner.claim(
-      attemptId,
-      groupEnding(fixture, facts.outcome, batchId, members[0].job_id),
-    )
-    const expected = {
-      idle: ['finished', 'waiting_input'],
-      interrupted: ['interrupted'],
-      failed: ['failed'],
-      queued: ['queued'],
-    }[facts.outcome]
-    assert.ok(expected.includes(settled), `the group's turn settled ${settled}`)
-    for (const position of facts.edited) {
-      await editLotEvidence(fixture, batchId, members[position].lot_id)
-    }
-    if (facts.left !== null) {
-      const leaving = members[facts.left]
-      // An evidence edit may have requeued this job since the original group settled.
-      const snapshot = await fixture.db.pool.query<{
-        revision: string
-        current_attempt_id: string | null
-      }>('SELECT revision::text, current_attempt_id FROM processing_job WHERE id=$1', [
-        leaving.job_id,
-      ])
-      const { revision, current_attempt_id } = snapshot.rows[0]
-      const cancelled = await fixture.http(
-        `/batches/${batchId}/processing/${leaving.job_id}/cancellation`,
-        { expected_revision: revision, attempt_id: current_attempt_id ?? undefined },
-      )
-      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
-      assert.deepEqual(
-        (cancelled.value as { attempt_ids: string[] }).attempt_ids,
-        current_attempt_id ? [current_attempt_id] : [],
-      )
-    }
-    // A lot that left is no longer Match's to check.
-    const held = facts.held.filter((position) => position !== facts.left)
-    let refusedHold = false
-    if (held.length) {
-      const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
-        lot_ids: held.map((position) => members[position].lot_id),
-      })
-      // Match refuses a failed group's lot whose evidence changed after it ran: no hold is reachable.
-      const refused =
-        checked.status === 409 &&
-        (checked.value as { code?: string }).code === 'match_not_searchable' &&
-        facts.outcome === 'failed' &&
-        held.some((position) => facts.edited.includes(position))
-      assert.ok(checked.status === 202 || refused, JSON.stringify(checked.value))
-      refusedHold = refused
-    }
-    if (facts.paused) {
-      await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
-    }
-    if (facts.archived) {
-      await setArchived(fixture, batchId, true)
-    }
-    const causes: SessionContinuationWait[] = []
-    if (held.length && !refusedHold) {
-      causes.push('match')
-    }
-    if (facts.edited.length) {
-      causes.push('identity')
-    }
-    return { batch, runner, members, attemptId, causes }
   }
 
   /**
@@ -638,5 +490,523 @@ describe('session-continuation-groups', () => {
       [batchId],
     )
     assert.equal((await details(other.rows[0].id)).status, 404)
+  })
+
+  test('a group whose turns keep crashing on a lot message stops waking, and Start fresh restarts one lot', async (t) => {
+    const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+      ...LIVE,
+      outcome: 'interrupted',
+      held: [],
+      viewer: 0,
+    })
+    const { fixture, batchId } = batch
+    const sender = members[1].job_id
+    const first = await crashGroupToLimit(batch, runner, attemptId, sender)
+    assert.equal(await sessionState(fixture, attemptId), 'interrupted')
+    // Every lot's view says to start a fresh session for that lot, and a further message wakes
+    // nothing.
+    for (const member of members) {
+      const continuation = await readContinuation(
+        fixture,
+        batchId,
+        member.job_id,
+        attemptId,
+        member.lot_id,
+      )
+      assert.deepEqual(continuation, {
+        action: 'fresh',
+        needs: [],
+        stopped: 'crashed',
+        lot_group: true,
+      })
+      assert.equal(
+        continuationAdvice(continuation),
+        `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh. Start a fresh session.`,
+      )
+    }
+    // Tabs at read levels 1 and 2 (as shipped on main) read the same stop as `failed`, with no
+    // `lot_group`, and their schemas take it.
+    for (const level of ['1', '2']) {
+      for (const member of members) {
+        const older = await fixture.http(
+          `/batches/${batchId}/processing/${member.job_id}/history?attempt_id=${attemptId}`,
+          undefined,
+          undefined,
+          { ...clientLevel, [READ_LEVEL_HEADER]: level },
+        )
+        assert.equal(older.status, 200)
+        assert.deepEqual(beforeCrashIssues('SessionHistory', older.value), [], `level ${level}`)
+        const shown = (older.value as SessionHistoryDto).session.attempts.find(
+          (attempt) => attempt.id === attemptId,
+        )
+        assert.deepEqual(
+          shown?.continuation,
+          { action: 'fresh', needs: [], stopped: 'failed' },
+          `level ${level}`,
+        )
+      }
+    }
+    const further = await sendItem(fixture, batchId, sender, attemptId, 'One more thing')
+    assert.equal(further.answer, 'accepted')
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    assert.deepEqual(enqueued, [])
+    // Start fresh moves only the sender's lot to a new group, which is given its unread messages.
+    assert.equal(await replace(fixture, batchId, sender, attemptId), 'accepted')
+    await claimLotGroups(fixture.writer.pool, fixture.config)
+    const moved = await fixture.db.pool.query<{ current_attempt_id: string | null }>(
+      'SELECT current_attempt_id FROM processing_job WHERE id=$1',
+      [sender],
+    )
+    const restarted = moved.rows[0].current_attempt_id
+    assert.ok(restarted && restarted !== attemptId, 'the lot has a new session')
+    const given: string[] = []
+    const settled = await runner.claim(restarted, async (turn, context) => {
+      given.push(...[...turn.text.matchAll(ITEM_ID)].map((match) => match[1]))
+      for (let item = await turn.nextDelivery(); item; item = await turn.nextDelivery()) {
+        given.push(...[...item.text.matchAll(ITEM_ID)].map((match) => match[1]))
+        turn.onDelivered(item.seq)
+      }
+      await syntheticSessionDriver(turn, context)
+    })
+    assert.ok(
+      ['finished', 'waiting_input'].includes(settled),
+      `the restarted lot's turn: ${settled}`,
+    )
+    assert.deepEqual([...new Set(given)].sort(), [first, further.itemId!].sort())
+    // The other lots stay on the stopped group until each is started fresh.
+    for (const member of members.filter((member) => member.job_id !== sender)) {
+      assert.deepEqual(
+        await readContinuation(fixture, batchId, member.job_id, attemptId, member.lot_id),
+        { action: 'fresh', needs: [], stopped: 'crashed', lot_group: true },
+      )
+    }
+    // Once all but one lot are started fresh, the last has no other lot to name.
+    const remaining = members.filter((member) => member.job_id !== sender)
+    for (const member of remaining.slice(0, -1)) {
+      assert.equal(await replace(fixture, batchId, member.job_id, attemptId), 'accepted')
+    }
+    const last = remaining.at(-1)!
+    const alone = await readContinuation(fixture, batchId, last.job_id, attemptId, last.lot_id)
+    assert.deepEqual(alone, { action: 'fresh', needs: [], stopped: 'crashed' })
+    assert.equal(
+      continuationAdvice(alone),
+      `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages. Start a fresh session.`,
+    )
+  })
+
+  test('a one-lot group that reaches the crash limit names no other lot', async (t) => {
+    const batch: GroupBatch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const lot = (await researchMembers(fixture, batchId))[0]
+    const attemptId = lot.attempt_id!
+    const group = await fixture.db.pool.query(
+      'SELECT 1 FROM processing_lot_group WHERE attempt_id=$1',
+      [attemptId],
+    )
+    assert.equal(group.rowCount, 1, 'the claimer made a group of one lot')
+    const runner = await scriptedRunner(batch.deps)
+    t.after(() => runner.dispose())
+    assert.equal(await runner.claim(attemptId, crashAfterReading([])), 'interrupted')
+    await crashGroupToLimit(batch, runner, attemptId, lot.job_id)
+    const continuation = await readContinuation(fixture, batchId, lot.job_id, attemptId, lot.lot_id)
+    assert.deepEqual(continuation, { action: 'fresh', needs: [], stopped: 'crashed' })
+    assert.ok(!continuationAdvice(continuation)!.includes('other lot'))
+  })
+
+  test("crash-limited groups take no place in the sweep's page of groups", async (t) => {
+    const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+      ...LIVE,
+      outcome: 'interrupted',
+      held: [],
+      viewer: 0,
+    })
+    const { fixture, batchId } = batch
+    await crashGroupToLimit(batch, runner, attemptId, members[1].job_id)
+    // The batch's Images group, healthy, becomes the newer of the two with a message waiting.
+    const images = await fixture.db.pool.query<{ job_id: string; attempt_id: string }>(
+      `SELECT j.id AS job_id, j.current_attempt_id AS attempt_id FROM processing_job j
+      WHERE j.batch_id=$1 AND j.stage='images' ORDER BY j.id`,
+      [batchId],
+    )
+    const healthy = images.rows[0]
+    assert.ok(
+      images.rows.every((row) => row.attempt_id === healthy.attempt_id),
+      'one Images group',
+    )
+    // A turn that reads what it is given, then the synthetic agent's own work.
+    const reads: SessionDriver = async (turn, context) => {
+      for (let item = await turn.nextDelivery(); item; item = await turn.nextDelivery()) {
+        turn.onDelivered(item.seq)
+      }
+      await syntheticSessionDriver(turn, context)
+    }
+    const idle = ['finished', 'waiting_input']
+    assert.ok(idle.includes(await runner.claim(healthy.attempt_id, reads)), 'its first turn')
+    // Woken for a message after the stopped group's last wake, so it is queued the later.
+    assert.equal(await send(fixture, batchId, healthy.job_id, healthy.attempt_id), 'accepted')
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    assert.deepEqual(enqueued, [healthy.attempt_id])
+    assert.ok(idle.includes(await runner.claim(healthy.attempt_id, reads)), 'its woken turn')
+    assert.equal(await send(fixture, batchId, healthy.job_id, healthy.attempt_id), 'accepted')
+    const lineages = await fixture.db.pool.query<{ attempt_id: string; lineage_id: string }>(
+      'SELECT attempt_id, lineage_id FROM processing_lot_group WHERE attempt_id = ANY($1::uuid[])',
+      [[attemptId, healthy.attempt_id]],
+    )
+    const lineageOf = new Map(lineages.rows.map((row) => [row.attempt_id, row.lineage_id]))
+    // Both have a message past their cursor. The real sweep, with its own page, tries to queue only
+    // the healthy one: the stopped group never reaches a wake, so it takes no place in the page.
+    const observed = plannedWakes(fixture.runner.pool)
+    const next = recordingScheduler()
+    await wakePendingSessions(observed.pool, fixture.config, next.scheduler)
+    assert.deepEqual(next.enqueued, [healthy.attempt_id])
+    assert.ok(
+      observed.planned.has(lineageOf.get(healthy.attempt_id)!),
+      'the healthy group is woken',
+    )
+    assert.ok(
+      !observed.planned.has(lineageOf.get(attemptId)!),
+      'the stopped group never reaches a wake',
+    )
+  })
+
+  /**
+   * A pool that notes the lineage of every wake the sweep starts: the latest-session read each
+   * `queueSessionResume` makes first, with the lineage as its parameter.
+   */
+  function plannedWakes(pool: Pool) {
+    const planned = new Set<string>()
+    const note = (args: unknown[]) => {
+      const query = args[0] as string | { text?: string; values?: unknown[] }
+      const text = typeof query === 'string' ? query : query?.text
+      // Drizzle passes the parameters beside its query object; plain calls inside it or beside a string.
+      const values = (typeof query === 'string' ? args[1] : (query?.values ?? args[1])) as
+        unknown[] | undefined
+      if (text?.includes(PLAN_READ)) {
+        for (const value of values ?? []) {
+          if (typeof value === 'string') {
+            planned.add(value)
+          }
+        }
+      }
+    }
+    const wrapClient = (client: PoolClient) =>
+      new Proxy(client, {
+        get(target, property) {
+          if (property === 'query') {
+            return (...args: unknown[]) => {
+              note(args)
+              return (target.query as (...given: unknown[]) => unknown)(...args)
+            }
+          }
+          const value = Reflect.get(target, property, target) as unknown
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+    const wrapped = new Proxy(pool, {
+      get(target, property) {
+        if (property === 'connect') {
+          return async () => wrapClient(await target.connect())
+        }
+        if (property === 'query') {
+          return (...args: unknown[]) => {
+            note(args)
+            return (target.query as (...given: unknown[]) => unknown)(...args)
+          }
+        }
+        const value = Reflect.get(target, property, target) as unknown
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    return { pool: wrapped, planned }
+  }
+
+  test("a delivery counts an idle group's wake once, never more wakes than sessions, and a replay none", async (t) => {
+    const { batch, members, attemptId } = await arrangeGroup(t, {
+      ...LIVE,
+      outcome: 'idle',
+      held: [],
+      viewer: 0,
+    })
+    const { fixture, batchId } = batch
+    assert.ok(members.length >= 2, 'the group has several lots')
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+     VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+      [batchId, 'Keep the reels apart.', fixture.identity.actor],
+    )
+    // Each lot's inbox takes the instruction, but a group's lots share one session, counted once.
+    const live = await fixture.db.pool.query<{ attempts: number; rows: number }>(
+      `SELECT count(DISTINCT w.attempt_id)::int AS attempts, count(*)::int AS rows
+     FROM processing_lot_work w JOIN agent_session s ON s.attempt_id=w.attempt_id
+     WHERE w.batch_id=$1 AND s.session_state NOT IN ('cancelling','cancelled','failed')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active')`,
+      [batchId],
+    )
+    assert.ok(live.rows[0].rows > live.rows[0].attempts, 'some session has several lots')
+    // The batch's other idle sessions are given a message and woken, as the sweep does, so they
+    // wait in the queue, which a delivery never wakes: the group is the only session it can count.
+    const others = await fixture.db.pool.query<{ attempt_id: string; job_id: string }>(
+      `SELECT DISTINCT ON (s.attempt_id) s.attempt_id, w.job_id
+     FROM agent_session s JOIN processing_lot_work w ON w.attempt_id=s.attempt_id
+     WHERE w.batch_id=$1 AND s.attempt_id<>$2
+       AND s.session_state IN ('waiting_input','finished','interrupted')
+     ORDER BY s.attempt_id, w.job_id`,
+      [batchId, attemptId],
+    )
+    for (const other of others.rows) {
+      const sent = await sendItem(fixture, batchId, other.job_id, other.attempt_id, 'Look again')
+      assert.equal(sent.answer, 'accepted')
+    }
+    const { enqueued, scheduler } = recordingScheduler()
+    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    for (const other of others.rows) {
+      assert.ok(enqueued.includes(other.attempt_id), 'the sweep queued it')
+      assert.equal(await sessionState(fixture, other.attempt_id), 'queued')
+    }
+    assert.ok(!enqueued.includes(attemptId), 'the group had nothing to wake for')
+    assert.ok(['finished', 'waiting_input'].includes((await sessionState(fixture, attemptId))!))
+    assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
+      sessions: live.rows[0].attempts,
+      woken: 1,
+    })
+    // Each of the group's lots holds the instruction on its own inbox.
+    const landed = await fixture.db.pool.query<{ job_id: string }>(
+      `SELECT i.session_lineage_id AS job_id FROM agent_session_inbox i
+     WHERE i.kind='instruction' AND i.payload->>'text'='Keep the reels apart.'
+       AND i.session_lineage_id = ANY($1::uuid[])`,
+      [members.map((member) => member.job_id)],
+    )
+    assert.deepEqual(
+      landed.rows.map((row) => row.job_id).sort(),
+      members.map((member) => member.job_id).sort(),
+    )
+    // A replay gives nothing new, so it wakes nothing.
+    assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
+      sessions: live.rows[0].attempts,
+      woken: 0,
+    })
+  })
+
+  test('a Match-held lot of a crash-limited group reads Waiting on Match from every view', async (t) => {
+    const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+      ...LIVE,
+      outcome: 'interrupted',
+      held: [2],
+      viewer: 2,
+    })
+    const { fixture, batchId } = batch
+    await crashGroupToLimit(batch, runner, attemptId, members[1].job_id)
+    const held = members[2]
+    // The session's advice is still Start fresh, refused while Match holds the lot; the held lot
+    // keeps its standing beside it.
+    const expected = {
+      action: 'fresh',
+      needs: [],
+      stopped: 'crashed',
+      lot_group: true,
+      fresh_refusal: 'match_waiting',
+      lot: { standing: 'held', via: null },
+    }
+    // The history (`readContinuation` checks the session list and Processing read agree with it).
+    assert.deepEqual(
+      await readContinuation(fixture, batchId, held.job_id, attemptId, held.lot_id),
+      expected,
+    )
+    const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+      .value as ProcessingSnapshotDto
+    assert.deepEqual(snapshot.jobs.find((job) => job.id === held.job_id)?.continuation, expected)
+    const list = (await fixture.http(`/agent-sessions?batch_id=${batchId}`))
+      .value as AgentSessionListDto
+    const listed = list.sessions
+      .find((session) => session.attempt_id === attemptId)
+      ?.lots?.find((lot) => lot.job_id === held.job_id)
+    assert.equal(listed?.held, true)
+    assert.deepEqual(listed?.continuation, expected)
+    const row = list.sessions.find((session) => session.attempt_id === attemptId)!
+    const peer = row.lots!.find((lot) => lot.job_id !== held.job_id && lot.membership === 'active')!
+    // The row is keyed to an unheld lot, which Start fresh takes: its continuation has no refusal
+    // and no standing, and the row's eligibility agrees.
+    assert.notEqual(row.job_id, held.job_id)
+    const unheld = { action: 'fresh', needs: [], stopped: 'crashed', lot_group: true }
+    assert.deepEqual(row.continuation, unheld)
+    assert.deepEqual(row.start_fresh, { allowed: true })
+    assert.deepEqual(peer.continuation, unheld)
+    const history = (
+      await fixture.http(
+        `/batches/${batchId}/processing/${held.job_id}/history?attempt_id=${attemptId}`,
+      )
+    ).value as SessionHistoryDto
+    const inHistory = history.session.attempts
+      .find((attempt) => attempt.id === attemptId)
+      ?.lots?.find((lot) => lot.job_id === held.job_id)
+    assert.equal(inHistory?.held, true)
+    // The held lot's own history refuses Start fresh, as its continuation does.
+    assert.deepEqual(history.session.start_fresh, { allowed: false, reason: 'match_waiting' })
+    // The advice is the same as without the standing.
+    const { lot: _standing, ...withoutStanding } = expected
+    assert.equal(
+      continuationAdvice(snapshot.jobs.find((job) => job.id === held.job_id)!.continuation!),
+      continuationAdvice(withoutStanding as SessionContinuationDto),
+    )
+  })
+
+  // A lot cancelled out of a group keeps the group's attempt for its history; the session's
+  // standing (crash-limited, or can't resume) is not the cancelled job's.
+  for (const outcome of ['crash-limited', 'resume_unavailable'] as const) {
+    test(`a lot cancelled out of a ${outcome} group reads Cancelled in /header-work, not failed`, async (t) => {
+      const { batch, runner, members, attemptId } = await arrangeGroup(t, {
+        ...LIVE,
+        outcome: outcome === 'crash-limited' ? 'interrupted' : 'resume_unavailable',
+        held: [],
+        viewer: 0,
+      })
+      const { fixture, batchId } = batch
+      if (outcome === 'crash-limited') {
+        await crashGroupToLimit(batch, runner, attemptId, members[0].job_id)
+      }
+      const cancelled = members[1].job_id
+      const cancellation = await fixture.http(
+        `/batches/${batchId}/processing/${cancelled}/cancellation`,
+        { expected_revision: await jobRevision(fixture, cancelled), attempt_id: attemptId },
+      )
+      assert.equal(cancellation.status, 200, JSON.stringify(cancellation.value))
+      const groupJobs = new Set(members.map((member) => member.job_id))
+      const peers = [members[0].job_id, members[2].job_id].sort()
+      const app = headerApp(t, fixture)
+      // The summary the header and the counts read carries the session's standing on its
+      // interrupted jobs only.
+      const client = await fixture.db.pool.connect()
+      try {
+        const capture = await captureInTransaction(client, fixture.config, batchId)
+        const summary = await processingSummary(client, fixture.config, capture.snapshot)
+        const left = summary.jobs.find((job) => job.id === cancelled)
+        assert.equal(left?.state, 'cancelled')
+        assert.equal(left?.session_state, undefined)
+        assert.equal(left?.continuation, undefined)
+        const inGroup = summary.jobs.filter((job) => groupJobs.has(job.id) && job.id !== cancelled)
+        assert.deepEqual(inGroup.map((job) => job.id).sort(), peers)
+        for (const peer of inGroup) {
+          assert.equal(peer.state, 'interrupted')
+          assert.equal(peer.session_state, outcome === 'crash-limited' ? 'interrupted' : outcome)
+        }
+      } finally {
+        client.release()
+      }
+      // Two peers failed, written out from the arrangement; the cancelled lot is not among them.
+      const expectedCounts = { failed: 2, waiting: 0 }
+      const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+        .value as ProcessingSnapshotDto
+      const live = new Set(snapshot.jobs.flatMap((job) => (job.subject_id ? [job.subject_id] : [])))
+      const counted = countStageWork(snapshot.jobs, live).research
+      assert.deepEqual({ failed: counted.failed, waiting: counted.waiting }, expectedCounts)
+      for (const open of [batchId, undefined]) {
+        for (const level of [0, 1, 2, 3]) {
+          const label = `level ${level}, ${open ? 'inside' : 'outside'} the batch`
+          const response = await app.inject({
+            method: 'GET',
+            url: `/api/v1/header-work${open ? `?batch_id=${open}` : ''}`,
+            headers: {
+              host: '127.0.0.1:4333',
+              ...(level === 0 ? {} : { [READ_LEVEL_HEADER]: String(level) }),
+            },
+          })
+          assert.equal(response.statusCode, 200, response.body)
+          const read = response.json() as HeaderWorkDto
+          const items = read.work.flatMap((entry) =>
+            entry.kind === 'processing' && groupJobs.has(entry.id) ? [entry] : [],
+          )
+          // The open batch lists every lot; another batch's activity lists only the interrupted.
+          assert.deepEqual(
+            items.map((entry) => entry.id).sort(),
+            open ? [...peers, cancelled].sort() : peers,
+            label,
+          )
+          if (open) {
+            const left = items.find((entry) => entry.id === cancelled)!
+            assert.equal(left.state, 'cancelled', label)
+            assert.deepEqual(left.steps, [{ stage: 'research', state: 'cancelled' }], label)
+            assert.equal(left.resume_unavailable, undefined, label)
+          }
+          // A build below level 2 has no flag: a crash-limited peer reads failed there, and one
+          // that can't resume reads interrupted, as that build's Processing read shows it.
+          const projected = level < 2 && outcome === 'crash-limited' ? 'failed' : 'interrupted'
+          for (const peer of items.filter((entry) => entry.id !== cancelled)) {
+            assert.equal(peer.state, projected, `${label}: ${peer.id}`)
+            assert.deepEqual(peer.steps, [{ stage: 'research', state: projected }], label)
+            assert.equal(peer.resume_unavailable, level >= 2 ? true : undefined, label)
+          }
+          const steps = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
+          assert.ok(steps, `${label}: the batch is counted`)
+          assert.deepEqual(
+            { failed: steps.research.failed, waiting: steps.research.waiting },
+            expectedCounts,
+            label,
+          )
+        }
+      }
+    })
+  }
+
+  // The frontend's interrupted-session fixtures, each built through the runner and the real routes,
+  // and checked against what is stored (`UPDATE_SESSION_FIXTURES=1` writes them instead).
+  for (const name of ['interrupted', 'resume_unavailable'] as const) {
+    test(`the frontend's ${name} group fixture is what the server reads`, async (t) => {
+      const { batch, members, attemptId } = await arrangeGroup(
+        t,
+        { ...LIVE, outcome: name, held: [], viewer: 0 },
+        { pinned: true },
+      )
+      await checkSessionFixture(
+        `group-${name}`,
+        await captureReads(batch.fixture, batch.batchId, attemptId, members[0].job_id),
+      )
+    })
+  }
+
+  test("the frontend's crash-limited group fixtures are what the server reads", async (t) => {
+    for (const held of [false, true]) {
+      const { batch, runner, members, attemptId } = await arrangeGroup(
+        t,
+        { ...LIVE, outcome: 'interrupted', held: held ? [2] : [], viewer: 0 },
+        { pinned: true },
+      )
+      await crashGroupToLimit(batch, runner, attemptId, members[1].job_id)
+      const view = held ? members[2] : members[0]
+      await checkSessionFixture(
+        held ? 'group-crash-limited-held' : 'group-crash-limited',
+        await captureReads(
+          batch.fixture,
+          batch.batchId,
+          attemptId,
+          view.job_id,
+          held ? { held: members[2].job_id } : {},
+        ),
+      )
+      if (held) {
+        // Every unheld lot starts fresh, so the held lot is the old attempt's only current job.
+        for (const peer of members.slice(0, 2)) {
+          assert.equal(
+            await replace(batch.fixture, batch.batchId, peer.job_id, attemptId),
+            'accepted',
+          )
+        }
+        const continuation = await readContinuation(
+          batch.fixture,
+          batch.batchId,
+          members[2].job_id,
+          attemptId,
+          'held lot alone',
+        )
+        assert.deepEqual(continuation.lot, { standing: 'held', via: null })
+        await checkSessionFixture(
+          'group-crash-limited-held-alone',
+          await captureReads(batch.fixture, batch.batchId, attemptId, members[2].job_id, {
+            held: members[2].job_id,
+          }),
+        )
+      }
+    }
   })
 })

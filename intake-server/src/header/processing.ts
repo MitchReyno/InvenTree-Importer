@@ -1,4 +1,8 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { interruptedCannotResume } from '@invimport/contracts'
+import { crashedStop } from '#/agents/session/continuation.ts'
+import { crashLimitSql } from '#/agents/session/crash-limit.ts'
+import { CRASH_LIMITED } from '#/api/read-level.ts'
+import { inArray, sql } from 'drizzle-orm'
 import { agentSessions } from '#/agents/schema.ts'
 import type { PoolClient } from 'pg'
 import {
@@ -17,6 +21,20 @@ import { batchMatchIn } from '#/processing/match/read.ts'
 import { readMatchWork } from '#/processing/match/work.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
+
+/**
+ * A work item's flags for its session's standing, only when the job itself is interrupted: a lot
+ * cancelled out of a group keeps the attempt, not the session's standing.
+ */
+function interruptedFlags(state: string, cannotResume: boolean, crashLimited: boolean) {
+  if (state !== 'interrupted') {
+    return {}
+  }
+  return {
+    ...(cannotResume ? { resume_unavailable: true as const } : {}),
+    ...(crashLimited ? { [CRASH_LIMITED]: true as const } : {}),
+  }
+}
 
 /** A batch's jobs waiting for a group claim, with the open questions their earlier sessions left. */
 async function unclaimedSummary(client: PoolClient, batchId: string) {
@@ -99,9 +117,11 @@ export async function processingHeaderWork(
         occupies_lane: active?.occupies_lane ?? false,
         blocked_code: job.blocked_code ?? null,
         ...(job.parked ? { parked: true as const } : {}),
-        ...(job.session_state === 'resume_unavailable'
-          ? { resume_unavailable: true as const }
-          : {}),
+        ...interruptedFlags(
+          job.state,
+          interruptedCannotResume(job.session_state, job.continuation),
+          !!job.continuation,
+        ),
         steps: [{ stage: job.stage, state: job.state }],
         steps_complete: false,
       })
@@ -125,27 +145,33 @@ export async function processingHeaderWork(
       )
     : []
   const stageById = new Map(stages.map((job) => [job.id, job.stage]))
-  // An interrupted session that can't resume has failed, as the counts read it.
+  // An interrupted session that can't resume, or that only Start fresh continues after its crash
+  // limit, has failed, as the counts read it (`interruptedCannotResume`).
   const interrupted = remaining.filter((job) => job.state === 'interrupted')
+  const sessions = interrupted.length
+    ? await executeDatabaseQuery(
+        queryDatabase(client)
+          .select({
+            attemptId: agentSessions.attemptId,
+            state: agentSessions.sessionState,
+            crashLimited: sql<boolean>`${sql.raw(crashLimitSql('agent_session'))}`,
+          })
+          .from(agentSessions)
+          .where(
+            inArray(
+              agentSessions.attemptId,
+              interrupted.map((job) => job.attempt_id),
+            ),
+          ),
+      )
+    : []
   const unresumable = new Set(
-    interrupted.length
-      ? (
-          await executeDatabaseQuery(
-            queryDatabase(client)
-              .select({ attemptId: agentSessions.attemptId })
-              .from(agentSessions)
-              .where(
-                and(
-                  inArray(
-                    agentSessions.attemptId,
-                    interrupted.map((job) => job.attempt_id),
-                  ),
-                  eq(agentSessions.sessionState, 'resume_unavailable'),
-                ),
-              ),
-          )
-        ).map((row) => row.attemptId)
-      : [],
+    sessions
+      .filter((row) => interruptedCannotResume(row.state, crashedStop(row.state, row.crashLimited)))
+      .map((row) => row.attemptId),
+  )
+  const crashLimited = new Set(
+    sessions.filter((row) => crashedStop(row.state, row.crashLimited)).map((row) => row.attemptId),
   )
   for (const job of remaining) {
     const stage = stageById.get(job.job_id)
@@ -163,7 +189,11 @@ export async function processingHeaderWork(
       occupies_lane: job.occupies_lane,
       blocked_code: job.blocked_code ?? null,
       ...(job.parked ? { parked: true as const } : {}),
-      ...(unresumable.has(job.attempt_id) ? { resume_unavailable: true as const } : {}),
+      ...interruptedFlags(
+        job.state,
+        unresumable.has(job.attempt_id),
+        crashLimited.has(job.attempt_id),
+      ),
       steps: [{ stage, state: job.state }],
       steps_complete: false,
     })

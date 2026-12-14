@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
+import { claimSessionSlot, releaseSessionSlot, SlotLockBusy } from '#/agents/session/slots.ts'
 import { acquireAgentSupervisor } from '#/agents/worker.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -37,10 +37,16 @@ describe('session-slots', () => {
     return sessions
   }
 
+  /** One claim; a claim that finds the actor's slot lock held rolls back as `busy`. */
   const claim = (fixture: Fixture, attemptId: string) =>
     transaction(fixture.runner.pool, (client) =>
       claimSessionSlot(client, fixture.config, attemptId),
-    )
+    ).catch((error: unknown) => {
+      if (error instanceof SlotLockBusy) {
+        return 'busy' as const
+      }
+      throw error
+    })
   /** Settlement frees the slot and the session leaves the queue. */
   const release = (fixture: Fixture, attemptId: string) =>
     transaction(fixture.runner.pool, async (client) => {
@@ -174,8 +180,18 @@ describe('session-slots', () => {
       const [a, b] = await fourQueuedSessions(fixture)
       await limit(fixture, 1)
       const results = await Promise.all([claim(fixture, a.attempt), claim(fixture, b.attempt)])
-      assert.deepEqual(results, [true, false])
-      assert.deepEqual(await occupied(fixture), [a.attempt])
+      // At most one wins. A claim that found the other holding the slot lock rolled back and, as
+      // the claim loop does, tries again; the one that found no free slot or an older session ahead
+      // of it stays queued.
+      assert.ok(results.filter((result) => result === true).length <= 1, JSON.stringify(results))
+      const attempts = [a.attempt, b.attempt]
+      for (const [index, result] of results.entries()) {
+        if (result === 'busy') {
+          results[index] = await claim(fixture, attempts[index])
+        }
+      }
+      assert.equal(results.filter((result) => result === true).length, 1, JSON.stringify(results))
+      assert.deepEqual(await occupied(fixture), [attempts[results.indexOf(true)]])
     } finally {
       await fixture.dispose()
     }

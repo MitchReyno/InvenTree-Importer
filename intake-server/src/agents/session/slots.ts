@@ -1,4 +1,5 @@
 import { drainFenced, notParked } from '#/agents/vm-drain.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 import { workerRunsColumn } from './worker-profiles.ts'
 import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -11,7 +12,6 @@ import { processingAttempts, processingJobs, processingLanes } from '#/processin
 import { agentBatchPauses, agentSessions, agentSettings, agentSlots } from '#/agents/schema.ts'
 import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 
 export const MAX_SESSION_SLOTS = 8
 
@@ -32,8 +32,22 @@ async function sessionLimit(client: PoolClient, config: ProcessingConfig) {
 }
 
 /**
+ * Another claim holds the actor's slot lock. The claim holds its session's rows by then, so it
+ * doesn't wait: it rolls back, releasing them, and the caller tries again after a pause.
+ */
+export class SlotLockBusy extends IntakeError {
+  readonly code = 'slot_lock_busy'
+
+  constructor() {
+    super('slot_lock_busy')
+  }
+}
+
+/**
  * Claims a slot for a queued session, or returns false to keep it queued. Claims for one actor
- * are serialized, the limit is read on each claim, a `/1` lane holder counts as one slot, and
+ * are serialized: the actor's slot lock is only tried, never waited for, since the caller already
+ * holds its session's rows, and a claim that finds it held throws `SlotLockBusy`. The limit is
+ * read on each claim, a `/1` lane holder counts as one slot, and
  * queued sessions start oldest first, Examine lead sessions before per-lot ones. No session
  * waits behind a queued Inventory, which may be held at its gate. Lowering the limit only stops
  * new claims. `vmCapacity` reads the turns the agent VM holds, which lower the limit for VM
@@ -46,9 +60,13 @@ export async function claimSessionSlot(
   vmCapacity?: () => number,
 ) {
   const db = queryDatabase(client)
-  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 7319))', [
-    `agent-slots:${config.actorId}`,
-  ])
+  const lock = await client.query<{ taken: boolean }>(
+    'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 7319)) AS taken',
+    [`agent-slots:${config.actorId}`],
+  )
+  if (!lock.rows[0].taken) {
+    throw new SlotLockBusy()
+  }
   const held = await executeDatabaseQuery(
     db
       .select({ slot: agentSlots.slotIndex })

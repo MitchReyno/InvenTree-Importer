@@ -163,6 +163,18 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [x] 7.2 GREEN: add `stopSummary`, escaping control characters, and use it in `media-main.ts`.
 - [x] 7.3 Update `intake-server/ARCHITECTURE.md` and run the verification commands.
 
+## 8. Bound a crashing session's wakes (#527)
+
+- Outcome: an `interrupted` session whose last three settled turns each ended interrupted is not woken again; its continuation is `fresh`, stopped `crashed`.
+- Scope and approach: design, "A session whose turns keep crashing stops waking".
+- Verification: `tests/agents/session-crash-wakes.integration.test.ts` (regression and seeded sequence test), the one-lot continuation generator with the crash run as a fact, typecheck, lint, format, `openspec validate --strict`.
+
+- [x] 8.1 RED: the sweep re-wakes a session whose turns keep crashing.
+- [x] 8.2 GREEN: `crashLimitSql` in `resumeOwed` (and so in the pending-groups page), the pending-inbox page and the continuation's facts; `crashed` stopped cause, now at read level 3 (main's level 2 reads Match work and parked jobs); levels 1 and 2 read it as `failed`, without `lot_group`.
+- [x] 8.3 Sequence test and generator fact; mutation evidence in notes.md.
+- [x] 8.4 Review round 1: the streak stored in the settlement (`crash_streak`), the wake fenced by settlement's locks, per-lot Start fresh in the spec and advice, the three read levels in the spec, and the group page regression.
+- [x] 8.5 Review round 2: one lock order for the claim, wake and recoveries, with a sweep that goes on past a contended wake; the coordinator grant refresh for `0076`; the R5, cancelled-recovery and batch-lead regressions.
+
 ## Delivery evidence and lifecycle follow-up
 
 For each PR, before publication: update `notes.md` with departures and surprises, obtain an independent read-only review of the exact head and fix findings until clear, and attach evidence to the PR description (collapsed when three or more items). After publication: wait for green CI, then merge.

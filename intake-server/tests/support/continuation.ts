@@ -143,7 +143,7 @@ export async function send(
 }
 
 /** A chat send, with the inbox item it made when the inbox took it. */
-async function sendItem(
+export async function sendItem(
   fixture: Fixture,
   batchId: string,
   jobId: string,
@@ -174,23 +174,30 @@ export async function scriptedRunner(
   },
 ) {
   const root = await mkdtemp(join(tmpdir(), 'continuation-'))
-  let driver: SessionDriver = async () => undefined
+  // Each claim's driver, by the attempt it claims, so concurrent claims never share one.
+  const drivers = new Map<string, SessionDriver>()
   const deps: SessionRunnerDeps = {
     host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
     ...base,
-    drivers: { 'synthetic-session/1': (turn, context) => driver(turn, context) },
+    drivers: {
+      'synthetic-session/1': (turn, context) =>
+        (drivers.get(context.identity.attemptId) ?? (async () => undefined))(turn, context),
+    },
   }
   return {
     deps,
     /** Runs the attempt's next claim with `next` as its driver: the runner's outcome or error. */
     async claim(attemptId: string, next: SessionDriver) {
-      driver = next
+      drivers.set(attemptId, next)
       try {
         return String(await runSessionTurn(deps, attemptId, new AbortController().signal))
       } catch (error) {
         return (error as { code?: string; message?: string }).code ?? (error as Error).message
       } finally {
-        driver = async () => undefined
+        // Only this claim's own: a later claim of the attempt may have set its driver since.
+        if (drivers.get(attemptId) === next) {
+          drivers.delete(attemptId)
+        }
       }
     },
     dispose: () => rm(root, { recursive: true, force: true }),
@@ -383,6 +390,7 @@ export function assertAgrees(continuation: SessionContinuationDto, seen: Observe
       assert.equal(step.woke, true, say(`${what}: the sweep enqueued it`))
     }
   }
+  // TODO(#551): checks membership in the batch-wide causes, not the probed lot's own wait.
   for (const wait of waits) {
     assert.ok(seen.causes.includes(wait), say(`waits for ${wait}, which nothing arranged closes`))
   }
@@ -413,6 +421,7 @@ export function assertAgrees(continuation: SessionContinuationDto, seen: Observe
         expectTurn(alone, false, waits.length === 0, 'the queued turn')
       }
       // The lot reads its own messages, and one goes in with the turn.
+      // TODO(#552): doesn't check that the send neither woke nor started a turn before Resume.
       if (!lot) {
         assertTaken(own, needs.includes('unarchive'), say, "the lot's own send")
         if (waits.length === 0 && !seen.undeliveredViewer) {
@@ -455,6 +464,7 @@ export const key = (continuation: SessionContinuationDto) =>
     continuation.action,
     ...continuation.needs,
     ...(continuation.waits_for ?? []).map((wait) => `waits:${wait}`),
+    ...(continuation.stopped ? [`stopped:${continuation.stopped}`] : []),
     ...(continuation.fresh_refusal ? [`refused:${continuation.fresh_refusal}`] : []),
     ...(continuation.lot
       ? [`${continuation.lot.standing}${continuation.lot.via ? '-via' : ''}`]

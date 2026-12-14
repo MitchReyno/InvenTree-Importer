@@ -37,13 +37,30 @@ export const SESSION_CONTINUATION_STEPS = ['resume_agents', 'unarchive', 'sign_i
  */
 export const SESSION_CONTINUATION_WAITS = ['match', 'identity', 'inventory'] as const
 
-/** Why a session that a fresh one replaces won't run again. */
+/**
+ * Settled turns in a row that ended `interrupted` after which the session no longer wakes: only
+ * Start fresh continues it (a lot group's, one lot at a time), as `crashed`.
+ */
+export const CRASHED_TURN_LIMIT = 3
+
+/**
+ * Why a session that a fresh one replaces won't run again. `crashed` is read level 3's; a level-1
+ * or level-2 read gets `failed` in its place.
+ */
 export const SESSION_STOPPED_CAUSES = [
   'cancelled',
   'failed',
   'resume_unavailable',
   'waiting_for_login',
+  'crashed',
 ] as const
+
+/**
+ * How a lot left its group's session, as its retained membership records it: released (its
+ * identity changed, or Start fresh moved it to another session), finished (Match skips its stage),
+ * cancelled or failed.
+ */
+export const SESSION_LOT_DEPARTURES = ['released', 'finished', 'cancelled', 'failed'] as const
 
 /**
  * How a session continues, worked out by the intake server from the facts its gates use. Clients
@@ -69,19 +86,32 @@ export const SessionContinuation = object({
   /** Present with `fresh`: why this session won't run again. */
   stopped: Type.Optional(choice(SESSION_STOPPED_CAUSES)),
   /**
+   * Present with `stopped` `crashed` when other lots are still active in the session beside the
+   * viewing one: a fresh session continues the viewing lot only, and each other lot needs its own
+   * Start fresh.
+   */
+  lot_group: Type.Optional(Type.Literal(true)),
+  /**
    * Present with `fresh` when Start fresh is refused now for a reason no step in `needs` clears,
    * such as Match still holding the lot.
    */
   fresh_refusal: Type.Optional(choice(START_FRESH_REFUSALS)),
   /**
-   * Present with `message`, `queued` or `none` when the lot is in a lot group whose session
-   * doesn't read its messages: Match holds it, or it has left. `via` is a lot still in the session
-   * whose message the session takes instead, one whose message wakes a turn where there is one;
-   * null when none can take one (with `message`, the action is then `none`).
+   * Present, except with `replaced` or `history`, when the lot is in a lot group whose session
+   * doesn't read its messages: Match holds it, or it has left, so the lot's standing reads the
+   * same everywhere. With `message`, `queued` or `none`, `via` is a lot still in the session whose
+   * message the session takes instead, one whose message wakes a turn where there is one; null
+   * when none can take one (with `message`, the action is then `none`). With `running` or
+   * `fresh`, `via` is null.
    */
   lot: Type.Optional(
     object({
       standing: choice(['held', 'departed']),
+      /**
+       * Present exactly when `standing` is `departed`: how the lot left, from its retained
+       * membership, so every view names it the same way. Read level 3's; older reads omit it.
+       */
+      departure: Type.Optional(choice(SESSION_LOT_DEPARTURES)),
       via: Type.Union([object({ job_id: Id, lot_id: Id }), Type.Null()]),
     }),
   ),
@@ -89,6 +119,7 @@ export const SessionContinuation = object({
 export type SessionContinuationDto = Static<typeof SessionContinuation>
 export type SessionContinuationStep = (typeof SESSION_CONTINUATION_STEPS)[number]
 export type SessionContinuationWait = (typeof SESSION_CONTINUATION_WAITS)[number]
+export type SessionLotDeparture = (typeof SESSION_LOT_DEPARTURES)[number]
 
 const STEP_WORDS: Record<SessionContinuationStep, string> = {
   resume_agents: "resume the batch's agents",
@@ -107,7 +138,11 @@ const STOPPED_WORDS: Record<(typeof SESSION_STOPPED_CAUSES)[number], string> = {
   failed: "This session can't continue.",
   resume_unavailable: "This session can't be resumed.",
   waiting_for_login: "This session can't continue.",
+  crashed: `This session's last ${CRASHED_TURN_LIMIT} turns stopped before they finished, so it won't continue by itself or on a message. A fresh session starts with its unread messages.`,
 }
+
+const GROUP_FRESH_WORDS =
+  'This session also works on other lots: a fresh session is for this lot only, and each other lot needs its own Start fresh.'
 
 const LOT_WORDS = {
   held: "Match holds this lot, so the session doesn't read its messages.",
@@ -195,19 +230,20 @@ export function continuationAdvice(
           : 'The session is queued to continue.',
       ])
     }
-    case 'fresh':
+    case 'fresh': {
+      const stopped = sentences([
+        STOPPED_WORDS[continuation.stopped ?? 'failed'],
+        continuation.lot_group ? GROUP_FRESH_WORDS : '',
+      ])
       if (continuation.fresh_refusal) {
         return sentences([
-          STOPPED_WORDS[continuation.stopped ?? 'failed'],
+          stopped,
           why,
           `A fresh session can’t start yet. ${START_FRESH_REFUSAL_TEXT[continuation.fresh_refusal]}`,
         ])
       }
-      return sentences([
-        STOPPED_WORDS[continuation.stopped ?? 'failed'],
-        why,
-        continuationSteps(needs, 'start a fresh session'),
-      ])
+      return sentences([stopped, why, continuationSteps(needs, 'start a fresh session')])
+    }
     case 'replaced':
       return "A newer session took over from this one, so this one won't continue."
     case 'history':
@@ -227,4 +263,25 @@ export function continuationAdvice(
     case 'running':
       return null
   }
+}
+
+/** The part of a continuation that says whether, and why, only a fresh session continues it. */
+export type ContinuationStop = {
+  action: SessionContinuationDto['action']
+  stopped?: SessionContinuationDto['stopped']
+}
+
+/**
+ * Whether an interrupted session can't continue on a message, so it counts as failed rather than
+ * waiting for the operator: its conversation can't be resumed, or its continuation is Start fresh
+ * after the crash limit. Counts and pills ask this, so they agree with the advice.
+ */
+export function interruptedCannotResume(
+  sessionState: string | null | undefined,
+  continuation: ContinuationStop | null | undefined,
+) {
+  return (
+    sessionState === 'resume_unavailable' ||
+    (continuation?.action === 'fresh' && continuation.stopped === 'crashed')
+  )
 }

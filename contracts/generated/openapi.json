@@ -143718,8 +143718,16 @@
                   {
                     "const": "waiting_for_login",
                     "type": "string"
+                  },
+                  {
+                    "const": "crashed",
+                    "type": "string"
                   }
                 ]
+              },
+              "lot_group": {
+                "const": true,
+                "type": "boolean"
               },
               "fresh_refusal": {
                 "anyOf": [
@@ -143809,6 +143817,26 @@
                       },
                       {
                         "const": "departed",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "departure": {
+                    "anyOf": [
+                      {
+                        "const": "released",
+                        "type": "string"
+                      },
+                      {
+                        "const": "finished",
+                        "type": "string"
+                      },
+                      {
+                        "const": "cancelled",
+                        "type": "string"
+                      },
+                      {
+                        "const": "failed",
                         "type": "string"
                       }
                     ]
@@ -154052,8 +154080,16 @@
                         {
                           "const": "waiting_for_login",
                           "type": "string"
+                        },
+                        {
+                          "const": "crashed",
+                          "type": "string"
                         }
                       ]
+                    },
+                    "lot_group": {
+                      "const": true,
+                      "type": "boolean"
                     },
                     "fresh_refusal": {
                       "anyOf": [
@@ -154143,6 +154179,26 @@
                             },
                             {
                               "const": "departed",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "departure": {
+                          "anyOf": [
+                            {
+                              "const": "released",
+                              "type": "string"
+                            },
+                            {
+                              "const": "finished",
+                              "type": "string"
+                            },
+                            {
+                              "const": "cancelled",
+                              "type": "string"
+                            },
+                            {
+                              "const": "failed",
                               "type": "string"
                             }
                           ]
@@ -172650,8 +172706,16 @@
                         {
                           "const": "waiting_for_login",
                           "type": "string"
+                        },
+                        {
+                          "const": "crashed",
+                          "type": "string"
                         }
                       ]
+                    },
+                    "lot_group": {
+                      "const": true,
+                      "type": "boolean"
                     },
                     "fresh_refusal": {
                       "anyOf": [
@@ -172741,6 +172805,26 @@
                             },
                             {
                               "const": "departed",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "departure": {
+                          "anyOf": [
+                            {
+                              "const": "released",
+                              "type": "string"
+                            },
+                            {
+                              "const": "finished",
+                              "type": "string"
+                            },
+                            {
+                              "const": "cancelled",
+                              "type": "string"
+                            },
+                            {
+                              "const": "failed",
                               "type": "string"
                             }
                           ]
@@ -173809,8 +173893,16 @@
                               {
                                 "const": "waiting_for_login",
                                 "type": "string"
+                              },
+                              {
+                                "const": "crashed",
+                                "type": "string"
                               }
                             ]
+                          },
+                          "lot_group": {
+                            "const": true,
+                            "type": "boolean"
                           },
                           "fresh_refusal": {
                             "anyOf": [
@@ -173900,6 +173992,26 @@
                                   },
                                   {
                                     "const": "departed",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "departure": {
+                                "anyOf": [
+                                  {
+                                    "const": "released",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "finished",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "cancelled",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "failed",
                                     "type": "string"
                                   }
                                 ]
@@ -198164,8 +198276,16 @@
                             {
                               "const": "waiting_for_login",
                               "type": "string"
+                            },
+                            {
+                              "const": "crashed",
+                              "type": "string"
                             }
                           ]
+                        },
+                        "lot_group": {
+                          "const": true,
+                          "type": "boolean"
                         },
                         "fresh_refusal": {
                           "anyOf": [
@@ -198255,6 +198375,26 @@
                                 },
                                 {
                                   "const": "departed",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "departure": {
+                              "anyOf": [
+                                {
+                                  "const": "released",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "finished",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "cancelled",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "failed",
                                   "type": "string"
                                 }
                               ]
@@ -198498,8 +198638,16 @@
                                   {
                                     "const": "waiting_for_login",
                                     "type": "string"
+                                  },
+                                  {
+                                    "const": "crashed",
+                                    "type": "string"
                                   }
                                 ]
+                              },
+                              "lot_group": {
+                                "const": true,
+                                "type": "boolean"
                               },
                               "fresh_refusal": {
                                 "anyOf": [
@@ -198589,6 +198737,26 @@
                                       },
                                       {
                                         "const": "departed",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "departure": {
+                                    "anyOf": [
+                                      {
+                                        "const": "released",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "finished",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "cancelled",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "failed",
                                         "type": "string"
                                       }
                                     ]
