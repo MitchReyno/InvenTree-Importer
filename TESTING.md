@@ -75,7 +75,7 @@ The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read 
 | Profile | When | Counts |
 | --- | --- | --- |
 | `quick` | Local default | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci` | `test.yml`'s Frontend and Intake jobs, and `intake-database.yml`; `deep.yml` uses `deep` | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
+| `ci` | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep` | The pinned table in `test-kit/src/profile.ts`: each harness's count before profiles existed |
 | `deep` | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit or the workflow. A draft skips it until the pull request is marked ready | Ten times `ci` |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
@@ -110,7 +110,7 @@ Run from the repository root.
 | `pnpm test:intake` | Contracts, the test kit, media decoder and the intake server's unit and policy tests |
 | `pnpm test:intake:unit` | Intake server unit files only |
 | `pnpm test:intake:policy` | Intake server source and configuration audits |
-| `pnpm test:intake:integration` | Intake PostgreSQL tests (full run in CI only) |
+| `pnpm test:intake:integration` | Intake integration tests (full run in CI only) |
 | `pnpm test:intake:functional` | Intake process tests, parallel then serial (full run in CI only) |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
 | `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |

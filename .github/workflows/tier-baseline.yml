@@ -1,6 +1,6 @@
 name: Tier baseline
 
-# The PostgreSQL and process tiers' reports at one commit, for a change that must show the tiers
+# The integration and functional tiers' reports at one commit, for a change that must show the tiers
 # run the same tests before and after. A pull request that changes this file or the tier workflow
 # measures its own base, which is how the workflow is proved before it is on main.
 
@@ -19,7 +19,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/tier-baseline.yml
-      - .github/workflows/intake-database.yml
+      - .github/workflows/intake-tests.yml
       - .github/scripts/tier_baseline.py
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
     name: Baseline
     # A draft skips the shard run this measures. Marking the pull request ready runs it.
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-    uses: ./.github/workflows/intake-database.yml
+    uses: ./.github/workflows/intake-tests.yml
     with:
       intake: true
       baseline: true

@@ -4,6 +4,30 @@
 
 None. This change fixes no known issue. Related: #634, #635 and #643.
 
+## PR-A2: intake checks named by kind
+
+Mitch asked for this on 2026-12-14, while PR-A was in CI: one group, `Intake Tests`, with a check per kind, and the bigger ones sharded. It is task 6.
+
+### Scope and bar
+
+- Scope: the names and grouping of the intake server's CI jobs, the functional shard count, time limits on three jobs, and every reader of the old names. Non-goals: what any job runs, path selection, the Deep and tier-baseline workflows' own names, artifact names.
+- Bar for a blocking finding: a selected job that no longer runs, a required check that cannot report or cannot fail, a baseline that no longer measures every shard, or a reader left on an old name that fails a check. Wording and speed findings do not block.
+
+### Decisions
+
+- **Its own PR, before the move.** A rename of required checks merges alone, so the ruleset changes with one merge and the move's CI already runs under the new names.
+- **The summary job is removed.** It existed to keep one required name over three jobs. Each of the three is now required by name.
+- **Functional goes from two parallel shards to four.** On PR-A's last run the two took 921 s and 922 s of a 1,200 s limit, 863 s of it in tests. Integration's shards took 281 s to 527 s and stay at four. Unit took 150 s and is not sharded.
+- **Time limits on Unit, Policy and Packages and tooling.** PR-A's first CI run sat for 25 minutes in the tooling step on known issue #673, in a job with no limit. The limit does not fix #673; it bounds it.
+- **Artifact names are unchanged** (`intake-shard-pg-*`, `intake-shard-process-*`, `test-speed-intake-*`). Nothing shows them in the checks list.
+
+### Impact check and adversarial pass before round 1
+
+- Readers, by search for the old job ids, check names and the workflow file name outside archives: `ci.yml`, `tier-baseline.yml`, `tier_baseline.py`, `test_ci_paths.py`, `test_shard_rollups.py`, `test_tier_baseline.py`, `test_changes_code.py`, `tooling/tests/test-placement.test.mjs`, `tooling/tests/test-budgets.test.mjs` (a report title), `README.md`, `TESTING.md`, `intake-server/TESTING.md`, `contracts/TESTING.md`, `docs/tech-debt.md`, `AGENTS.md`. Each is updated. `test_shard_report.py` uses the old rollup titles as arbitrary strings and is left. The other match, in `explicit-agent-turn-state/notes.md`, is a record of a past run and is left. `ci_paths.py` names no workflow file.
+- Siblings: `deep.yml` has jobs named Intake unit and Intake policy in its own group; left, as the scope says.
+- Tried: a run where intake is not selected (the caller is still called, every job skips, and a skipped required check passes); a draft (the same); a tier baseline (unit and policy skip on `baseline`, and the verify step expects the nine shard reports the matrix now has, which a test ties together); a shard name colliding with a rollup name (`Integration (1/4)` is not `Integration`, and a required name matches exactly); artifact names with five functional rows (the job index keeps them distinct).
+- Found: nothing to fix. One thing to do at merge and not before: the ruleset. Until it changes, this PR cannot merge; once it changes, pull requests opened earlier need `main`.
+
 ## PR-A: rules, table and move tooling
 
 ### Departures from the plan

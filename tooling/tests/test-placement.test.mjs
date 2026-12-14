@@ -1063,7 +1063,7 @@ test('a package whose scripts run tests/policy accepts the policy kind', () => {
 })
 
 test('every script the uncollected-test rule counts as CI is one a workflow runs', () => {
-  const workflows = ['test.yml', 'intake-database.yml']
+  const workflows = ['test.yml', 'intake-tests.yml']
     .map((name) => readFileSync(join(root, '.github/workflows', name), 'utf8'))
     .join('\n')
   for (const script of INTAKE_CI_SCRIPTS) {

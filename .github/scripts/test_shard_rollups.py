@@ -2,12 +2,13 @@
 
 import json
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 TEST_WORKFLOW = WORKFLOWS / "test.yml"
-INTAKE_DATABASE_WORKFLOW = WORKFLOWS / "intake-database.yml"
+INTAKE_TESTS_WORKFLOW = WORKFLOWS / "intake-tests.yml"
 CI_WORKFLOW = WORKFLOWS / "ci.yml"
 PACKAGE = ROOT / "intake-server" / "package.json"
 
@@ -35,10 +36,10 @@ RETIRED_NODE_20_ACTIONS = (
 
 class ShardRollupTests(unittest.TestCase):
     def test_each_group_has_a_rollup_that_follows_its_shards(self) -> None:
-        workflow = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
         for shard_job, rollup_name in (
-            ("intake-pg", "Intake PostgreSQL"),
-            ("intake-process", "Intake process"),
+            ("integration", "Integration"),
+            ("functional", "Functional"),
         ):
             with self.subTest(shard_job=shard_job):
                 self.assertIn(f"needs: {shard_job}\n", workflow)
@@ -63,10 +64,10 @@ class ShardRollupTests(unittest.TestCase):
 
     def test_the_caller_can_upload_and_download_shard_reports(self) -> None:
         workflow = CI_WORKFLOW.read_text(encoding="utf-8")
-        database_job = workflow.split("name: Intake database\n", 1)[1].split(
-            "uses: ./.github/workflows/intake-database.yml", 1
+        intake_job = workflow.split("name: Intake Tests\n", 1)[1].split(
+            "uses: ./.github/workflows/intake-tests.yml", 1
         )[0]
-        self.assertIn("actions: write", database_job)
+        self.assertIn("actions: write", intake_job)
         test_job = workflow.split("name: Test\n", 1)[1].split(
             "uses: ./.github/workflows/test.yml", 1
         )[0]
@@ -86,31 +87,68 @@ class ShardRollupTests(unittest.TestCase):
                 self.assertIn("INTAKE_TEST_JUNIT", scripts[script])
                 self.assertIn("--test-reporter=junit", scripts[script])
 
-    def test_database_shards_are_their_own_actions_group(self) -> None:
+    def test_intake_tests_are_their_own_actions_group(self) -> None:
         # The Actions list collapses only a workflow ci.yml calls. A call inside
         # Test is shown flat under Test, so this job stays beside Test and is
-        # always called. The shard jobs skip when intake is not selected.
+        # always called. Its jobs skip when intake is not selected.
         ci = CI_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn(
-            "name: Intake database\n"
+            "name: Intake Tests\n"
             "    needs: changes\n"
             "    permissions:\n"
             "      contents: read\n"
             "      actions: write\n"
-            "    uses: ./.github/workflows/intake-database.yml\n"
+            "    uses: ./.github/workflows/intake-tests.yml\n"
             "    with:\n"
             "      intake: ${{ needs.changes.outputs.intake == 'true' }}\n",
             ci,
         )
         caller = TEST_WORKFLOW.read_text(encoding="utf-8")
-        self.assertNotIn("intake-database", caller)
-        self.assertNotIn("intake-pg:", caller)
+        self.assertNotIn("intake-tests", caller)
+        self.assertNotIn("@invimport/intake-server test", caller)
         self.assertNotIn("fail-fast:", caller)
-        nested = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("intake-pg:\n", nested)
-        self.assertIn("if: ${{ inputs.intake && !inputs.draft }}\n", nested)
-        self.assertEqual(nested.count("if: ${{ inputs.intake && !inputs.draft }}"), 2)
-        self.assertIn("intake-process:\n", nested)
+        nested = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        for job in ("unit", "policy", "integration", "functional"):
+            self.assertIn(f"\n  {job}:\n", nested)
+        self.assertEqual(
+            nested.count("if: ${{ inputs.intake && !inputs.draft }}\n"), 2
+        )
+        # A tier baseline measures the shards only.
+        self.assertEqual(
+            nested.count(
+                "if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}\n"
+            ),
+            2,
+        )
+
+    def test_every_check_is_named_for_its_kind(self) -> None:
+        names = re.findall(
+            r"^    name: (.+)$",
+            INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8"),
+            flags=re.MULTILINE,
+        )
+        self.assertEqual(
+            names,
+            [
+                "Unit",
+                "Policy",
+                "${{ matrix.tier.name }}",
+                "${{ matrix.tier.name }}",
+                "Integration",
+                "Functional",
+            ],
+        )
+        shards = re.findall(
+            r"\{ name: '([^']+)',", INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            shards,
+            [*(f"Integration ({n}/4)" for n in range(1, 5))]
+            + [*(f"Functional ({n}/4)" for n in range(1, 5))]
+            + ["Functional (serial)"],
+        )
+        ci = CI_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("\n  intake-tests:\n    name: Intake Tests\n", ci)
 
     def test_workflow_actions_run_on_node_24(self) -> None:
         workflow = "\n".join(

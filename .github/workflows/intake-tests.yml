@@ -1,4 +1,4 @@
-name: Intake database
+name: Intake Tests
 
 on:
   workflow_call:
@@ -14,17 +14,96 @@ on:
         type: string
         required: false
         default: ''
-      # A draft pull request skips the shards. Callers that are not a draft omit it.
+      # A draft pull request skips every job. Callers that are not a draft omit it.
       draft:
         type: boolean
         required: false
         default: false
 
+# One job per kind of test. Checks read "Intake Tests / <kind>"; a kind too slow for one job
+# runs as shards named "<kind> (n/m)" under a rollup named for the kind.
 jobs:
-  # PostgreSQL files, four shards. Intake PostgreSQL is the stable check for the group.
+  unit:
+    name: Unit
+    if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Sequence and property tests run the pinned ci counts.
+    env:
+      TEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Test report directory
+        run: mkdir -p "$RUNNER_TEMP/test-reports"
+      - name: Run intake unit tests
+        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
+        env:
+          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-unit.xml
+      - name: Test speed report
+        if: ${{ !cancelled() }}
+        run: >-
+          node tooling/test-budgets/report.cjs
+          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-unit.xml"
+          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
+          --json "$RUNNER_TEMP/test-reports/speed.json"
+          >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-unit
+          path: ${{ runner.temp }}/test-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  policy:
+    name: Policy
+    if: ${{ inputs.intake && !inputs.draft && !inputs.baseline }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Sequence and property tests run the pinned ci counts.
+    env:
+      TEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Test report directory
+        run: mkdir -p "$RUNNER_TEMP/test-reports"
+      - name: Run intake policy tests
+        run: pnpm --filter @invimport/intake-server test:policy
+        env:
+          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-policy.xml
+      - name: Test speed report
+        if: ${{ !cancelled() }}
+        run: >-
+          node tooling/test-budgets/report.cjs
+          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-policy.xml"
+          --json "$RUNNER_TEMP/test-reports/speed.json"
+          >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test speed data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-speed-intake-policy
+          path: ${{ runner.temp }}/test-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Integration files, four shards. Integration is the stable check for the group.
   # A draft pull request skips every shard. Marking it ready runs them.
-  intake-pg:
-    name: Intake ${{ matrix.tier.name }}
+  integration:
+    name: ${{ matrix.tier.name }}
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -33,10 +112,10 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { name: 'integration 1/4', script: 'test:pg', shard: '1/4', group: 'pg' }
-          - { name: 'integration 2/4', script: 'test:pg', shard: '2/4', group: 'pg' }
-          - { name: 'integration 3/4', script: 'test:pg', shard: '3/4', group: 'pg' }
-          - { name: 'integration 4/4', script: 'test:pg', shard: '4/4', group: 'pg' }
+          - { name: 'Integration (1/4)', script: 'test:pg', shard: '1/4', group: 'pg' }
+          - { name: 'Integration (2/4)', script: 'test:pg', shard: '2/4', group: 'pg' }
+          - { name: 'Integration (3/4)', script: 'test:pg', shard: '3/4', group: 'pg' }
+          - { name: 'Integration (4/4)', script: 'test:pg', shard: '4/4', group: 'pg' }
     services: &intake-shard-services
       postgres:
         image: postgres:17
@@ -124,9 +203,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Parallel process files in two shards, plus the serial process files.
-  intake-process:
-    name: Intake ${{ matrix.tier.name }}
+  # Parallel functional files in four shards, plus the serial functional files.
+  functional:
+    name: ${{ matrix.tier.name }}
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -134,20 +213,22 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { name: 'functional 1/2', script: 'test:process:parallel', shard: '1/2', group: 'process' }
-          - { name: 'functional 2/2', script: 'test:process:parallel', shard: '2/2', group: 'process' }
-          - { name: 'functional serial', script: 'test:process:serial', shard: '', group: 'process' }
+          - { name: 'Functional (1/4)', script: 'test:process:parallel', shard: '1/4', group: 'process' }
+          - { name: 'Functional (2/4)', script: 'test:process:parallel', shard: '2/4', group: 'process' }
+          - { name: 'Functional (3/4)', script: 'test:process:parallel', shard: '3/4', group: 'process' }
+          - { name: 'Functional (4/4)', script: 'test:process:parallel', shard: '4/4', group: 'process' }
+          - { name: 'Functional (serial)', script: 'test:process:serial', shard: '', group: 'process' }
     services: *intake-shard-services
     env: *intake-shard-env
     steps: *intake-shard-steps
 
-  # Require "Intake database / Intake PostgreSQL". Skipped with the shards; a skipped
+  # Require "Intake Tests / Integration". Skipped with the shards; a skipped
   # required check does not block a merge, and this job fails when any shard
   # failed or was cancelled.
-  intake-pg-report:
-    name: Intake PostgreSQL
-    needs: intake-pg
-    if: ${{ always() && !cancelled() && needs.intake-pg.result != 'skipped' }}
+  integration-report:
+    name: Integration
+    needs: integration
+    if: ${{ always() && !cancelled() && needs.integration.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -161,8 +242,8 @@ jobs:
       - name: Publish the combined report
         env:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
-          SHARD_RESULT: ${{ needs.intake-pg.result }}
-          REPORT_TITLE: Intake PostgreSQL
+          SHARD_RESULT: ${{ needs.integration.result }}
+          REPORT_TITLE: Intake integration
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
@@ -175,7 +256,7 @@ jobs:
           for report in .temp/ci-shard-reports/*/junit.xml; do
             args+=(--junit "intake-server=$report")
           done
-          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake PostgreSQL speed" \
+          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake integration speed" \
             --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}
@@ -186,11 +267,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Require "Intake database / Intake process". Same skip and failure rules as above.
-  intake-process-report:
-    name: Intake process
-    needs: intake-process
-    if: ${{ always() && !cancelled() && needs.intake-process.result != 'skipped' }}
+  # Require "Intake Tests / Functional". Same skip and failure rules as above.
+  functional-report:
+    name: Functional
+    needs: functional
+    if: ${{ always() && !cancelled() && needs.functional.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -203,8 +284,8 @@ jobs:
       - name: Publish the combined report
         env:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
-          SHARD_RESULT: ${{ needs.intake-process.result }}
-          REPORT_TITLE: Intake process
+          SHARD_RESULT: ${{ needs.functional.result }}
+          REPORT_TITLE: Intake functional
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
@@ -217,7 +298,7 @@ jobs:
           for report in .temp/ci-shard-reports/*/junit.xml; do
             args+=(--junit "intake-server=$report")
           done
-          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake process speed" \
+          node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake functional speed" \
             --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data
         if: ${{ !cancelled() }}

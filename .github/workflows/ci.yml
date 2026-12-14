@@ -72,16 +72,15 @@ jobs:
       draft: ${{ github.event.pull_request.draft == true }}
 
   # The Actions list only collapses a workflow this file calls. Calling it from
-  # inside Test leaves the shards flat under Test. Always call it: the shard
-  # jobs skip themselves, and a rollup that never reports would block a merge
-  # once it is required.
-  intake-database:
-    name: Intake database
+  # inside Test leaves its jobs flat under Test. Always call it: the jobs skip
+  # themselves, and a required check that never reports would block a merge.
+  intake-tests:
+    name: Intake Tests
     needs: changes
     permissions:
       contents: read
       actions: write
-    uses: ./.github/workflows/intake-database.yml
+    uses: ./.github/workflows/intake-tests.yml
     with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       draft: ${{ github.event.pull_request.draft == true }}
