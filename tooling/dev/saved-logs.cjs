@@ -36,6 +36,7 @@ function runStamp(date) {
     .replace(/\.\d{3}Z$/, 'Z')
 }
 
+// TODO(#856): a name starting with `..`, such as `..logs`, counts as outside.
 function inside(path, parent) {
   const between = relative(parent, path)
   return between === '' || (!between.startsWith('..') && !isAbsolute(between))
@@ -74,6 +75,7 @@ async function readOwner(run) {
     if (!Number.isInteger(record.pid) || record.pid <= 0 || Number.isNaN(started)) {
       return undefined
     }
+    // TODO(#855): any string ended_at, even an empty one, counts as finished.
     return { pid: record.pid, started, ended: typeof record.ended_at === 'string' }
   } catch {
     return undefined
@@ -158,6 +160,7 @@ function serviceSink(path, { maxBytes, warn, name }) {
         fd ??= fs.openSync(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600)
         const text = `${line}\n`
         const bytes = Buffer.byteLength(text)
+        // TODO(#857): the truncation line is written on top of the cap.
         if (written + bytes > maxBytes) {
           fs.writeSync(fd, TRUNCATED_LINE)
           stopped = true

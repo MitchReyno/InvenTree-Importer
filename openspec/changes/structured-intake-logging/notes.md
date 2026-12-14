@@ -1964,3 +1964,19 @@ Mutations:
 | `stat` in place of `lstat` for run entries | The retention scenario and the sequence test fail |
 
 Both were restored from a copy made beforehand.
+
+### Review round 1 (Codex GPT-6.2 Sol, on `54ee3d4c3`)
+
+No blocking findings. The seven Low findings sit outside the bar and are filed as known issues, each with a `TODO(#n)` at its site:
+
+| Issue | Finding |
+| --- | --- |
+| #852 | JSON values are redacted without their field name, so an unregistered token in a `token` field is kept |
+| #853 | A deeply nested JSON line overflows the recursive walk and crashes the launcher |
+| #854 | Managed Lima diagnostics through `commandLogger` skip redaction and saving |
+| #855 | Any string `ended_at` counts as finished, even an empty one |
+| #856 | A log root under `<checkout>/..logs` passes the checkout check |
+| #857 | The truncation line takes a file past its cap |
+| #858 | The saved-log tests leave temporary directories behind |
+
+Pre-round-2 impact check: the follow-up commit adds only comments, so it has no readers, siblings, ordering or state to check.

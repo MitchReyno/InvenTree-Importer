@@ -83,6 +83,8 @@ function redactChildLine(line, redactor) {
     }
     return result
   }
+  // TODO(#852): values are redacted without their field name, so a token field's context is lost.
+  // TODO(#853): the recursive walk overflows the stack on deeply nested JSON and crashes the launcher.
   const redacted = Object.fromEntries(
     Object.entries(record).map(([key, value]) => [
       key,

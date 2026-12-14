@@ -34,6 +34,7 @@ const FINISHED_OWNER = JSON.stringify({
   ended_at: '2026-01-01T00:01:00.000Z',
 })
 
+// TODO(#858): fixtures are never removed.
 async function temporary(prefix) {
   return mkdtemp(join(tmpdir(), prefix))
 }

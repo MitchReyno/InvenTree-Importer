@@ -495,6 +495,7 @@ function createLineWriter(onLine, { maxLineBytes = MAX_CHILD_LINE_BYTES, onDisca
 }
 
 /** A command's own lines, in the same shape as service logs. No writer means the caller discards them. */
+// TODO(#854): these lines skip the launcher's redaction and saved logs.
 function commandLogger(write, service) {
   if (!write) {
     return undefined
