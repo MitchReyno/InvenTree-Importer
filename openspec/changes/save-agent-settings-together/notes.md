@@ -1126,6 +1126,7 @@ The previous impact pass covered both claim writers and handler lifetime. Round 
 ### Open items
 
 - Related: #806. A retained plain-route command without a run ID can occupy several lanes looking for a tool receipt. This predates the change and is outside the agreed blocking scope.
+- Related: #807. The deployment guide assumes a lane port in both its relay and launch witness instructions. Packaged dispatch through the Docker byte pump has no local TCP port. Use the run ID there. This documentation mismatch predates the change.
 
 ### Pre-review impact
 
@@ -1215,3 +1216,7 @@ Pre-review impact checked the start of the peer deadline in the turn driver, gre
 No blocker. The relay guide named only the tool prefix. At the five-round check-in Mitch approved correcting the guide and using the agreed task 14 blocking bar. Check route-specific claims against plain and tool branches separately.
 
 Pre-review impact checked the launch record, keeper container names, cleanup and operator instructions. Looking up a plain run under the tool prefix misses its container. Verified both mappings with a synthetic run ID and checked the worker, peer and egress suffixes against the keeper. All 14 keeper spec tests passed. No runtime change.
+
+## 2026-12-14 — PR-A2 review round 16 (GPT-6.2 Sol, bc4a51ae6)
+
+No blocker under the agreed task 14 bar. The reviewer confirmed the plain and tool names. The remaining observation is tracked in #807. Pre-review impact compared both guide references with direct TCP and packaged dispatch, including the optional port and common run ID. The packaged stream has no local port and still reports its run. Only this decision and the open item changed.
