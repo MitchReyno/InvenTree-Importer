@@ -14,14 +14,14 @@ import {
   type RestructureDto,
 } from '@invimport/contracts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { captureRepository, lockCaptureForOperatorCommand } from '#/capture/repository.ts'
-import { applyRestructure } from '#/capture/operator-commands.ts'
+import { captureService, lockCaptureForOperatorCommand } from '#/capture/capture.service.ts'
+import { applyRestructure } from '#/capture/operator-commands.service.ts'
 import { transaction } from '#/db/database.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { describe } from 'node:test'
 
 describe('capture-catalogue-drafts', () => {
-  type Repo = ReturnType<typeof captureRepository>
+  type Repo = ReturnType<typeof captureService>
   type Snapshot = CaptureSnapshotDto
   type Draft = CaptureCatalogueDraftRecordDto
 
@@ -50,7 +50,7 @@ describe('capture-catalogue-drafts', () => {
   /**
    * One Part created in category 81 with template 201 (linked by 301) and maker 12, on two lots.
    * Observations are retained as `repo.observe` stores a completed catalogue read
-   * (`src/capture/repository.ts` `observe`), with InvenTree's mapping shapes.
+   * (`src/capture/capture.service.ts` `observe`), with InvenTree's mapping shapes.
    */
   async function setup() {
     const db = await isolatedDatabase()
@@ -60,7 +60,7 @@ describe('capture-catalogue-drafts', () => {
       targetId: identity.target,
       targetContextId: identity.context,
     }
-    const repo = captureRepository(db.pool, binding)
+    const repo = captureService(db.pool, binding)
     let batch = await checked(repo.create(randomUUID(), { title: 'Catalogue drafts', note: '' }))
     const refs = {} as Record<
       Model,

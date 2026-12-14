@@ -9,7 +9,7 @@ import {
 import { canonicalMedia } from './canonical.ts'
 import type { MediaInputs, MediaInputVersion } from './input-manifest.ts'
 import { sha256 } from '#/digest.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { lockMediaRevision } from './commands.ts'
 import { mediaSnapshot } from './read.ts'

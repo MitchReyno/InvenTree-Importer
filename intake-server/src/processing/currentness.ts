@@ -8,6 +8,12 @@ import type {
 } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
+import {
+  activeLotsOf,
+  activeLotsOfObservation,
+  batchRevision,
+  observationSetVersion,
+} from '#/capture/reads.service.ts'
 
 /** Why a proposal stopped being current; mirrors `processing_proposal_stale.reason`. */
 export type StaleReason =
@@ -542,10 +548,7 @@ export async function observationRemoved(
 }
 
 async function setVersion(client: PoolClient, lotId: string) {
-  const rows = await client.query<{ version: string }>(
-    'SELECT observation_set_version::text AS version FROM public.capture_lot WHERE id=$1',
-    [lotId],
-  )
+  const rows = await observationSetVersion(client, lotId)
   return rows.rows[0]?.version ?? '0'
 }
 
@@ -678,10 +681,7 @@ async function leadSession(client: PoolClient, batchId: string) {
 }
 
 async function captureRevision(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ revision: string }>(
-    'SELECT revision::text AS revision FROM public.capture_batch WHERE id=$1',
-    [batchId],
-  )
+  const rows = await batchRevision(client, batchId)
   return rows.rows[0].revision
 }
 
@@ -723,11 +723,7 @@ export async function evidenceRemoved(
   )
   const { versions, observations, notes } = cited.rows[0]
   // The lots whose members lose their evidence, so whose observation sets Capture shows changed.
-  const memberLots = await client.query<{ lot_id: string }>(
-    `SELECT DISTINCT lot_id::text FROM public.capture_lot_evidence_observation
-     WHERE evidence_observation_id::text = ANY($1::text[]) AND status='active'`,
-    [observations],
-  )
+  const memberLots = await activeLotsOf(client, observations)
   const lotsOf = [...new Set([...input.lotIds, ...memberLots.rows.map((row) => row.lot_id)])]
   // A session proposal cites in its value (every value's sources, and a research/1 datasheet's
   // retained version, as `proposalCitations` lists them) and relies through `relies_on`; any of
@@ -890,11 +886,7 @@ export async function observationCorrected(
   const relied = byLineage(relying.rows)
   const cascaded = ids.length ? await cascadeAll(client, ids, reason, context, relied) : []
   await addPinned(client, input.batchId, [...ids, ...cascaded], relied)
-  const lot = await client.query<{ lot_id: string }>(
-    `SELECT lot_id FROM public.capture_lot_evidence_observation
-     WHERE evidence_observation_id=$1 AND status='active'`,
-    [input.observationId],
-  )
+  const lot = await activeLotsOfObservation(client, input.observationId)
   for (const row of lot.rows) {
     for (const lineage of await lotSessions(client, row.lot_id)) {
       relied.set(lineage, relied.get(lineage) ?? [])

@@ -11,7 +11,7 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { commands } from '#/db/schema.ts'
 import { processingAttempts, processingLanes } from './schema.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { lockCaptureForInputSettlement } from '#/capture/repository.ts'
+import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { lockLane } from './scope.ts'
 import { channelToken, type ProcessingConfig } from './attempts.ts'
 import {

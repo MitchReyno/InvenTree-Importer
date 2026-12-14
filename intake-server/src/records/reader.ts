@@ -8,7 +8,7 @@ import {
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
 import { currentImageSelections } from '#/media/image-selections.ts'

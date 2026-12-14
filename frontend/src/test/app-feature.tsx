@@ -358,7 +358,7 @@ export function bootstrapFor(
  * and a write naming none except a receipt replay (`onRequest` in `intake-server/src/api/server.ts`,
  * `writeCurrent` in `api/client-level.ts`); the fake models only the client-level half online.
  */
-/** Routes that look the batch up first, so another batch is not found (`batch` in `capture/repository.ts`). */
+/** Routes that look the batch up first, so another batch is not found (`batch` in `capture/capture.service.ts`). */
 const BATCH_LOOKUPS = new Set(['GET /api/v1/batches/{id}', 'POST /api/v1/batches/{id}/edits'])
 
 export function namesHistory(request: FakeRequest) {
@@ -522,7 +522,7 @@ export function appServer(
       throw new Error(`the fake models only title saves: ${JSON.stringify(body.change)}`)
     }
     await options.gate
-    // The repository refuses a stale expected revision (`capture/repository.ts`).
+    // The repository refuses a stale expected revision (`capture/capture.service.ts`).
     const stale = body.expected_revision !== app.batch.revision
     if (options.conflict || stale) {
       if (options.conflict) {

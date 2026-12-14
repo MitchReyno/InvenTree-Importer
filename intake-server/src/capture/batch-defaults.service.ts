@@ -1,5 +1,4 @@
-import type { Pool, PoolClient } from 'pg'
-import { and, eq } from 'drizzle-orm'
+import type { Pool } from 'pg'
 import {
   validate,
   type BatchDefaultRecordDto,
@@ -9,28 +8,18 @@ import {
   type CatalogueModelDto,
   type CatalogueRecordDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import type { CatalogueReader, CatalogueRecordLookup } from './catalogue.ts'
 import { fail, type CaptureBinding as Binding } from './model.ts'
-import { batchDefaults } from './schema.ts'
-import { requireCurrentTargetContext } from './target-context.ts'
+import {
+  insertBatchDefaults,
+  selectBatchDefaults,
+  selectCreationDefaults,
+  updateBatchDefaults,
+} from './settings.repository.ts'
+import { requireCurrentTargetContext } from './target-context.service.ts'
 
 type SavedRow = { revision: bigint; locationPk: bigint | null; supplierPk: bigint | null }
-
-function defaultsScope(binding: Binding) {
-  return and(
-    eq(batchDefaults.actorId, binding.actorId),
-    eq(batchDefaults.targetId, binding.targetId),
-    eq(batchDefaults.targetContextId, binding.targetContextId),
-  )
-}
-
-async function savedRow(client: Pool | PoolClient, binding: Binding) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client).select().from(batchDefaults).where(defaultsScope(binding)),
-  )
-  return rows[0]
-}
 
 async function lookup(
   catalogue: CatalogueReader | undefined,
@@ -95,7 +84,7 @@ export async function readBatchDefaults(
   binding: Binding,
   catalogue: CatalogueReader | undefined,
 ): Promise<BatchDefaultsDto> {
-  const row = await savedRow(pool, binding)
+  const row = await selectBatchDefaults(pool, binding)
   if (!row) {
     await requireCurrentTargetContext(pool, binding)
     return { revision: '0', location: null, supplier: null }
@@ -133,7 +122,7 @@ export async function saveBatchDefaults(
     locationPk: input.location_pk === null ? null : BigInt(input.location_pk),
     supplierPk: input.supplier_pk === null ? null : BigInt(input.supplier_pk),
   }
-  const previous = await savedRow(pool, binding)
+  const previous = await selectBatchDefaults(pool, binding)
   // A stale save is a conflict, whatever the catalogue would say about its records.
   if ((previous?.revision.toString() ?? '0') !== input.expected_revision) {
     fail('revision_conflict', 412)
@@ -146,34 +135,11 @@ export async function saveBatchDefaults(
   requireChosen(values.supplierPk, previous?.supplierPk, found.supplier)
   const row = await transaction(pool, async (client) => {
     await requireCurrentTargetContext(client, binding)
-    const db = queryDatabase(client)
+    const expected = BigInt(input.expected_revision)
     const written =
       input.expected_revision === '0'
-        ? await executeDatabaseQuery(
-            db
-              .insert(batchDefaults)
-              .values({
-                actorId: binding.actorId,
-                targetId: binding.targetId,
-                targetContextId: binding.targetContextId,
-                ...values,
-                revision: 1n,
-              })
-              .onConflictDoNothing()
-              .returning(),
-          )
-        : await executeDatabaseQuery(
-            db
-              .update(batchDefaults)
-              .set({ ...values, revision: BigInt(input.expected_revision) + 1n })
-              .where(
-                and(
-                  defaultsScope(binding),
-                  eq(batchDefaults.revision, BigInt(input.expected_revision)),
-                ),
-              )
-              .returning(),
-          )
+        ? await insertBatchDefaults(client, binding, values, 1n)
+        : await updateBatchDefaults(client, binding, values, expected, expected + 1n)
     return written[0] ?? fail('revision_conflict', 412)
   })
   // The committed row, not a later read, so a save never reports another tab's values.
@@ -211,24 +177,7 @@ export async function resolveCreationDefaults(
   binding: Binding,
   catalogue: CatalogueReader | undefined,
 ): Promise<CreationDefaults> {
-  // One statement, so the copied defaults and agent fields were saved together.
-  const saved = await pool.query<{
-    location_pk: string | null
-    supplier_pk: string | null
-    auto_tags: boolean | null
-    instructions: string | null
-  }>(
-    `SELECT
-       (SELECT location_pk::text FROM public.batch_defaults
-         WHERE actor_id=$1 AND target_id=$2 AND target_context_id=$3) AS location_pk,
-       (SELECT supplier_pk::text FROM public.batch_defaults
-         WHERE actor_id=$1 AND target_id=$2 AND target_context_id=$3) AS supplier_pk,
-       (SELECT auto_tags_default FROM public.agent_settings
-         WHERE actor_id=$1 AND target_id=$2 AND target_context_id=$3) AS auto_tags,
-       (SELECT new_batch_instructions FROM public.agent_settings
-         WHERE actor_id=$1 AND target_id=$2 AND target_context_id=$3) AS instructions`,
-    [binding.actorId, binding.targetId, binding.targetContextId],
-  )
+  const saved = await selectCreationDefaults(pool, binding)
   const row = saved.rows[0]
   const { location, supplier } = await fencedLookups(pool, binding, catalogue, {
     location: row.location_pk === null ? null : BigInt(row.location_pk),

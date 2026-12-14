@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { backendPid, observeBlocked, release } from '#test/support/pg-locks.ts'
-import { captureInTransaction, lockCaptureForInputs } from './repository.ts'
+import { captureInTransaction, lockCaptureForInputs } from './capture.service.ts'
 
 describe('repository', () => {
   const EXACT_REVISION = '9007199254740993'

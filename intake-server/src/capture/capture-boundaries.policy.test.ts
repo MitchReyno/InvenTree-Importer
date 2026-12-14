@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import ts from 'typescript'
 import { describe } from 'node:test'
 
@@ -88,9 +88,18 @@ describe('capture-boundaries', () => {
   })
 
   test('record edits change review state through Part material, not by calling operator review', async () => {
-    const path = new URL('./repository.ts', import.meta.url)
-    const text = await readFile(path, 'utf8')
-    assert.ok(importedModules(path.pathname, text).length > 0)
-    assert.deepEqual(forbiddenModules(path.pathname, text), [])
+    // The record-edit path runs through capture's services and the repositories they call; the
+    // dispatch (`applyLockedCaptureEdit`) and its handler (`applyRecordEdit`) are in capture.service.ts.
+    const directory = new URL('./', import.meta.url)
+    const files = (await readdir(directory, { recursive: true }))
+      .filter((name) => /\.(service|repository)\.ts$/.test(name))
+      .sort()
+    assert.ok(files.includes('capture.service.ts'))
+    for (const name of files) {
+      const path = new URL(name, directory)
+      const text = await readFile(path, 'utf8')
+      assert.ok(importedModules(path.pathname, text).length > 0, name)
+      assert.deepEqual(forbiddenModules(path.pathname, text), [], name)
+    }
   })
 })

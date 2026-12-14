@@ -8,10 +8,10 @@ import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { stageEffectsDeployed } from '#/review/authority.service.ts'
 import { existingValuesReader } from '#/records/existing.ts'
-import { requireCurrentTargetContext } from '#/capture/target-context.ts'
+import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
 import { registerAgents } from '#/agents/routes.ts'
-import { lockCaptureForEdit } from '#/capture/repository.ts'
+import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import {
   EFFECTS_BUILD,
   EFFECTS_CAPABILITY,

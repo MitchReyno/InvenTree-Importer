@@ -1,7 +1,5 @@
 import { activeMediaGroups } from '#/media/context.ts'
-import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
-import { and, eq } from 'drizzle-orm'
 import type {
   CaptureLotContextDto,
   BulkEditDto,
@@ -9,22 +7,17 @@ import type {
   OperatorImpactDto,
   RestructureDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import type { OperatorCommandScope } from './repository.ts'
+import type { OperatorCommandScope } from './capture.service.ts'
 import { fail } from './model.ts'
 import {
   activeObservationIds,
   markLotEdited,
   moveObservationsByOperator,
-} from './evidence-observations.ts'
-import { carriedStock } from './stock-details.ts'
-import {
-  captureInstructions,
-  captureIssueDispositions,
-  captureLotEvidenceObservations,
-  captureLotLineages,
-  captureLotRetirements,
-} from './schema.ts'
+} from './evidence-observations.service.ts'
+import { carriedStock } from './stock-details.service.ts'
+import { insertDisposition, insertInstruction } from './instructions.repository.ts'
+import { deleteSuggestedMemberships } from './lot-evidence.repository.ts'
+import { insertLineage, insertRetirement } from './lot-history.repository.ts'
 
 type RestructureChange = RestructureDto['change']
 type SplitLot = Extract<RestructureChange, { kind: 'split_lot' }>
@@ -83,40 +76,27 @@ async function recordLineage(
   const revision = BigInt(scope.nextRevision)
   for (const predecessor of predecessors) {
     for (const successor of successors) {
-      await executeDatabaseQuery(
-        queryDatabase(client).insert(captureLotLineages).values({
-          batchId: scope.batchId,
-          predecessorLotId: predecessor,
-          successorLotId: successor,
-          action,
-          revision,
-          actorId: scope.actorId,
-        }),
-      )
+      await insertLineage(client, {
+        batchId: scope.batchId,
+        predecessorLotId: predecessor,
+        successorLotId: successor,
+        action,
+        revision,
+        actorId: scope.actorId,
+      })
     }
   }
   for (const predecessor of predecessors) {
     // A split, merged or retired lot is the operator's; observations left on it stay put, and
     // suggestions aimed at it can no longer be accepted.
     await markLotEdited(client, predecessor, revision)
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .delete(captureLotEvidenceObservations)
-        .where(
-          and(
-            eq(captureLotEvidenceObservations.lotId, predecessor),
-            eq(captureLotEvidenceObservations.status, 'suggested'),
-          ),
-        ),
-    )
-    await executeDatabaseQuery(
-      queryDatabase(client).insert(captureLotRetirements).values({
-        batchId: scope.batchId,
-        lotId: predecessor,
-        revision,
-        actorId: scope.actorId,
-      }),
-    )
+    await deleteSuggestedMemberships(client, predecessor)
+    await insertRetirement(client, {
+      batchId: scope.batchId,
+      lotId: predecessor,
+      revision,
+      actorId: scope.actorId,
+    })
   }
 }
 
@@ -259,20 +239,15 @@ export async function recordDisposition(
   scope: RevisionScope,
   input: { subjectId: string; code: string; dependencyDigest: string; reason: string },
 ) {
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(captureIssueDispositions)
-      .values({
-        id: randomUUID(),
-        batchId: scope.batchId,
-        subjectId: input.subjectId,
-        code: input.code,
-        dependencyDigest: Buffer.from(input.dependencyDigest, 'hex'),
-        reason: input.reason,
-        revision: BigInt(scope.nextRevision),
-        actorId: scope.actorId,
-      }),
-  )
+  await insertDisposition(client, {
+    batchId: scope.batchId,
+    subjectId: input.subjectId,
+    code: input.code,
+    dependencyDigest: input.dependencyDigest,
+    reason: input.reason,
+    revision: BigInt(scope.nextRevision),
+    actorId: scope.actorId,
+  })
 }
 
 export async function recordInstruction(
@@ -287,18 +262,13 @@ export async function recordInstruction(
     }
   }
   try {
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .insert(captureInstructions)
-        .values({
-          id: randomUUID(),
-          batchId: scope.batchId,
-          groupId: input.group_id,
-          version: BigInt(scope.nextRevision),
-          text: input.text,
-          actorId: scope.actorId,
-        }),
-    )
+    await insertInstruction(client, {
+      batchId: scope.batchId,
+      groupId: input.group_id,
+      version: BigInt(scope.nextRevision),
+      text: input.text,
+      actorId: scope.actorId,
+    })
   } catch (error) {
     // The composite FK proves the evidence group belongs to this batch without reading media tables.
     if (input.group_id !== null && isForeignKeyViolation(error)) {

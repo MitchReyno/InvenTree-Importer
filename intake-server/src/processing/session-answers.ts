@@ -29,9 +29,9 @@ import {
   processingMessages,
   processingQuestions,
 } from './schema.ts'
-import { captureSubjects } from '#/capture/schema.ts'
-import { captureInTransaction, quantityText } from '#/capture/repository.ts'
+import { captureInTransaction, quantityText } from '#/capture/capture.service.ts'
 import { lockProcessingAttempt } from './state.ts'
+import { subjectIds } from '#/capture/reads.service.ts'
 
 interface LockedCapture {
   streamId: string
@@ -259,16 +259,7 @@ export async function answerSessionQuestion(
   // A lead-session question names its own subject, or none for the whole batch.
   const batchSubjects =
     job.subject_id === null
-      ? new Set(
-          (
-            await executeDatabaseQuery(
-              queryDatabase(client)
-                .select({ id: captureSubjects.id })
-                .from(captureSubjects)
-                .where(eq(captureSubjects.batchId, batchId)),
-            )
-          ).map((row) => row.id),
-        )
+      ? new Set((await subjectIds(client, batchId)).map((row) => row.id))
       : undefined
   const ask = retainedSessionQuestion(question, job.subject_id, batchSubjects)
   const subjectId = job.subject_id ?? ask.subject_id

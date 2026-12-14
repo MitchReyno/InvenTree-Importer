@@ -111,6 +111,11 @@ import {
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { workerRuns } from './worker-profiles.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
+import {
+  batchStream,
+  lockBatchArchivedShared,
+  lockBatchRowShared,
+} from '#/capture/reads.service.ts'
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 /**
@@ -384,12 +389,7 @@ async function setSessionState(
 type SessionHint = Extract<EventKind, 'processing_changed' | 'session_changed'>
 
 async function publish(client: PoolClient, batchId: string, kind: SessionHint) {
-  const batches = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ streamId: captureBatches.streamId })
-      .from(captureBatches)
-      .where(eq(captureBatches.id, batchId)),
-  )
+  const batches = await batchStream(client, batchId)
   await appendEvent(client, batches[0].streamId, kind, { batch_id: batchId })
 }
 
@@ -645,7 +645,7 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   }
   // The batch row orders this against an ungroup that withdraws the only pending item: with the
   // share lock held, a session with nothing left to deliver isn't woken.
-  await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
+  await lockBatchRowShared(client, session.batchId)
   // A drained profile's session is not resumed; its items stay pending.
   if (await drainFenced(client, session.actorId, session.profileId)) {
     return undefined
@@ -1034,13 +1034,7 @@ export async function runSessionTurn(
         throw new Error('session_command_binding_invalid')
       }
       // Capture first: a share lock on the batch orders this claim against a concurrent archive.
-      const batch = await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({ archived: captureBatches.archived })
-          .from(captureBatches)
-          .where(eq(captureBatches.id, found.batchId))
-          .for('share'),
-      )
+      const batch = await lockBatchArchivedShared(client, found.batchId)
       // A paused batch's sessions stay queued, their inbox kept, until Resume. Read under the
       // batch's share lock, so a Pause or Resume committing now is ordered with this claim.
       const paused = await executeDatabaseQuery(
@@ -1575,11 +1569,8 @@ export async function runSessionTurn(
       transaction(pool, async (client) => {
         // Capture first, as its edits lock it: a note edit or an archive either commits before
         // this check sees it, or waits until the frame has gone. An archived batch starts nothing.
-        const batch = await client.query<{ archived: boolean }>(
-          'SELECT archived FROM public.capture_batch WHERE id=$1 FOR SHARE',
-          [current.manifest.batch_id],
-        )
-        if (batch.rows[0]?.archived !== false) {
+        const batch = await lockBatchArchivedShared(client, current.manifest.batch_id)
+        if (batch[0]?.archived !== false) {
           throw new SessionCapacityUnavailable()
         }
         try {
@@ -1694,9 +1685,7 @@ export async function runSessionTurn(
       await requireSupervisorFence(client, deps.fence, 'settlement')
       // The batch first, as an ungroup takes it, so a withdrawal it commits is seen below and a
       // withdrawn item doesn't requeue the session. Then job and attempt, as everywhere.
-      await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [
-        current.batchId,
-      ])
+      await lockBatchRowShared(client, current.batchId)
       await lockGroupJobs(client, attemptId)
       const locked = await lockProcessingAttempt(client, current.jobId, attemptId)
       // A worker that lost its lock may settle after a replacement recovered this turn and started

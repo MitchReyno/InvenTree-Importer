@@ -1,12 +1,6 @@
 import type { PoolClient } from 'pg'
-import { desc, eq, sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import {
-  captureInstructions,
-  captureIssueDispositions,
-  captureLotLineages,
-  captureLotRetirements,
-} from './schema.ts'
+import { selectDispositions, selectLatestInstructions } from './instructions.repository.ts'
+import { selectLineage, selectRetirements } from './lot-history.repository.ts'
 
 export interface IssueDispositionRecord {
   id: string
@@ -93,48 +87,9 @@ export async function loadReviewContext(
   client: PoolClient,
   batchId: string,
 ): Promise<CaptureReviewContext> {
-  const database = queryDatabase(client)
-  const lineage = await executeDatabaseQuery(
-    database
-      .select({
-        predecessorLotId: captureLotLineages.predecessorLotId,
-        successorLotId: captureLotLineages.successorLotId,
-        action: captureLotLineages.action,
-      })
-      .from(captureLotLineages)
-      .where(eq(captureLotLineages.batchId, batchId))
-      .orderBy(captureLotLineages.successorLotId, captureLotLineages.predecessorLotId),
-  )
-  const retirements = await executeDatabaseQuery(
-    database
-      .select({
-        lotId: captureLotRetirements.lotId,
-        revision: captureLotRetirements.revision,
-      })
-      .from(captureLotRetirements)
-      .where(eq(captureLotRetirements.batchId, batchId))
-      .orderBy(captureLotRetirements.lotId),
-  )
-  const dispositionRows = await executeDatabaseQuery(
-    database
-      .select({
-        id: captureIssueDispositions.id,
-        subjectId: captureIssueDispositions.subjectId,
-        code: captureIssueDispositions.code,
-        dependencyDigest: captureIssueDispositions.dependencyDigest,
-        reason: captureIssueDispositions.reason,
-        actorId: captureIssueDispositions.actorId,
-        createdAt: captureIssueDispositions.createdAt,
-      })
-      .from(captureIssueDispositions)
-      .where(eq(captureIssueDispositions.batchId, batchId))
-      .orderBy(
-        captureIssueDispositions.subjectId,
-        captureIssueDispositions.code,
-        desc(captureIssueDispositions.createdAt),
-        desc(captureIssueDispositions.id),
-      ),
-  )
+  const lineage = await selectLineage(client, batchId)
+  const retirements = await selectRetirements(client, batchId)
+  const dispositionRows = await selectDispositions(client, batchId)
 
   const predecessors = new Map<string, string[]>()
   for (const edge of lineage) {
@@ -165,23 +120,7 @@ export async function latestInstructions(
   client: PoolClient,
   batchId: string,
 ): Promise<InstructionRecord[]> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([captureInstructions.groupId], {
-        id: captureInstructions.id,
-        groupId: captureInstructions.groupId,
-        version: captureInstructions.version,
-        text: captureInstructions.text,
-        actorId: captureInstructions.actorId,
-        createdAt: captureInstructions.createdAt,
-      })
-      .from(captureInstructions)
-      .where(eq(captureInstructions.batchId, batchId))
-      .orderBy(
-        sql`${captureInstructions.groupId} ASC NULLS FIRST`,
-        desc(captureInstructions.version),
-      ),
-  )
+  const rows = await selectLatestInstructions(client, batchId)
   return rows.map((row) => ({
     id: row.id,
     groupId: row.groupId,

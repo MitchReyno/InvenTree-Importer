@@ -13,7 +13,7 @@ import { BlobStore } from '#/media/blob-store.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { mediaContent } from '#/media/content.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
@@ -69,7 +69,7 @@ describe('media-backfill', () => {
     url.password = password
     const decoder = database(url.toString())
     const repository = mediaRepository(db.pool, binding, store)
-    const capture = captureRepository(db.pool, binding)
+    const capture = captureService(db.pool, binding)
     const batch = (await capture.create(randomUUID(), {
       title: 'Retained',
       note: '',

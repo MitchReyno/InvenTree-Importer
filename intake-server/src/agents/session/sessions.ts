@@ -17,7 +17,7 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { commands } from '#/db/schema.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { processingAttempts } from '#/processing/schema.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail, mediaProfileId } from '#/processing/model.ts'
@@ -31,6 +31,7 @@ import { isSessionProfile } from '#/processing/session-policy.ts'
 import { pausedAmong, pausedBatchIds } from '#/agents/pause.ts'
 import { heldGroupLots, readSessionLots } from './session-lots.ts'
 import { readContinuations, viewKey } from './continuation.ts'
+import { batchTitles, subjectDisplay } from '#/capture/reads.service.ts'
 
 const SESSION_PAGE_SIZE = 50
 const BATCH_SUMMARY_LIMIT = 1000
@@ -463,15 +464,7 @@ async function resolveSessionDisplayData(
   const titles = new Map<string, string>()
   const subjects = new Map<string, { label: string; liveLot: boolean }>()
   if (batchIds.length > 0) {
-    const titleRows = await client.query<{ id: string; title: string }>(
-      `SELECT id, title
-         FROM public.capture_batch
-        WHERE actor_id = $1
-          AND target_id = $2
-          AND target_context_id = $3
-          AND id = ANY($4::uuid[])`,
-      [binding.actorId, binding.targetId, binding.targetContextId, batchIds],
-    )
+    const titleRows = await batchTitles(client, binding, batchIds)
     for (const row of titleRows.rows) {
       titles.set(row.id, row.title)
     }
@@ -483,29 +476,7 @@ async function resolveSessionDisplayData(
     ...new Set(references.flatMap((row) => (row.subject_id === null ? [] : [row.subject_id]))),
   ]
   if (subjectIds.length > 0) {
-    const subjectRows = await client.query<{
-      batch_id: string
-      id: string
-      label: string
-      live_lot: boolean
-    }>(
-      `SELECT s.batch_id,
-              s.id,
-              s.label,
-              (s.kind = 'lot' AND r.lot_id IS NULL) AS live_lot
-         FROM public.capture_subject s
-         JOIN public.capture_batch b
-           ON b.id = s.batch_id
-         LEFT JOIN public.capture_lot_retirement r
-           ON r.batch_id = s.batch_id
-          AND r.lot_id = s.id
-        WHERE b.actor_id = $1
-          AND b.target_id = $2
-          AND b.target_context_id = $3
-          AND s.batch_id = ANY($4::uuid[])
-          AND s.id = ANY($5::uuid[])`,
-      [binding.actorId, binding.targetId, binding.targetContextId, subjectBatchIds, subjectIds],
-    )
+    const subjectRows = await subjectDisplay(client, binding, subjectBatchIds, subjectIds)
     for (const row of subjectRows.rows) {
       subjects.set(`${row.batch_id}:${row.id}`, { label: row.label, liveLot: row.live_lot })
     }

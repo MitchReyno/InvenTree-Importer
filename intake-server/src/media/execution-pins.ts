@@ -1,11 +1,12 @@
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from './commands.ts'
 import { lockBlob } from './blob-store.ts'
 import type { MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { removedVersionIds } from './removal.ts'
+import { sourceBatch } from '#/capture/reads.service.ts'
 
 interface RetainedVersion {
   id: string
@@ -39,11 +40,7 @@ export async function lockApprovedMedia(
   plan: Pick<MediaPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
 ) {
   await prepareMediaTransaction(client)
-  const batch = await client.query<{ id: string }>(
-    `SELECT id FROM capture_batch
-     WHERE source_id=$1 AND actor_id=$2 AND target_id=$3 AND target_context_id=$4`,
-    [plan.sourceId, actorId, plan.targetId, plan.contextId],
-  )
+  const batch = await sourceBatch(client, actorId, plan)
   const batchId = batch.rows[0]?.id
   if (!batchId) {
     throw new Error('media_source_authority_missing')

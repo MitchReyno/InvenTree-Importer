@@ -32,7 +32,7 @@ import { grantProjection } from '#/operations/grants.ts'
 import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantProcessing } from '#/processing/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
 import { describe } from 'node:test'
@@ -389,7 +389,7 @@ describe('figure-renders', () => {
         const store = await BlobStore.initialize(blobRoot, await readMediaStoreIdentity(db.pool))
 
         // A batch with a lot, a photo linked to it and the lot's running session.
-        const captures = captureRepository(db.pool, binding)
+        const captures = captureService(db.pool, binding)
         let batch = (await captures.create(randomUUID(), {
           title: 'Dev figures',
           note: '',

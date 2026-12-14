@@ -1,7 +1,6 @@
 import type { PoolClient } from 'pg'
 import { and, eq, inArray } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { captureObservations } from '#/capture/schema.ts'
 import { mediaBatches, mediaEvidence } from '#/media/schema.ts'
 
 // Carry-overs: other owners' single-owner reads, which wait here for those owners' PRs.
@@ -83,43 +82,6 @@ export function selectStageEvidenceLabels(
         and(
           eq(mediaEvidence.batchId, batchId),
           inArray(mediaEvidence.id, [...new Set(evidenceIds)]),
-        ),
-      ),
-  )
-}
-
-export function selectTemplateLabels(
-  client: PoolClient,
-  batchId: string,
-  templates: readonly string[],
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ pk: captureObservations.pk, label: captureObservations.label })
-      .from(captureObservations)
-      .where(
-        and(
-          eq(captureObservations.batchId, batchId),
-          eq(captureObservations.model, 'parameter_template'),
-          inArray(captureObservations.pk, [...new Set(templates)]),
-        ),
-      ),
-  )
-}
-
-export function selectObservationLabels(
-  client: PoolClient,
-  row: { batch_id: string },
-  ids: readonly string[],
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: captureObservations.id, label: captureObservations.label })
-      .from(captureObservations)
-      .where(
-        and(
-          eq(captureObservations.batchId, row.batch_id),
-          inArray(captureObservations.id, [...new Set(ids)]),
         ),
       ),
   )

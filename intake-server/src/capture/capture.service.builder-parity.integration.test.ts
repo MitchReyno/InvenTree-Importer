@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { captureSnapshot, nextCapture, type CaptureStep } from '@invimport/contracts/testing'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { describe } from 'node:test'
 
 describe('repository', () => {
@@ -43,7 +43,7 @@ describe('repository', () => {
         targetId: identity.target,
         targetContextId: identity.context,
       }
-      const repo = captureRepository(db.pool, config)
+      const repo = captureService(db.pool, config)
       let read = await checked(repo.create(randomUUID(), { title: 'Test batch', note: '' }))
       // The builder's default is a new batch's read once the server's random identities and times
       // are swapped for the builder's; its revision, cursor, notes and defaults are compared as built.

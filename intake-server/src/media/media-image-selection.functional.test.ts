@@ -18,7 +18,7 @@ import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { imageSelections } from '#/media/image-selections.ts'
@@ -100,7 +100,7 @@ describe('media-image-selection', () => {
       targetContextId: identity.context,
     }
     const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const capture = captureRepository(db.pool, binding)
+    const capture = captureService(db.pool, binding)
     let batch = captureValue(await capture.create(randomUUID(), { title: 'Images', note: '' }))
     for (const label of ['Packet A', 'Packet B', 'Packet C']) {
       batch = captureValue(
@@ -352,7 +352,7 @@ describe('media-image-selection', () => {
       assert.deepEqual(await fixture.counts(), baseline)
 
       // A lot retired by a split keeps its history and takes no new images.
-      const capture = captureRepository(fixture.db.pool, fixture.binding)
+      const capture = captureService(fixture.db.pool, fixture.binding)
       const current = captureValue(await capture.read(fixture.batch.id))
       await operatorReviewService(fixture.db.pool, {
         ...fixture.binding,

@@ -252,7 +252,7 @@
       }
     }
   },
-  "migratedModules": ["execution", "operations", "review"],
+  "migratedModules": ["execution", "operations", "review", "capture"],
   "functions": {
     "executor_origin_listener": {
       "migration": "0065_effects_cutover.sql",
@@ -392,20 +392,8 @@
         },
         {
           "file": "src/agents/pause.ts",
-          "function": "setAllPause",
-          "fingerprint": "4ce02ef6937f4d7f",
-          "count": 1
-        },
-        {
-          "file": "src/agents/pause.ts",
           "function": "pausedBatches",
           "fingerprint": "bc7b67a81a6b3417",
-          "count": 1
-        },
-        {
-          "file": "src/agents/pause.ts",
-          "function": "setBatchPause",
-          "fingerprint": "e8836da6b969ca34",
           "count": 1
         }
       ]
@@ -587,62 +575,62 @@
     {
       "producer": {
         "owner": "capture",
-        "file": "src/capture/batch-defaults.ts",
-        "name": "defaultsScope",
-        "fingerprint": "e18fe66aa9675ed5"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/capture/batch-defaults.ts",
-          "function": "saveBatchDefaults",
-          "fingerprint": "9e7469d74f487fd7",
-          "count": 1
-        },
-        {
-          "file": "src/capture/batch-defaults.ts",
-          "function": "savedRow",
-          "fingerprint": "eefa1857354e201b",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "capture",
-        "file": "src/capture/evidence-observation-read.ts",
-        "name": "onRemovedEvidence",
-        "fingerprint": "a8ce3c1bda34fc1b"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/capture/evidence-observation-read.ts",
-          "function": "readEvidenceObservations",
-          "fingerprint": "8bd465abf2f6b068",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "capture",
-        "file": "src/capture/repository.ts",
+        "file": "src/capture/batch.repository.ts",
         "name": "batchColumns",
         "fingerprint": "0e8aefbccca6b595"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/capture/repository.ts",
-          "function": "batch",
-          "fingerprint": "4ed95ec72cd1bd85",
+          "file": "src/capture/batch.repository.ts",
+          "function": "selectBatches",
+          "fingerprint": "3bd6481070b9ee56",
           "count": 1
         },
         {
-          "file": "src/capture/repository.ts",
-          "function": "listCaptureBatches",
-          "fingerprint": "50eb1596ee27304a",
+          "file": "src/capture/batch.repository.ts",
+          "function": "scopedBatch",
+          "fingerprint": "4ed95ec72cd1bd85",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "capture",
+        "file": "src/capture/evidence-observations.repository.ts",
+        "name": "onRemovedEvidence",
+        "fingerprint": "a8ce3c1bda34fc1b"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/capture/evidence-observations.repository.ts",
+          "function": "selectVisibleEvidenceObservations",
+          "fingerprint": "65ace42e7d14f4ea",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "capture",
+        "file": "src/capture/settings.repository.ts",
+        "name": "defaultsScope",
+        "fingerprint": "e18fe66aa9675ed5"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/capture/settings.repository.ts",
+          "function": "updateBatchDefaults",
+          "fingerprint": "70dc4265f066a23f",
+          "count": 1
+        },
+        {
+          "file": "src/capture/settings.repository.ts",
+          "function": "selectBatchDefaults",
+          "fingerprint": "eefa1857354e201b",
           "count": 1
         }
       ]
@@ -853,15 +841,15 @@
           "count": 1
         },
         {
-          "file": "src/capture/evidence-observation-read.ts",
-          "function": "onRemovedEvidence",
-          "fingerprint": "c2dbfa5f4126b283",
+          "file": "src/capture/evidence-observations.repository.ts",
+          "function": "selectLeadObservations",
+          "fingerprint": "af79ce9d887da698",
           "count": 1
         },
         {
-          "file": "src/capture/evidence-observations.ts",
-          "function": "leadBatchView",
-          "fingerprint": "af79ce9d887da698",
+          "file": "src/capture/evidence-observations.repository.ts",
+          "function": "onRemovedEvidence",
+          "fingerprint": "c2dbfa5f4126b283",
           "count": 1
         },
         {
@@ -1379,6 +1367,22 @@
   ],
   "joined": [
     {
+      "file": "src/capture/evidence-observations.repository.ts",
+      "fingerprint": "af79ce9d887da698",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
+      "reason": "Reads the batch's observations whose evidence version is not removed, so the lead session's view drops observations on deleted evidence in one snapshot."
+    },
+    {
+      "file": "src/capture/settings.repository.ts",
+      "fingerprint": "ca197be54bda61cf",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_settings": "agents", "batch_defaults": "capture" },
+      "reason": "Reads the actor's agent settings with the target's batch defaults in one snapshot, so a new batch starts from both as they stood together."
+    },
+    {
       "file": "src/execution/deployments.repository.ts",
       "fingerprint": "adf465ed02bd944d",
       "count": 1,
@@ -1457,6 +1461,22 @@
     },
     {
       "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "360edeb2df78ab17",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review",
+        "outbox": "db"
+      },
+      "constants": ["outbox"],
+      "reason": "Selects the dispatches still undelivered on the outbox for the configured deployment and context, in one bounded read."
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
       "fingerprint": "73633b92fecd8cc7",
       "count": 1,
       "access": "lock",
@@ -1472,22 +1492,6 @@
       "tables": { "executor_run": "execution", "manual_dispatch": "review" },
       "constants": ["executorRuns"],
       "reason": "Reads each of a target's runs' latest dispatch, found through the run's target."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "360edeb2df78ab17",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "manual_approval": "review",
-        "manual_dispatch": "review",
-        "manual_preparation": "review",
-        "manual_prepare_command": "review",
-        "manual_run": "review",
-        "outbox": "db"
-      },
-      "constants": ["outbox"],
-      "reason": "Selects the dispatches still undelivered on the outbox for the configured deployment and context, in one bounded read."
     },
     {
       "file": "src/review/preparation-issues.repository.ts",
@@ -1612,27 +1616,10 @@
     },
     {
       "file": "src/agents/instructions.ts",
-      "fingerprint": "6b4ea6de5b7f8c6f",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/instructions.ts",
       "fingerprint": "7c0e9dcb81b90b64",
       "count": 1,
       "access": "read",
       "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "9b9db78952c612a9",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
       "writes": []
     },
     {
@@ -1642,23 +1629,6 @@
       "access": "read",
       "reads": ["media_group_history"],
       "writes": []
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "afb8eed2729cf4f2",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "capture_instruction"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "b63f28bbde61b063",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_instruction"],
-      "writes": [],
-      "constants": ["captureInstructions"]
     },
     {
       "file": "src/agents/instructions.ts",
@@ -1802,15 +1772,6 @@
     },
     {
       "file": "src/agents/pause.ts",
-      "fingerprint": "4ce02ef6937f4d7f",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/pause.ts",
       "fingerprint": "9a69b2a8cbcd3c2f",
       "count": 1,
       "access": "read",
@@ -1842,15 +1803,6 @@
       "reads": ["agent_batch_pause", "capture_batch"],
       "writes": [],
       "joined": true,
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/pause.ts",
-      "fingerprint": "e8836da6b969ca34",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
-      "writes": [],
       "constants": ["captureBatches"]
     },
     {
@@ -2315,36 +2267,10 @@
     },
     {
       "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "66547142241579cf",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
       "fingerprint": "6d4bc6277b5cb063",
       "count": 1,
       "access": "read",
       "reads": ["agent_slot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "6e73c8ecf5a74e69",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "70322a9b19cdeabd",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
       "writes": []
     },
     {
@@ -2369,14 +2295,6 @@
       "count": 1,
       "access": "lock",
       "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "9fc5a89cea1e3196",
-      "count": 2,
-      "access": "lock",
-      "reads": ["capture_batch"],
       "writes": []
     },
     {
@@ -2517,14 +2435,6 @@
     },
     {
       "file": "src/agents/session/sessions.ts",
-      "fingerprint": "1401b69c540ed612",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
       "fingerprint": "5fa4ff5aba2d71f1",
       "count": 1,
       "access": "read",
@@ -2556,14 +2466,6 @@
       ],
       "writes": [],
       "joined": true
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "aa1ae55048a909c9",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "capture_lot_retirement", "capture_subject"],
-      "writes": []
     },
     {
       "file": "src/agents/session/sessions.ts",
@@ -2975,22 +2877,6 @@
     },
     {
       "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "222e0954f1bfebe1",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "28e1508553189ad5",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
       "fingerprint": "29060a174d949205",
       "count": 1,
       "access": "write",
@@ -3039,14 +2925,6 @@
     },
     {
       "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "3e42af90098ccf0a",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
       "fingerprint": "4cdbcc464f1c544b",
       "count": 1,
       "access": "write",
@@ -3055,43 +2933,10 @@
     },
     {
       "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "5e33469cf72db292",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "66547142241579cf",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "693ab6ea487f2626",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
       "fingerprint": "6ed16ee82a458044",
       "count": 1,
       "access": "lock",
       "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "85480ffc023cd087",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_retirement"],
       "writes": []
     },
     {
@@ -3140,15 +2985,6 @@
     },
     {
       "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "b88ac46edeeb96e3",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
       "fingerprint": "bbddb8f503b67dd9",
       "count": 1,
       "access": "read",
@@ -3161,14 +2997,6 @@
       "count": 1,
       "access": "read",
       "reads": ["media_version"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "d5c0ca12d89c27f6",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
       "writes": []
     },
     {
@@ -3305,26 +3133,10 @@
     },
     {
       "file": "src/agents/tools/history-entries.ts",
-      "fingerprint": "646ec6eadb9527ca",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/history-entries.ts",
       "fingerprint": "7b2ce2ca1d5df139",
       "count": 1,
       "access": "read",
       "reads": ["media_evidence", "media_version"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/history-entries.ts",
-      "fingerprint": "a4910057bc5b9cc5",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_instruction"],
       "writes": []
     },
     {
@@ -3497,15 +3309,6 @@
       "access": "read",
       "reads": ["agent_session_inbox"],
       "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "49eac90d37666538",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
     },
     {
       "file": "src/agents/tools/inbox.ts",
@@ -3858,14 +3661,6 @@
     },
     {
       "file": "src/agents/vm-drain.ts",
-      "fingerprint": "c1313ef67e633037",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_batch"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
       "fingerprint": "dfbbb1abec7957c7",
       "count": 1,
       "access": "read",
@@ -3881,939 +3676,16 @@
       "writes": ["agent_session_drain_turn"]
     },
     {
-      "file": "src/capture/batch-defaults.ts",
-      "fingerprint": "58848f52dd505e1b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["batch_defaults"]
-    },
-    {
-      "file": "src/capture/batch-defaults.ts",
-      "fingerprint": "9e7469d74f487fd7",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["batch_defaults"]
-    },
-    {
-      "file": "src/capture/batch-defaults.ts",
-      "fingerprint": "ca197be54bda61cf",
+      "file": "src/capture/batch.repository.ts",
+      "fingerprint": "71d1e7c286c623e3",
       "count": 1,
       "access": "read",
-      "reads": ["agent_settings", "batch_defaults"],
+      "reads": ["target"],
       "writes": [],
-      "joined": true
+      "constants": ["targets"]
     },
     {
-      "file": "src/capture/batch-defaults.ts",
-      "fingerprint": "eefa1857354e201b",
-      "count": 1,
-      "access": "read",
-      "reads": ["batch_defaults"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/batch-defaults.ts",
-      "fingerprint": "fa67e7dab91de57a",
-      "count": 1,
-      "access": "read",
-      "reads": ["batch_defaults"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/catalogue-drafts.ts",
-      "fingerprint": "3b0ce76468c3030f",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_catalogue_draft"]
-    },
-    {
-      "file": "src/capture/catalogue-drafts.ts",
-      "fingerprint": "96f8b9e69f6aad39",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_catalogue_draft_identity"]
-    },
-    {
-      "file": "src/capture/catalogue-drafts.ts",
-      "fingerprint": "e8b008872c1c0436",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_catalogue_draft"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/context.ts",
-      "fingerprint": "3aabc2f8a54aabe2",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_context"]
-    },
-    {
-      "file": "src/capture/context.ts",
-      "fingerprint": "e3e11cb4cb26f026",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/context.ts",
-      "fingerprint": "f564f95810057eac",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_context"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observation-read.ts",
-      "fingerprint": "2adc2ae1b0c41312",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observation-read.ts",
-      "fingerprint": "8bd465abf2f6b068",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observation-read.ts",
-      "fingerprint": "c2dbfa5f4126b283",
-      "count": 1,
-      "access": "read",
-      "reads": ["media_version"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "060454d779256fa2",
-      "count": 1,
-      "access": "write",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "082a889d35106437",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "1023ed2368071b29",
-      "count": 1,
-      "access": "read",
-      "reads": ["media_version"],
-      "writes": [],
-      "constants": ["mediaVersions"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "21efa330a5a7a4cc",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "273a1555c9b2e871",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "2841199e8ab103fb",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "44bf4e43c849ba07",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "4d2d621f78288be4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "50ca3708e6bee74c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "52d157b0f69cde83",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "566ade0725f79d93",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "574610c73fe5a9d1",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "66ba866f9d039f36",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "687dc5109207c1ae",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "6deaaf26ba8b0796",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "72c8b148cbe49b98",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_part"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "7b4dd3401edf076a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "7d98fcbce8c1a495",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_reexamine"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "7edab67347d48c8d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "83b771b7e13274da",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_retirement"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "842dacd0ce49e281",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "86728f5b79b600a7",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "874a5f129c6612b3",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "891a03f6d54e7558",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "8fd1cc8a2a1b21e2",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "92cca26a75c7a678",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "92f58db1611e27a3",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "9c6a7ac5d8fdf17a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "9da12f4a649429a1",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "a5f7374b94815029",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "a81f9475328d5310",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "a8a82f2c3f1d720c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "ab61c5fce8d248d5",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "aca48d4f78d605d7",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot", "capture_lot_retirement", "capture_subject"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "adfabaa9449ce2b2",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "af79ce9d887da698",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "media_version"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "b955caad595e4751",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "b9fbe72e39551d09",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "ba94dd8cacf4f76b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "bba6083b74065a68",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "be78ae2f59bc354b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation_correction"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "bf486526fbcf0bc4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "c07d8ec43aea379d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "c1129177c90bcb64",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "cb31ab5558f92319",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_evidence_observation"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "d00004ad86833246",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "ef0017b2b12b8642",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "ef9ba28907dc6e34",
-      "count": 1,
-      "access": "read",
-      "reads": ["media_preview"],
-      "writes": [],
-      "constants": ["mediaPreviews"]
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "f21109f5768c097a",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "f3fcc88ac145e13c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_input"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "fae9a564058db776",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/evidence-observations.ts",
-      "fingerprint": "feeee1d531c8ee60",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_subject"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/locations.ts",
-      "fingerprint": "1ed7788668f42b1b",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_group_location"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/locations.ts",
-      "fingerprint": "3ecfa34d6b6a0ed5",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_group_location"]
-    },
-    {
-      "file": "src/capture/locations.ts",
-      "fingerprint": "7b75b9b780d1e6e3",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/operator-commands.ts",
-      "fingerprint": "2aed8f0fd3385b6a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_instruction"]
-    },
-    {
-      "file": "src/capture/operator-commands.ts",
-      "fingerprint": "8230615df12c72f1",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_issue_disposition"]
-    },
-    {
-      "file": "src/capture/operator-commands.ts",
-      "fingerprint": "8ec075c43bf0abb9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_evidence_observation"]
-    },
-    {
-      "file": "src/capture/operator-commands.ts",
-      "fingerprint": "a28513be35af6f99",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_retirement"]
-    },
-    {
-      "file": "src/capture/operator-commands.ts",
-      "fingerprint": "fec48f4e90b5fb46",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot_lineage"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "006aed28713f6b0d",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "01c8cb4c87552ee0",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_revision"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "0a7abb92d27919e2",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_selection"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "0bd9f4a85691b1ed",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "124b6a87e443cdc0",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_revision"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "126d80c00daa9f80",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_batch"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "1fd00bafd865b1fa",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "28e47cd9156e0a5d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_batch"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "2f5a3aac74e53438",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "3fc170045ad8f6d5",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_edit_publication"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "4217bfc1d7cffd65",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_source"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "465e92b7a39c3262",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "49b378415b207d4e",
-      "count": 2,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "4e536dcb280e1b78",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "4ed95ec72cd1bd85",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "4f0d6db69fde61a7",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_observation"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "50eb1596ee27304a",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "51e2776563461372",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_selection"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "5b2026c0efb0a219",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "656a3ed68f39b281",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "65cc02cb4c8e8afe",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_subject"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "67de5fa1aef05565",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_source"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "6a13f9024cadc5c8",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "6bde3e3ad8f6fdcc",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_note"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "6d6813e4a280c6f3",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_selection"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "78eaeadd5de29712",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "79c7c2d85255a7eb",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "7b07281fe83ccf33",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_instruction"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "8d55232197e635ea",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "97255239d8358585",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "9f209153c3a21ebf",
-      "count": 3,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_part"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "9f333742d8728bd9",
-      "count": 3,
-      "access": "read",
-      "reads": ["capture_lot_retirement"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "af10f39dd75b9c09",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "b6d5a11a94d2521a",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "bcb034d116d1be68",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_batch"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "c1223b810e159597",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_edit_publication"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "cf62f6c5ff75fe7d",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_note"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "cf86e6079db42fd6",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_observation"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "d1bc6a524ab74e34",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_batch"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "d23384dfffa96218",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_subject"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "d4fef77048b56647",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "da61d341f8b36523",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/repository.ts",
+      "file": "src/capture/batch.repository.ts",
       "fingerprint": "de09ed8c95da9a0c",
       "count": 1,
       "access": "write",
@@ -4822,39 +3694,7 @@
       "constants": ["streams"]
     },
     {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "e3481805bc774e1f",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_batch"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "e6886fde2f5237ff",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_batch"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "eed716123d598e2a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_fill_confirmation"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "f1ce91b9a0d027db",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/repository.ts",
+      "file": "src/capture/batch.repository.ts",
       "fingerprint": "f2898c3e7d67ec08",
       "count": 1,
       "access": "read",
@@ -4863,141 +3703,30 @@
       "constants": ["streams"]
     },
     {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "f88d9f13cb2ab433",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_subject"]
-    },
-    {
-      "file": "src/capture/repository.ts",
-      "fingerprint": "fd86b0d4abf1e9c5",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_lot"]
-    },
-    {
-      "file": "src/capture/review-context.ts",
-      "fingerprint": "0d09ddafb49bfd9a",
+      "file": "src/capture/evidence-observations.repository.ts",
+      "fingerprint": "1023ed2368071b29",
       "count": 1,
       "access": "read",
-      "reads": ["capture_issue_disposition"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/review-context.ts",
-      "fingerprint": "20215720774ddc25",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_lineage"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/review-context.ts",
-      "fingerprint": "32e8724136f3dd04",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_instruction"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/review-context.ts",
-      "fingerprint": "7904feddc29b2350",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_retirement"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/settings-intent.ts",
-      "fingerprint": "0f81b410a9691d6b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_reference_draft_identity"]
-    },
-    {
-      "file": "src/capture/settings-intent.ts",
-      "fingerprint": "2d01ac3cabc57b21",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_setting_note"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/settings-intent.ts",
-      "fingerprint": "2e1ad8b6eb22e90c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_setting_note"]
-    },
-    {
-      "file": "src/capture/settings-intent.ts",
-      "fingerprint": "7994636d26e1e677",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_reference_draft"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/settings-intent.ts",
-      "fingerprint": "8704da6027e4b5da",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/settings-intent.ts",
-      "fingerprint": "cc2d7d301c6a5df6",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_settings_intent"]
-    },
-    {
-      "file": "src/capture/settings-intent.ts",
-      "fingerprint": "cca3de353ed15fab",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_reference_draft"]
-    },
-    {
-      "file": "src/capture/settings-intent.ts",
-      "fingerprint": "d4bebf0d5dc6366d",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_settings_intent"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/stock-details.ts",
-      "fingerprint": "c0bf5c12ab8f9031",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["capture_selection"]
-    },
-    {
-      "file": "src/capture/stock-details.ts",
-      "fingerprint": "cf8ca85aa46d53bd",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_selection"],
-      "writes": []
-    },
-    {
-      "file": "src/capture/target-context.ts",
-      "fingerprint": "71d1e7c286c623e3",
-      "count": 1,
-      "access": "read",
-      "reads": ["target"],
+      "reads": ["media_version"],
       "writes": [],
-      "constants": ["targets"]
+      "constants": ["mediaVersions"]
+    },
+    {
+      "file": "src/capture/evidence-observations.repository.ts",
+      "fingerprint": "ef9ba28907dc6e34",
+      "count": 1,
+      "access": "read",
+      "reads": ["media_preview"],
+      "writes": [],
+      "constants": ["mediaPreviews"]
+    },
+    {
+      "file": "src/capture/evidence-observations.repository.ts",
+      "fingerprint": "f3fcc88ac145e13c",
+      "count": 1,
+      "access": "read",
+      "reads": ["processing_attempt", "processing_input"],
+      "writes": []
     },
     {
       "file": "src/db/authority.ts",
@@ -5548,14 +4277,6 @@
       "access": "write",
       "reads": [],
       "writes": ["media_approval_pin"]
-    },
-    {
-      "file": "src/media/execution-pins.ts",
-      "fingerprint": "81e55e613b2fbf8d",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": []
     },
     {
       "file": "src/media/execution-pins.ts",
@@ -6441,22 +5162,6 @@
     },
     {
       "file": "src/processing/brief.ts",
-      "fingerprint": "33f1498bd0d099b5",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation_correction", "capture_revision"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/brief.ts",
-      "fingerprint": "3c4f202771c478d2",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "capture_evidence_observation_unkept_correction"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/brief.ts",
       "fingerprint": "96847e2e2c39afde",
       "count": 1,
       "access": "read",
@@ -6469,14 +5174,6 @@
       "count": 1,
       "access": "read",
       "reads": ["processing_proposal", "processing_proposal_stale"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/brief.ts",
-      "fingerprint": "ceb3571be3fbc2b8",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_reexamine"],
       "writes": []
     },
     {
@@ -6614,14 +5311,6 @@
     },
     {
       "file": "src/processing/currentness.ts",
-      "fingerprint": "35b4c327b5087d43",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
       "fingerprint": "36989cc9561e7913",
       "count": 1,
       "access": "read",
@@ -6696,27 +5385,11 @@
     },
     {
       "file": "src/processing/currentness.ts",
-      "fingerprint": "5acc5aea10bfc027",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_evidence_observation"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
       "fingerprint": "7367af633d6d6263",
       "count": 3,
       "access": "write",
       "reads": [],
       "writes": ["processing_proposal_stale"]
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "86728f5b79b600a7",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": []
     },
     {
       "file": "src/processing/currentness.ts",
@@ -6741,14 +5414,6 @@
       "count": 1,
       "access": "read",
       "reads": ["processing_proposal"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "c32a9f5750373275",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
       "writes": []
     },
     {
@@ -6850,15 +5515,6 @@
       ],
       "writes": [],
       "joined": true
-    },
-    {
-      "file": "src/processing/examine-trigger.ts",
-      "fingerprint": "4d785c1bc4eb9946",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
     },
     {
       "file": "src/processing/examine-trigger.ts",
@@ -6964,14 +5620,6 @@
       "count": 1,
       "access": "read",
       "reads": ["media_batch"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/images-review.ts",
-      "fingerprint": "d76c8efa8f63805b",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
       "writes": []
     },
     {
@@ -7516,14 +6164,6 @@
       "count": 1,
       "access": "read",
       "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "c569b1fde4949881",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_lot"],
       "writes": []
     },
     {
@@ -8339,15 +6979,6 @@
     },
     {
       "file": "src/processing/session-answers.ts",
-      "fingerprint": "1f6529b4545d3300",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_subject"],
-      "writes": [],
-      "constants": ["captureSubjects"]
-    },
-    {
-      "file": "src/processing/session-answers.ts",
       "fingerprint": "57b2d3a48eb3dbb4",
       "count": 1,
       "access": "read",
@@ -8583,14 +7214,6 @@
     },
     {
       "file": "src/processing/stable-identity.ts",
-      "fingerprint": "788eccd23d9553b6",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot_retirement"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
       "fingerprint": "7d52dbb32548c69b",
       "count": 1,
       "access": "read",
@@ -8676,15 +7299,6 @@
         "processing_proposal_stale"
       ],
       "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "e9ad6e87c447db55",
-      "count": 1,
-      "access": "lock",
-      "reads": ["capture_lot"],
-      "writes": [],
-      "constants": ["captureLots"]
     },
     {
       "file": "src/processing/stable-identity.ts",
@@ -8843,22 +7457,6 @@
     },
     {
       "file": "src/records/fills.ts",
-      "fingerprint": "0e608ed127e96e88",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/records/fills.ts",
-      "fingerprint": "7342022c10b7d732",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_fill_confirmation"],
-      "writes": []
-    },
-    {
-      "file": "src/records/fills.ts",
       "fingerprint": "7eac53c651f6917a",
       "count": 1,
       "access": "read",
@@ -8977,30 +7575,12 @@
     },
     {
       "file": "src/review/foreign-reads.repository.ts",
-      "fingerprint": "96572d7d642abbbc",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": [],
-      "constants": ["captureObservations"]
-    },
-    {
-      "file": "src/review/foreign-reads.repository.ts",
       "fingerprint": "cf7cd1a151af5853",
       "count": 1,
       "access": "read",
       "reads": ["media_evidence"],
       "writes": [],
       "constants": ["mediaEvidence"]
-    },
-    {
-      "file": "src/review/foreign-reads.repository.ts",
-      "fingerprint": "dcf74eea721a40b6",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_observation"],
-      "writes": [],
-      "constants": ["captureObservations"]
     },
     {
       "file": "src/review/foreign-reads.repository.ts",

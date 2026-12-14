@@ -15,7 +15,7 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
  *   session's from `STAGE_TOOLS` and `STAGE_READ_BATCH`, as `publishedProposal` checks them).
  * - Every reply carries the pending inbox count (`handlers.ts` `ok`, `withLeadSession`).
  * - `record_observation` adds an observation at the next batch revision
- *   (`capture/evidence-observations.ts` `recordObservation`).
+ *   (`capture/evidence-observations.service.ts` `recordObservation`).
  * - `propose_lot` answers `stale`, with one conflict per cited observation that is missing or
  *   newer than the base revision and for a named lot that is missing or changed, and changes
  *   nothing (`proposeLot`, `conflictsFor`; the reply's shape and message from
@@ -37,7 +37,7 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
  *   region before and after and the proposals made stale (`processing/currentness.ts`
  *   `observationCorrected`, `notifyRevision`).
  * - A `/7` identity carrying a quantity sets its lot's estimate and basis at the next revision,
- *   unless they are unchanged (`handlers.ts` `leadEstimate`; `capture/evidence-observations.ts`
+ *   unless they are unchanged (`handlers.ts` `leadEstimate`; `capture/evidence-observations.service.ts`
  *   `recordLotEstimate`).
  * - Review removing a photo, or undoing that, advances the media revision and leaves the Capture
  *   revision the lead reads (`media/edit.ts`, `media/commands.ts` `advanceMediaRevision`). It

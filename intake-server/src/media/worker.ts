@@ -17,7 +17,7 @@ import {
 } from './schema.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { BlobStore, lockBlob } from './blob-store.ts'
 import { lockMediaRevision } from './commands.ts'

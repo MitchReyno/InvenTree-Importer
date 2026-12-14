@@ -3,8 +3,7 @@ import type { Pool } from 'pg'
 import { and, eq, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { captureBatches } from '#/capture/schema.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockBatchMediaInputs } from '#/media/locked-inputs.ts'
 import { readyUnobservedOriginals } from './examine-evidence.ts'
@@ -20,6 +19,7 @@ import { configuredInputVersion } from './stage-policy.ts'
 import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.ts'
 import type { EventLog } from '#/events/log.ts'
+import { batchStream } from '#/capture/reads.service.ts'
 
 /** Failures that repeat until the batch's evidence changes. */
 const PERMANENT_CODES = new Set(['media_input_capacity', 'processing_input_capacity'])
@@ -218,12 +218,7 @@ export async function triggerExamine(
         await instructNewSession(client, config, candidate.batch_id, jobId)
         created.push(jobId)
       }
-      const streams = await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({ streamId: captureBatches.streamId })
-          .from(captureBatches)
-          .where(eq(captureBatches.id, candidate.batch_id)),
-      )
+      const streams = await batchStream(client, candidate.batch_id)
       await appendEvent(client, streams[0].streamId, 'processing_changed', {
         batch_id: candidate.batch_id,
       })

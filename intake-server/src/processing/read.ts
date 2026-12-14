@@ -17,7 +17,7 @@ import {
   type ProcessingActivityDto,
 } from '@invimport/contracts'
 import { commands } from '#/db/schema.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { readProcessingMediaScopes } from './media.ts'
 import { fail } from './model.ts'

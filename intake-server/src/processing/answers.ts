@@ -17,7 +17,7 @@ import {
   processingJobs,
 } from './schema.ts'
 import { appendEvent, idempotent } from '#/db/authority.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { LockCapture } from './capture.ts'
 import { channelToken, createAttempt, type ProcessingConfig } from './attempts.ts'
 import { commandScope, lockLane } from './scope.ts'

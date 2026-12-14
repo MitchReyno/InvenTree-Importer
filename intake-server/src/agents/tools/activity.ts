@@ -6,7 +6,7 @@ import {
   type BatchActivityEntryDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { jobsWithSessionHistory } from '#/processing/session-history-job.ts'
 import { fail } from '#/processing/model.ts'

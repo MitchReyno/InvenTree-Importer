@@ -44,18 +44,19 @@ const stepId = (prefix: string, i: number) =>
 /**
  * Replays a written history with the intake server's rules (`intake-server/src`), so every
  * derived field agrees:
- * - create: revision 1 (migration 0002:16), the batch note even when empty
- *   (`capture/repository.ts:1835`), defaults unset (`:274-277`);
- * - every Capture edit: revision +1 and `updated_at` now (`:667,953-959`); a batch edit sets the
- *   title (`:715-725`);
- * - add_lot and add_part: a subject at revision 1 (0002:28); add_lot writes the lot's note
- *   (`:726-754`), its lot inherits quantity and location (`:325-326`), and the database stamps
- *   `formed_at` on insert (migration 0027:5-12, `:313`);
- * - lot and part edits: the subject's revision +1 (`:848-855,899-911`);
- * - observe: an event, not a revision (`:1876-1918`);
+ * - create: revision 1 (migration 0002:16), the batch note even when empty (`create` in
+ *   `capture/capture.service.ts`), defaults unset (`snapshot`);
+ * - every Capture edit: revision +1 and `updated_at` now (`applyLockedCaptureEdit`); a batch edit
+ *   sets the title;
+ * - add_lot and add_part: a subject at revision 1 (0002:28); add_lot writes the lot's note, its lot
+ *   inherits quantity and location (`snapshot`), and the database stamps `formed_at` on insert
+ *   (migration 0027:5-12);
+ * - lot and part edits: the subject's revision +1 (`touchBatchSubject` in
+ *   `capture/subjects.repository.ts`);
+ * - observe: an event, not a revision (`observe`);
  * - every step commits one event, and the cursor is the stream head (`db/authority.ts:156`,
- *   `capture/repository.ts:256,335,359,1272`);
- * - notes are read oldest first (`:247`).
+ *   `snapshot`);
+ * - notes are read oldest first (`selectNotes` in `capture/batch.repository.ts`).
  */
 export function captureFrom(
   origin: CaptureOrigin,

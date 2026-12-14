@@ -5,7 +5,7 @@ import { verifyBytes } from '#/db/authority.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media-material.service.ts'
 import type { ManualMaterial, SubjectDependency } from '#/review/model.ts'
-import type { CaptureReviewContext } from '#/capture/review-context.ts'
+import type { CaptureReviewContext } from '#/capture/review-context.service.ts'
 
 export type ReviewState = 'unreviewed' | 'reviewed' | 'changed_after_review'
 

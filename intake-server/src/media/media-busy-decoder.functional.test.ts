@@ -11,7 +11,7 @@ import { BlobStore } from '#/media/blob-store.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { processMediaCommand } from '#/media/worker.ts'
 import { database } from '#/db/database.ts'
@@ -56,7 +56,7 @@ describe('media-busy-decoder', () => {
     process.env.INTAKE_MEDIA_DISPATCH_SOCKET = dispatcher.socket
     const repository = mediaRepository(db.pool, binding, store)
     try {
-      const batch = (await captureRepository(db.pool, binding).create(randomUUID(), {
+      const batch = (await captureService(db.pool, binding).create(randomUUID(), {
         title: 'Busy decoder',
         note: '',
       })) as CaptureSnapshotDto

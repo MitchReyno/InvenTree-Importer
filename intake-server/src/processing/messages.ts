@@ -15,7 +15,7 @@ import {
   processingQuestions,
 } from './schema.ts'
 import { appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
-import { lockCaptureForInputSettlement } from '#/capture/repository.ts'
+import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { isAutomationIntentNote } from '#/capture/context-input.ts'
 import { lockLane } from './scope.ts'
 import type { ProcessingConfig } from './attempts.ts'

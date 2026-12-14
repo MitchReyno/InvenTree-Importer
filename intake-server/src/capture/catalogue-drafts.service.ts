@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto'
-import { asc, desc, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import {
   CatalogueDraftError,
@@ -14,20 +12,17 @@ import {
   type CatalogueDraftChangeDto,
   type CatalogueDraftDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { captureCatalogueDraftIdentities, captureCatalogueDrafts } from './schema.ts'
+import {
+  insertCatalogueDraft,
+  insertCatalogueDraftIdentity,
+  selectCatalogueDraftHeads,
+} from './catalogue-drafts.repository.ts'
 import { fail } from './model.ts'
 
 type DraftHead = CaptureCatalogueDraftRecordDto & { retired: boolean }
 
 async function readHeads(client: PoolClient, batchId: string): Promise<DraftHead[]> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([captureCatalogueDrafts.draftId])
-      .from(captureCatalogueDrafts)
-      .where(eq(captureCatalogueDrafts.batchId, batchId))
-      .orderBy(asc(captureCatalogueDrafts.draftId), desc(captureCatalogueDrafts.version)),
-  )
+  const rows = await selectCatalogueDraftHeads(client, batchId)
   return rows.map((row) => {
     const record = {
       draft_id: row.draftId,
@@ -81,20 +76,15 @@ async function retain(
   version: string,
   retired: boolean,
 ) {
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(captureCatalogueDrafts)
-      .values({
-        id: randomUUID(),
-        batchId: owner.batchId,
-        draftId: draft.draft_id,
-        kind: draft.kind,
-        version: BigInt(version),
-        value: draft.value,
-        retired,
-        actorId: owner.actorId,
-      }),
-  )
+  await insertCatalogueDraft(client, {
+    batchId: owner.batchId,
+    draftId: draft.draft_id,
+    kind: draft.kind,
+    version: BigInt(version),
+    value: draft.value,
+    retired,
+    actorId: owner.actorId,
+  })
 }
 
 /**
@@ -131,14 +121,12 @@ export async function applyCatalogueDraftChange(
     }
     check([...active, ...change.drafts])
     for (const draft of change.drafts) {
-      await executeDatabaseQuery(
-        queryDatabase(client).insert(captureCatalogueDraftIdentities).values({
-          batchId: owner.batchId,
-          draftId: draft.draft_id,
-          kind: draft.kind,
-          actorId: owner.actorId,
-        }),
-      )
+      await insertCatalogueDraftIdentity(client, {
+        batchId: owner.batchId,
+        draftId: draft.draft_id,
+        kind: draft.kind,
+        actorId: owner.actorId,
+      })
       await retain(client, owner, draft, version, false)
     }
     return

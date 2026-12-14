@@ -109,7 +109,7 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 ## Impact and dependencies
 
 - `intake-server/src`: the 53 files above and `shared-vm/credential-process.ts`, the callers that must pass a clock down to them, and the 25 entry points. `time/clock.ts` grows by two members and one function.
-- Intake-server tests: callers of converted functions pass a clock. `tests/support/clocks.ts` gains the wall reading. Some widely used functions have many test callers, for example `agents/session/sessions.ts` (73 test files import it) and `capture/repository.ts` (43); the design says how those are kept small.
+- Intake-server tests: callers of converted functions pass a clock. `tests/support/clocks.ts` gains the wall reading. Some widely used functions have many test callers, for example `agents/session/sessions.ts` (73 test files import it) and `capture/capture.service.ts` (43); the design says how those are kept small.
 - Root `eslint.config.mjs`, a new `tooling/eslint/clock.mjs`, `intake-server/clock-rule.json` for the entry points, the legacy list and the real-time exceptions, and a tooling check with its tests.
 - Documentation: `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, `intake-server/TESTING.md`, root `TESTING.md`, and the index entry.
 - **Prerequisites:** none.

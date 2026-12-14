@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import {
   captureIntentFromLegacy,
@@ -15,18 +13,20 @@ import {
   type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { retainedImageVersion } from '#/media/context.ts'
+import { selectReferencedObservation } from './observations.repository.ts'
 import {
-  captureObservations,
-  captureReferenceDraftIdentities,
-  captureReferenceDrafts,
-  captureSettingNotes,
-  captureSettingsIntents,
-} from './schema.ts'
-import { retainCaptureContext, validateSupplierReference } from './context.ts'
+  insertReferenceDraft,
+  insertReferenceDraftIdentity,
+  insertSettingNote,
+  insertSettingsIntent,
+  selectLatestSettingNotes,
+  selectLatestSettingsIntent,
+  selectReferenceDraftHeads,
+} from './settings.repository.ts'
+import { retainCaptureContext, validateSupplierReference } from './context.service.ts'
 import { fail } from './model.ts'
-import { readCatalogueDrafts } from './catalogue-drafts.ts'
+import { readCatalogueDrafts } from './catalogue-drafts.service.ts'
 
 export interface SettingsOwner {
   batchId: string
@@ -49,14 +49,7 @@ export async function readSettingsIntent(
   client: PoolClient,
   batchId: string,
 ): Promise<SettingsIntentRecord | undefined> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(captureSettingsIntents)
-      .where(eq(captureSettingsIntents.batchId, batchId))
-      .orderBy(desc(captureSettingsIntents.version))
-      .limit(1),
-  )
+  const rows = await selectLatestSettingsIntent(client, batchId)
   const row = rows[0]
   if (!row) {
     return undefined
@@ -77,13 +70,7 @@ export async function readSettingNotes(
   client: PoolClient,
   batchId: string,
 ): Promise<CaptureSettingNoteRecordDto[]> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([captureSettingNotes.scope])
-      .from(captureSettingNotes)
-      .where(eq(captureSettingNotes.batchId, batchId))
-      .orderBy(asc(captureSettingNotes.scope), desc(captureSettingNotes.version)),
-  )
+  const rows = await selectLatestSettingNotes(client, batchId)
   return rows.map((row) => {
     const record = {
       scope: row.scope,
@@ -100,13 +87,7 @@ export async function readSettingNotes(
 type DraftHead = CaptureReferenceDraftRecordDto & { retired: boolean }
 
 async function readDraftHeads(client: PoolClient, batchId: string): Promise<DraftHead[]> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([captureReferenceDrafts.draftId])
-      .from(captureReferenceDrafts)
-      .where(eq(captureReferenceDrafts.batchId, batchId))
-      .orderBy(asc(captureReferenceDrafts.draftId), desc(captureReferenceDrafts.version)),
-  )
+  const rows = await selectReferenceDraftHeads(client, batchId)
   return rows.map((row) => {
     const record = {
       draft_id: row.draftId,
@@ -142,21 +123,14 @@ async function requireLocationObservation(
   if (reference.target_context_id !== owner.targetContextId) {
     fail('invalid_reference')
   }
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: captureObservations.id })
-      .from(captureObservations)
-      .where(
-        and(
-          eq(captureObservations.id, reference.observation_id),
-          eq(captureObservations.batchId, owner.batchId),
-          eq(captureObservations.targetId, owner.targetId),
-          eq(captureObservations.targetContextId, owner.targetContextId),
-          eq(captureObservations.model, 'location'),
-          eq(captureObservations.pk, reference.pk),
-        ),
-      ),
-  )
+  const rows = await selectReferencedObservation(client, {
+    batchId: owner.batchId,
+    observationId: reference.observation_id,
+    targetId: owner.targetId,
+    targetContextId: owner.targetContextId,
+    model: 'location',
+    pk: reference.pk,
+  })
   if (!rows.length) {
     fail('invalid_reference')
   }
@@ -207,22 +181,17 @@ async function retainDraft(
   retired: boolean,
 ) {
   const logo = draft.kind === 'company' ? draft.value.logo : null
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(captureReferenceDrafts)
-      .values({
-        id: randomUUID(),
-        batchId: owner.batchId,
-        draftId: draft.draft_id,
-        kind: draft.kind,
-        version: BigInt(version),
-        value: draft.value,
-        retired,
-        logoEvidenceId: logo?.evidence_id ?? null,
-        logoVersionId: logo?.version_id ?? null,
-        actorId: owner.actorId,
-      }),
-  )
+  await insertReferenceDraft(client, {
+    batchId: owner.batchId,
+    draftId: draft.draft_id,
+    kind: draft.kind,
+    version: BigInt(version),
+    value: draft.value,
+    retired,
+    logoEvidenceId: logo?.evidence_id ?? null,
+    logoVersionId: logo?.version_id ?? null,
+    actorId: owner.actorId,
+  })
 }
 
 /** Writes new, changed and retired draft versions; unchanged drafts keep their version. */
@@ -245,14 +214,12 @@ async function applyDrafts(
     const head = heads.get(draft.draft_id)
     await validateDraft(client, owner, draft, head?.kind)
     if (!head) {
-      await executeDatabaseQuery(
-        queryDatabase(client).insert(captureReferenceDraftIdentities).values({
-          batchId: owner.batchId,
-          draftId: draft.draft_id,
-          kind: draft.kind,
-          actorId: owner.actorId,
-        }),
-      )
+      await insertReferenceDraftIdentity(client, {
+        batchId: owner.batchId,
+        draftId: draft.draft_id,
+        kind: draft.kind,
+        actorId: owner.actorId,
+      })
     }
     const unchanged = head && !head.retired && canonical(head.value) === canonical(draft.value)
     if (!unchanged) {
@@ -304,18 +271,13 @@ async function applyNotes(
     if (requested === retained) {
       continue
     }
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .insert(captureSettingNotes)
-        .values({
-          id: randomUUID(),
-          batchId: owner.batchId,
-          scope,
-          version: BigInt(version),
-          text: requested,
-          actorId: owner.actorId,
-        }),
-    )
+    await insertSettingNote(client, {
+      batchId: owner.batchId,
+      scope,
+      version: BigInt(version),
+      text: requested,
+      actorId: owner.actorId,
+    })
   }
 }
 
@@ -351,19 +313,14 @@ async function applyIntent(
     canonical(current.value) !== canonical(change.intent) ||
     current.default_location_draft !== defaultDraft
   if (intentChanged) {
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .insert(captureSettingsIntents)
-        .values({
-          id: randomUUID(),
-          batchId: owner.batchId,
-          version: BigInt(version),
-          value: change.intent,
-          defaultLocationDraftId: defaultDraft,
-          defaultLocationDraftKind: defaultDraft === null ? null : 'location',
-          actorId: owner.actorId,
-        }),
-    )
+    await insertSettingsIntent(client, {
+      batchId: owner.batchId,
+      version: BigInt(version),
+      value: change.intent,
+      defaultLocationDraftId: defaultDraft,
+      defaultLocationDraftKind: defaultDraft === null ? null : 'location',
+      actorId: owner.actorId,
+    })
   }
 
   // Consumers of legacy context (Processing, Review fingerprints, lot inheritance) stay current;

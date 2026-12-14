@@ -12,13 +12,17 @@ import {
   type InventoryMappingDto,
   type BatchDefaultsUpdateDto,
 } from '@invimport/contracts'
-import { readBatchDefaults, resolveCreationDefaults, saveBatchDefaults } from './batch-defaults.ts'
+import {
+  readBatchDefaults,
+  resolveCreationDefaults,
+  saveBatchDefaults,
+} from './batch-defaults.service.ts'
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
-import { captureRepository, type CaptureHooks } from './repository.ts'
+import { captureService, type CaptureHooks } from './capture.service.ts'
 import { CaptureError, CaptureFailed, fail } from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
-import { requireCurrentTargetContext } from './target-context.ts'
+import { requireCurrentTargetContext } from './target-context.service.ts'
 
 export type CaptureReadOperation = CaptureObserveDto & { includeTags?: true }
 export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
@@ -44,7 +48,7 @@ export function registerCapture(
   catalogue?: CatalogueReader,
   hooks?: CaptureHooks,
 ) {
-  const repo = captureRepository(pool, config, hooks)
+  const repo = captureService(pool, config, hooks)
   const configured = bootstrap(config).status === 'configured'
 
   async function currentCatalogue(): Promise<CatalogueReader> {

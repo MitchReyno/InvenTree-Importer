@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaEditDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.ts'
 import { describe } from 'node:test'
 
@@ -17,7 +17,7 @@ describe('capture-groups', () => {
       targetContextId: identity.context,
     }
     try {
-      const batch = (await captureRepository(db.pool, binding).create(randomUUID(), {
+      const batch = (await captureService(db.pool, binding).create(randomUUID(), {
         title: 'Groups',
         note: '',
       })) as { id: string }
@@ -88,7 +88,7 @@ describe('capture-groups', () => {
       await assert.rejects(
         edit({ kind: 'move_many', evidence_ids: [evidenceIds[0], randomUUID()], group_id: null }),
       )
-      const foreignBatch = (await captureRepository(db.pool, binding).create(randomUUID(), {
+      const foreignBatch = (await captureService(db.pool, binding).create(randomUUID(), {
         title: 'Other',
         note: '',
       })) as { id: string }
@@ -106,7 +106,7 @@ describe('capture-groups', () => {
         [batch.id],
       )
       assert.equal(memberships.rows[0].count, 2)
-      const capturedBeforeUngroup = await captureRepository(db.pool, binding).read(batch.id)
+      const capturedBeforeUngroup = await captureService(db.pool, binding).read(batch.id)
       saved = await edit({ kind: 'ungroup', group_id: groupId })
       assert.equal(saved.groups.length, 0)
       assert.equal(saved.evidence.length, 2)
@@ -136,8 +136,8 @@ describe('capture-groups', () => {
         instructionId,
       )
       const { transaction } = await import('#/db/database.ts')
-      const { lockCaptureForOperatorCommand } = await import('#/capture/repository.ts')
-      const { recordInstruction } = await import('#/capture/operator-commands.ts')
+      const { lockCaptureForOperatorCommand } = await import('#/capture/capture.service.ts')
+      const { recordInstruction } = await import('#/capture/operator-commands.service.ts')
       await assert.rejects(
         transaction(db.pool, async (client) => {
           const scope = await lockCaptureForOperatorCommand(
@@ -165,7 +165,7 @@ describe('capture-groups', () => {
         ).rows[0].count,
         1,
       )
-      const capture = captureRepository(db.pool, binding)
+      const capture = captureService(db.pool, binding)
       const current = await capture.read(batch.id)
       await capture.edit(batch.id, randomUUID(), {
         expected_revision: current.revision,

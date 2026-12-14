@@ -12,6 +12,7 @@ import { imageSelections } from '#/media/image-selections.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { fail, unseal } from './model.ts'
 import { proposalCurrentnessFacts } from './read.ts'
+import { scopedBatchExists } from '#/capture/reads.service.ts'
 
 type ImagesProposalValue = Extract<RetainedSessionProposalDto, { schema_version: 'images/1' }>
 
@@ -35,11 +36,7 @@ interface CropRow {
 
 /** The batch, if it is in this API's actor, target and context scope; refused otherwise. */
 async function requireScopedBatch(client: PoolClient, config: ProcessingConfig, batchId: string) {
-  const rows = await client.query(
-    `SELECT 1 FROM public.capture_batch
-      WHERE id=$1 AND actor_id=$2 AND target_id=$3 AND target_context_id=$4`,
-    [batchId, config.actorId, config.targetId, config.targetContextId],
-  )
+  const rows = await scopedBatchExists(client, config, batchId)
   if (!rows.rowCount) {
     fail('not_found', 404)
   }

@@ -16,8 +16,8 @@ import {
   captureInTransaction,
   lockCaptureForOperatorCommand,
   type OperatorCommandScope,
-} from '#/capture/repository.ts'
-import { requireCurrentTargetContext } from '#/capture/target-context.ts'
+} from '#/capture/capture.service.ts'
+import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'

@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import { and, asc, eq, inArray } from 'drizzle-orm'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'

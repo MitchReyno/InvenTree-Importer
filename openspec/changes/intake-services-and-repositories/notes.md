@@ -799,3 +799,41 @@ The review loop stops here.
 ### PR-C: gates
 
 On `f99e2c8bb`, CI passed, including the full PostgreSQL and process tiers. The tier-baseline comparison of `main` (`53d71950b`, run 49296969722) with the head (run 49306823608) gives 2131 cases each, across 7 shards. PostgreSQL has 1011 cases and process parallel 1111 (19 skipped on both sides). Process serial has 9. No test failed on either side, and no case was added or lost.
+
+### PR-D: placement decisions (2026-12-15)
+
+- **Aggregates.** Capture's repositories: `batch` (batches, sources, notes, revisions and edit publications), `subjects` (subjects and Parts), `lots`, `lot-evidence` (lot memberships), `lot-history` (lineage, retirements and reexamine reasons), `observations`, `evidence-observations` (evidence observations and their corrections), `selections` (selections, contexts, group locations and fill confirmations), `instructions` (instructions and issue dispositions), `catalogue-drafts` and `settings` (settings intents, notes, reference drafts and `batch_defaults`). `privileges` holds the two `has_table_privilege` reads.
+- **Services.** `capture/repository.ts` became `capture.service.ts`, and its factory `captureRepository` became `captureService`. The eleven other capture files that ran SQL became services under their own names: `batch-defaults`, `catalogue-drafts`, `context`, `evidence-observation-read`, `evidence-observations`, `locations`, `operator-commands`, `review-context`, `settings-intent`, `stock-details` and `target-context`. The five caller-facing lock functions keep their names in `capture.service.ts`; only their statements moved.
+- **Other modules.** `capture/reads.service.ts` has 40 pass-through functions, each running on the caller's client, for the 45 single-owner capture statements in `agents`, `media`, `processing`, `records` and `review`. Several sites that ran the same statement now share one function. Where a caller had a local function with a pass-through's name (`currentInstructions`, `reexamineReasons`, `templateLabels`), the import is aliased and the local function kept.
+- **Joined statements.** Two legacy entries became joined: the visible-observations read over `media_version` (`af79ce9d887da698`, in `evidence-observations.repository.ts`) and the agent settings and batch defaults read (`ca197be54bda61cf`, in `settings.repository.ts`). Joined reads of capture tables in other modules' files wait for their consumers' PRs.
+- **Storage shape.** Capture writes the transaction time with `now()` (`capture_batch.updated_at`, `capture_lot.excluded_at`) and updates titles, archive flags and labels with `coalesce(<parameter>, <column>)`. Both now count as storage shape in the guideline and in PR-I's policy check. Passing an application time instead would change the clock and lose the transaction's single time, which option B does not allow; `coalesce` writes the parameter or leaves the column as it is. A `coalesce` that supplies a default value, as in PR-C round 4, is still a domain value.
+- **Tests.** `repository.{builder-parity,intent,locks}.integration.test.ts` are now `capture.service.*`. `capture-boundaries.policy.test.ts` scans every `*.service.ts` and `*.repository.ts` under `capture/`, recursively. It asserts that `capture.service.ts`, which holds both the record-edit dispatch and its handler, is in the set, and that each file has imports. Adding an operator-review import to `lots.repository.ts` made it fail.
+
+### PR-D: adversarial pass before round 1 (2026-12-15)
+
+What the change does: moves every statement on Capture's tables into Capture's repositories, renames Capture's SQL-running files to services, switches the other modules' single-owner capture statements to `capture/reads.service.ts`, lists two joined statements and marks `capture` migrated.
+
+What I tried, and what I found:
+
+- **Statement set.** The base has 1103 statements and the head 1061. 106 base fingerprints have no twin and 63 head fingerprints are new. Pairing them by tables, columns, operations and literals left 73 pairs that differ. Of these, 59 differ only in literals and computed values the callers now pass. I compared the risky ones by hand, the evidence-observation inserts and the lot estimate update among them: the values are the same expressions, moved into the call. I checked the other 14 by hand as well:
+  - the pause locks inline the scope that `inScope` built;
+  - the `captureParts` inserts use shorthand keys;
+  - the subject revision bumps map to `touchSubject` and `relabelSubject`;
+  - the observation count is `countObservations`;
+  - the raw `FOR SHARE` reads in `session-runner.ts` now use Drizzle builders, which take the same lock;
+  - the stream and revision reads are `selectBatchStream` and `selectBatchRevision`.
+
+  The 43 fewer statements are duplicates merged into one function.
+- **Statement order.** For each base function, I compared the sequence of tables, writes and locks with the same-named head function, expanding repository calls and pass-throughs. 159 functions match and 23 differ. Every difference is one of these:
+  - a local wrapper that shares a repository function's name (`lockLots`, `bumpObservationSet`, `insertSelection`, `currentInstructions`);
+  - a same-named function in another module (`snapshot`, `selectRetirements`);
+  - the raw and Drizzle spellings of `FOR SHARE`;
+  - the lot include/exclude ternary, now an `if` with one statement per branch;
+  - a function that moved into a repository.
+- **Written values.** The literal sweep over the capture repositories finds only the `coalesce` and `now()` shapes above.
+- **No SQL in services.** No capture service has SQL apart from `transaction` and the repeatable-read `SET TRANSACTION`.
+- **Connections.** Within `capture`, only `routes.ts` passes a pool to services. Other modules' files that call `reads.service.ts` are renamed in their own owners' PRs.
+- **Connection and role.** Each pass-through runs on the caller's client, so the Examine writer's statements still run under `agent_writer`. The revision checks (412 and 409) stay in the services, before the writes they guard.
+- **Paths and cites.** A search for every renamed capture path found the live docs, test comments and two active plans. They now name the new files. Line-number cites into the old files were replaced with function names, since most had already drifted. Archived plans and notes of past rounds are left as written. The rename also rewrote the frontend's own `capture/context.ts` entry in the unused-code baseline; that entry is restored.
+- **Unused exports.** `lint:unused` passes with the baseline's renamed entry, so every new repository export has a caller.
+- Fixes: the baseline entry, the cites, the recursive boundary scan and the guideline's storage-shape list.

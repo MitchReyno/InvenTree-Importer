@@ -5,7 +5,7 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import {
   effectiveSettingsIntent,
   validate,
@@ -48,7 +48,7 @@ describe('capture-intent', () => {
       db,
       identity,
       get repo() {
-        return captureRepository(runtime.pool, binding)
+        return captureService(runtime.pool, binding)
       },
       runtime: () => runtime,
       async restart() {
@@ -700,7 +700,7 @@ describe('capture-intent', () => {
         targetId: identity.target,
         targetContextId: identity.context,
       }
-      let repo = captureRepository(db.pool, binding)
+      let repo = captureService(db.pool, binding)
       let saved = await checked(repo.read(batchId))
       assert.deepEqual(
         Object.keys(saved).sort(),
@@ -785,7 +785,7 @@ describe('capture-intent', () => {
       await db.close()
       const reopened = database(db.url)
       try {
-        repo = captureRepository(reopened.pool, binding)
+        repo = captureService(reopened.pool, binding)
         assert.deepEqual(await repo.read(batchId), saved)
         assert.deepEqual(
           (

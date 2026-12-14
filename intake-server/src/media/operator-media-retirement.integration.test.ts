@@ -10,7 +10,7 @@ import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { createServer } from '#/api/server.ts'
@@ -42,7 +42,7 @@ describe('operator-media-retirement', () => {
         targetContextId: identity.context,
       }
       const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-      const capture = captureRepository(db.pool, binding)
+      const capture = captureService(db.pool, binding)
       let batch = captureValue(await capture.create(randomUUID(), { title: 'Split bag', note: '' }))
       batch = captureValue(
         await capture.edit(batch.id, randomUUID(), {

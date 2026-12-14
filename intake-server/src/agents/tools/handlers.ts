@@ -55,8 +55,10 @@ import {
   reliedObservationSet,
 } from '#/processing/stable-identity.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { captureBatches } from '#/capture/schema.ts'
-import { lockCaptureForAgentWrite, lockCaptureForInputSettlement } from '#/capture/repository.ts'
+import {
+  lockCaptureForAgentWrite,
+  lockCaptureForInputSettlement,
+} from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import {
   leadBatchView,
@@ -65,7 +67,7 @@ import {
   recordObservation,
   regroup,
   type LotFormingResult,
-} from '#/capture/evidence-observations.ts'
+} from '#/capture/evidence-observations.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { ProcessingError, sealed } from '#/processing/model.ts'
 import { MAX_JOB_RESULTS, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
@@ -142,6 +144,17 @@ import {
   type SessionImageOperations,
   type ToolPage,
 } from './image-tools.ts'
+import {
+  activeLotMember,
+  activeNamedMembers,
+  anyLotRetired,
+  batchStream as captureBatchStream,
+  changedObservation,
+  lockBatchStreamShared,
+  lotInBatch,
+  movedLot,
+  observationInBatch,
+} from '#/capture/reads.service.ts'
 
 export const SESSION_IMAGE_BUDGET_BYTES = 8 * 1024 * 1024
 
@@ -705,24 +718,13 @@ function validated<T>(name: Parameters<typeof validate>[0], value: unknown): T {
 }
 
 async function batchStream(client: PoolClient, batchId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ streamId: captureBatches.streamId })
-      .from(captureBatches)
-      .where(eq(captureBatches.id, batchId)),
-  )
+  const rows = await captureBatchStream(client, batchId)
   return rows[0].streamId
 }
 
 /** Takes the batch row's share lock, first in the global lock order, and returns its stream. */
 async function shareBatchStream(client: PoolClient, batchId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ streamId: captureBatches.streamId })
-      .from(captureBatches)
-      .where(eq(captureBatches.id, batchId))
-      .for('share'),
-  )
+  const rows = await lockBatchStreamShared(client, batchId)
   return rows[0].streamId
 }
 
@@ -1715,10 +1717,7 @@ async function requireDeliveredSources(
       }
     } else if (source.kind === 'observation_set') {
       // The lead session may rely on any lot of its batch; a lot session on its own lot only.
-      const lots = await client.query(
-        'SELECT 1 FROM public.capture_lot WHERE id=$1 AND batch_id=$2',
-        [source.lot_id, principal.batchId],
-      )
+      const lots = await lotInBatch(client, source.lot_id, principal.batchId)
       if (
         !lots.rowCount ||
         (principal.subjectId !== null && source.lot_id !== principal.subjectId)
@@ -1727,15 +1726,15 @@ async function requireDeliveredSources(
       }
     } else {
       // An observation of the batch; a lot session sees only its lot's members.
-      const rows = await client.query(
+      const rows =
         principal.subjectId === null
-          ? 'SELECT 1 FROM public.capture_evidence_observation WHERE id=$1 AND batch_id=$2'
-          : `SELECT 1 FROM public.capture_lot_evidence_observation
-             WHERE evidence_observation_id=$1 AND batch_id=$2 AND lot_id=$3 AND status='active'`,
-        principal.subjectId === null
-          ? [source.evidence_observation_id, principal.batchId]
-          : [source.evidence_observation_id, principal.batchId, principal.subjectId],
-      )
+          ? await observationInBatch(client, source.evidence_observation_id, principal.batchId)
+          : await activeLotMember(
+              client,
+              source.evidence_observation_id,
+              principal.batchId,
+              principal.subjectId,
+            )
       if (!rows.rowCount) {
         refuse('source_not_delivered', 'A relied-on observation was not delivered to this session.')
       }
@@ -1780,11 +1779,10 @@ async function requireCurrentReliance(
     refuse('stale', 'A relied-on proposal was published under an earlier Match outcome; revise it.')
   }
   // A suggestion isn't Capture's yet and may be dismissed, so only an active observation is current.
-  const changed = await client.query(
-    `SELECT 1 FROM unnest($1::uuid[], $2::bigint[]) AS cited(id, revision)
-     LEFT JOIN public.capture_evidence_observation o ON o.id=cited.id
-     WHERE o.id IS NULL OR o.status <> 'active' OR o.revision <> cited.revision LIMIT 1`,
-    [observations.map((item) => item.id), observations.map((item) => item.revision)],
+  const changed = await changedObservation(
+    client,
+    observations.map((item) => item.id),
+    observations.map((item) => item.revision),
   )
   if (changed.rowCount) {
     refuse(
@@ -1792,11 +1790,10 @@ async function requireCurrentReliance(
       'A relied-on observation is not active at the revision cited; read your brief again and cite its current revision.',
     )
   }
-  const moved = await client.query(
-    `SELECT 1 FROM public.capture_lot l
-     JOIN unnest($1::uuid[], $2::bigint[]) AS cited(lot, version) ON cited.lot=l.id
-     WHERE l.observation_set_version <> cited.version LIMIT 1`,
-    [sets.map((item) => item.lot), sets.map((item) => item.version)],
+  const moved = await movedLot(
+    client,
+    sets.map((item) => item.lot),
+    sets.map((item) => item.version),
   )
   // Notes it relies on, and notes it cites anywhere in its value.
   const notes = [...proposal.relies_on.sources, ...proposalCitations(proposal)].flatMap((source) =>
@@ -1812,9 +1809,9 @@ async function requireCurrentReliance(
       'A relied-on note was replaced; read your brief again and cite the current note.',
     )
   }
-  const retired = await client.query(
-    'SELECT 1 FROM public.capture_lot_retirement WHERE lot_id = ANY($1::uuid[]) LIMIT 1',
-    [sets.map((item) => item.lot)],
+  const retired = await anyLotRetired(
+    client,
+    sets.map((item) => item.lot),
   )
   if (retired.rowCount) {
     refuse('stale', 'A relied-on lot was retired; read your brief again and cite current lots.')
@@ -1893,11 +1890,7 @@ async function requireOwnMarkings(
     return
   }
   const named = proposal.markings.map((marking) => marking.observation_id)
-  const members = await client.query<{ id: string }>(
-    `SELECT evidence_observation_id AS id FROM public.capture_lot_evidence_observation
-     WHERE batch_id=$1 AND lot_id=$2 AND status='active' AND evidence_observation_id = ANY($3::uuid[])`,
-    [batchId, proposal.subject_id, named],
-  )
+  const members = await activeNamedMembers(client, batchId, proposal.subject_id, named)
   const active = new Set(members.rows.map((row) => row.id))
   const index = named.findIndex((id) => !active.has(id))
   if (index >= 0) {

@@ -8,7 +8,7 @@ import type {
 import { VOCABULARY_PAGE_MAX_ENTRIES } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { observationsInTransaction } from '#/capture/repository.ts'
+import { observationsInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { stageGuides } from '#/processing/stage-policy.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'

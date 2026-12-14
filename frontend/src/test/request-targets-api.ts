@@ -102,7 +102,7 @@ export function requestTargetsApi() {
       apply: 'separately-supervised',
       apply_target: 'owned_test',
     }))
-    // `registerCapture`: `readBatchDefaults` (capture/batch-defaults.ts) with none saved yet.
+    // `registerCapture`: `readBatchDefaults` (capture/batch-defaults.service.ts) with none saved yet.
     .on('GET /api/v1/batch-defaults', () => ({ revision: '0', location: null, supplier: null }))
     // `registerAgents` (agents/routes.ts) for the rest: `readAgentSettings` (agents/settings.ts)
     // after one save, and provider status as `claudeView` and `codexView`

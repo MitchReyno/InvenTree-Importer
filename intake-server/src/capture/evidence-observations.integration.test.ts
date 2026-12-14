@@ -14,7 +14,7 @@ import {
   recordObservation,
   regroup,
   type LeadWriter,
-} from '#/capture/evidence-observations.ts'
+} from '#/capture/evidence-observations.service.ts'
 import { describe } from 'node:test'
 
 describe('evidence-observations', () => {

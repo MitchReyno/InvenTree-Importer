@@ -1,15 +1,7 @@
 import type { PoolClient } from 'pg'
-import { and, asc, eq, sql } from 'drizzle-orm'
 import type { CaptureEvidenceObservationDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { captureEvidenceObservations, captureLotEvidenceObservations } from './schema.ts'
-import { versionRemovedSql } from '#/media/removal.ts'
-
-/** True while the observation's evidence item is removed; it then leaves the snapshot. */
-const onRemovedEvidence = sql.raw(
-  `EXISTS (SELECT 1 FROM public.media_version v
-    WHERE v.id=capture_evidence_observation.evidence_version_id AND ${versionRemovedSql('v')})`,
-)
+import { selectVisibleEvidenceObservations } from './evidence-observations.repository.ts'
+import { selectMemberships } from './lot-evidence.repository.ts'
 
 export interface EvidenceObservationRead {
   observations: CaptureEvidenceObservationDto[]
@@ -25,29 +17,9 @@ export async function readEvidenceObservations(
   client: PoolClient,
   batchId: string,
 ): Promise<EvidenceObservationRead> {
-  const db = queryDatabase(client)
-  const rows = await executeDatabaseQuery(
-    db
-      .select()
-      .from(captureEvidenceObservations)
-      .where(and(eq(captureEvidenceObservations.batchId, batchId), sql`NOT ${onRemovedEvidence}`))
-      .orderBy(asc(captureEvidenceObservations.createdAt), asc(captureEvidenceObservations.id)),
-  )
+  const rows = await selectVisibleEvidenceObservations(client, batchId)
   const visible = new Set(rows.map((row) => row.id))
-  const allMembers = await executeDatabaseQuery(
-    db
-      .select({
-        lotId: captureLotEvidenceObservations.lotId,
-        observationId: captureLotEvidenceObservations.evidenceObservationId,
-        status: captureLotEvidenceObservations.status,
-      })
-      .from(captureLotEvidenceObservations)
-      .where(eq(captureLotEvidenceObservations.batchId, batchId))
-      .orderBy(
-        asc(captureLotEvidenceObservations.lotId),
-        asc(captureLotEvidenceObservations.evidenceObservationId),
-      ),
-  )
+  const allMembers = await selectMemberships(client, batchId)
   const members = allMembers.filter((member) => visible.has(member.observationId))
   const activeByLot = new Map<string, string[]>()
   const lotOf = new Map<string, string>()
