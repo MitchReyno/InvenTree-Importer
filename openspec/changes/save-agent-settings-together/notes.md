@@ -1220,3 +1220,9 @@ Pre-review impact checked the launch record, keeper container names, cleanup and
 ## 2026-12-14 — PR-A2 review round 16 (GPT-6.2 Sol, bc4a51ae6)
 
 No blocker under the agreed task 14 bar. The reviewer confirmed the plain and tool names. The remaining observation is tracked in #807. Pre-review impact compared both guide references with direct TCP and packaged dispatch, including the optional port and common run ID. The packaged stream has no local port and still reports its run. Only this decision and the open item changed.
+
+## 2026-12-14 — PR-A2 review round 17 and CI (GPT-6.2 Sol, 4a8013eda)
+
+No review blocker. CI's first functional shard found a sign-in refusal test still connecting its guest directly to the turn bridge. The coordinator correctly refused that unbound guest. Reproduced the disconnect at the first command read. The fixture now offers a Claude plain lane before starting the session, waits for its start and greets with its binding. The same provider refusal now reaches the original waiting-for-login and last-session assertions.
+
+Pre-review impact traced the fixture's offer, start, greeting, command, refusal and socket cleanup. Checked sibling turn greetings for lane binding and distinguished service connections from turn guests. The test uses the real session runner and retains its provider and attempt assertions. No production admission rule changed.
