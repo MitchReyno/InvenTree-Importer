@@ -87,6 +87,15 @@ No blocking finding, two minor, both fixed. The reviewer sampled 46 files across
 - **Siblings:** searched the table for rule 2 rows with fewer than two subjects (none left) and for split parts under rule 2 (one, with four subjects).
 - **Adversarial pass:** tried rule 2 with one subject, with one subject listed twice, and with two subjects in one directory; the first two are refused. Tried rule 3 destinations in `tests/support/`, `tests/fixtures/` and `tests/qualification/`; all refused.
 
+### Round 3 (2026-12-14, GPT-6.2 Sol, reviewed `86b531dcc`)
+
+No blocking finding. Both round 2 fixes hold. The reviewer opened 42 files and replayed the rewrite in memory. Two minor findings, both of the test-path reader class:
+
+1. **A fixture path in `test-budgets.test.mjs` matched a moving row**, so the move would have rewritten it and the assertion would no longer cover a path under `tests/`. Fixed here: the fixture uses a made-up path no row can match.
+2. **Two code comments name a renamed test by bare file name.** The move rewrites bare names only in the guides. Added to task 3.2 as hand edits for PR-B.
+
+These landed after round 3 and were not reviewed again: one fixture string in a test, and one sentence in `tasks.md`. `pnpm test:tooling`'s budget test file, `pnpm format:check` and `pnpm lint` were run on them.
+
 ## Plan review
 
 ### Scope and bar
