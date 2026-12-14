@@ -493,3 +493,7 @@ One blocking finding, fixed:
 No blocking findings. One non-blocking finding: an import through a plain file that re-exports another module's repository function passes the foreign repository rule. Filed as #826 (Low), with a TODO. The commit after this round adds only that TODO comment and these notes.
 
 Known issues filed from PR-A's review: #816, #817, #818, #821, #823 and #826, all Low.
+
+### PR-A: merge of `main` after CI
+
+CI tests the merge with `main`. `main` had gained #811, which adds a read of `processing_job` in `src/processing/lot-claim.ts`, so the real-tree map check failed there. After merging `origin/main`, `generate` added that one legacy entry (1071 in all) and changed nothing else; `check` gives 0 failures. Until PR-A merges, any SQL merged to `main` needs the same regeneration here.

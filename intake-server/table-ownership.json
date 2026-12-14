@@ -8264,6 +8264,14 @@
     },
     {
       "file": "src/processing/lot-claim.ts",
+      "fingerprint": "1720ef10accb5149",
+      "count": 1,
+      "access": "read",
+      "reads": ["processing_job"],
+      "writes": []
+    },
+    {
+      "file": "src/processing/lot-claim.ts",
       "fingerprint": "427fde982e196c73",
       "count": 1,
       "access": "read",
