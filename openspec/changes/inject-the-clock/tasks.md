@@ -87,7 +87,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - [ ] 2.1 RED: `tooling/tests/clock-eslint.test.mjs` runs ESLint with the real config on fixture sources and expects a report for each of `Date.now()`, `Date.now` passed by reference, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, a static and a dynamic `systemClock` import, and a `processStartedAt` import in a library file, and for a dynamic `#test/` import in a legacy file. Controls expect no report for `new Date(value)`, `Date.parse(…)`, an entry point importing `systemClock`, a legacy file importing it and reading time directly, a test file, and a `realTime` file's disable comment with a reason.
 - [ ] 2.2 GREEN: write `clock.mjs` and `clock-rule.json`.
-  - [ ] 2.2.1 Put the slicer's two reads under their disable comments and list them in `realTime`. Generate `legacy` by running the clock's read rules over the tree, and review it against the proposal's inventory: 153 calls in 53 files, plus the two by-reference sites and the `performance.timeOrigin` read in `shared-vm/credential-process.ts`, so 156 sites in 54 files. Record the command and its totals in `notes.md`, with the reason for any difference from `main` having moved.
+  - [ ] 2.2.1 Leave `realTime` empty: the slicer's file stays on `legacy` until task 7, where a disable comment would be unused. Generate `legacy` by running the clock's read rules over the tree, and review it against the proposal's inventory: 153 calls in 53 files, plus the two by-reference sites and the `performance.timeOrigin` read in `shared-vm/credential-process.ts`, so 156 sites in 54 files. Record the command and its totals in `notes.md`, with the reason for any difference from `main` having moved.
   - [ ] 2.2.2 Build `entryPoints` as exact paths from what launches a process: `package.json` scripts, the Compose files and Dockerfiles under `tooling/deployment`, `tooling/dev.cjs` and its profile, `scripts/build-guest.cjs`, and every `fork`, `spawn` and `Worker` of an intake source file. Expect the 25 files the design names, with `operations/deployment-provision.ts` under whatever name `main` then gives it (it has since become `deployment-provision.service.ts`); record any difference in `notes.md`.
 - [ ] 2.3 Compose the selectors and patterns into `eslint.config.mjs` so a legacy file keeps the existing entries and every other file gets the clock's as well. Confirm the existing `#test/` import and dynamic-import refusals still fire, and that `dev/fake-main.ts` keeps its exemption from them, by their own tests or a fixture. Add `tooling/eslint/clock.mjs` and `intake-server/clock-rule.json` to the files `tooling/tests/formatting.test.mjs` copies into its fixture, and run `pnpm test:formatting`.
 - [ ] 2.4 RED then GREEN: `tooling/tests/clock-legacy.test.cjs` and `legacy-shrinks.cjs`.
@@ -96,7 +96,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
   - [ ] 2.4.3 With no list at the base: a list whose paths all exist in the base commit passes, and one naming a file the pull request adds fails.
   - [ ] 2.4.4 Against the real tree: a listed file that does not exist, or that has no report under the clock's read rules, fails. A disable comment for these rules outside a `realTime` file, or a `realTime` count that differs from the file's disable comments, fails.
 - [ ] 2.5 Run `legacy-shrinks.cjs` in the lint job beside `entries-shrink.cjs`, and add the tests to `pnpm test:tooling`.
-- [ ] 2.6 Run `pnpm lint:readability` over the whole tree and confirm no report: every direct read is in a listed file, in `time/clock.ts`, or in the slicer under its disable. Run `.github/scripts/ci_paths.py`'s classifier on a change to `intake-server/clock-rule.json` alone and confirm it selects the lint job; add the path to the classifier and its test if it does not.
+- [ ] 2.6 Run `pnpm lint:readability` and confirm its only reports are the `systemClock` import in `processing/match/sweep.ts`, which task 3 removes; every direct read is in a listed file or in `time/clock.ts`. Run `.github/scripts/ci_paths.py`'s classifier on a change to `intake-server/clock-rule.json` alone and confirm it selects the lint job; add the path to the classifier and its test if it does not.
 
 ## 3. Guidelines and the Match sweep
 
@@ -112,7 +112,8 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - [ ] 3.1 Write the guideline and testing-guide sections, and update the architecture document's description of `time/`.
 - [ ] 3.2 Find how the web process starts the sweep, thread `systemClock` from `main.ts` to `startMatchSweep` and `matchSweepRuns`, and remove both defaults. Update their test callers to pass a clock explicitly.
 - [ ] 3.3 Confirm `sweep.ts` is not on the legacy list and lints clean.
-- [ ] 3.4 Update the BI-055 index entry's status.
+- [ ] 3.4 Run `pnpm lint:readability` over the whole tree and confirm no report. This is PR-A's lint gate.
+- [ ] 3.5 Update the BI-055 index entry's status.
 
 ## 4. Logging and request timing
 
@@ -146,7 +147,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - [ ] 5.2 Convert the capture and records files.
 - [ ] 5.3 Convert the header files, replacing `connectionStatus`'s two time parameters with one clock.
 - [ ] 5.4 Convert `live/projection-gate.ts` and the three review files.
-- [ ] 5.5 Convert the three Match files.
+- [ ] 5.5 Convert the three Match files. The sweep's clock and settlement's wall reading are separate inputs today (D1): `match.integration`'s lost-listener case drives the sweep with a `fastClock` while `settle.ts` stamps real time. Keep them separate, with production passing one clock for both.
 - [ ] 5.6 Run the conversion checks and delist all fourteen files.
 
 ## 6. Media
@@ -175,13 +176,13 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage.
 - Verification: the conversion checks; the seeded harnesses that cover these files (turn errors, raw-output redaction and storage, continuation) at the quick profile locally and the CI profile in CI; the session and channel integration and functional files individually.
-- Risks and decisions: `sessions.ts` and `failure-model.ts` have many test importers; count first and prefer a value argument for a single stamp. `raw-output.ts`'s `RawOutputSink` is also built in `guest-turn.ts` and `worker-turn.ts`. If task 8 has merged they already hold a clock and pass it; otherwise they are legacy files and pass `systemClock` until task 8 (D1). The slicer keeps its real-time reads and its `realTime` entry. `nondecreasingClock` wraps the clock's wall reading.
+- Risks and decisions: `sessions.ts` and `failure-model.ts` have many test importers; count first and prefer a value argument for a single stamp. `raw-output.ts`'s `RawOutputSink` is also built in `guest-turn.ts` and `worker-turn.ts`. If task 8 has merged they already hold a clock and pass it; otherwise they are legacy files and pass `systemClock` until task 8 (D1). The slicer keeps its real-time reads and gains its disable comments and `realTime` entry here (7.5). `nondecreasingClock` wraps the clock's wall reading.
 
 - [ ] 7.1 Count callers of the widely used functions and decide, per function, between a clock and a value argument. Record the decisions in the PR body.
 - [ ] 7.2 Convert `failure-model.ts`, `sessions.ts`, `slots.ts`, `inbox.ts`, `outbox.ts` and `session-execution.ts`.
 - [ ] 7.3 Convert `model-catalog/worker.ts` and `provider-status.ts`, replacing their `() => Date` and monotonic parameters with one clock.
 - [ ] 7.4 Convert the two channels and `credential-commands.ts`.
-- [ ] 7.5 Convert `raw-output.ts` and `raw-output-storage.ts`.
+- [ ] 7.5 Convert `raw-output.ts` and `raw-output-storage.ts`. As `raw-output.ts` leaves `legacy`, put the slicer's two reads under their disable comments and add its `realTime` entry.
 - [ ] 7.6 Convert `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`.
 - [ ] 7.7 Run the conversion checks and delist all sixteen files.
 
@@ -218,7 +219,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Risks and decisions: a file added to the list by a move during the change must be converted here if nothing else did.
 
 - [ ] 9.1 Confirm `legacy` is empty; convert any straggler under the conversion steps.
-- [ ] 9.2 Remove the `legacy` key, its handling in `clock.mjs`, `legacy-shrinks.cjs` with its lint-job step, and the staleness half of the test. Keep the `realTime` disable-comment check.
+- [ ] 9.2 Remove the `legacy` key, its handling in `clock.mjs`, and `legacy-shrinks.cjs` with its lint-job step. In `clock-legacy.test.cjs` remove the shrink-script and staleness cases and keep the `realTime` disable-comment check. In `clock-eslint.test.mjs` turn the legacy-file control into a case that expects reports, and keep the `#test/` and `realTime` cases.
 - [ ] 9.3 Confirm no non-entry-point file imports `systemClock` or `processStartedAt`.
 - [ ] 9.4 Search non-test `intake-server/src` for the proposal's three patterns, for `Date.now` and `performance.now` without a call, for `performance.timeOrigin`, and for D3's known gaps: an inline `eslint` configuration comment naming these rules, an alias of `Date` or `performance`, and `globalThis.Date` or `globalThis.performance`. Expect only `time/clock.ts` and the slicer. Put the commands and results in the PR body.
 - [ ] 9.5 Update the guidelines to drop the legacy wording.
