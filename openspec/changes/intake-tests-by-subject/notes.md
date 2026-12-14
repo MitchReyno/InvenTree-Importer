@@ -43,6 +43,10 @@ Made by the author on the commit under review.
 - **A reader of a split or deleted file.** Searched for the four old paths and their bare names, and for the three deleted tooling files, outside archives and this change: one guide line, fixed.
 - **Suites with the same name in several files.** `agent-writer`, `config` and `repository` now name suites in more than one file. Nothing keys on the suite name alone: the reports and the comparison key on the file.
 
+### Round 1 (GPT-6.2 Sol, on `87385ceb5`)
+
+No blocking finding. The reviewer compared every case with its original: 43 match byte for byte, and the three credential cases differ only in the helper's new name and line breaks. One minor finding, fixed: the design's verification table still pointed at the table's consistency test, which this PR deletes. The row now says it covered PR-A and PR-B and where the test last existed.
+
 ## PR-B: the move
 
 ### Scope and bar
