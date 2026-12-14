@@ -2,7 +2,7 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { type FileHandle, mkdtemp, open, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deferred } from '@invimport/test-kit'
@@ -11,6 +11,53 @@ import { credentialCommand, guestCommandAnswer } from './credential-command.ts'
 import { keyRunner, keyCatalogReader, sweepIncompleteKeys } from './api-key.ts'
 
 describe('shared-vm-api-key', () => {
+  test('a failed final publication sync cannot leave an unacknowledged key', async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'key-publish-'))
+    t.after(() => rm(directory, { recursive: true, force: true }))
+    const store = new VersionStore(directory)
+    await store.list()
+    const handle = await open(directory, 'r')
+    const prototype = Object.getPrototypeOf(handle) as FileHandle
+    await handle.close()
+    const root = await stat(directory)
+    const sync = prototype.sync
+    let failedId: string | undefined
+    t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+      if (!failedId && (await this.stat()).ino === root.ino) {
+        const record = (await readdir(directory)).find((name) => /^[a-f0-9]{32}\.json$/.test(name))
+        if (record) {
+          failedId = record.slice(0, 32)
+          throw new Error('publication sync failed')
+        }
+      }
+      await sync.call(this)
+    })
+    const run = keyRunner(
+      'codex',
+      store,
+      { retire: async () => 'retired', release: async () => {} },
+      async () => Response.json({ data: [] }),
+    )
+    const check = {
+      provider: 'codex',
+      kind: 'key',
+      action: 'check',
+      key: 'sk-proj-publication-fixture',
+    } as const
+    assert.equal((await run(check)).outcome, 'unavailable')
+    assert.ok(failedId)
+    const reopened = new VersionStore(directory)
+    assert.deepEqual((await reopened.list()).versions, [])
+    assert.equal(await reopened.readSecret(failedId), undefined)
+    assert.deepEqual(await readdir(join(directory, 'checks')), [])
+    const retry = await run(check)
+    assert.equal(retry.outcome, 'held')
+    assert.deepEqual(
+      (await reopened.list()).versions.map((version) => version.version_id),
+      [retry.version_id],
+    )
+  })
+
   test('Claude checks count provider models independently of catalogue storage', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'guest-count-'))
     t.after(() => rm(root, { recursive: true, force: true }))

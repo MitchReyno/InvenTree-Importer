@@ -1380,3 +1380,9 @@ Review of 4f18bcb9b found two blockers and no unrelated findings. The version re
 Injected failures at the secret file and directory sync boundaries. Both cases published a version before the fix. The store now uses its durable replacement helper for the secret and syncs the parent of the initial check directory. Checked the order through the staging rename and the record write that syncs the store directory. Failed writes leave no listed version after reopening.
 
 A response with 50,000 nested arrays reproduced the stale status. Provider model reads now use the shared strict JSON reader with the same byte budget so excessive depth fails inside the provider read. A malformed recheck records unavailable and a malformed initial check holds nothing. Checked the shared host, subscription and key callers.
+
+### PR-B review 14 and impact before review 15
+
+Review of 0ed0881bb found one blocker and no unrelated findings. Failing the store directory sync just after the record rename returned unavailable while a reopened store listed an accepted key. Reproduced with a single failed sync on the store inode after the record appeared.
+
+Creation now withdraws the new record, temporary record and secret under the store lock on publication failure and syncs the withdrawal before letting the next list proceed. The check command clears its prepared result. Confirmed a reopened store lists no version and has no secret or check for that ID, then a retry creates exactly one version. Checked that the completed-record crash hook stays after successful publication and that adoption and imports still keep their existing recovery points.

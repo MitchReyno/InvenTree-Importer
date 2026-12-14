@@ -559,7 +559,17 @@ export class VersionStore {
         throw error
       }
       this.checkpoint('place')
-      await this.writeRecord(versionId, facts)
+      try {
+        await this.writeRecord(versionId, facts)
+      } catch (error) {
+        // The final rename can be visible even when its directory sync fails.
+        // Withdraw this new ID before a queued list can observe a failed creation.
+        await this.removeFiles(versionId)
+        await rm(join(this.directory, versionId + '.json.tmp'), { force: true })
+        await syncDirectory(this.directory)
+        throw error
+      }
+      this.checkpoint('record')
       return versionId
     })
   }
@@ -617,6 +627,7 @@ export class VersionStore {
         modelCount: facts.modelCount,
         contentHash: hash,
       })
+      this.checkpoint('record')
       return true
     })
   }
@@ -693,7 +704,6 @@ export class VersionStore {
       content_hash: facts.contentHash,
     }
     await replaceDurably(join(this.directory, `${versionId}.json`), JSON.stringify(record))
-    this.checkpoint('record')
   }
 
   /** Its record first, so a crash in between leaves a directory the next start sweeps. */

@@ -228,6 +228,7 @@ export function keyRunner(
       return { ...base, outcome: 'versions', default: defaultOf(list), versions }
     }
     if (command.action === 'check') {
+      let prepared: string | undefined
       try {
         const { count } = await models(provider, command.key, fetcher, signal)
         let checked_at = ''
@@ -236,8 +237,9 @@ export function keyRunner(
           checked: 'provider',
           modelCount: count,
           prepareCheck: async (id) => {
-            await mkdir(checks(store, id), { recursive: true, mode: 0o700 })
-            checked_at = await record(store, id, 'accepted', await checkOrder(checks(store, id)))
+            prepared = checks(store, id)
+            await mkdir(prepared, { recursive: true, mode: 0o700 })
+            checked_at = await record(store, id, 'accepted', await checkOrder(prepared))
             // The result syncs its own directory. Persist the new ID in its parent too.
             await syncDirectory(join(store.directory, 'checks'))
           },
@@ -251,6 +253,9 @@ export function keyRunner(
           checked: 'provider',
         }
       } catch (error) {
+        if (prepared) {
+          await rm(prepared, { recursive: true, force: true })
+        }
         if (error instanceof VersionLimitError) {
           return { ...base, outcome: 'version_limit' }
         }
