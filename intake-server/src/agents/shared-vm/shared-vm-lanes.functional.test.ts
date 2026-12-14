@@ -4,8 +4,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
-import { connect as netConnect } from 'node:net'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { createServer, connect as netConnect } from 'node:net'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -15,6 +15,11 @@ import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/guest-turn.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
+import { freePort } from '@invimport/test-kit/io'
+import { FIXTURES } from '#test/support/paths.ts'
+import { nativeTurn } from './native-turn.ts'
+import { startGuestProvider } from './provider-proxy.ts'
+import { openToolWorker, runToolWorker } from './worker-turn.ts'
 import { isolatedToolTurnAt } from './tool-client.ts'
 import {
   closes,
@@ -66,6 +71,98 @@ describe('shared-vm-lanes', () => {
   })
 
   for (const provider of ['claude', 'codex'] as const) {
+    for (const profile of ['plain', 'tools'] as const) {
+      test(
+        provider + ' admitted key turn reaches its provider through the ' + profile + ' listener',
+        async (t) => {
+          const world = await laneWorld(t, {}, { startedIdleMs: 10000 })
+          const root = world.root
+          const turn = laneContext(laneManifest(provider, profile, 'api_key'), {
+            credentialVersion: V1,
+          })
+          const port = await freePort()
+          const sessions =
+            profile === 'tools' ? join(root, 'home/node/sessions') : world.sessionsRoot
+          const cwd = join(sessions, turn.value.identity.lineage)
+          for (const path of ['run/turn', 'run/api-key', 'run/egress', 'home/node/.claude'])
+            await mkdir(join(root, path), { recursive: true })
+          await mkdir(cwd, { recursive: true, mode: 0o700 })
+          await writeFile(
+            join(cwd, 'fake-session.json'),
+            JSON.stringify({
+              mode: 'resume-only',
+              tools: ['status'],
+              toolProfile: profile === 'tools',
+              proxyPort: port,
+            }),
+          )
+          await writeFile(join(root, 'run/api-key/secret'), 'fixture-worker', { mode: 0o600 })
+          const executable = join(root, 'provider.cjs')
+          await writeFile(
+            executable,
+            '#!/usr/bin/env node\n' + (await readFile(join(FIXTURES, 'session-agent.cjs'), 'utf8')),
+            { mode: 0o700 },
+          )
+          const name =
+            provider === 'claude' ? 'INTAKE_CLAUDE_EXECUTABLE' : 'INTAKE_CODEX_EXECUTABLE'
+          for (const [key, value] of [
+            [name, executable],
+            ['INTAKE_VM_API_KEY_PROVIDER', provider],
+          ]) {
+            const previous = process.env[key]
+            process.env[key] = value
+            t.after(() => {
+              if (previous === undefined) delete process.env[key]
+              else process.env[key] = previous
+            })
+          }
+          const requests: string[] = []
+          const upstream = createServer((socket) => {
+            socket.on('data', (bytes) => {
+              requests.push(String(bytes))
+              socket.write('pong')
+            })
+            socket.on('error', () => socket.destroy())
+          })
+          upstream.listen(join(root, 'run/egress', provider + '.sock'))
+          await once(upstream, 'listening')
+          t.after(() => upstream.close())
+          world.keeper.versions.add(V1)
+          await world.offer(provider === 'claude' ? 'claude-key' : 'codex-key', profile)
+          const running = settledWith(
+            world.bridge.driver(
+              { ...laneTurn, tools: ['status'], nextDelivery: async () => undefined },
+              turn.value,
+            ),
+          )
+          const started = await world.started()
+          assert.equal(started.binding.version_id, V1)
+          if (profile === 'plain') {
+            const { proxy } = await startGuestProvider(process.env, {
+              port,
+              egressRoot: join(root, 'run/egress'),
+            })
+            assert.ok(proxy)
+            t.after(() => proxy.close())
+            await realGuest(world, started, (context, opening, request, tools, evidence) =>
+              nativeTurn(context, opening, request, tools, evidence, root, port),
+            )
+          } else {
+            const worker = await openToolWorker(root, port)
+            t.after(() => {
+              worker.server.close()
+              worker.proxy.close()
+            })
+            await Promise.all([
+              runToolWorker(worker),
+              realGuest(world, started, isolatedToolTurnAt(join(root, 'run/turn/worker.sock'))),
+            ])
+          }
+          assert.equal(await running, undefined)
+          assert.deepEqual(requests, ['ping'])
+        },
+      )
+    }
     for (const kind of ['plain', 'tools'] as const) {
       test(
         provider + ' key on ' + kind + ' reaches its provider and resumes across rotation',

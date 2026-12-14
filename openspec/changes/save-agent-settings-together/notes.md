@@ -1312,3 +1312,11 @@ Reproduced ambiguous tool input reaching the callback. Key turns now use the con
 Traced the launcher environment through the Codex management listener, key command and catalogue services, pinned CLI and worker reader. The management listener derives its port from the same loopback URL as Node fetch and refuses the account port. A disposable paired test sends both requests through that listener to a local TLS fixture in place of the models endpoint. It checks the selected key on both requests, with independent model IDs and CLI fixtures. No provider or VM is involved.
 
 All 108 simulated deployment and 31 selected intake tests passed. The seven credential-process tests passed again with the portable fixture directory. Typecheck, lint for tests and readability, formatting, guest build and strict validation passed.
+
+### PR-B review 6 and impact before review 7
+
+Read-only review of 93ca4df15 found one missing control at the deployed tool worker call site. No unrelated findings. Followed the approved rule to exercise the actual child using its production listener after paired admission. The tool entrypoint now calls openToolWorker and runToolWorker. Both tests use those functions with a temporary mount root and free port. The plain cases start the guest listener and use the real guest turn path too.
+
+Traced the worker command through the paired supervisor, worker socket, manifest checks, child environment and API egress. Checked proxy closure on a failed listen and the existing shutdown path after turn settlement. All four controlled children reached their own provider socket. A process-local negative control changed the worker startup egress directory only. Both tool cases failed with a child failure while both plain cases still passed.
+
+All 64 selected intake and 12 launch-record tests, guest build, typecheck, formatting, strict validation and readability, test and unused-code lint passed.
