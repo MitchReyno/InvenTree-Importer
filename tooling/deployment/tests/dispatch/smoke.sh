@@ -511,8 +511,8 @@ run_body() {
   key_relay=$!
   "${test_node[@]}" --import tsx --test tests/agents/shared-vm.functional.test.ts
   "${test_node[@]}" --import tsx --test --test-name-pattern='^(?:.+ )?the session worker runs a synthetic session, waits for an answer and resumes with it$' tests/agents/session-worker.functional.test.ts
-  count=$(limactl shell --workdir=/ "$vm" sudo grep -rlx done "$remote/sessions" | wc -l)
-  test "$count" -eq 4
+  limactl shell --workdir=/ "$vm" sudo sh -s -- "$remote" \
+    < "$root/tooling/deployment/tests/dispatch/check-journals.sh"
   check_launches
 }
 

@@ -1422,3 +1422,9 @@ Key routes now separate their session roots by provider and role. The keeper pre
 ### PR-B review 19 and impact before review 20
 
 Review of f5a69e97b found no blocker. The agent architecture still described subscription-only offers and omitted the provider mounts. Corrected both descriptions. Compared the offer grammar with the parser and the plain and tool layouts with the keeper specs, including the synthetic route, probe records, missing credentials and key rotation. No runtime change.
+
+### PR-B review 20 and impact before review 21
+
+Review of e8c1bc461 found one blocker and no unrelated findings. The default dispatch smoke still counted four completed journals under the shared root. With isolated mounts only the two synthetic journals are there.
+
+The guest check now requires two completed synthetic journals and one in each provider’s plain key directory before checking launch records. The fixture takes the actual mount sources from the plain launch specs and runs the same shell check over temporary journals. A failed provider journal cannot be replaced by unrelated CLI output containing done or an extra synthetic completion. Checked the host and app image invocation paths and the separate controlled lifecycle branch.
