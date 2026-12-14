@@ -728,3 +728,18 @@ Impact check before round 2:
 ### PR-C: merge of `main` after round 1
 
 `main` gained intake-tests-by-subject's PR-C ([#865](https://github.com/MitchReyno/InvenTree-Importer/pull/865)), which split four test files and removed the move tooling, including the placement table `tooling/test-placement/intake-subjects.json`. That table's edits on this branch (one subject path and three `why` strings) go with it. `tests/placement.json` keeps `main`'s rows, plus this branch's `runner.service.ts` in one `why`. None of the split files names a path or export this branch renamed. On the merge: typecheck, `format:check`, the placement check, the ownership check and `test:tooling` (794/794) pass.
+
+### PR-C: review round 2
+
+Round 2 reviewed `cabf0f037` and found one blocking problem and two Low ones.
+
+1. **Blocking: repositories set workflow limits.** This is the same class as PR-B's domain values. The activity and header run reads hard-coded `101`, the workspace's unapproved preparations `21` and the runner's undelivered dispatches `10`. Fixed: each takes a `limit`. `manual.service.ts` keeps `ACTIVITY_RUNS` (100) and `LISTED_PREPARATIONS` (20), `header/imports.ts` keeps `IMPORT_RUNS` (100), and each passes its cap plus one and uses the same constant to slice and to decide truncation. `runner.service.ts` keeps `DISPATCHES_PER_PASS` (10). Bound values and statement order are unchanged. The dispatch read is a joined entry, so its fingerprint in the map changed with it; its tables and access did not.
+2. **Low: joined entries had no reason.** The design asks for a one-line reason per entry. None of the eleven had one, including PR-B's six; all eleven now do. `ownership.cjs generate` keeps the field.
+3. **Low: three fixture citations in `BatchRevision.test.tsx` shifted** when round 1 formatted `selection.service.ts`. Fixed. Rerunning the citation audit on the current tree found twelve more citations to Review files shifted by the formatting and this round's constants, in `docs/agent-sessions.md`, `import-parity-with-cli/design.md`, `match-outcome-levels/notes.md` and `provision-grants-once/design.md`; each now moves by its measured offset. Citations in this file's earlier round records are left as written, since they describe the code at that round. The audit's two remaining flags are the `runner.ts` ones judged earlier.
+
+Impact check:
+
+- Readers: each changed repository function has one caller, the service named above, or `reads.service.ts` for the header read, whose one caller is `header/imports.ts`.
+- Siblings: searched every Review and operator-review repository for `.limit(<n>)` and `LIMIT <n>`. Only two `.limit(1)` latest-row reads remain, the same shape PR-B kept. `operator-review/impact.service.ts` already passed `MAX_LISTED_PREPARATIONS`.
+- Order and state: the limits are constants, evaluated before each statement as the literals were. Nothing stored changes.
+- Tests: header routes and header-work, attention, operator-review, `manual.functional` and `effects-cutover-scheduler.functional` pass (39/39).

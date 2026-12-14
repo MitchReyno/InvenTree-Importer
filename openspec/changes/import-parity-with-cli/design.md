@@ -26,7 +26,7 @@ Grounding, from the investigation of 2026-12-11:
   - Proposed values and the "Not supported yet" texts are in `contracts/src/records-proposed.ts` (`existingPartUnsupported`), `contracts/src/catalogue-assessment.ts` and `contracts/src/records-projection.ts`.
 - **Preparation.**
   - `review/stage-plan.service.ts`, `review/effects-plan.service.ts` and `review/preparation-tree.ts` build the plan.
-  - `review/prepare-selection.service.ts:105` refuses a selection whose plan exceeds `MAX_PLAN_EFFECTS` (100) or `MAX_PLAN_BYTES` (262144) from `execution/effects/effects-plan.ts:275-280`.
+  - `review/prepare-selection.service.ts:110` refuses a selection whose plan exceeds `MAX_PLAN_EFFECTS` (100) or `MAX_PLAN_BYTES` (262144) from `execution/effects/effects-plan.ts:275-280`.
 - **Executor.**
   - Bodies are in `execution/effects/effects-body.service.ts` (`copy_category_parameters: false` for new Parts).
   - Expected-value re-reads exist for `/3` fills (`effects/stage-effects-*`).

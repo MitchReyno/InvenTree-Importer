@@ -5,13 +5,14 @@ import { selectHeaderRuns } from './runs.repository.ts'
 
 // Review's reads for other modules, which call them on their own client.
 
-/** Up to 101 of the actor's runs in the configured target context, the given batch's first. */
+/** Up to `limit` of the actor's runs in the configured target context, the given batch's first. */
 export function importHeaderRuns(
   client: PoolClient,
   config: { actorId: string; targetId: string; targetContextId: string },
+  limit: number,
   batchId?: string,
 ) {
-  return selectHeaderRuns(client, config, batchId)
+  return selectHeaderRuns(client, config, limit, batchId)
 }
 
 export function batchReviews(client: PoolClient, batchId: string) {

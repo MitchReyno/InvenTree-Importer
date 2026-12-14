@@ -39,13 +39,16 @@ export interface ManualRunnerConfig {
   verifyOnly?: true
 }
 
+/** Dispatches one delivery pass sends at most. */
+const DISPATCHES_PER_PASS = 10
+
 /** One bounded delivery pass. Scheduler ACK grants no physical ownership or new approved scope. */
 export async function dispatchManualCommands(
   pool: Pool,
   scheduler: DBOSClient,
   config: ManualRunnerConfig,
 ) {
-  const result = await selectUndeliveredDispatches(pool, config)
+  const result = await selectUndeliveredDispatches(pool, config, DISPATCHES_PER_PASS)
   for (const row of result) {
     await deliverCommand(pool, scheduler, row.command_id)
   }

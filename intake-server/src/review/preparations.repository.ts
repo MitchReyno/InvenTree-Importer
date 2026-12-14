@@ -179,7 +179,12 @@ export function selectPreparation(client: PoolClient, config: Actor, preparation
 }
 
 /** A batch's unapproved preparations by the actor, newest first. */
-export function selectUnapprovedPreparationIds(client: PoolClient, config: Actor, batchId: string) {
+export function selectUnapprovedPreparationIds(
+  client: PoolClient,
+  config: Actor,
+  batchId: string,
+  limit: number,
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ id: manualPreparations.id })
@@ -193,7 +198,7 @@ export function selectUnapprovedPreparationIds(client: PoolClient, config: Actor
         ),
       )
       .orderBy(desc(manualPreparations.createdAt), desc(manualPreparations.id))
-      .limit(21),
+      .limit(limit),
   )
 }
 

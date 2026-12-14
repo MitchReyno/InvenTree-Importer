@@ -65,7 +65,7 @@ const origin: CaptureOrigin = {
 /**
  * Every batch here: created with its note, then the defaults set. The server runs with a
  * qualified owned-fake deployment: without its binding, review is refused
- * (`review/selection.service.ts:53-60`) and the workspace reports `unsupported_capability` with
+ * (`review/selection.service.ts:58-67`) and the workspace reports `unsupported_capability` with
  * `supported: false` (`review/manual.service.ts:206-214,284-285`).
  */
 const created: CaptureStep[] = [
@@ -145,7 +145,7 @@ const estimated: ProcessingSnapshotDto = {
 
 /**
  * No Part chosen and an unknown quantity, so the lot can't be reviewed yet (`review/model.ts:394-406`);
- * its note is evidence, so no warning (`review/model.ts:167-186`, `review/selection.service.ts:30-35`).
+ * its note is evidence, so no warning (`review/model.ts:167-186`, `review/selection.service.ts:35-40`).
  */
 const workspace: ManualWorkspaceDto = {
   batch_id: batchId,
@@ -184,7 +184,7 @@ const workspace: ManualWorkspaceDto = {
 
 /**
  * Reel A's note is the evidence review needs, or an unresolved warning would block marking it
- * reviewed (`review/model.ts:167-186,494-497`, `review/selection.service.ts:30-54`). Review commits one
+ * reviewed (`review/model.ts:167-186,494-497`, `review/selection.service.ts:35-40,58-59`). Review commits one
  * event (`review/mark-reviewed.service.ts:31`).
  */
 const reviewedHistory: CaptureStep[] = [

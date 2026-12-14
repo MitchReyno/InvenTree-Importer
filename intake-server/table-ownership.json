@@ -1384,14 +1384,16 @@
       "count": 1,
       "access": "read",
       "tables": { "executor_deployment": "execution", "target": "db" },
-      "constants": ["targets"]
+      "constants": ["targets"],
+      "reason": "Reads a deployment with its target's current context and profile, so the binding check sees both at one snapshot."
     },
     {
       "file": "src/execution/deployments.repository.ts",
       "fingerprint": "fbc77cce200a706f",
       "count": 1,
       "access": "read",
-      "tables": { "executor_deployment": "execution", "target": "db" }
+      "tables": { "executor_deployment": "execution", "target": "db" },
+      "reason": "Reads the plan's deployment with its target's current context and profile in one snapshot."
     },
     {
       "file": "src/execution/runs.repository.ts",
@@ -1399,7 +1401,8 @@
       "count": 1,
       "access": "read",
       "tables": { "command": "db", "executor_approval": "execution", "executor_run": "execution" },
-      "constants": ["commands"]
+      "constants": ["commands"],
+      "reason": "Reads a run's approval with its command's payload and scope, so the authority check compares them at one snapshot."
     },
     {
       "file": "src/operations/designations.repository.ts",
@@ -1410,7 +1413,8 @@
         "deployment_designation": "execution",
         "executor_deployment": "execution",
         "target": "db"
-      }
+      },
+      "reason": "Reads a target with its designation and whether it has a deployment, as one answer."
     },
     {
       "file": "src/operations/designations.repository.ts",
@@ -1422,7 +1426,8 @@
         "executor_deployment": "execution",
         "target": "db"
       },
-      "locks": ["FOR UPDATE"]
+      "locks": ["FOR UPDATE"],
+      "reason": "Locks the target while checking its deployments and designation, so a designation cannot race a deployment."
     },
     {
       "file": "src/processing/match/match.repository.ts",
@@ -1437,7 +1442,8 @@
         "capture_selection": "capture",
         "processing_match": "processing/match",
         "processing_match_own_part": "processing/match"
-      }
+      },
+      "reason": "Compares Match's binding with Capture's current lots in one statement, so the drift page is consistent."
     },
     {
       "file": "src/review/dispatches.repository.ts",
@@ -1446,7 +1452,8 @@
       "access": "lock",
       "tables": { "command": "db", "manual_dispatch": "review" },
       "constants": ["commands"],
-      "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"]
+      "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"],
+      "reason": "Locks a workflow's dispatch and reads its command, found by the command's workflow ID."
     },
     {
       "file": "src/review/dispatches.repository.ts",
@@ -1454,7 +1461,8 @@
       "count": 1,
       "access": "lock",
       "tables": { "executor_run": "execution", "manual_dispatch": "review" },
-      "locks": ["FOR SHARE OF d"]
+      "locks": ["FOR SHARE OF d"],
+      "reason": "Shares every dispatch of a target's runs, so a dispatch moving to running and the deployment switch wait for each other."
     },
     {
       "file": "src/review/dispatches.repository.ts",
@@ -1462,11 +1470,12 @@
       "count": 1,
       "access": "read",
       "tables": { "executor_run": "execution", "manual_dispatch": "review" },
-      "constants": ["executorRuns"]
+      "constants": ["executorRuns"],
+      "reason": "Reads each of a target's runs' latest dispatch, found through the run's target."
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "fc26cd72c16445d0",
+      "fingerprint": "360edeb2df78ab17",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1477,14 +1486,16 @@
         "manual_run": "review",
         "outbox": "db"
       },
-      "constants": ["outbox"]
+      "constants": ["outbox"],
+      "reason": "Selects the dispatches still undelivered on the outbox for the configured deployment and context, in one bounded read."
     },
     {
       "file": "src/review/preparation-issues.repository.ts",
       "fingerprint": "3a222d94ca9ad738",
       "count": 1,
       "access": "read",
-      "tables": { "capture_batch": "capture", "manual_preparation_issue_page": "review" }
+      "tables": { "capture_batch": "capture", "manual_preparation_issue_page": "review" },
+      "reason": "Reads an issue page only within its batch's actor and target context, so the scope check and read are one statement."
     }
   ],
   "legacy": [

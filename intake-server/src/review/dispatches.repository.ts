@@ -131,6 +131,7 @@ export function selectLatestDispatchState(client: PoolClient, runId: string) {
 export function selectUndeliveredDispatches(
   pool: Pool,
   config: { deploymentId: string; profile: { targetId: string; contextId: string } },
+  limit: number,
 ) {
   return executeDatabaseQuery(
     queryDatabase(pool)
@@ -154,7 +155,7 @@ export function selectUndeliveredDispatches(
         ),
       )
       .orderBy(manualDispatches.sequence)
-      .limit(10),
+      .limit(limit),
   )
 }
 

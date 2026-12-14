@@ -120,7 +120,7 @@ export function selectRunStream(client: PoolClient, runId: string) {
 }
 
 /** Up to 101 of the actor's runs in the configured target context. */
-export function selectActivityRuns(client: PoolClient, config: Scope) {
+export function selectActivityRuns(client: PoolClient, config: Scope, limit: number) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ id: manualRuns.id })
@@ -139,12 +139,17 @@ export function selectActivityRuns(client: PoolClient, config: Scope) {
         ),
       )
       .orderBy(manualRuns.id)
-      .limit(101),
+      .limit(limit),
   )
 }
 
 /** Up to 101 of the actor's runs in the configured target context, the given batch's first. */
-export function selectHeaderRuns(client: PoolClient, config: Scope, batchId?: string) {
+export function selectHeaderRuns(
+  client: PoolClient,
+  config: Scope,
+  limit: number,
+  batchId?: string,
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ id: manualRuns.id, batchId: manualRuns.batchId })
@@ -166,7 +171,7 @@ export function selectHeaderRuns(client: PoolClient, config: Scope, batchId?: st
         desc(sql`CASE WHEN ${manualRuns.batchId} = ${batchId ?? null} THEN 1 ELSE 0 END`),
         manualRuns.id,
       )
-      .limit(101),
+      .limit(limit),
   )
 }
 

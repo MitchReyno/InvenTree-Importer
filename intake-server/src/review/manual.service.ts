@@ -91,6 +91,10 @@ function untickedReason(lot: OperatorReviewDto['lots'][number]) {
   return lot.review_state === 'reviewed' ? 'Not ticked' : 'Needs review'
 }
 
+/** Runs and preparations listed at most; one more row is read to tell whether a list is truncated. */
+const ACTIVITY_RUNS = 100
+const LISTED_PREPARATIONS = 20
+
 export function manualService(
   pool: Pool,
   config: ManualConfig,
@@ -103,15 +107,15 @@ export function manualService(
     async activity() {
       return transaction(pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        const rows = await selectActivityRuns(client, config)
+        const rows = await selectActivityRuns(client, config, ACTIVITY_RUNS + 1)
         const runs = []
-        for (const row of rows.slice(0, 100)) {
+        for (const row of rows.slice(0, ACTIVITY_RUNS)) {
           const run = await manualRunSnapshot(client, config, row.id)
           if (run.state !== 'settled_complete') {
             runs.push({ batch_id: run.batch_id, run_id: run.run_id, state: run.state })
           }
         }
-        return { runs, truncated: rows.length > 100 }
+        return { runs, truncated: rows.length > ACTIVITY_RUNS }
       })
     },
     /** The stored plan as a tree; it reads the retained preparation and changes nothing. */
@@ -248,9 +252,14 @@ export function manualService(
         for (const row of runsResult) {
           runs.push(await manualRunSnapshot(client, config, row.id))
         }
-        const preparationsResult = await selectUnapprovedPreparationIds(client, config, batchId)
+        const preparationsResult = await selectUnapprovedPreparationIds(
+          client,
+          config,
+          batchId,
+          LISTED_PREPARATIONS + 1,
+        )
         const preparations: ManualPreviewDto[] = []
-        for (const row of preparationsResult.slice(0, 20)) {
+        for (const row of preparationsResult.slice(0, LISTED_PREPARATIONS)) {
           const retained = await retainedPreparation(client, config, row.id)
           const material = await materializeWithMedia(
             client,
@@ -286,7 +295,7 @@ export function manualService(
           lots,
           runs,
           preparations,
-          preparations_truncated: preparationsResult.length > 20,
+          preparations_truncated: preparationsResult.length > LISTED_PREPARATIONS,
           cursor: capture.snapshot.cursor,
         }
         validate('ManualWorkspace', result)
