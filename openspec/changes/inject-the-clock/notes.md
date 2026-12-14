@@ -58,3 +58,12 @@ Three blocking, one non-blocking. 2026-12-15T01:55+11:00:
 - **Fixed: no test ran the root config.** `clock-eslint.test.mjs` now lints text through the real `eslint.config.mjs` at an unlisted source path and at `src/main.ts`. Removing the `clockConfig` spread fails it.
 
 Impact check of the fixes: the doubles' arithmetic is unchanged for a whole-millisecond start, which every caller uses (search as in round 1). The new test reads the real `clock-rule.json`: it lints `processing/match/sweep.ts`, which this PR converts and no later task lists again, and `src/main.ts`, which stays an entry point.
+
+### PR-A, round 3 (GPT-6.2 Sol, on `c9fdbfad1`)
+
+No blocking finding; four non-blocking. 2026-12-15T02:05+11:00, fixed in one batch after the round and not reviewed again:
+
+- The architecture note described clock injection as true of every process; it now says the web entry point and the Match sweep today, and the pattern for the rest.
+- The guidelines' rule on omitted arguments now separates an absence that means something from an options object that only held defaults, which may become required, as `startMatchSweep`'s did.
+- The guidelines say `realTime.reads` counts disable comments, one for each read.
+- Three test assertions compared a wall reading with an earlier real one; they now assert only that the reading is not the mock's value.

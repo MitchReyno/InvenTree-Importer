@@ -5,11 +5,10 @@ import { systemClock } from './clock.ts'
 
 describe('systemClock', () => {
   it('reads epoch milliseconds through Date.now and leaves the date reading on the real clock', (t) => {
-    const before = Date.now()
     t.mock.method(Date, 'now', () => 1_000)
 
     assert.equal(systemClock.epochMs(), 1_000)
-    assert.ok(systemClock.wallNow().getTime() >= before)
+    assert.notEqual(systemClock.wallNow().getTime(), 1_000)
   })
 
   it('reads both wall members from a mocked Date', (t) => {

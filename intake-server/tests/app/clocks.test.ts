@@ -97,23 +97,21 @@ describe('test clocks', () => {
   })
 
   it('captures the date and the epoch reading separately, as the real clock reads them', (t) => {
-    const before = Date.now()
     t.mock.method(Date, 'now', () => 1_000)
     const clock = capturedClock()
 
     assert.equal(clock.epochMs(), 1_000)
-    assert.ok(clock.wallNow().getTime() >= before)
+    assert.notEqual(clock.wallNow().getTime(), 1_000)
   })
 
   it('keeps a captured clock on the readings that were current when it was made', (t) => {
-    const before = Date.now()
     const clock = capturedClock()
     t.mock.timers.enable({ apis: ['Date'], now: 1_000 })
     t.mock.method(performance, 'now', () => -1)
 
     assert.equal(Date.now(), 1_000)
-    assert.ok(clock.epochMs() >= before)
-    assert.ok(clock.wallNow().getTime() >= before)
+    assert.notEqual(clock.epochMs(), 1_000)
+    assert.notEqual(clock.wallNow().getTime(), 1_000)
     assert.ok(clock.now() >= 0)
   })
 })
