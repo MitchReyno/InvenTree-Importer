@@ -403,3 +403,14 @@ Two blocking findings, both fixed, and three non-blocking findings:
 - **Siblings:** the `legacy-migrated-file` rule keeps failing a producer's statements once its own module migrates, unless they sit in a repository with no legacy entry. The policy case checks this for match. `joined` and `legacy` entries already claim statements one by one through `consume()`.
 - **RED:** the exempt and producer cases fail against the round-3 analyser, and the type-only case fails without `allowTypeImports`.
 - **What was tried:** a producer statement whose function is `<module>` (no listed producer has one), a producer in a file whose module migrates first, a duplicate exempt entry with count 1 and one with count 2, and `import type` and inline `type` forms of both transaction names.
+
+### PR-A: the planned-stage rule, tested directly
+
+Rounds 2 and 3 both found a planned stage that the check would refuse, both about fragment producers. Rather than patch one case at a time, a policy test now checks the shared rule. For each owner PR in the planned merge order, it marks the merged modules migrated on the real tree. It then requires every `legacy-migrated-*` failure to belong to an entry assigned to a merged PR. An entry is assigned to its own module, and to:
+
+- a write's written tables' owners;
+- a joined read's consumer;
+- a fragment producer statement's own module;
+- otherwise, its tables' owners.
+
+The stages judge between 326 and 2219 expected failures each, and find none early. Against the round-3 analyser the test fails, with more cases than round 3 named, such as `agents/instructions.ts`'s producers.

@@ -74,8 +74,17 @@ declare namespace ownership {
     fingerprint?: string
   }
 
+  interface Statement {
+    file: string
+    fingerprint: string
+    /** The top-level declaration holding the statement, or `<module>`. */
+    function: string
+  }
+
   interface Result {
     failures: Failure[]
+    /** The statements that name tables, after exempt entries are dropped. */
+    statements: Statement[]
   }
 }
 

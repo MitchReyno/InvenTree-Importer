@@ -706,6 +706,79 @@ export async function f(client: any) {
     )
   })
 
+  test('each planned owner PR fails only the legacy entries assigned to a merged PR', () => {
+    // The owner PRs in their planned merge order (tasks.md), then PR-I's remaining modules.
+    const stages = [
+      ['execution', 'operations'],
+      ['review', 'operator-review'],
+      ['capture'],
+      ['media'],
+      ['processing'],
+      ['processing/match'],
+      ['agents'],
+      [
+        'db',
+        'research',
+        'header',
+        'inbox',
+        'attention',
+        'records',
+        'live',
+        'workers',
+        'dev',
+        '(root)',
+      ],
+    ]
+    const root = fileURLToPath(new URL('../..', import.meta.url))
+    const tree = ownership.loadTree(root)
+    const moduleOf = (file: string) => {
+      const parts = file.replace(/^src\//, '').split('/')
+      if (parts.length === 1) return '(root)'
+      return parts[0] === 'processing' && parts[1] === 'match' && parts.length > 2
+        ? 'processing/match'
+        : parts[0]!
+    }
+    const ownerOf = new Map<string, string>()
+    for (const [owner, entry] of Object.entries(tree.map.owners))
+      for (const table of entry.tables) ownerOf.set(table, owner)
+    const producers = new Set(
+      tree.map.fragments?.map((f) => `${f.producer.file}\0${f.producer.name}`),
+    )
+    const producerStatements = new Set(
+      ownership
+        .analyse(tree)
+        .statements.filter((unit) => producers.has(`${unit.file}\0${unit.function}`))
+        .map((unit) => `${unit.file}\0${unit.fingerprint}`),
+    )
+    // The modules whose PR moves each entry, by the standard move's steps 4 and 5.
+    const assigned = (entry: ownership.LegacyEntry) => {
+      const home = moduleOf(entry.file)
+      if (producerStatements.has(`${entry.file}\0${entry.fingerprint}`)) return [home]
+      if (entry.access === 'write') return entry.writes.map((table) => ownerOf.get(table)!)
+      if (entry.joined) return [home]
+      return [...entry.reads, ...entry.writes].map((table) => ownerOf.get(table)!)
+    }
+    const legacy = new Map(
+      tree.map.legacy?.map((entry) => [`${entry.file}\0${entry.fingerprint}`, entry]),
+    )
+    const merged = new Set<string>()
+    const early: string[] = []
+    for (const stage of stages) {
+      stage.forEach((module) => merged.add(module))
+      const failures = ownership.analyse({
+        ...tree,
+        map: { ...tree.map, migratedModules: [...merged] },
+      }).failures
+      for (const failure of failures.filter((f) => f.kind.startsWith('legacy-migrated'))) {
+        const fingerprint = /legacy entry (\w+)/.exec(failure.message)?.[1]
+        const entry = legacy.get(`${failure.file}\0${fingerprint}`)!
+        const due = merged.has(moduleOf(entry.file)) || assigned(entry).some((m) => merged.has(m))
+        if (!due) early.push(`after ${stage.join('+')}: ${ownership.formatFailure(failure)}`)
+      }
+    }
+    assert.deepEqual(early, [])
+  })
+
   test('the intake server matches its ownership map', () => {
     const root = fileURLToPath(new URL('../..', import.meta.url))
     const found = ownership.analyse(ownership.loadTree(root)).failures
