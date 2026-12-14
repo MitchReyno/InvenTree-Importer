@@ -1143,7 +1143,7 @@
     "rule": 1,
     "subjects": ["src/operations/history-identity.service.ts"],
     "why": "the one case calls readHistoryId as the web role and asserts the read and the refused write",
-    "to": "src/operations/history-identity.integration.test.ts"
+    "to": "src/operations/history-identity.service.integration.test.ts"
   },
   {
     "from": "src/operations/migrate.integration.test.ts",
