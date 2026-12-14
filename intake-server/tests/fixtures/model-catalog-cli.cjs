@@ -45,7 +45,7 @@ process.stdin.on('data', (chunk) => {
     if (mode === 'hang') {
       continue
     }
-    answerWhenReleased(() => (codex ? answerCodex(message) : answerClaude(message)))
+    answerWhenReleased(() => (codex ? answerCodex(message) : answerClaude(message)), message.method)
   }
 })
 process.stdin.on('end', () => {
@@ -57,12 +57,14 @@ if (mode === 'hang') {
   setInterval(() => {}, 1000)
 }
 
-// With a gate, a reply waits for the test to create that file, after any delay.
+// With a gate, replies wait for the test to create that file, after any delay.
+// An optional method limits the gate to that request; other handshakes still complete.
 const gate = process.env.MODEL_CATALOG_GATE
+const gateMethod = process.env.MODEL_CATALOG_GATE_METHOD
 
-function answerWhenReleased(answer) {
+function answerWhenReleased(answer, method) {
   const check = () => {
-    if (!gate || existsSync(gate)) {
+    if (!gate || (gateMethod && gateMethod !== method) || existsSync(gate)) {
       answer()
       return
     }

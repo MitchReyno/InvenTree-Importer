@@ -438,7 +438,14 @@ export function keyCatalogReader(
       if (!key) {
         throw new CatalogReadError('signed_out')
       }
-      const listed = await keyCliPages(codex, key, signal)
+      const listed = await keyCliPages(codex, key, signal).catch(async (error: unknown) => {
+        // A pending reap still owns a child and must retain its cleanup outcome.
+        if (!(error instanceof ResearchReapPendingError)) {
+          await requiredKey(store, versionId)
+        }
+        throw error
+      })
+      await requiredKey(store, versionId)
       const models = codexModels(listed.pages)
       const pages = compactCodexPages(models)
       const cliVersion = listed.cliVersion

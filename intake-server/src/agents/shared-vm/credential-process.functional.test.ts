@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { deferred } from '@invimport/test-kit'
 import { recordingLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
@@ -175,12 +176,12 @@ describe('shared-vm-credential-process', () => {
     })
     const path = process.env.PATH
     const executable = join(root, 'codex')
-    const cliMode = async (mode: string) =>
+    const cliMode = async (mode: string, extra: Record<string, string> = {}) =>
       writeFile(
         executable,
-        '#!/usr/bin/env node\nprocess.env.MODEL_CATALOG_MODE = ' +
-          JSON.stringify(mode) +
-          '; require(' +
+        '#!/usr/bin/env node\nObject.assign(process.env, ' +
+          JSON.stringify({ MODEL_CATALOG_MODE: mode, ...extra }) +
+          '); require(' +
           JSON.stringify(join(FIXTURES, 'model-catalog-cli.cjs')) +
           ')\n',
         { mode: 0o700 },
@@ -265,6 +266,46 @@ describe('shared-vm-credential-process', () => {
       }
       assert.deepEqual(await reading, { kind: 'failure', failure: 'signed_out' })
     })
+    for (const mode of ['answer', 'key-error']) {
+      await t.test('deletion during the CLI list reports signed_out: ' + mode, async () => {
+        heldHttp = false
+        const held = await bridge.credentialCommand(
+          { provider: 'codex', kind: 'key', action: 'check', key },
+          10000,
+        )
+        assert.ok(held.outcome === 'held')
+        const gate = join(root, 'cli-release-' + mode)
+        const frames = join(root, 'cli-frames-' + mode)
+        await writeFile(frames, '')
+        await cliMode(mode, {
+          MODEL_CATALOG_GATE: gate,
+          MODEL_CATALOG_GATE_METHOD: 'model/list',
+          MODEL_CATALOG_LOG: frames,
+        })
+        const reading = bridge.modelCatalog('codex', held.version_id, undefined, 'api_key')
+        try {
+          const deadline = Date.now() + 5000
+          while (!(await readFile(frames, 'utf8')).includes('"method":"model/list"')) {
+            assert.ok(Date.now() < deadline, 'CLI reached model/list')
+            await delay(10)
+          }
+          const deleted = await bridge.credentialCommand(
+            {
+              provider: 'codex',
+              kind: 'key',
+              action: 'delete',
+              version_id: held.version_id,
+              in_use_row_exists: false,
+            },
+            10000,
+          )
+          assert.equal(deleted.outcome, 'deleted')
+        } finally {
+          await writeFile(gate, '')
+        }
+        assert.deepEqual(await reading, { kind: 'failure', failure: 'signed_out' })
+      })
+    }
   })
 
   test('a fresh Claude credential process answers a paired status read from the store it creates', async (t) => {
