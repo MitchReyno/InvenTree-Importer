@@ -1,5 +1,9 @@
 import type { BriefEntryDto, SealedBriefDto } from '@invimport/contracts'
-import { BRIEF_OPENING_MAX_BYTES, openingBrief, pageToken } from '#/processing/brief-pages.ts'
+import {
+  BRIEF_OPENING_MAX_BYTES,
+  openingBrief,
+  pageToken,
+} from '#/processing/brief-pages.service.ts'
 
 export interface LotOpeningInput {
   lotId: string

@@ -6,8 +6,9 @@ import { agentSessions } from '#/agents/schema.ts'
 import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
-import { lotGroupOf } from '#/processing/lot-groups.ts'
+import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
+import { activeMemberInputs } from '#/processing/reads.service.ts'
 
 export const capabilityDigest = (token: string) => createHash('sha256').update(token).digest()
 
@@ -100,21 +101,7 @@ export async function resolveSessionCapability(pool: Pool | PoolClient, token: s
 
 /** A lot group's active lots, each with its own sealed input. */
 async function memberInputs(pool: Pool | PoolClient, attemptId: string) {
-  const rows = await pool.query<{
-    job_id: string
-    lot_id: string
-    input_id: string
-    manifest_bytes: Buffer
-    manifest_digest: Buffer
-  }>(
-    `SELECT m.job_id, j.subject_id AS lot_id, m.input_id, i.manifest_bytes, i.manifest_digest
-     FROM public.processing_attempt_lot m
-     JOIN public.processing_job j ON j.id=m.job_id
-     JOIN public.processing_input i ON i.id=m.input_id
-     WHERE m.attempt_id=$1 AND m.state='active'
-     ORDER BY m.joined_at, m.job_id`,
-    [attemptId],
-  )
+  const rows = await activeMemberInputs(pool, attemptId)
   return rows.rows.map((member) => ({
     jobId: member.job_id,
     lotId: member.lot_id,

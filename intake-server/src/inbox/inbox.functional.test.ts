@@ -180,7 +180,8 @@ describe('inbox', () => {
 
   test('inbox question and active-job totals match Processing currentness after human dependency edits', async () => {
     const { processingFixture } = await import('#test/support/processing.ts')
-    const { claimProcessingCommand, acceptEnvelope } = await import('#/processing/runner.ts')
+    const { claimProcessingCommand, acceptEnvelope } =
+      await import('#/processing/runner.service.ts')
     const { inboxProjection } = await import('#/inbox/projection.ts')
     const { strictJson } = await import('@invimport/contracts/json')
     const fixture = await processingFixture()

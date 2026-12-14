@@ -9,8 +9,8 @@ import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { pendingSessionInbox } from '#/agents/tools/inbox.ts'
-import { notifyRevision } from '#/processing/currentness.ts'
-import { stableIdentityOf } from '#/processing/stable-identity.ts'
+import { notifyRevision } from '#/processing/currentness.service.ts'
+import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
 import {
   citations,

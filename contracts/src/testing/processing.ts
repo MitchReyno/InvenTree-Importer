@@ -8,8 +8,8 @@ import { checkEvents, ProcessingStepInput, raised } from './steps.ts'
 
 /**
  * A queued Research job for the default lot. The read always says whether it can be cancelled; a
- * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.ts`).
- * An unclaimed job gets no attempt defaults, as its row carries none (`processing/read.ts`).
+ * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.service.ts`).
+ * An unclaimed job gets no attempt defaults, as its row carries none (`processing/read.service.ts`).
  */
 export function processingJob(overrides: Partial<ProcessingJobDto> = {}): ProcessingJobDto {
   checkedArgument('ProcessingJob', overrides)
@@ -46,7 +46,7 @@ const PROCESSING_OWNED = ['batch_id', 'capture_revision', 'cursor']
 /**
  * The Processing read of `capture`: its cursor and Capture revision are Capture's, because the
  * server reads both in one transaction and copies them (`processingSnapshot`,
- * `intake-server/src/processing/read.ts`).
+ * `intake-server/src/processing/read.service.ts`).
  */
 export function processingSnapshot(
   capture: CaptureSnapshotDto,
@@ -76,9 +76,9 @@ export function processingSnapshot(
 
 /**
  * Why `read` is not the Processing read the server builds from `capture`, or undefined. The server
- * reads both in one transaction (`processingSnapshot`, `processing/read.ts`): the batch, revision and
+ * reads both in one transaction (`processingSnapshot`, `processing/read.service.ts`): the batch, revision and
  * cursor are Capture's, a job's subject is one of its lots or Parts, an unclaimed job carries no attempt, and
- * on an archived batch nothing can be cancelled and every attempt is superseded (`canCancelProcessingAttempt`, `processing/state.ts`).
+ * on an archived batch nothing can be cancelled and every attempt is superseded (`canCancelProcessingAttempt`, `processing/state.service.ts`).
  */
 export function processingProblem(
   read: ProcessingSnapshotDto,
@@ -101,7 +101,7 @@ export function processingProblem(
   if (shape) {
     return shape
   }
-  // An unclaimed row can be cancelled exactly when the batch is not archived (`processing/read.ts`).
+  // An unclaimed row can be cancelled exactly when the batch is not archived (`processing/read.service.ts`).
   const unclaimed = read.jobs.find(
     (job) => job.state === 'unclaimed' && job.can_cancel !== !capture.archived,
   )
@@ -113,7 +113,7 @@ export function processingProblem(
     if (cancellable) {
       return `job ${cancellable.id} can be cancelled on an archived batch`
     }
-    // Archiving makes every attempt's input stale (`inputCurrency`, `processing/job-state.ts`).
+    // Archiving makes every attempt's input stale (`inputCurrency`, `processing/job-state.service.ts`).
     const live = read.jobs.find((job) => job.state !== 'unclaimed' && job.state !== 'superseded')
     if (live) {
       return `job ${live.id} is ${live.state} on an archived batch, not superseded`
@@ -123,7 +123,7 @@ export function processingProblem(
 }
 
 /**
- * The fields of an unclaimed job, which has no attempt yet: the server's `waiting` rows (`read.ts`)
+ * The fields of an unclaimed job, which has no attempt yet: the server's `waiting` rows (`read.service.ts`)
  * carry only these, and may keep questions from earlier attempts but no proposals.
  */
 const UNCLAIMED_FIELDS = new Set([
@@ -146,12 +146,12 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     if ((job.subject_id === null) !== (job.stage === 'examine')) {
       return `job ${job.id} is ${job.stage} with subject ${job.subject_id}`
     }
-    // Every row says whether it can be cancelled (`processing/read.ts`).
+    // Every row says whether it can be cancelled (`processing/read.service.ts`).
     if (typeof job.can_cancel !== 'boolean') {
       return `job ${job.id} has no can_cancel`
     }
     if (job.state !== 'unclaimed') {
-      // A claimed row always names its attempt in full (`processing/read.ts`).
+      // A claimed row always names its attempt in full (`processing/read.service.ts`).
       const missing = CLAIMED_FIELDS.find((field) => job[field] === undefined)
       if (missing) {
         return `job ${job.id} is ${job.state} with no ${missing}`
@@ -192,7 +192,7 @@ function refuseImpossible(read: ProcessingSnapshotDto, capture: CaptureSnapshotD
 /**
  * What one Processing step commits on the batch's shared stream. Replacing a session raises its
  * job's revision by one and commits one `processing_changed` event
- * (`intake-server/src/processing/session-replacement.ts`); pausing a batch's agents commits an
+ * (`intake-server/src/processing/session-replacement.service.ts`); pausing a batch's agents commits an
  * event and raises nothing (`intake-server/src/agents/pause.ts`). The stream is Capture's too, so a
  * fixture serving both reads steps Capture by the same events.
  */
@@ -202,7 +202,7 @@ export interface ProcessingStep {
   jobs?: Readonly<Record<string, number>>
   /**
    * The Capture read after the same step, when it edits Capture too: an answer applies its Capture
-   * edit and publishes `processing_changed` in one transaction (`processing/answers.ts`). Its cursor
+   * edit and publishes `processing_changed` in one transaction (`processing/answers.service.ts`). Its cursor
    * must be the step's, its revision cannot fall, and the read must pass `processingProblem` with it.
    */
   capture?: CaptureSnapshotDto
@@ -263,12 +263,12 @@ export function nextProcessing(
       'processing_step_owns_revisions: keep the batch, and set job revisions and the cursor through the step',
     )
   }
-  // Queueing a job publishes `processing_changed` (`processing/commands.ts`).
+  // Queueing a job publishes `processing_changed` (`processing/jobs.service.ts`).
   const queued = after.jobs.find((job) => !steppedJobs.has(job.id))
   if (queued && step.events === 0) {
     throw new Error(`processing_step_events: job ${queued.id} was queued without an event`)
   }
-  // A new attempt on a job raises its revision and commits an event (`session-replacement.ts`).
+  // A new attempt on a job raises its revision and commits an event (`session-replacement.service.ts`).
   // TODO(#752): a direct replacement also numbers its attempt one past the prior one.
   const attempts = new Map(before.jobs.map((job) => [job.id, job.attempt_id]))
   const replaced = after.jobs.find(

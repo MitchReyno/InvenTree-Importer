@@ -3,7 +3,7 @@ import type { FillSourceDto, MediaSnapshotDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { fillTargetOf } from '#/processing/match/read.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { latestFillConfirmations, lotParts } from '#/capture/reads.service.ts'
 
 /** A lot's confirmed fills of what its fill-what's-missing Part lacks, as preparation plans them. */

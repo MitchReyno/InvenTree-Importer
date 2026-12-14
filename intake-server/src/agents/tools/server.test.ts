@@ -4,7 +4,7 @@ import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { recordingLog } from '#/events/log.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 
 describe('session tool server', () => {
   const token = 'A'.repeat(43)

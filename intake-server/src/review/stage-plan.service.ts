@@ -18,7 +18,7 @@ import { requireBoundedClosure } from './media-material.service.ts'
 import { confirmedFills } from '#/records/fills.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { evidenceVersion } from './media-plan.ts'
-import { selectLotProposals } from './foreign-reads.repository.ts'
+import { lotProposals } from '#/processing/reads.service.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import type { ManualConfig } from './authority.service.ts'
 
@@ -150,7 +150,7 @@ export function recordsConfirmedFills(binding: CaptureBinding): ConfirmedFillRea
 
 /** Research's datasheet for the lot: its current `research/1` under the lot's outcome. */
 async function researchDatasheet(client: PoolClient, lotId: string, facts: StageFacts) {
-  const rows = await selectLotProposals(client, lotId, facts)
+  const rows = await lotProposals(client, lotId, facts)
   for (const row of rows.rows) {
     verifyBytes(row.value_bytes, row.value_digest)
     const value = strictJson(row.value_bytes.toString('utf8')) as {

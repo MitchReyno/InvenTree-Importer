@@ -23,7 +23,6 @@ import {
   selectPrepareOutcome,
 } from './preparations.repository.ts'
 import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
-import {} from './foreign-reads.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import {

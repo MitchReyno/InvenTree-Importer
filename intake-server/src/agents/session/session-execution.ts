@@ -11,11 +11,11 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { verifyBytes } from '#/db/authority.ts'
 import { commands } from '#/db/schema.ts'
 import { captureBatches } from '#/capture/schema.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
-import { lotGroupOf } from '#/processing/lot-groups.ts'
+import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { groupNeedsWake } from './lot-delivery.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
 import {

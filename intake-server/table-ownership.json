@@ -223,10 +223,7 @@
         "processing_match_own_part": "Moved from processing: Match's choice decides every row; no other module reads it."
       }
     },
-    "research": {
-      "tables": ["research_receipt"],
-      "decisions": {}
-    },
+    "research": { "tables": ["research_receipt"], "decisions": {} },
     "review": {
       "tables": [
         "manual_approval",
@@ -255,7 +252,7 @@
       }
     }
   },
-  "migratedModules": ["execution", "operations", "review", "capture", "media"],
+  "migratedModules": ["capture", "execution", "media", "operations", "processing", "review"],
   "functions": {
     "executor_origin_listener": {
       "migration": "0065_effects_cutover.sql",
@@ -429,8 +426,8 @@
           "count": 1
         },
         {
-          "file": "src/agents/session/sessions.ts",
-          "function": "batchSummaries",
+          "file": "src/processing/jobs.repository.ts",
+          "function": "selectBatchSessionSummaries",
           "fingerprint": "d44f04957adb2a53",
           "count": 1
         }
@@ -899,32 +896,32 @@
           "count": 1
         },
         {
-          "file": "src/processing/brief-removal.ts",
-          "function": "removedMedia",
-          "fingerprint": "5d3816f00e04385d",
-          "count": 1
-        },
-        {
-          "file": "src/processing/examine-evidence.ts",
+          "file": "src/processing/inputs.repository.ts",
           "function": "readyUnobservedOriginals",
           "fingerprint": "2f58949470940352",
           "count": 1
         },
         {
-          "file": "src/processing/identity-basis.ts",
+          "file": "src/processing/inputs.repository.ts",
+          "function": "selectObservationsOnRemovedMedia",
+          "fingerprint": "5d3816f00e04385d",
+          "count": 1
+        },
+        {
+          "file": "src/processing/inputs.repository.ts",
           "function": "membersOf",
           "fingerprint": "b3c39a260444e1dd",
           "count": 1
         },
         {
-          "file": "src/processing/images-review.ts",
-          "function": "cropStates",
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectBatchProposalImages",
           "fingerprint": "e99c8b179fc30cc5",
           "count": 1
         },
         {
-          "file": "src/processing/question-figures.ts",
-          "function": "questionFigureStatesForQuestions",
+          "file": "src/processing/question-details.repository.ts",
+          "function": "selectQuestionFigures",
           "fingerprint": "292e4c66b5793de5",
           "count": 1
         }
@@ -956,28 +953,22 @@
     {
       "producer": {
         "owner": "processing",
-        "file": "src/processing/examine-evidence.ts",
-        "name": "readyUnobservedOriginals",
-        "fingerprint": "9c6763343a4789e8"
+        "file": "src/processing/attempt-state.repository.ts",
+        "name": "jobColumns",
+        "fingerprint": "ad91d485919ac905"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/processing/examine-evidence.ts",
-          "function": "awaitingFirstExamine",
-          "fingerprint": "9bd72b2eee81ef69",
+          "file": "src/processing/attempt-state.repository.ts",
+          "function": "selectAttemptedJobs",
+          "fingerprint": "08cb8285c2717cfa",
           "count": 1
         },
         {
-          "file": "src/processing/examine-trigger.ts",
-          "function": "candidates",
-          "fingerprint": "0cc3080823e32012",
-          "count": 1
-        },
-        {
-          "file": "src/processing/examine-trigger.ts",
-          "function": "uncoveredVersions",
-          "fingerprint": "96a0cb2e2268be7a",
+          "file": "src/processing/attempts.repository.ts",
+          "function": "selectOwnedAttemptJob",
+          "fingerprint": "fcca569fa383bfcf",
           "count": 1
         }
       ]
@@ -985,7 +976,24 @@
     {
       "producer": {
         "owner": "processing",
-        "file": "src/processing/identity-basis.ts",
+        "file": "src/processing/attempt-state.repository.ts",
+        "name": "processingAttemptColumns",
+        "fingerprint": "a126f1796aa241b7"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempt-state.repository.ts",
+          "function": "lockMemberAttempt",
+          "fingerprint": "c5ead781419b3492",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
         "name": "groupMemberPinFailuresSql",
         "fingerprint": "11159bd8e8b65d64"
       },
@@ -1008,21 +1016,21 @@
     {
       "producer": {
         "owner": "processing",
-        "file": "src/processing/identity-basis.ts",
+        "file": "src/processing/inputs.repository.ts",
         "name": "membersOf",
         "fingerprint": "1e19fa1488be3e96"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/processing/identity-basis.ts",
+          "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
           "fingerprint": "97a49ac67701c153",
           "count": 1
         },
         {
-          "file": "src/processing/identity-basis.ts",
-          "function": "recordIdentityBasis",
+          "file": "src/processing/inputs.repository.ts",
+          "function": "insertIdentityBasis",
           "fingerprint": "9aeeee61570a5947",
           "count": 1
         }
@@ -1031,7 +1039,36 @@
     {
       "producer": {
         "owner": "processing",
-        "file": "src/processing/identity-basis.ts",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "readyUnobservedOriginals",
+        "fingerprint": "9c6763343a4789e8"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempt-state.repository.ts",
+          "function": "selectExamineCandidates",
+          "fingerprint": "66704caa869caa13",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempt-state.repository.ts",
+          "function": "selectUncoveredVersions",
+          "fingerprint": "96a0cb2e2268be7a",
+          "count": 1
+        },
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "selectAwaitingFirstExamine",
+          "fingerprint": "9bd72b2eee81ef69",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
         "name": "replacedNoteSql",
         "fingerprint": "3ee67c231ed0dca5"
       },
@@ -1044,7 +1081,7 @@
           "count": 1
         },
         {
-          "file": "src/processing/identity-basis.ts",
+          "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
           "fingerprint": "97a49ac67701c153",
           "count": 1
@@ -1054,22 +1091,28 @@
     {
       "producer": {
         "owner": "processing",
-        "file": "src/processing/job-state.ts",
-        "name": "jobColumns",
-        "fingerprint": "ad91d485919ac905"
+        "file": "src/processing/jobs.repository.ts",
+        "name": "processingJobColumns",
+        "fingerprint": "d52942cca766b51b"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/processing/job-state.ts",
-          "function": "selectedJobs",
-          "fingerprint": "08cb8285c2717cfa",
+          "file": "src/processing/jobs.repository.ts",
+          "function": "lockJobRow",
+          "fingerprint": "6a3b7973855287ff",
           "count": 1
         },
         {
-          "file": "src/processing/read.ts",
-          "function": "heldLaneJob",
-          "fingerprint": "3bb172b6d4ba762c",
+          "file": "src/processing/jobs.repository.ts",
+          "function": "lockBatchJob",
+          "fingerprint": "78499168eb015fb2",
+          "count": 1
+        },
+        {
+          "file": "src/processing/jobs.repository.ts",
+          "function": "lockLotStageJob",
+          "fingerprint": "7a5a0f2641ea7112",
           "count": 1
         }
       ]
@@ -1130,21 +1173,15 @@
       "constants": ["processingJobs"],
       "consumers": [
         {
-          "file": "src/agents/session/group-members.ts",
-          "function": "groupMembers",
-          "fingerprint": "6b9dbdc5aecea8fd",
-          "count": 1
-        },
-        {
           "file": "src/agents/session/session-lots.ts",
           "function": "heldGroupLots",
           "fingerprint": "bf18c394da734321",
           "count": 1
         },
         {
-          "file": "src/agents/tools/inbox.ts",
-          "function": "readsLot",
-          "fingerprint": "1cb7dbc988d466c8",
+          "file": "src/processing/attempt-lots.repository.ts",
+          "function": "selectJobMembership",
+          "fingerprint": "6c2cfdc4ead6b198",
           "count": 1
         },
         {
@@ -1163,6 +1200,12 @@
           "file": "src/processing/match/held.ts",
           "function": "attemptNotHeld",
           "fingerprint": "db8f0969d4d21f94",
+          "count": 1
+        },
+        {
+          "file": "src/processing/session-attempts.repository.ts",
+          "function": "selectLotGroupMembers",
+          "fingerprint": "c74743739fe364e5",
           "count": 1
         }
       ]
@@ -1210,7 +1253,7 @@
     {
       "producer": {
         "owner": "processing",
-        "file": "src/processing/session-history-job.ts",
+        "file": "src/processing/session-attempts.repository.ts",
         "name": "HAS_SESSION_HISTORY",
         "fingerprint": "e405d19330fc88e8"
       },
@@ -1223,8 +1266,8 @@
           "count": 1
         },
         {
-          "file": "src/processing/session-history-job.ts",
-          "function": "jobsWithSessionHistory",
+          "file": "src/processing/jobs.repository.ts",
+          "function": "selectJobsWithSessionHistory",
           "fingerprint": "00aa9a6b735b96f4",
           "count": 1
         }
@@ -1233,45 +1276,16 @@
     {
       "producer": {
         "owner": "processing",
-        "file": "src/processing/state.ts",
-        "name": "processingAttemptColumns",
-        "fingerprint": "a126f1796aa241b7"
+        "file": "src/processing/session-attempts.repository.ts",
+        "name": "SESSION_PEER_LOTS",
+        "fingerprint": "0fd28bc6423416ca"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/processing/state.ts",
-          "function": "lockProcessingAttempt",
-          "fingerprint": "c5ead781419b3492",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "processing",
-        "file": "src/processing/state.ts",
-        "name": "processingJobColumns",
-        "fingerprint": "d52942cca766b51b"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/processing/commands.ts",
-          "function": "cancelProcessing",
-          "fingerprint": "78499168eb015fb2",
-          "count": 1
-        },
-        {
-          "file": "src/processing/jobs.ts",
-          "function": "queueJob",
-          "fingerprint": "d76a78053bc04da5",
-          "count": 1
-        },
-        {
-          "file": "src/processing/state.ts",
-          "function": "lockProcessingAttempt",
-          "fingerprint": "6a3b7973855287ff",
+          "file": "src/agents/tools/history.ts",
+          "function": "historyRows",
+          "fingerprint": "64860ca446df2426",
           "count": 1
         }
       ]
@@ -1374,10 +1388,7 @@
       "fingerprint": "af79ce9d887da698",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_evidence_observation": "capture",
-        "media_version": "media"
-      },
+      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
       "reason": "Reads the batch's observations whose evidence version is not removed, so the lead session's view drops observations on deleted evidence in one snapshot."
     },
     {
@@ -1385,10 +1396,7 @@
       "fingerprint": "ca197be54bda61cf",
       "count": 1,
       "access": "read",
-      "tables": {
-        "agent_settings": "agents",
-        "batch_defaults": "capture"
-      },
+      "tables": { "agent_settings": "agents", "batch_defaults": "capture" },
       "reason": "Reads the actor's agent settings with the target's batch defaults in one snapshot, so a new batch starts from both as they stood together."
     },
     {
@@ -1396,10 +1404,7 @@
       "fingerprint": "adf465ed02bd944d",
       "count": 1,
       "access": "read",
-      "tables": {
-        "executor_deployment": "execution",
-        "target": "db"
-      },
+      "tables": { "executor_deployment": "execution", "target": "db" },
       "constants": ["targets"],
       "reason": "Reads a deployment with its target's current context and profile, so the binding check sees both at one snapshot."
     },
@@ -1408,10 +1413,7 @@
       "fingerprint": "fbc77cce200a706f",
       "count": 1,
       "access": "read",
-      "tables": {
-        "executor_deployment": "execution",
-        "target": "db"
-      },
+      "tables": { "executor_deployment": "execution", "target": "db" },
       "reason": "Reads the plan's deployment with its target's current context and profile in one snapshot."
     },
     {
@@ -1419,11 +1421,7 @@
       "fingerprint": "a348370f97e3755e",
       "count": 1,
       "access": "read",
-      "tables": {
-        "command": "db",
-        "executor_approval": "execution",
-        "executor_run": "execution"
-      },
+      "tables": { "command": "db", "executor_approval": "execution", "executor_run": "execution" },
       "constants": ["commands"],
       "reason": "Reads a run's approval with its command's payload and scope, so the authority check compares them at one snapshot."
     },
@@ -1504,10 +1502,7 @@
       "fingerprint": "0444014d16121af6",
       "count": 1,
       "access": "read",
-      "tables": {
-        "command": "db",
-        "executor_run": "execution"
-      },
+      "tables": { "command": "db", "executor_run": "execution" },
       "reason": "Reads when each approval's run was started, so the media snapshot shows pinned evidence with its run at one snapshot."
     },
     {
@@ -1515,10 +1510,7 @@
       "fingerprint": "f2c72704c7659022",
       "count": 1,
       "access": "read",
-      "tables": {
-        "command": "db",
-        "media_command_binding": "media"
-      },
+      "tables": { "command": "db", "media_command_binding": "media" },
       "constants": ["commands"],
       "reason": "Reads a command's media binding with the command's owner, so decode inputs are bound only for the command's own actor and target."
     },
@@ -1527,10 +1519,7 @@
       "fingerprint": "7b0ead366789b19b",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_evidence_observation": "capture",
-        "media_preview": "media"
-      },
+      "tables": { "capture_evidence_observation": "capture", "media_preview": "media" },
       "reason": "Reads an observation's region with its page preview, so a region crop is served only for a page that exists."
     },
     {
@@ -1552,10 +1541,7 @@
       "fingerprint": "53e317d247b5cc23",
       "count": 1,
       "access": "write",
-      "tables": {
-        "capture_batch": "capture",
-        "media_rendition_backfill": "media"
-      },
+      "tables": { "capture_batch": "capture", "media_rendition_backfill": "media" },
       "reason": "Settles abandoned backfill claims in the worker's batch scope in one statement, so a claim recovered meanwhile is not settled twice."
     },
     {
@@ -1584,6 +1570,391 @@
       "reason": "Locks the target while checking its deployments and designation, so a designation cannot race a deployment."
     },
     {
+      "file": "src/processing/attempt-currentness.repository.ts",
+      "fingerprint": "00921a04cccab150",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
+      "reason": "Reads an observation with its photo's evidence and version, so the lot's sessions get a new-evidence notice naming the photo it sits on."
+    },
+    {
+      "file": "src/processing/attempt-currentness.repository.ts",
+      "fingerprint": "446c2df08e25be5b",
+      "count": 1,
+      "access": "lock",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["agentSessions"],
+      "locks": ["for(\"update\",ObjectLiteralExpression(of:T:processingJobs))"],
+      "reason": "Locks a lot's Research or Images job and reads its current attempt with its session's turn count, so a revised identity replaces, restarts or notifies the successor from one snapshot."
+    },
+    {
+      "file": "src/processing/attempt-currentness.repository.ts",
+      "fingerprint": "44a0d842cc621456",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the unstale proposals in the lot's batch that cite an observation, finding the batch through Capture's lot, so the observation leaving the lot stales them and tells their sessions."
+    },
+    {
+      "file": "src/processing/attempt-currentness.repository.ts",
+      "fingerprint": "650fd9f061a6e043",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "processing_attempt": "processing",
+        "processing_job": "processing",
+        "processing_message": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the lead's latest unstale identity proposal for a lot that relies on the lot's current observation-set version, compared with Capture's lot in one snapshot."
+    },
+    {
+      "file": "src/processing/attempt-currentness.repository.ts",
+      "fingerprint": "7d52dbb32548c69b",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "capture_lot_retirement": "capture",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_identity_basis": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_proposal": "processing"
+      },
+      "reason": "Reads newly staled identities with their lineage, their batch's capture revision and whether a lot their basis keeps was retired, so each owner is told at one snapshot."
+    },
+    {
+      "file": "src/processing/attempt-currentness.repository.ts",
+      "fingerprint": "ee0b3c5d07ef2f7c",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "reason": "Reads the batch's Examine lead job whose current attempt is live and has a session state, so a notice goes only to a lead session that can still be told."
+    },
+    {
+      "file": "src/processing/attempt-currentness.repository.ts",
+      "fingerprint": "f25b9f28404f499c",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "media_evidence_note": "media",
+        "media_version": "media"
+      },
+      "reason": "Reads the versions, observations and notes on removed evidence items in one snapshot, so every proposal citing any of them can be found and made stale."
+    },
+    {
+      "file": "src/processing/attempt-lots.repository.ts",
+      "fingerprint": "34f56dfafa280e6e",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session": "agents", "processing_attempt_lot": "processing" },
+      "reason": "Reads how many earlier attempts with a session each job took part in, joining its memberships to their sessions, so the session history counts what the snapshot shows."
+    },
+    {
+      "file": "src/processing/attempt-state.repository.ts",
+      "fingerprint": "22165e3dd931c2b2",
+      "count": 1,
+      "access": "lock",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["agentSessions"],
+      "locks": ["for(\"update\",ObjectLiteralExpression(of:T:processingJobs))"],
+      "reason": "Locks a lot's Research and Images jobs whose current attempt and session are both still queued, so a regrouped lot supersedes only successors that have not started."
+    },
+    {
+      "file": "src/processing/attempt-state.repository.ts",
+      "fingerprint": "302c8c503b274fd1",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the unstale proposals in the lot's batch that rely on its observation set, finding the batch through Capture's lot, so a regrouped lot stales them."
+    },
+    {
+      "file": "src/processing/attempt-state.repository.ts",
+      "fingerprint": "66704caa869caa13",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_inbox": "agents",
+        "agent_settings": "agents",
+        "capture_batch": "capture",
+        "media_batch": "media",
+        "media_command_pin": "media",
+        "media_decode_command": "media",
+        "media_decode_result": "media",
+        "media_version": "media",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "reason": "Reads the account's unarchived batches with quiet, ready originals the lead has not observed, been told of or pinned, with a capture, media and settings signature, in one snapshot."
+    },
+    {
+      "file": "src/processing/attempt-state.repository.ts",
+      "fingerprint": "96a0cb2e2268be7a",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_inbox": "agents",
+        "media_command_pin": "media",
+        "processing_attempt": "processing"
+      },
+      "reason": "Reads the batch's ready unobserved originals the lead job has neither an evidence notice for nor pinned in any attempt, so each gets one notice."
+    },
+    {
+      "file": "src/processing/attempt-state.repository.ts",
+      "fingerprint": "ad842b42b726d4a6",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "command": "db",
+        "outbox": "db",
+        "processing_attempt": "processing",
+        "processing_dependency": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["commands", "outbox"],
+      "reason": "Reads the account's queued current attempts whose commands wait unacknowledged in the outbox and whose dependencies are all ready and current, so dispatch sends only commands that can run."
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "221d5db3d791f543",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_profile": "processing"
+      },
+      "constants": ["commands"],
+      "reason": "Reads an attempt with its input, command, profile and job in one snapshot, so the authority check compares the command's owner and sealed bytes with the attempt."
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "6aa079b05947c671",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_slot": "agents",
+        "processing_attempt": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads which jobs have an ungrouped attempt still holding an agent slot, so Start fresh waits until that worker is reaped."
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "73451d23541726cb",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_outbox": "agents",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_image": "processing"
+      },
+      "reason": "Reads the batch's Images proposals that hold images, with their lot job and outbox publication order, so the review shows each lot's newest published proposal."
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "81be43ee9d3bfe1f",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads failed lot-group attempts in the account's unarchived batches that still have active current members, so the settle sweep requeues their lots."
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "dc744cd40d5618ba",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_slot": "agents",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing"
+      },
+      "reason": "Reads the batch stage's unclaimed jobs that no ended or emptied earlier session's agent slot still holds, so a claim never starts a lot a slot still holds."
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "ed7708accec86f98",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "capture_selection": "capture",
+        "processing_attempt": "processing",
+        "processing_match": "processing/match",
+        "processing_match_own_part": "processing/match",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing"
+      },
+      "reason": "Reads the batch's proposals published under a Match outcome, identity revision or Capture binding their lot has moved on from, with everything built on them, in one snapshot."
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "ef071a71a15d965a",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["commands"],
+      "reason": "Reads the batches with active jobs whose current attempt's command belongs to the account, so the activity read lists only the account's own work."
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "fcca569fa383bfcf",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["commands"],
+      "reason": "Reads an attempt's job only when the attempt's command belongs to the account, so the activity read never shows another account's lane job."
+    },
+    {
+      "file": "src/processing/inputs.repository.ts",
+      "fingerprint": "5d3816f00e04385d",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
+      "reason": "Reads the batch's observations whose evidence version is removed, so a brief entry naming one of them is left out."
+    },
+    {
+      "file": "src/processing/inputs.repository.ts",
+      "fingerprint": "84a1b67b113caac6",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lot_work": "processing"
+      },
+      "reason": "Reads each job's current work with its input and session state in one snapshot, so the Start fresh preflight decides whether its session can be replaced."
+    },
+    {
+      "file": "src/processing/inputs.repository.ts",
+      "fingerprint": "97a49ac67701c153",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "capture_lot": "capture",
+        "capture_lot_retirement": "capture",
+        "processing_attempt": "processing",
+        "processing_identity_basis": "processing",
+        "processing_input": "processing",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads each scoped proposal with each proposal it rests on that fails: stale, citing a replaced note, or keeping lots, observations or observation sets that no longer match Capture."
+    },
+    {
+      "file": "src/processing/jobs.repository.ts",
+      "fingerprint": "8b3641c8d36f5c89",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_job": "processing",
+        "processing_lot_work": "processing"
+      },
+      "reason": "Reads a lot's Research and Images lineages whose current work is live, still active in its group and has a session, so only sessions that can be told get a notice."
+    },
+    {
+      "file": "src/processing/lot-groups.repository.ts",
+      "fingerprint": "192fbcd72167ceab",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_lineage": "processing",
+        "capture_batch": "capture",
+        "processing_attempt": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads a lineage's batch binding with its current attempt's input version, so a notice is bound to the session's own batch and shaped for its input at one snapshot."
+    },
+    {
+      "file": "src/processing/lot-groups.repository.ts",
+      "fingerprint": "40761a0d7d2274c8",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
+      "reason": "Reads a lot group lineage's batch revision, so a group notice names the capture revision its brief shows."
+    },
+    {
+      "file": "src/processing/lot-jobs.repository.ts",
+      "fingerprint": "427fde982e196c73",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_batch_pause": "agents",
+        "capture_batch": "capture",
+        "processing_job": "processing"
+      },
+      "reason": "Reads the account's unarchived, unpaused batch stages with unclaimed Research or Images jobs, oldest first, so the claim sweep visits every waiting pair."
+    },
+    {
+      "file": "src/processing/lot-jobs.repository.ts",
+      "fingerprint": "ca816ba2c57d5777",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_batch": "capture", "processing_job": "processing" },
+      "reason": "Reads a lot's Research and Images jobs in unarchived batches, so an archived batch's sessions are told nothing of a Match hold."
+    },
+    {
       "file": "src/processing/match/match.repository.ts",
       "fingerprint": "8f674f6feebd6c80",
       "count": 1,
@@ -1600,14 +1971,79 @@
       "reason": "Compares Match's binding with Capture's current lots in one statement, so the drift page is consistent."
     },
     {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "084f846891b0d011",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_match": "processing/match",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads whether an attempt published an unstale Research or Images proposal for the lot under the lot's current Match outcome and identity revision."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "e99c8b179fc30cc5",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "media_evidence": "media",
+        "media_version": "media",
+        "processing_figure_render": "media",
+        "processing_proposal_image": "processing"
+      },
+      "reason": "Reads the batch's proposal crops with their version, evidence label and view render state, so the review shows each crop's rendering and removal at one snapshot."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "eb4c58aa6776b306",
+      "count": 1,
+      "access": "write",
+      "tables": {
+        "capture_lot": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "capture_selection": "capture",
+        "processing_match_own_part": "processing/match",
+        "processing_proposal_match": "processing"
+      },
+      "reason": "Writes a proposal's Match record with the lot's Capture binding computed in the same statement, so the record holds Capture as it stood at publication."
+    },
+    {
+      "file": "src/processing/question-details.repository.ts",
+      "fingerprint": "292e4c66b5793de5",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "media_evidence": "media",
+        "media_preview": "media",
+        "media_version": "media",
+        "processing_figure_render": "media",
+        "processing_question_figure": "processing"
+      },
+      "reason": "Reads questions' figures with their version, evidence label, page size and view render state, so a figure is shown only for a page that exists, at one snapshot."
+    },
+    {
+      "file": "src/processing/session-attempts.repository.ts",
+      "fingerprint": "318f79c88e9ce944",
+      "count": 1,
+      "access": "lock",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_job": "processing",
+        "processing_lot_work": "processing"
+      },
+      "locks": ["FOR UPDATE OF j,a"],
+      "reason": "Locks a job and its current work's attempt and reads its session state and group membership, so Start fresh checks the session is replaceable under the lock."
+    },
+    {
       "file": "src/review/dispatches.repository.ts",
       "fingerprint": "331bd2629a88e83e",
       "count": 1,
       "access": "lock",
-      "tables": {
-        "command": "db",
-        "manual_dispatch": "review"
-      },
+      "tables": { "command": "db", "manual_dispatch": "review" },
       "constants": ["commands"],
       "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"],
       "reason": "Locks a workflow's dispatch and reads its command, found by the command's workflow ID."
@@ -1633,10 +2069,7 @@
       "fingerprint": "73633b92fecd8cc7",
       "count": 1,
       "access": "lock",
-      "tables": {
-        "executor_run": "execution",
-        "manual_dispatch": "review"
-      },
+      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
       "locks": ["FOR SHARE OF d"],
       "reason": "Shares every dispatch of a target's runs, so a dispatch moving to running and the deployment switch wait for each other."
     },
@@ -1645,10 +2078,7 @@
       "fingerprint": "b9ad1c6de1c423f3",
       "count": 1,
       "access": "read",
-      "tables": {
-        "executor_run": "execution",
-        "manual_dispatch": "review"
-      },
+      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
       "constants": ["executorRuns"],
       "reason": "Reads each of a target's runs' latest dispatch, found through the run's target."
     },
@@ -1657,10 +2087,7 @@
       "fingerprint": "3a222d94ca9ad738",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_batch": "capture",
-        "manual_preparation_issue_page": "review"
-      },
+      "tables": { "capture_batch": "capture", "manual_preparation_issue_page": "review" },
       "reason": "Reads an issue page only within its batch's actor and target context, so the scope check and read are one statement."
     }
   ],
@@ -1689,15 +2116,6 @@
       "reads": ["agent_session_failure", "command", "processing_attempt"],
       "writes": [],
       "joined": true
-    },
-    {
-      "file": "src/agents/held-capacity.ts",
-      "fingerprint": "01de779ec271ed0d",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lane"],
-      "writes": [],
-      "constants": ["processingLanes"]
     },
     {
       "file": "src/agents/held-capacity.ts",
@@ -1914,15 +2332,6 @@
       "writes": ["agent_model_catalog"]
     },
     {
-      "file": "src/agents/monitor.ts",
-      "fingerprint": "ca83c7287708d66c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": [],
-      "constants": ["processingAttempts"]
-    },
-    {
       "file": "src/agents/pause.ts",
       "fingerprint": "4885c46019d54dfb",
       "count": 1,
@@ -2041,15 +2450,6 @@
     },
     {
       "file": "src/agents/session/continuation.ts",
-      "fingerprint": "4e7fbac377047517",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_input"],
-      "writes": [],
-      "constants": ["processingAttempts", "processingInputs"]
-    },
-    {
-      "file": "src/agents/session/continuation.ts",
       "fingerprint": "5bcfabe018e084c5",
       "count": 1,
       "access": "read",
@@ -2067,68 +2467,6 @@
       "writes": [],
       "joined": true,
       "constants": ["processingAttempts", "processingJobs"]
-    },
-    {
-      "file": "src/agents/session/group-members.ts",
-      "fingerprint": "6b9dbdc5aecea8fd",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "constants": ["processingAttemptLots", "processingJobs"]
-    },
-    {
-      "file": "src/agents/session/group-turn.ts",
-      "fingerprint": "59404da01f36c28f",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/agents/session/group-turn.ts",
-      "fingerprint": "ab4de766d06a9fc0",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_input"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/group-turn.ts",
-      "fingerprint": "c4e2c530503c8dd4",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_question"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/group-turn.ts",
-      "fingerprint": "cf06de3784249ce6",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_attempt_lot", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/group-turn.ts",
-      "fingerprint": "f8261e81a26f13e4",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "0e598c0370f3fea8",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
     },
     {
       "file": "src/agents/session/lot-delivery.ts",
@@ -2177,14 +2515,6 @@
       "count": 1,
       "access": "read",
       "reads": ["processing_group_control_cursor"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "e4c0a7489f87226c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal_stale"],
       "writes": []
     },
     {
@@ -2388,28 +2718,11 @@
     },
     {
       "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "3e6f8acd35addb0b",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_question"],
-      "writes": [],
-      "constants": ["processingQuestions"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
       "fingerprint": "440abebfa8243e9c",
       "count": 1,
       "access": "write",
       "reads": [],
       "writes": ["agent_session_resume"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "4ab8e6efaa328878",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session_lineage"],
-      "writes": []
     },
     {
       "file": "src/agents/session/session-runner.ts",
@@ -2453,27 +2766,11 @@
     },
     {
       "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "9b55f42dd06e8c64",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
       "fingerprint": "a19a9507347b3364",
       "count": 1,
       "access": "write",
       "reads": [],
       "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "a8456247943677df",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_stage_instructions"],
-      "writes": []
     },
     {
       "file": "src/agents/session/session-runner.ts",
@@ -2484,14 +2781,6 @@
       "writes": [],
       "joined": true,
       "constants": ["commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "c3050575f6c1983d",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": []
     },
     {
       "file": "src/agents/session/session-runner.ts",
@@ -2510,15 +2799,6 @@
       "access": "write",
       "reads": [],
       "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "ca83c7287708d66c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": [],
-      "constants": ["processingAttempts"]
     },
     {
       "file": "src/agents/session/session-runner.ts",
@@ -2650,14 +2930,6 @@
     },
     {
       "file": "src/agents/session/sessions.ts",
-      "fingerprint": "d44f04957adb2a53",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_transition"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
       "fingerprint": "ed9758f5e171d9f6",
       "count": 1,
       "access": "write",
@@ -2671,15 +2943,6 @@
       "access": "write",
       "reads": [],
       "writes": ["agent_slot"]
-    },
-    {
-      "file": "src/agents/session/slots.ts",
-      "fingerprint": "0b8fcda7807f1b5d",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_attempt"],
-      "writes": [],
-      "constants": ["processingAttempts"]
     },
     {
       "file": "src/agents/session/slots.ts",
@@ -2717,15 +2980,6 @@
     },
     {
       "file": "src/agents/session/slots.ts",
-      "fingerprint": "69e52d54e77f16e8",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": [],
-      "constants": ["processingJobs"]
-    },
-    {
-      "file": "src/agents/session/slots.ts",
       "fingerprint": "808e4e17df911759",
       "count": 1,
       "access": "write",
@@ -2744,27 +2998,10 @@
     },
     {
       "file": "src/agents/session/slots.ts",
-      "fingerprint": "b05ddf0647444535",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": [],
-      "constants": ["processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/slots.ts",
       "fingerprint": "c02587be3ab50c84",
       "count": 1,
       "access": "read",
       "reads": ["agent_slot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/slots.ts",
-      "fingerprint": "c462764283560297",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_job", "processing_lot_group"],
       "writes": []
     },
     {
@@ -2816,24 +3053,6 @@
       "writes": [],
       "joined": true,
       "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"]
-    },
-    {
-      "file": "src/agents/session/slots.ts",
-      "fingerprint": "f98eeaf55a62f482",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": [],
-      "constants": ["processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/slots.ts",
-      "fingerprint": "fdf1c24edf0b73c4",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lane"],
-      "writes": [],
-      "constants": ["processingLanes"]
     },
     {
       "file": "src/agents/settings.ts",
@@ -2932,14 +3151,6 @@
     },
     {
       "file": "src/agents/tools/activity.ts",
-      "fingerprint": "206fd4308f773894",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/activity.ts",
       "fingerprint": "3bfc409801a1ae38",
       "count": 1,
       "access": "read",
@@ -2981,14 +3192,6 @@
     },
     {
       "file": "src/agents/tools/capability.ts",
-      "fingerprint": "5e1094ce99717248",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_input", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/capability.ts",
       "fingerprint": "70a76d8247304d77",
       "count": 1,
       "access": "write",
@@ -3005,77 +3208,11 @@
     },
     {
       "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "08a3f3f0a11fe225",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question"],
-      "constants": ["processingQuestions"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "0de522cdff7c8009",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt"],
-      "constants": ["processingAttempts"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "0eb6ca7a7a8efe9b",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "29060a174d949205",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal"],
-      "constants": ["processingProposals"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "3abaf7257b1d4212",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal"
-      ],
-      "writes": [],
-      "constants": ["processingProposals"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "3bbffd05d2bac72b",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_question", "processing_question_replacement"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
       "fingerprint": "3c08256c83ea511f",
       "count": 1,
       "access": "read",
       "reads": ["agent_session_inbox"],
       "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "4cdbcc464f1c544b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question_replacement"]
     },
     {
       "file": "src/agents/tools/handlers.ts",
@@ -3104,33 +3241,6 @@
     },
     {
       "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "a3f7dd72a53f5d72",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_message"],
-      "constants": ["processingMessages"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "b09d9ede0bd9b47d",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal", "processing_question"],
-      "writes": [],
-      "constants": ["processingProposals", "processingQuestions"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "b0f4e2ed1ce6dea4",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": [],
-      "constants": ["processingAttempts"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
       "fingerprint": "d60f1f652b411b03",
       "count": 1,
       "access": "read",
@@ -3143,88 +3253,6 @@
       "count": 1,
       "access": "read",
       "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "e6cfcb288dec0e03",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "eb4c58aa6776b306",
-      "count": 1,
-      "access": "write",
-      "reads": [
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_selection",
-        "processing_match_own_part"
-      ],
-      "writes": ["processing_proposal_match"],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "eff82da2eb092a02",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_proposal",
-        "processing_question",
-        "processing_question_figure"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "f11ace18c115d1c0",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal_image"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "f2b0dba635c2f635",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question"],
-      "constants": ["processingQuestions"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "f379dc653174cab2",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question_figure"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "f4a7e8791c41050e",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal_stale"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/history-entries.ts",
-      "fingerprint": "0de6121fca6382ff",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_input",
-        "processing_job",
-        "processing_message",
-        "processing_question"
-      ],
       "writes": []
     },
     {
@@ -3278,14 +3306,6 @@
     },
     {
       "file": "src/agents/tools/history.ts",
-      "fingerprint": "1aae2795437bdb1a",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/history.ts",
       "fingerprint": "1fad3b64aa283f93",
       "count": 1,
       "access": "read",
@@ -3329,14 +3349,6 @@
       "writes": []
     },
     {
-      "file": "src/agents/tools/history.ts",
-      "fingerprint": "fa86e82407bb3cea",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_job"],
-      "writes": []
-    },
-    {
       "file": "src/agents/tools/image-tools.ts",
       "fingerprint": "c5724c733f84156e",
       "count": 1,
@@ -3373,15 +3385,6 @@
       "access": "read",
       "reads": ["agent_session_cursor"],
       "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "1cb7dbc988d466c8",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_job", "processing_lot_group"],
-      "writes": [],
-      "constants": ["processingAttemptLots", "processingJobs"]
     },
     {
       "file": "src/agents/tools/inbox.ts",
@@ -3458,14 +3461,6 @@
     },
     {
       "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "907bf260fd97df93",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
       "fingerprint": "9709e75301eeb598",
       "count": 1,
       "access": "write",
@@ -3489,22 +3484,6 @@
       "reads": ["agent_session_lineage", "capture_batch"],
       "writes": [],
       "joined": true
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "c80b3497c025c281",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_lineage"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "cd525119d7561f58",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session_lineage"],
-      "writes": []
     },
     {
       "file": "src/agents/tools/inbox.ts",
@@ -3601,35 +3580,11 @@
       "writes": []
     },
     {
-      "file": "src/agents/tools/question-dedupe.ts",
-      "fingerprint": "4d3d9296e77f0d63",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question_basis"]
-    },
-    {
-      "file": "src/agents/tools/question-dedupe.ts",
-      "fingerprint": "823bd2a91ec6190a",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_question", "processing_question_basis", "processing_question_figure"],
-      "writes": []
-    },
-    {
       "file": "src/agents/tools/session-spans.ts",
       "fingerprint": "ba3f13ce5489afac",
       "count": 1,
       "access": "read",
       "reads": ["processing_attempt_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/stage-reads.ts",
-      "fingerprint": "0d830ce04f91c902",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_stage_guide"],
       "writes": []
     },
     {
@@ -3784,14 +3739,6 @@
       "constants": ["streams"]
     },
     {
-      "file": "src/capture/evidence-observations.repository.ts",
-      "fingerprint": "f3fcc88ac145e13c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_input"],
-      "writes": []
-    },
-    {
       "file": "src/db/authority.ts",
       "fingerprint": "7f9ce7f846c318ee",
       "count": 1,
@@ -3922,23 +3869,6 @@
       "constants": ["agentSessions"]
     },
     {
-      "file": "src/header/processing.ts",
-      "fingerprint": "c11a6b688e105efe",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_question"],
-      "writes": []
-    },
-    {
-      "file": "src/header/processing.ts",
-      "fingerprint": "fcc45744f5316657",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": [],
-      "constants": ["processingJobs"]
-    },
-    {
       "file": "src/live/projection.ts",
       "fingerprint": "04a9b1ad727911e2",
       "count": 1,
@@ -3988,7 +3918,16 @@
       "writes": []
     },
     {
-      "file": "src/processing/answered-questions.ts",
+      "file": "src/processing/attempt-currentness.repository.ts",
+      "fingerprint": "ef0da5c8a74fe856",
+      "count": 1,
+      "access": "read",
+      "reads": ["agent_slot"],
+      "writes": [],
+      "constants": ["agentSlots"]
+    },
+    {
+      "file": "src/processing/attempts.repository.ts",
       "fingerprint": "2fb9125aeda635cc",
       "count": 1,
       "access": "read",
@@ -3996,143 +3935,26 @@
       "writes": []
     },
     {
-      "file": "src/processing/answered-questions.ts",
-      "fingerprint": "5b5438806f6f3949",
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "3cf5f9c2e8649a14",
       "count": 1,
       "access": "read",
-      "reads": ["processing_question_replacement"],
-      "writes": []
+      "reads": ["agent_session"],
+      "writes": [],
+      "constants": ["agentSessions"]
     },
     {
-      "file": "src/processing/answered-questions.ts",
-      "fingerprint": "ddd4165d40ef0502",
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "5a7d25cb3597c300",
       "count": 1,
       "access": "read",
-      "reads": ["processing_answer"],
-      "writes": []
+      "reads": ["agent_session"],
+      "writes": [],
+      "constants": ["agentSessions"]
     },
     {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "1d845b4eb42001c7",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_dependency"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "1d88eb173beec00c",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "470a33edce349868",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "508b3af1f724f596",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_input"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "81ddcb906d65e6ca",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_answer",
-        "processing_attempt",
-        "processing_input",
-        "processing_question"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "848cfac88275ca04",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "c6a38b5084574153",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "d02cadf018f5fc19",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_answer"]
-    },
-    {
-      "file": "src/processing/answers.ts",
-      "fingerprint": "f374ea0ea9cd1e32",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question"]
-    },
-    {
-      "file": "src/processing/attempts.ts",
-      "fingerprint": "11e810823260e99d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_dependency"]
-    },
-    {
-      "file": "src/processing/attempts.ts",
-      "fingerprint": "1247b7faf5bffb57",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_input"]
-    },
-    {
-      "file": "src/processing/attempts.ts",
-      "fingerprint": "8b2b81aeee985c8a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["outbox"],
-      "constants": ["outbox"]
-    },
-    {
-      "file": "src/processing/attempts.ts",
-      "fingerprint": "91887fd99acd2354",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt"]
-    },
-    {
-      "file": "src/processing/attempts.ts",
-      "fingerprint": "abbded1c03c8ac94",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["command"],
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/processing/attempts.ts",
-      "fingerprint": "fccc5027038edb01",
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "72690c6af7501a13",
       "count": 1,
       "access": "write",
       "reads": [],
@@ -4140,826 +3962,22 @@
       "constants": ["agentSessions"]
     },
     {
-      "file": "src/processing/authority.ts",
-      "fingerprint": "221d5db3d791f543",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "command",
-        "processing_attempt",
-        "processing_input",
-        "processing_job",
-        "processing_profile"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/processing/authority.ts",
-      "fingerprint": "cb77eb295d68a804",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_dependency"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/brief-pages.ts",
-      "fingerprint": "3bbd5ff8bcdb6e51",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_brief_view"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/brief-pages.ts",
-      "fingerprint": "6b579e02c7a60516",
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "9aae43685bfd3f27",
       "count": 1,
       "access": "write",
       "reads": [],
-      "writes": ["processing_input_page"]
+      "writes": ["agent_session"],
+      "constants": ["agentSessions"]
     },
     {
-      "file": "src/processing/brief-pages.ts",
-      "fingerprint": "6eed4eb041b252f9",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_input_page"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/brief-pages.ts",
-      "fingerprint": "9b3ee883bdc3c628",
+      "file": "src/processing/attempts.repository.ts",
+      "fingerprint": "fccc5027038edb01",
       "count": 1,
       "access": "write",
       "reads": [],
-      "writes": ["processing_brief_view"]
-    },
-    {
-      "file": "src/processing/brief-pages.ts",
-      "fingerprint": "d3cceaf871a47c98",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_brief_view"]
-    },
-    {
-      "file": "src/processing/brief-removal.ts",
-      "fingerprint": "5d3816f00e04385d",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "media_version"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/brief.ts",
-      "fingerprint": "1528ca434ad8c903",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_answer"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/brief.ts",
-      "fingerprint": "a2b0676d761e84a9",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal", "processing_proposal_stale"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/brief.ts",
-      "fingerprint": "cfcd245b865411c1",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_input",
-        "processing_job",
-        "processing_message",
-        "processing_question",
-        "processing_question_replacement"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/commands.ts",
-      "fingerprint": "35fd5936a80a36a3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt"]
-    },
-    {
-      "file": "src/processing/commands.ts",
-      "fingerprint": "6fdf6e7a29422cbc",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/commands.ts",
-      "fingerprint": "78499168eb015fb2",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/continuations.ts",
-      "fingerprint": "1d845b4eb42001c7",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_dependency"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/continuations.ts",
-      "fingerprint": "408a4eeefffc33af",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_dependency", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/continuations.ts",
-      "fingerprint": "447b28a95497273d",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_dependency", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/continuations.ts",
-      "fingerprint": "848cfac88275ca04",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "00921a04cccab150",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "media_version"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "08fa1a098588a8b5",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "0f287644674f6b4d",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "192fbcd72167ceab",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session_lineage",
-        "capture_batch",
-        "processing_attempt",
-        "processing_input",
-        "processing_job",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "2da83183236f6a25",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal_stale"]
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "36989cc9561e7913",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "44a0d842cc621456",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "459d5ff7b9e9a029",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_identity_basis",
-        "processing_input",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "4f9ddf46605d4487",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_identity_basis",
-        "processing_input",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "53469ab03bc2b0b7",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_input", "processing_job", "processing_lot_work"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "7367af633d6d6263",
-      "count": 3,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal_stale"]
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "8b3641c8d36f5c89",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_job", "processing_lot_work"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "a69439d2bf1f00d2",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "b83434e85f42b442",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "ee0b3c5d07ef2f7c",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_attempt", "processing_job"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/currentness.ts",
-      "fingerprint": "f25b9f28404f499c",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "media_evidence_note", "media_version"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/delivery.ts",
-      "fingerprint": "1190aa822071cc9c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/delivery.ts",
-      "fingerprint": "14a9153b0e1709ee",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "command",
-        "outbox",
-        "processing_attempt",
-        "processing_dependency",
-        "processing_job"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands", "outbox"]
-    },
-    {
-      "file": "src/processing/delivery.ts",
-      "fingerprint": "5cb8c7dd6c4e29dd",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/delivery.ts",
-      "fingerprint": "b11cfe9894902c25",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lane"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/delivery.ts",
-      "fingerprint": "e5ccf4775a76f710",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/examine-evidence.ts",
-      "fingerprint": "2f58949470940352",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_evidence_observation",
-        "media_decode_command",
-        "media_decode_result",
-        "media_version"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/examine-trigger.ts",
-      "fingerprint": "0cc3080823e32012",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session_inbox",
-        "agent_settings",
-        "capture_batch",
-        "media_batch",
-        "media_command_pin",
-        "media_decode_command",
-        "media_decode_result",
-        "media_version",
-        "processing_attempt",
-        "processing_job"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/examine-trigger.ts",
-      "fingerprint": "66283fc652597e54",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/examine-trigger.ts",
-      "fingerprint": "96a0cb2e2268be7a",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox", "media_command_pin", "processing_attempt"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/examine-trigger.ts",
-      "fingerprint": "ce904ca679d7a672",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/identity-basis.ts",
-      "fingerprint": "1045eda42a5f464b",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_input"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/identity-basis.ts",
-      "fingerprint": "959b54db706ddd84",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_instruction", "media_evidence_note", "media_group_history"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/identity-basis.ts",
-      "fingerprint": "97a49ac67701c153",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_evidence_observation",
-        "capture_lot",
-        "capture_lot_retirement",
-        "processing_attempt",
-        "processing_identity_basis",
-        "processing_input",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/identity-basis.ts",
-      "fingerprint": "9aeeee61570a5947",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_identity_basis"]
-    },
-    {
-      "file": "src/processing/identity-basis.ts",
-      "fingerprint": "b3c39a260444e1dd",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_evidence_observation",
-        "capture_lot_evidence_observation",
-        "media_version"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/images-review.ts",
-      "fingerprint": "73451d23541726cb",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session_outbox",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_image"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/images-review.ts",
-      "fingerprint": "e99c8b179fc30cc5",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "media_evidence",
-        "media_version",
-        "processing_figure_render",
-        "processing_proposal_image"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/job-state.ts",
-      "fingerprint": "08cb8285c2717cfa",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_input", "processing_job", "processing_lot_work"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/job-state.ts",
-      "fingerprint": "a484ca839f9040e2",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_input", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/job-state.ts",
-      "fingerprint": "b4afb1f963c9a3a7",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/jobs.ts",
-      "fingerprint": "2bf4d9c7d98f06ad",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/jobs.ts",
-      "fingerprint": "848cfac88275ca04",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/jobs.ts",
-      "fingerprint": "9827fc6f8a1c852f",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/jobs.ts",
-      "fingerprint": "9d662358a02d9bdc",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/jobs.ts",
-      "fingerprint": "d76a78053bc04da5",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-claim.ts",
-      "fingerprint": "1720ef10accb5149",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-claim.ts",
-      "fingerprint": "427fde982e196c73",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_batch_pause", "capture_batch", "processing_job"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/lot-claim.ts",
-      "fingerprint": "81be43ee9d3bfe1f",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_batch",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/lot-claim.ts",
-      "fingerprint": "cb654fc982a1f475",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-claim.ts",
-      "fingerprint": "dc744cd40d5618ba",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot", "processing_attempt", "processing_attempt_lot", "processing_job"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/lot-claim.ts",
-      "fingerprint": "e32229fa059e9fe3",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_attempt_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "2709e0e44bf2554a",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lot_group"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "40761a0d7d2274c8",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_lineage", "capture_batch"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "43f4e27ec187fe13",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lot_work"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "4654b61656cc560b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question"]
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "6b52d443b6a365d0",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lot_group"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "88cea7eaaffdb11f",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "962928676aa79f64",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_attempt_lot", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "a69cf2ed0ac75f9b",
-      "count": 1,
-      "access": "write",
-      "reads": ["processing_job"],
-      "writes": ["processing_attempt_lot"]
-    },
-    {
-      "file": "src/processing/lot-groups.ts",
-      "fingerprint": "ca816ba2c57d5777",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "processing_job"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "084f846891b0d011",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_match",
-        "processing_proposal",
-        "processing_proposal_match",
-        "processing_proposal_stale"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "1664b056d42c27cf",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "71548b3fbc50f751",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "7f4ef79b94862af9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "8976d3a91fa48fb8",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "a85442d8ad435eb9",
-      "count": 1,
-      "access": "write",
-      "reads": ["processing_lot_work"],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "ac8eb726273778d9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "aec14ff6e9c05bfa",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "fb2c7974b0b0f814",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_lot_restart"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/lot-work.ts",
-      "fingerprint": "fc703d4b4fab4941",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_input", "processing_job"],
-      "writes": []
+      "writes": ["agent_session"],
+      "constants": ["agentSessions"]
     },
     {
       "file": "src/processing/match/answers.ts",
@@ -5148,14 +4166,6 @@
     },
     {
       "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "44160eb0a754da1b",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal_match"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
       "fingerprint": "676993e63e6bdf79",
       "count": 1,
       "access": "read",
@@ -5169,22 +4179,6 @@
       "access": "read",
       "reads": ["processing_identity_work"],
       "writes": []
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "a773c027cfdfc5d3",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "aa61b6fd7de638c4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal_stale"]
     },
     {
       "file": "src/processing/match/identity-work.ts",
@@ -5204,14 +4198,6 @@
     },
     {
       "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "b99b9caf2a44aad1",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
       "fingerprint": "f869249ca8191e5e",
       "count": 1,
       "access": "read",
@@ -5224,14 +4210,6 @@
       "count": 1,
       "access": "read",
       "reads": ["processing_identity_work_settlement"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/identity.ts",
-      "fingerprint": "335d396fc4cf08b6",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal"],
       "writes": []
     },
     {
@@ -5279,14 +4257,6 @@
     },
     {
       "file": "src/processing/match/modes.ts",
-      "fingerprint": "2b42a6ccf4c5f0df",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/modes.ts",
       "fingerprint": "4c2d5b66d864dbbc",
       "count": 1,
       "access": "read",
@@ -5325,14 +4295,6 @@
       "access": "write",
       "reads": [],
       "writes": ["processing_attempt_mode"]
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "6ee4c3b385b8617d",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_input"],
-      "writes": []
     },
     {
       "file": "src/processing/match/modes.ts",
@@ -5389,14 +4351,6 @@
       "writes": []
     },
     {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "f1e072a94f18e56f",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal_match"],
-      "writes": []
-    },
-    {
       "file": "src/processing/match/queue.ts",
       "fingerprint": "21f0a63b86f68e3f",
       "count": 1,
@@ -5404,20 +4358,6 @@
       "reads": ["agent_session", "processing_input", "processing_job", "processing_lot_work"],
       "writes": [],
       "joined": true
-    },
-    {
-      "file": "src/processing/match/queue.ts",
-      "fingerprint": "d8a4bee824ca915a",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal"
-      ],
-      "writes": []
     },
     {
       "file": "src/processing/match/read.ts",
@@ -5719,778 +4659,6 @@
       "writes": []
     },
     {
-      "file": "src/processing/messages.ts",
-      "fingerprint": "20567f80a0215074",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question"]
-    },
-    {
-      "file": "src/processing/messages.ts",
-      "fingerprint": "262decc5fff05262",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_message"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/messages.ts",
-      "fingerprint": "a5d1625ee56fad59",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal"]
-    },
-    {
-      "file": "src/processing/messages.ts",
-      "fingerprint": "aa8806fef2526b87",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_message"]
-    },
-    {
-      "file": "src/processing/messages.ts",
-      "fingerprint": "ad21bce286ff74e6",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt"]
-    },
-    {
-      "file": "src/processing/question-figures.ts",
-      "fingerprint": "292e4c66b5793de5",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "media_evidence",
-        "media_preview",
-        "media_version",
-        "processing_figure_render",
-        "processing_question_figure"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "19e7803bc7d59905",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_input",
-        "processing_job",
-        "processing_lot_group",
-        "processing_message",
-        "processing_proposal"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "250300c9e56a7740",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "34f56dfafa280e6e",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_attempt_lot"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "3bb172b6d4ba762c",
-      "count": 1,
-      "access": "read",
-      "reads": ["command", "processing_attempt", "processing_input", "processing_job"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "3cf5f9c2e8649a14",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session"],
-      "writes": [],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "5a7d25cb3597c300",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session"],
-      "writes": [],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "7308fdb9d570bd3b",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_stale",
-        "processing_question"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "aba2ad0ff16d7b5e",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_input",
-        "processing_message",
-        "processing_question"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "c02eb8e9fd5a5cc6",
-      "count": 1,
-      "access": "read",
-      "reads": ["command", "processing_attempt", "processing_job"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "c26f174414f588e9",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lane"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "ed335c2d003d87e0",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/read.ts",
-      "fingerprint": "ed7708accec86f98",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_selection",
-        "processing_attempt",
-        "processing_match",
-        "processing_match_own_part",
-        "processing_proposal",
-        "processing_proposal_match"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/regroup.ts",
-      "fingerprint": "1c90f72c2de26bb9",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session", "processing_attempt", "processing_job"],
-      "writes": [],
-      "joined": true,
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/regroup.ts",
-      "fingerprint": "302c8c503b274fd1",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/regroup.ts",
-      "fingerprint": "96735c51f84860e8",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal_stale"]
-    },
-    {
-      "file": "src/processing/regroup.ts",
-      "fingerprint": "b3511ddd4bc2bcc6",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/research.ts",
-      "fingerprint": "f90ccd851b7029c2",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lane"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/retained.ts",
-      "fingerprint": "eea0cb42f1291cb9",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_input",
-        "processing_message",
-        "processing_question"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/runner.ts",
-      "fingerprint": "b36ba64273869f0e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_lane"]
-    },
-    {
-      "file": "src/processing/runner.ts",
-      "fingerprint": "b6e36fd4a2cbd840",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/runner.ts",
-      "fingerprint": "fba8173c1a9570d7",
-      "count": 1,
-      "access": "read",
-      "reads": ["command"],
-      "writes": [],
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/processing/scope.ts",
-      "fingerprint": "557ab5de648e7063",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_lane"]
-    },
-    {
-      "file": "src/processing/scope.ts",
-      "fingerprint": "ce5c86e0f896ebd3",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_lane"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/session-answers.ts",
-      "fingerprint": "57b2d3a48eb3dbb4",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_input",
-        "processing_message",
-        "processing_question"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/session-answers.ts",
-      "fingerprint": "84be6c3f99dd17c7",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_answer"]
-    },
-    {
-      "file": "src/processing/session-answers.ts",
-      "fingerprint": "baff819c2ffbac14",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/session-answers.ts",
-      "fingerprint": "f374ea0ea9cd1e32",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "276f91afb544d66e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_input"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "294ea954d0b44dd2",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt_lot"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "57d7c8899bc8924f",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_input"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "72690c6af7501a13",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "9aae43685bfd3f27",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "aa7b2acfb36f26ad",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["command"],
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "b7747bbf55ee1695",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "d4d3095f777d4f26",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "d5070abfb90ec585",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_lineage"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "da781ec0427ab2e5",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "e75c5761adf6434d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_lot_group"]
-    },
-    {
-      "file": "src/processing/session-attempts.ts",
-      "fingerprint": "f704ccc764313c38",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["outbox"],
-      "constants": ["outbox"]
-    },
-    {
-      "file": "src/processing/session-history-job.ts",
-      "fingerprint": "00aa9a6b735b96f4",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/session-history-job.ts",
-      "fingerprint": "275cd62a3cd3fd56",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "command", "processing_attempt", "processing_attempt_lot"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/session-replacement.ts",
-      "fingerprint": "02a12ca20cee69bc",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/session-replacement.ts",
-      "fingerprint": "04fae8d48f739676",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/session-replacement.ts",
-      "fingerprint": "318f79c88e9ce944",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session", "processing_attempt", "processing_job", "processing_lot_work"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/session-replacement.ts",
-      "fingerprint": "470e5e44fc575826",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_input"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/session-replacement.ts",
-      "fingerprint": "48f441efea0d98db",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_lot_restart"]
-    },
-    {
-      "file": "src/processing/session-replacement.ts",
-      "fingerprint": "5224e6076b137e27",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "2172180a831ee903",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal_stale"]
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "2344ec50e68123d1",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal_stale"]
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "650fd9f061a6e043",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "processing_attempt",
-        "processing_job",
-        "processing_message",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "7d52dbb32548c69b",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_batch",
-        "capture_lot_retirement",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_identity_basis",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "8aaf9455f7569fd4",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_proposal", "processing_proposal_stale"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "97b50e2eb520b94c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "9c16e0949d8a945b",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_proposal"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "afcde1653d5f8aba",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job", "processing_proposal", "processing_proposal_stale"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "c2bcf08e62f5be12",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session", "processing_attempt", "processing_job"],
-      "writes": [],
-      "joined": true,
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "ce650bca796d96c3",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "e1a98d197109cd09",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_job",
-        "processing_proposal",
-        "processing_proposal_stale"
-      ],
-      "writes": []
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "ef0da5c8a74fe856",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot"],
-      "writes": [],
-      "constants": ["agentSlots"]
-    },
-    {
-      "file": "src/processing/stable-identity.ts",
-      "fingerprint": "f1c9d42c7e1a9891",
-      "count": 2,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_proposal_stale"]
-    },
-    {
-      "file": "src/processing/stage-policy.ts",
-      "fingerprint": "20a2296afde5433f",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_input", "processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/start-fresh-eligibility.ts",
-      "fingerprint": "6aa079b05947c671",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot", "processing_attempt", "processing_lot_group"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/start-fresh-eligibility.ts",
-      "fingerprint": "84a1b67b113caac6",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_input", "processing_job", "processing_lot_work"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "0470891e42605d11",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "3eeb8ba4b76012c1",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "6a3b7973855287ff",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_job"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "837842bcee2d0a6a",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot", "processing_lot_group"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "9fcac195bfb22cdf",
-      "count": 1,
-      "access": "write",
-      "reads": ["processing_attempt_lot"],
-      "writes": ["processing_job"]
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "b48f14f72f548abc",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt"]
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "c5ead781419b3492",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_attempt", "processing_attempt_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "cbe55b709ba7db31",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_lot_work"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "cca2594739b3ad9c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/state.ts",
-      "fingerprint": "fa610c200fe07c7d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_lane"]
-    },
-    {
-      "file": "src/processing/supersede.ts",
-      "fingerprint": "1523b029c8ff7722",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt"]
-    },
-    {
-      "file": "src/processing/supersede.ts",
-      "fingerprint": "708dae8f46b0999e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_question"]
-    },
-    {
-      "file": "src/processing/supersede.ts",
-      "fingerprint": "9a667151773c9539",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt_lot"]
-    },
-    {
-      "file": "src/processing/supersede.ts",
-      "fingerprint": "f5a26762a977acf9",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_attempt_lot", "processing_lot_group"],
-      "writes": []
-    },
-    {
       "file": "src/records/fills.ts",
       "fingerprint": "7eac53c651f6917a",
       "count": 1,
@@ -6566,20 +4734,6 @@
       "reads": [],
       "writes": ["command"],
       "constants": ["commands"]
-    },
-    {
-      "file": "src/review/foreign-reads.repository.ts",
-      "fingerprint": "3757966ce284a471",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_message",
-        "processing_proposal",
-        "processing_proposal_match",
-        "processing_proposal_stale"
-      ],
-      "writes": []
     },
     {
       "file": "src/review/runs.repository.ts",

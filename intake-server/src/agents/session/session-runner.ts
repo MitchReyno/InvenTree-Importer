@@ -7,18 +7,18 @@ import type {
 } from '@invimport/contracts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import type { RawOutputWriter } from '#/agents/raw-output-storage.ts'
-import { claimPinnedIdentity } from '#/processing/stable-identity.ts'
+import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from './claim-gate.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
-import { supersedeJobAttempts } from '#/processing/jobs.ts'
+import { supersedeJobAttempts } from '#/processing/job-queue.service.ts'
 import {
   LIVE_ATTEMPT_STATES,
   lotGroupOf,
   lotGroupOfLineage,
   sessionLineageFor,
   type LotGroup,
-} from '#/processing/lot-groups.ts'
+} from '#/processing/lot-groups.service.ts'
 import {
   claimGroupLots,
   retainHeldLotWaits,
@@ -46,7 +46,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import type { ProcessingInputV7Dto, SessionInputDto, SessionStateDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import type { EventKind } from '#/live/topics.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { commands } from '#/db/schema.ts'
@@ -61,14 +61,13 @@ import {
   processingAttempts,
   processingInputs,
   processingProfileRecords,
-  processingQuestions,
 } from '#/processing/schema.ts'
-import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.ts'
+import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { webAccess } from '#/processing/session-policy.ts'
-import { expectedToolProfile } from '#/processing/stage-policy.ts'
-import { openingBrief, pageToken } from '#/processing/brief-pages.ts'
+import { expectedToolProfile } from '#/processing/stage-policy.service.ts'
+import { openingBrief, pageToken } from '#/processing/brief-pages.service.ts'
 import { fail } from '#/processing/model.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
@@ -117,6 +116,14 @@ import {
   lockBatchArchivedSharedForSend,
   lockBatchRowShared,
 } from '#/capture/reads.service.ts'
+import {
+  attemptJobId,
+  watchedAttemptState,
+  jobsForShareNoWait,
+  jobOpenQuestion,
+  readStageInstructions,
+  lineageForShareNoWait,
+} from '#/processing/reads.service.ts'
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 /**
@@ -335,10 +342,7 @@ async function setSessionState(
   { countTurn = false }: { countTurn?: boolean } = {},
 ): Promise<SessionStateDto | false> {
   // A lot group's session is named by its lineage, not a job: its attempt's own job anchors it.
-  const anchor = await client.query<{ job_id: string }>(
-    'SELECT job_id FROM public.processing_attempt WHERE id=$1',
-    [attemptId],
-  )
+  const anchor = await attemptJobId(client, attemptId)
   // A lot group's jobs, all of which follow its attempt, are locked first, as tool calls lock them.
   await lockGroupJobs(client, attemptId)
   const { job, attempt } = await lockProcessingAttempt(
@@ -681,12 +685,7 @@ async function watchAttempt(pool: Pool, attemptId: string, control: AbortControl
       return
     }
     try {
-      const rows = await executeDatabaseQuery(
-        queryDatabase(pool)
-          .select({ state: processingAttempts.state })
-          .from(processingAttempts)
-          .where(eq(processingAttempts.id, attemptId)),
-      )
+      const rows = await watchedAttemptState(pool, attemptId)
       if (rows[0]?.state !== 'running') {
         control.abort()
       }
@@ -882,11 +881,7 @@ async function sealedStagePack(client: PoolClient, manifest: SessionInputDto) {
   if (manifest.schema_version !== 'bench-intake-input/7') {
     return null
   }
-  const rows = await client.query<{ instruction_bytes: Buffer; instruction_digest: Buffer }>(
-    `SELECT instruction_bytes,instruction_digest FROM public.processing_stage_instructions
-     WHERE profile_id=$1 AND stage=$2`,
-    [manifest.profile_id, manifest.stage],
-  )
+  const rows = await readStageInstructions(client, manifest.profile_id, manifest.stage)
   const pack = rows.rows[0]
   if (
     !pack ||
@@ -899,13 +894,7 @@ async function sealedStagePack(client: PoolClient, manifest: SessionInputDto) {
 }
 
 async function openQuestions(client: PoolClient, jobId: string) {
-  const open = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: processingQuestions.id })
-      .from(processingQuestions)
-      .where(and(eq(processingQuestions.jobId, jobId), eq(processingQuestions.state, 'open')))
-      .limit(1),
-  )
+  const open = await jobOpenQuestion(client, jobId)
   return open.length > 0
 }
 
@@ -1906,13 +1895,10 @@ async function lockMatchRows(
     // The inbox lanes the opening counts, which appends lock for update: a group's lineage row
     // and its lots' jobs. A single lot's job is already held by the ownership check.
     if (current.group) {
-      await client.query(
-        `SELECT 1 FROM public.agent_session_lineage WHERE id=$1 FOR SHARE NOWAIT`,
-        [current.group.lineageId],
-      )
-      await client.query(
-        'SELECT 1 FROM public.processing_job WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE NOWAIT',
-        [(await memberWork(client, attemptId)).map((member) => member.jobId)],
+      await lineageForShareNoWait(client, current.group.lineageId)
+      await jobsForShareNoWait(
+        client,
+        (await memberWork(client, attemptId)).map((member) => member.jobId),
       )
     }
   } catch (error) {

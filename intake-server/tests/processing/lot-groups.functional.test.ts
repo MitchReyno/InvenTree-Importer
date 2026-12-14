@@ -20,17 +20,17 @@ import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { settlePendingSearches, tellOutcome } from '#/processing/match/settle.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
-import { supersedeJobAttempts } from '#/processing/supersede.ts'
-import { cancelProcessing } from '#/processing/commands.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
+import { cancelProcessing } from '#/processing/jobs.service.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
-import { lotGroupOf, notifyGroup } from '#/processing/lot-groups.ts'
+import { lotGroupOf, notifyGroup } from '#/processing/lot-groups.service.ts'
 import { currentOutcome, readMatch } from '#/processing/match/state.ts'
 import { sendMatchItem } from '#/processing/match/queue.ts'
 import { stageModeOf } from '#/processing/match/modes.ts'
 import { claimGroupLots } from '#/agents/session/group-turn.ts'
-import { replaceSession } from '#/processing/session-replacement.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
 import {
   claimLotWork,
@@ -38,7 +38,7 @@ import {
   finishedIn,
   queueLotWork,
   settleFailedGroup,
-} from '#/processing/lot-work.ts'
+} from '#/processing/lot-work.service.ts'
 import { discardLog, recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 

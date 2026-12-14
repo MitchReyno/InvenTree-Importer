@@ -14,7 +14,7 @@ import { manualFixture } from '#test/support/manual.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { listAgentSessions } from '#/agents/session/sessions.ts'
-import { startProcessing } from '#/processing/commands.ts'
+import { startProcessing } from '#/processing/jobs.service.ts'
 import { describe } from 'node:test'
 
 describe('header-work', () => {

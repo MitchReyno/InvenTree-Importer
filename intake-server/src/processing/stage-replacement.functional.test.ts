@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ownedResources } from '@invimport/test-kit/owned'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { manualProcess } from '#test/support/manual-process.ts'
 import { seedPhoto } from '#test/support/sessions.ts'

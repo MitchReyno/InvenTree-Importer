@@ -10,7 +10,7 @@ import type {
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { describe } from 'node:test'

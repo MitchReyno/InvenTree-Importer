@@ -16,9 +16,9 @@ import { mediaSnapshot } from '#/media/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { batchMatchIn } from '#/processing/match/read.ts'
 import { datasheetVersions, fillConfirmations } from './fills.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { processingSnapshot } from '#/processing/read.ts'
+import { processingSnapshot } from '#/processing/read.service.ts'
 
 export interface RecordsReadOptions {
   /**

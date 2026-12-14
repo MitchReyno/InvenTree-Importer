@@ -6,7 +6,7 @@ This boundary implements `restricted-research-stub/1`, an additive, explicitly f
 
 `factory.ts` composes an injected semantic inventory reader, owning media content reader, Processing attempt access and receipt repository. It receives no apply interface. The protocol adapter receives only a broker factory and an explicitly injected session factory; it receives neither database/channel authority nor inventory credentials.
 
-`processing/research.ts` verifies the exact retained input, instructions, command, selected running attempt, dependencies, authorized capture/media scope and held actor lane. Read-only transactions end before source HTTP. Every tool checks currentness before work and before returning; source fetching checks again after DNS and before send. Removing a configured source admission invalidates an old input. Adding an admission never broadens that immutable input.
+`processing/research.service.ts` verifies the exact retained input, instructions, command, selected running attempt, dependencies, authorized capture/media scope and held actor lane. Read-only transactions end before source HTTP. Every tool checks currentness before work and before returning; source fetching checks again after DNS and before send. Removing a configured source admission invalidates an old input. Adding an admission never broadens that immutable input.
 
 The old note-only and metadata-only profiles retain their original instruction bytes, tool policy and defaults. An old queued handler is not silently executed under the new profile. Historical compatible messages remain readable.
 

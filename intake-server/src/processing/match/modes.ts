@@ -9,7 +9,7 @@ import {
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { processingAttemptModes } from './schema.ts'
 import {
   currentBinding,
@@ -20,6 +20,11 @@ import {
   searchPending,
   type MatchRow,
 } from './state.ts'
+import {
+  memberSealedBinding,
+  jobCurrentAttempt,
+  proposalMatches,
+} from '#/processing/reads.service.ts'
 
 /** The mode an outcome sets for a stage, or none when it skips the stage or holds it. */
 export function stageModeOf(outcome: MatchOutcomeDto, stage: MatchStage): StageModeDto | undefined {
@@ -228,10 +233,7 @@ export async function applyAcknowledgedModes(
   if (!rows.rows.length) {
     return false
   }
-  const attempt = await client.query<{ attempt_id: string }>(
-    'SELECT current_attempt_id AS attempt_id FROM public.processing_job WHERE id=$1',
-    [lineageId],
-  )
+  const attempt = await jobCurrentAttempt(client, lineageId)
   const attemptId = attempt.rows[0]?.attempt_id
   if (!attemptId) {
     return false
@@ -271,12 +273,7 @@ export async function applyAcknowledgedModes(
 /** The Capture binding an attempt's input sealed. */
 async function sealedBinding(client: PoolClient, attemptId: string, jobId: string) {
   // The lot's own sealed input: a lot group's lots each have theirs.
-  const rows = await client.query<{ binding: MatchBindingDto | null }>(
-    `SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb #> '{match,binding}' AS binding
-     FROM public.processing_attempt_lot m JOIN public.processing_input i ON i.id=m.input_id
-     WHERE m.attempt_id=$1 AND m.job_id=$2`,
-    [attemptId, jobId],
-  )
+  const rows = await memberSealedBinding(client, attemptId, jobId)
   return rows.rows[0]?.binding ?? undefined
 }
 
@@ -422,11 +419,7 @@ export async function notesCurrent(
   if (!notes.length) {
     return true
   }
-  const rows = await client.query<{ identity_revision: string; binding: MatchBindingDto }>(
-    `SELECT identity_revision::text, binding FROM public.processing_proposal_match
-     WHERE proposal_id = ANY($1::uuid[])`,
-    [[...notes]],
-  )
+  const rows = await proposalMatches(client, notes)
   return (
     rows.rows.length === new Set(notes).size &&
     rows.rows.every(

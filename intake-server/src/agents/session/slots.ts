@@ -1,17 +1,26 @@
 import { drainFenced, notParked } from '#/agents/vm-drain.ts'
-import { workerRunsColumn } from './worker-profiles.ts'
 import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { workerRunsProfiles } from './worker-profiles.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
 import { commands } from '#/db/schema.ts'
 import { captureBatches } from '#/capture/schema.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { processingAttempts, processingJobs, processingLanes } from '#/processing/schema.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { agentBatchPauses, agentSessions, agentSettings, agentSlots } from '#/agents/schema.ts'
 import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import {
+  attemptJob,
+  attemptStateForShare,
+  groupedCurrentMember,
+  jobCurrentAttemptForShare,
+  heldLaneAttempts,
+  attemptsNotSealedFor,
+  attemptsSealedFor,
+} from '#/processing/reads.service.ts'
 
 export const MAX_SESSION_SLOTS = 8
 
@@ -75,14 +84,7 @@ export async function claimSessionSlot(
       .from(agentSlots)
       .where(and(eq(agentSlots.actorId, config.actorId), isNotNull(agentSlots.attemptId))),
   )
-  const lane = await executeDatabaseQuery(
-    db
-      .select({ attemptId: processingLanes.attemptId })
-      .from(processingLanes)
-      .where(
-        and(eq(processingLanes.actorId, config.actorId), isNotNull(processingLanes.attemptId)),
-      ),
-  )
+  const lane = await heldLaneAttempts(client, config.actorId)
   const settingLimit = await sessionLimit(client, config)
   const limit = vmCapacity === undefined ? settingLimit : Math.min(settingLimit, vmCapacity())
   const free = limit - occupied[0].count - lane.length
@@ -146,8 +148,11 @@ export async function queuedAhead(client: PoolClient, config: ProcessingConfig, 
       .where(eq(agentSessions.attemptId, attemptId)),
   )
   // During the drain, work this worker can't claim holds no place ahead of work it can.
+  const runs = workerRunsProfiles(config.profileId)
   const drainOnly = (await drainFenced(client, config.actorId, config.profileId ?? ''))
-    ? workerRunsColumn(config.profileId, processingAttempts.profileId)
+    ? 'only' in runs
+      ? attemptsSealedFor(runs.only)
+      : attemptsNotSealedFor(runs.except)
     : undefined
   const lot = mine[0] === undefined || mine[0].subjectId !== null
   const queuedAt = mine[0] ? sql`${mine[0].queuedAt.toISOString()}::timestamptz` : sql`now()`
@@ -238,41 +243,16 @@ export class TurnAttemptNotRunning extends IntakeError {
  * and then the attempt, the order a cancellation takes them, so a committed cancellation is seen.
  */
 async function attemptStillRunning(client: PoolClient, attemptId: string) {
-  const attempts = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ jobId: processingAttempts.jobId })
-      .from(processingAttempts)
-      .where(eq(processingAttempts.id, attemptId)),
-  )
+  const attempts = await attemptJob(client, attemptId)
   if (!attempts.length) {
     return false
   }
-  const jobs = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ currentAttemptId: processingJobs.currentAttemptId })
-      .from(processingJobs)
-      .where(eq(processingJobs.id, attempts[0].jobId))
-      .for('share'),
-  )
-  const locked = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ state: processingAttempts.state })
-      .from(processingAttempts)
-      .where(eq(processingAttempts.id, attemptId))
-      .for('share'),
-  )
+  const jobs = await jobCurrentAttemptForShare(client, attempts[0].jobId)
+  const locked = await attemptStateForShare(client, attemptId)
   // A lot group runs while any lot still names it, whichever lot anchors it.
   const current =
     jobs[0]?.currentAttemptId === attemptId ||
-    ((
-      await client.query(
-        `SELECT 1 FROM public.processing_attempt_lot m
-         JOIN public.processing_lot_group g ON g.attempt_id=m.attempt_id
-         JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=m.attempt_id
-         WHERE m.attempt_id=$1 AND m.state='active' LIMIT 1`,
-        [attemptId],
-      )
-    ).rowCount ?? 0) > 0
+    ((await groupedCurrentMember(client, attemptId)).rowCount ?? 0) > 0
   return locked[0]?.state === 'running' && current
 }
 

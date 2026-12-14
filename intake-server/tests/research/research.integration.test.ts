@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { PassThrough } from 'node:stream'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
-import { executeProcessingCommand } from '#/processing/delivery.ts'
+import { executeProcessingCommand } from '#/processing/delivery.service.ts'
 import type {
   ProcessingEnvelopeV3Dto,
   ProcessingInputV3Dto,
@@ -17,12 +17,12 @@ import {
   acceptEnvelope,
   interruptProcessing,
   type ResearchInput,
-} from '#/processing/runner.ts'
-import { researchAttemptAccess } from '#/processing/research.ts'
+} from '#/processing/runner.service.ts'
+import { researchAttemptAccess } from '#/processing/research.service.ts'
 import { researchReceiptStore } from '#/research/receipts.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { channelToken } from '#/processing/attempts.ts'
+import { channelToken } from '#/processing/attempts.service.ts'
 import { describe } from 'node:test'
 
 describe('research', () => {

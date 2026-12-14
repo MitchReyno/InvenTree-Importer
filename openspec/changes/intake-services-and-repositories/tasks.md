@@ -208,13 +208,13 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - Agent tool writes run under the Examine writer role and its guards. Each service call keeps the role and the statement.
   - If the pass-through functions for agents' writes make up most of a service, record it in `notes.md`.
 
-- [ ] 6.1 Inventory processing's SQL outside `match`, across all modules, and group its tables.
-- [ ] 6.2 Move the statements into repositories.
-- [ ] 6.3 Move the use cases into services, including `currentness.ts`, `commands.ts` and `repository.ts`, and delete the old files.
-- [ ] 6.4 Switch the single-owner statements in `agents` (writes and reads) and in `media`, `records`, `review`, `header` and `capture` (reads) to processing services.
-- [ ] 6.5 List processing's joined reads, with reasons.
-- [ ] 6.6 Update tests, the map's `migratedModules`, `src/processing/ARCHITECTURE.md` and cited paths.
-- [ ] 6.7 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 6.1 Inventory processing's SQL outside `match`, across all modules, and group its tables.
+- [x] 6.2 Move the statements into repositories.
+- [x] 6.3 Move the use cases into services, including `currentness.ts`, `commands.ts` and `repository.ts`, and delete the old files.
+- [x] 6.4 Switch the single-owner statements in `agents` (writes and reads) and in `media`, `records`, `review`, `header` and `capture` (reads) to processing services.
+- [x] 6.5 List processing's joined reads, with reasons.
+- [x] 6.6 Update tests, the map's `migratedModules`, `src/processing/ARCHITECTURE.md` and cited paths.
+- [x] 6.7 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 7. `processing/match`
 
@@ -247,6 +247,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Risks and decisions:
   - The supervisor fence and held-capacity writes depend on the order of their locks. Each moved call is compared.
   - Raw output storage has its own bounds from BI-029. Those statements move unchanged.
+  - Left by PR-F for this PR: the carry-overs `insertJobSession` and `insertLineageSession` in `processing/attempts.repository.ts` write `'queued'`, so the agents service passes it instead; `session-execution.ts` builds `workerRunsColumn` over `processing_attempt.profile_id` inline, which moves to processing's `attemptProfileIn`/`attemptProfileNotIn` as `queuedAhead` does; and `agents/tools/brief-read.ts` takes the brief-view advisory lock inline, which becomes a named lock function.
 
 - [ ] 8.1 Inventory agents' SQL across all modules and group its tables (sessions and lineage, inbox, cursors and acks, outbox, slots and pauses, settings, raw output, failures, model catalogue).
 - [ ] 8.2 Move the statements into repositories and the use cases into services.

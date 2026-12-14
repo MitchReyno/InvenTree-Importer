@@ -4,12 +4,13 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { commands } from '#/db/schema.ts'
 import { captureBatches } from '#/capture/schema.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { processingAttempts, processingLanes } from '#/processing/schema.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { processingAttempts } from '#/processing/schema.ts'
 import { agentSessions, agentSlots, type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { writeResult } from '#/events/interface-lines.ts'
+import { heldLaneAttempts } from '#/processing/reads.service.ts'
 
 /**
  * How long a starting worker waits for the guest's removal proof for one held VM turn. Relays
@@ -115,14 +116,7 @@ async function readHeldCapacity(
       .where(and(eq(agentSlots.actorId, config.actorId), isNotNull(agentSlots.attemptId)))
       .orderBy(agentSlots.slotIndex),
   )
-  const lanes = await executeDatabaseQuery(
-    queryDatabase(owner)
-      .select({ attemptId: processingLanes.attemptId })
-      .from(processingLanes)
-      .where(
-        and(eq(processingLanes.actorId, config.actorId), isNotNull(processingLanes.attemptId)),
-      ),
-  )
+  const lanes = await heldLaneAttempts(owner, config.actorId)
   const heldSlots: HeldCapacity[] = slots.map((slot) => ({
     holds: 'slot',
     attemptId: slot.attemptId!,

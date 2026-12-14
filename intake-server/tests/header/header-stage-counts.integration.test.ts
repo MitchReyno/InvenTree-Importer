@@ -6,14 +6,14 @@ import { validate, type BatchRecordsDto, type CaptureSnapshotDto } from '@invimp
 import { devConfig } from '#/config.ts'
 import { headerWork } from '#/header/work.ts'
 import { attentionReader } from '#/attention/reader.ts'
-import { processingRepository } from '#/processing/repository.ts'
+import { processingService } from '#/processing/processing.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { grantManual } from '#/review/grants.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { startProcessing } from '#/processing/commands.ts'
+import { startProcessing } from '#/processing/jobs.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, lotSession } from '#test/support/sessions.ts'
 import { describe } from 'node:test'
@@ -157,7 +157,7 @@ describe('header-stage-counts', () => {
   function attention(fixture: Fixture) {
     const config = headerConfig(fixture)
     // Only the Processing counts are under test; Records reads its own target.
-    const jobs = processingRepository(fixture.api.pool, config, lockCaptureForEdit)
+    const jobs = processingService(fixture.api.pool, config, lockCaptureForEdit)
     return attentionReader(fixture.api.pool, config, async (batchId) => ({
       match: undefined,
       matchWork: undefined,

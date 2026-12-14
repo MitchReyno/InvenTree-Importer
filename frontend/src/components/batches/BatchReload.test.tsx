@@ -61,7 +61,7 @@ const saved = captureSnapshot({
   cursor,
 })
 // The quantity answer publishes its Capture edit, which raises the batch and its lot (`lot` in
-// `capture/capture.service.ts`), and a `processing_changed` event (`processing/answers.ts`); a title
+// `capture/capture.service.ts`), and a `processing_changed` event (`processing/answers.service.ts`); a title
 // edit (`settings`) then commits one more.
 const answered = nextCapture(
   nextCapture(saved, { events: 2, batch: 1, lots: { [lotId]: 1 } }, (read) => ({

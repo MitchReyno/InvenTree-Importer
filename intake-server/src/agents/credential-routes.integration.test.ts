@@ -14,7 +14,7 @@ import {
 } from '#/agents/credential-commands.ts'
 import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
 

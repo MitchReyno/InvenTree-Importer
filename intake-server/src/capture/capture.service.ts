@@ -1423,7 +1423,7 @@ async function tellPartChoice(
     return
   }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-  const { fieldsSuperseded } = await import('#/processing/currentness.ts')
+  const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
   const { confirmsMergedIdentity } = await import('#/processing/match/correction.ts')
   for (const lot of after.lots.filter((item) => item.part_subject_id === partId)) {
     // Confirming what the lot's merged identity already says leaves Examine's identity standing.
@@ -1482,7 +1482,7 @@ async function tellChangedLots(
     }
     const fields = changes.map((change) => (change.field === 'part' ? 'identity' : 'quantity'))
     // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-    const { fieldsSuperseded } = await import('#/processing/currentness.ts')
+    const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
     await fieldsSuperseded(client, {
       batchId,
       subjectId: lot.id,
@@ -1649,7 +1649,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
               change.field === 'part' ? 'identity' : 'quantity',
             )
             // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-            const { fieldsSuperseded } = await import('#/processing/currentness.ts')
+            const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
             await fieldsSuperseded(c, {
               batchId: id,
               subjectId: input.change.id,

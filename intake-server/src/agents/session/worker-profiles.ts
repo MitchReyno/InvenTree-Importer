@@ -20,10 +20,18 @@ export function workerRuns(worker: string | undefined, sealed: string) {
   return vmProfile(worker) ? sealed === worker : !vmProfile(sealed)
 }
 
+/** `workerRuns` as sealed profiles: the only ones a VM worker claims, or those a host worker never does. */
+export function workerRunsProfiles(
+  worker: string | undefined,
+): { only: string[] } | { except: string[] } {
+  if (worker !== undefined && vmProfile(worker)) {
+    return { only: [worker, RETIRED_PROFILE] }
+  }
+  return { except: VM_PROFILES }
+}
+
 /** `workerRuns` over an attempt's sealed profile column, for the scans that order claims. */
 export function workerRunsColumn(worker: string | undefined, sealed: AnyColumn): SQL {
-  if (worker !== undefined && vmProfile(worker)) {
-    return inArray(sealed, [worker, RETIRED_PROFILE])
-  }
-  return notInArray(sealed, VM_PROFILES)
+  const runs = workerRunsProfiles(worker)
+  return 'only' in runs ? inArray(sealed, runs.only) : notInArray(sealed, runs.except)
 }

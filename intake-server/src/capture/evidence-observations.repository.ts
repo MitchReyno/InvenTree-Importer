@@ -204,16 +204,6 @@ export function insertCorrection(
   )
 }
 
-/** The input schema version of the session's processing attempt. */
-export function selectSessionInputVersion(client: PoolClient, writer: { sessionId: string }) {
-  return client.query<{ version: string }>(
-    `SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' AS version
-     FROM public.processing_attempt a JOIN public.processing_input i ON i.id=a.input_id
-     WHERE a.id=$1`,
-    [writer.sessionId],
-  )
-}
-
 /** The batch's observations on evidence that is not removed, as the lead's view names them. */
 export function selectLeadObservations(client: PoolClient, batchId: string) {
   return client.query<{

@@ -1,5 +1,5 @@
 import { evidencePreviews, evidenceVersion } from '#/media/reads.service.ts'
-import { lotRegrouped } from '#/processing/regroup.ts'
+import { lotRegrouped } from '#/processing/regroup.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type {
@@ -30,7 +30,6 @@ import {
   selectLeadObservations,
   selectLotCountFacts,
   selectSameItemFollowers,
-  selectSessionInputVersion,
   updateEvidenceObservation,
   updateEvidenceObservations,
 } from './evidence-observations.repository.ts'
@@ -65,6 +64,7 @@ import {
 } from './subjects.repository.ts'
 import { lockCaptureForAgentWrite } from './capture.service.ts'
 import { fail, type CaptureBinding } from './model.ts'
+import { sessionInputVersion } from '#/processing/reads.service.ts'
 
 /** The Examine lead session writing on its batch. */
 export interface LeadWriter {
@@ -305,7 +305,7 @@ async function bumpObservationSet(
   const [lot] = await bumpLotObservationSet(client, lotId, revision)
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { observationAdded, observationCorrected, observationRemoved, lotRegroupedNotices } =
-    await import('#/processing/currentness.ts')
+    await import('#/processing/currentness.service.ts')
   const context = { origin: change.origin, briefRevision: revision.toString() }
   // An observation that belonged to no lot now says which it shows, so what relied on it
   // unassigned is stale, whoever moved it; one leaving a lot is told through that lot.
@@ -957,12 +957,12 @@ async function partRelinked(
   to: string | null,
   revision: bigint,
 ) {
-  const input = await selectSessionInputVersion(client, writer)
+  const input = await sessionInputVersion(client, writer)
   if (input.rows[0]?.version !== 'bench-intake-input/7') {
     return
   }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-  const { fieldsSuperseded } = await import('#/processing/currentness.ts')
+  const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
   await fieldsSuperseded(client, {
     batchId: writer.batchId,
     subjectId: lotId,
@@ -995,7 +995,7 @@ async function sameItemChanged(
     return
   }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-  const { observationCorrected } = await import('#/processing/currentness.ts')
+  const { observationCorrected } = await import('#/processing/currentness.service.ts')
   // The groups' roots, before and after, count their items differently now too. One notice
   // per session names every mark the edit changed.
   const markedIds = new Set(changed.map((mark) => mark.id))
@@ -1094,7 +1094,7 @@ async function retainCorrection(
   validate('EvidenceRegion', before.region)
   validate('EvidenceRegion', after.region)
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-  const { observationCorrected } = await import('#/processing/currentness.ts')
+  const { observationCorrected } = await import('#/processing/currentness.service.ts')
   await observationCorrected(client, {
     batchId,
     observationId,

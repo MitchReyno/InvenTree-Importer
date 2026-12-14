@@ -1,0 +1,252 @@
+import { eq } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
+import type { CurrentJob, Stage } from './model.ts'
+import { processingInputs } from './schema.ts'
+
+/** Ready originals Examine has not observed. Callers constrain the batch and lead delivery. */
+export const readyUnobservedOriginals = `FROM public.media_version v
+  JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
+  JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
+  WHERE v.kind='original' AND NOT ${versionRemovedSql('v')}
+    AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)`
+
+/**
+ * The lot's members as Capture shows them now, in the shape a basis keeps: each active one not
+ * on removed evidence, with its revision and same-item mark, ordered by id.
+ */
+export const membersOf = (lot: string) => `COALESCE((
+  SELECT jsonb_agg(jsonb_build_object('id',o.id,'revision',o.revision::text,'same_item_as',o.same_item_as)
+                   ORDER BY o.id)
+  FROM public.capture_lot_evidence_observation m
+  JOIN public.capture_evidence_observation o ON o.id=m.evidence_observation_id
+  JOIN public.media_version v ON v.id=o.evidence_version_id
+  WHERE m.lot_id=${lot} AND m.status='active' AND o.status='active'
+    AND NOT ${versionRemovedSql('v')}), '[]'::jsonb)`
+
+/**
+ * Whether the note `id` names was replaced: a photo note by a later note of the same photo, a
+ * group or batch note by a later version of it, a group note by its group's ungrouping.
+ */
+export const replacedNoteSql = (id: string) => `(
+  EXISTS (SELECT 1 FROM public.media_evidence_note n
+          JOIN public.media_evidence_note later ON later.batch_id=n.batch_id
+            AND later.evidence_id=n.evidence_id AND later.revision>n.revision
+          WHERE n.id=${id})
+  OR EXISTS (SELECT 1 FROM public.capture_instruction n
+             JOIN public.capture_instruction later ON later.batch_id=n.batch_id
+               AND later.group_id IS NOT DISTINCT FROM n.group_id AND later.version>n.version
+             WHERE n.id=${id})
+  -- A group note goes with its group when the group is ungrouped.
+  OR EXISTS (SELECT 1 FROM public.capture_instruction n
+             WHERE n.id=${id} AND n.group_id IS NOT NULL
+               AND (SELECT h.retired FROM public.media_group_history h
+                    WHERE h.batch_id=n.batch_id AND h.group_id=n.group_id
+                    ORDER BY h.revision DESC LIMIT 1)))`
+
+export function selectInputManifests(client: PoolClient, map: string[]) {
+  return client.query<{
+    id: string
+    manifest_bytes: Buffer
+    manifest_digest: Buffer
+  }>(
+    `SELECT id, manifest_bytes, manifest_digest FROM public.processing_input WHERE id = ANY($1::uuid[])`,
+    [map],
+  )
+}
+
+export function selectInputWithCaptureRevision(client: PoolClient, id: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        manifestBytes: processingInputs.manifestBytes,
+        manifestDigest: processingInputs.manifestDigest,
+        captureRevision: processingInputs.captureRevision,
+      })
+      .from(processingInputs)
+      .where(eq(processingInputs.id, id)),
+  )
+}
+
+export function insertInput(client: PoolClient, row: typeof processingInputs.$inferInsert) {
+  return executeDatabaseQuery(queryDatabase(client).insert(processingInputs).values(row))
+}
+
+export function selectObservationsOnRemovedMedia(client: PoolClient, batchId: string) {
+  return client.query<{ id: string }>(
+    `SELECT o.id FROM public.capture_evidence_observation o
+       JOIN public.media_version v ON v.id=o.evidence_version_id AND v.batch_id=o.batch_id
+      WHERE o.batch_id=$1 AND ${versionRemovedSql('v')}`,
+    [batchId],
+  )
+}
+
+export function selectLineagesPinningProposals(
+  client: PoolClient,
+  batchId: string,
+  ids: readonly string[],
+) {
+  return client.query<{ lineage: string; pinned: string[] }>(
+    `SELECT j.id AS lineage, ARRAY(
+       SELECT jsonb_array_elements_text(convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')
+     ) AS pinned
+     FROM public.processing_job j
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     JOIN public.processing_input i ON i.id=w.input_id
+     WHERE j.batch_id=$1 AND w.attempt_state NOT IN ('cancelled','superseded')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active')
+       AND (convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids') ?| $2::text[]`,
+    [batchId, [...ids]],
+  )
+}
+
+export function insertIdentityBasis(
+  client: PoolClient,
+  lotId: string,
+  proposalId: string,
+  batchId: string,
+  citedLots: readonly string[],
+) {
+  return client.query(
+    `INSERT INTO public.processing_identity_basis(proposal_id,batch_id,lot_id,members)
+     SELECT $2,$3,$1,jsonb_object_agg(lots.id::text, ${membersOf('lots.id')})
+     FROM (SELECT DISTINCT unnest(array_append($4::uuid[], $1::uuid)) AS id) lots`,
+    [lotId, proposalId, batchId, [...citedLots]],
+  )
+}
+
+export function lockJobWithInput(
+  client: PoolClient,
+  memberJobId: string,
+  attemptId: string,
+  memberInputId: string,
+) {
+  return client.query<{
+    batch_id: string
+    subject_id: string
+    stage: Stage
+    manifest_bytes: Buffer
+    manifest_digest: Buffer
+  }>(
+    `SELECT j.batch_id,j.subject_id,j.stage,i.manifest_bytes,i.manifest_digest
+       FROM public.processing_job j JOIN public.processing_input i ON i.id=$3
+       WHERE j.id=$1 AND j.current_attempt_id=$2 FOR UPDATE OF j`,
+    [memberJobId, attemptId, memberInputId],
+  )
+}
+
+export function selectInputManifest(client: PoolClient, priorInputId: string) {
+  return client.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
+    'SELECT manifest_bytes,manifest_digest FROM processing_input WHERE id=$1',
+    [priorInputId],
+  )
+}
+
+export function selectCurrentJobs(client: PoolClient, jobIds: readonly string[]) {
+  return client.query<CurrentJob>(
+    `SELECT j.id, j.batch_id, j.subject_id, j.stage, j.retry_match, s.session_state, j.state AS job_state, j.current_attempt_id AS attempt_id,
+            (w.group_lineage_id IS NOT NULL) AS grouped, w.membership_state,
+            i.manifest_bytes, i.manifest_digest
+       FROM public.processing_job j
+       JOIN public.processing_lot_work w ON w.job_id=j.id
+       LEFT JOIN public.processing_input i ON i.id=w.input_id
+       LEFT JOIN public.agent_session s ON s.attempt_id=w.attempt_id
+      WHERE j.id=ANY($1::uuid[])`,
+    [jobIds],
+  )
+}
+
+/** The input schema version of the session's processing attempt. */
+export function selectSessionInputVersion(client: PoolClient, writer: { sessionId: string }) {
+  return client.query<{ version: string }>(
+    `SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' AS version
+     FROM public.processing_attempt a JOIN public.processing_input i ON i.id=a.input_id
+     WHERE a.id=$1`,
+    [writer.sessionId],
+  )
+}
+
+// Arguments are SQL expressions supplied by this module. Query data remains parameterized.
+function failingSql(batch: string, pins: string, includeStale: string) {
+  return `WITH RECURSIVE scoped(id) AS (
+       SELECT p.id FROM public.processing_proposal p
+       JOIN public.processing_attempt a ON a.id=p.attempt_id
+       WHERE (${batch} IS NULL OR a.batch_id=${batch}) AND (${pins} IS NULL OR p.id = ANY(${pins}))
+     ), rests(root, id) AS (
+       SELECT id, id FROM scoped
+       UNION
+       -- UNION keeps each pair once, so a cycle ends.
+       SELECT r.root, (src->>'proposal_id')::uuid FROM rests r
+       JOIN public.processing_proposal p ON p.id=r.id
+       CROSS JOIN LATERAL jsonb_array_elements(COALESCE(p.relies_on->'sources','[]'::jsonb)) src
+       WHERE src->>'kind'='proposal'
+     )
+     SELECT r.root, r.id FROM rests r
+     LEFT JOIN public.processing_identity_basis b ON b.proposal_id=r.id
+     LEFT JOIN public.processing_proposal p ON p.id=r.id
+     LEFT JOIN public.processing_attempt pa ON pa.id=p.attempt_id
+     LEFT JOIN public.processing_input pi ON pi.id=pa.input_id
+     -- A stale row counts on the named proposal itself: further down, the stale write's own
+     -- cascade decides, as for earlier inputs. A broken basis counts at any depth.
+     WHERE (${includeStale} AND r.id=r.root
+            AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=r.id))
+        -- Any /7 output resting on a note, relied on or cited anywhere in its value, that a
+        -- later one replaced.
+        OR (convert_from(pi.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
+            AND EXISTS (
+              SELECT 1 FROM (
+                SELECT jsonb_array_elements(p.relies_on->'sources') AS src
+                UNION ALL
+                SELECT jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.**.sources[*]')
+              ) cited
+              WHERE cited.src->>'kind'='note'
+                AND ${replacedNoteSql("(cited.src->>'note_id')::uuid")}))
+        OR (b.proposal_id IS NOT NULL AND (
+          -- A retired lot, its own or one it rests on, has no identity to start from.
+          EXISTS (SELECT 1 FROM jsonb_object_keys(b.members) kept(lot)
+                  JOIN public.capture_lot_retirement rt ON rt.lot_id=kept.lot::uuid)
+          OR EXISTS (SELECT 1 FROM jsonb_each(b.members) kept(lot, members)
+                  WHERE kept.members IS DISTINCT FROM ${membersOf('kept.lot::uuid')})
+          OR EXISTS (
+            SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
+            LEFT JOIN public.capture_evidence_observation o
+              ON src->>'kind'='evidence_observation' AND o.id=(src->>'evidence_observation_id')::uuid
+            WHERE src->>'kind'='evidence_observation'
+              AND (o.id IS NULL OR o.status<>'active' OR o.revision::text<>src->>'revision'))
+          OR EXISTS (
+            SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
+            LEFT JOIN public.capture_lot l
+              ON src->>'kind'='observation_set' AND l.id=(src->>'lot_id')::uuid
+            WHERE src->>'kind'='observation_set'
+              AND (l.id IS NULL OR l.observation_set_version::text<>src->>'version'))))`
+}
+
+/** Queue eligibility of the outer group member, for slot priority or for a worker claim. */
+export function groupMemberPinFailuresSql() {
+  const pins = `ARRAY(SELECT jsonb_array_elements_text(
+    convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')::uuid
+    FROM public.processing_input i WHERE i.id=gm.input_id)`
+  return failingSql('NULL::uuid', pins, 'true')
+}
+
+/** Each proposal in scope with each proposal it rests on that fails; see `failingSql`. */
+export function selectFailingProposals(
+  client: PoolClient,
+  batchId: string | null,
+  proposalIds: string[] | null,
+  withStale: boolean,
+) {
+  return client.query<{ root: string; id: string }>(
+    failingSql('$1::uuid', '$2::uuid[]', '$3::boolean'),
+    [batchId, proposalIds, withStale],
+  )
+}
+
+/** Whether the batch has a ready original no observation covers yet. */
+export function selectAwaitingFirstExamine(client: PoolClient, batchId: string) {
+  return client.query<{ waiting: boolean }>(
+    `SELECT EXISTS (SELECT 1 ${readyUnobservedOriginals} AND v.batch_id=$1) AS waiting`,
+    [batchId],
+  )
+}

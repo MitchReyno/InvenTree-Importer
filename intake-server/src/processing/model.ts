@@ -1,39 +1,167 @@
 import {
+  type AgentSelectionDto,
+  type CaptureSnapshotDto,
+  type ProcessingCommandDto,
+  type ProcessingInputDto,
+  type ProcessingInputV1Dto,
+  type ProcessingInputV2Dto,
+  type ProcessingInputV3Dto,
+  type ProcessingInputV4Dto,
+  type ProcessingInputV5Dto,
+  type ProcessingJobDto,
+  type ProcessingProposalDto,
+  type ProcessingQuestionSpecDto,
+  type SealedMatchDto,
+  type SessionStateDto,
+  validate,
+} from '@invimport/contracts'
+import { canonical, canonicalRecord, strictJson } from '@invimport/contracts/json'
+import { nativeInstructionDigest, nativeProfileId } from '#/agents/policy.ts'
+import {
   automationIntentNotes,
   captureContextNotes,
   isAutomationIntentNote,
 } from '#/capture/context-input.ts'
-import { nativeProfileId, nativeInstructionDigest } from '#/agents/policy.ts'
-import { canonical, canonicalRecord, strictJson } from '@invimport/contracts/json'
-import {
-  validate,
-  type CaptureSnapshotDto,
-  type ProcessingInputDto,
-  type ProcessingInputV1Dto,
-  type ProcessingInputV2Dto,
-  type ProcessingInputV5Dto,
-  type ProcessingInputV3Dto,
-  type ProcessingInputV4Dto,
-  type AgentSelectionDto,
-  type ProcessingCommandDto,
-  type ProcessingQuestionSpecDto,
-  type ProcessingProposalDto,
-} from '@invimport/contracts'
-import {
-  instructionVersion,
-  instructionDigest,
-  toolProfileVersion,
-  mediaInstructionVersion,
-  mediaInstructionDigest,
-  researchInstructionVersion,
-  researchInstructionDigest,
-  researchToolProfileVersion,
-} from './policy.ts'
-import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
-import { canonicalSourceUrl } from '#/research/source-policy.ts'
-import { MAX_RESEARCH_SOURCE_URLS } from '#/research/limits.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import { MAX_RESEARCH_SOURCE_URLS } from '#/research/limits.ts'
+import { canonicalSourceUrl } from '#/research/source-policy.ts'
+import {
+  instructionDigest,
+  instructionVersion,
+  mediaInstructionDigest,
+  mediaInstructionVersion,
+  researchInstructionDigest,
+  researchInstructionVersion,
+  researchToolProfileVersion,
+  toolProfileVersion,
+} from './policy.ts'
+
+/** A generous upper bound for the read-model fields around one proposal or question. */
+export const RESULT_PROJECTION_BYTES = 512
+
+/** The read's extra fields around one question figure: its state, label and page size. */
+export const FIGURE_PROJECTION_BYTES = 384
+
+export interface GuideRow {
+  section: string
+  title: string
+  text_bytes: Buffer
+  text_digest: Buffer
+}
+
+export interface StoredAnswerRow {
+  id: string
+  question_id: string
+  value_bytes: Buffer
+  created_at: Date
+}
+
+export interface DeliveryRow {
+  question_id: string
+  seq: string
+  acked_seq: string | null
+  acked_at: Date | null
+}
+
+/** Why a proposal stopped being current; mirrors `processing_proposal_stale.reason`. */
+export type StaleReason =
+  | 'answer_received'
+  | 'operator_correction'
+  | 'evidence_removed'
+  | 'lot_regrouped'
+  | 'source_superseded'
+
+export interface Candidate {
+  batch_id: string
+  stream_id: string
+  lead_job_id: string | null
+  /** Changes when evidence becomes ready, or the batch, its media or the agent settings change, so a skipped batch retries. */
+  signature: string
+}
+
+export interface ImagesProposalRow {
+  id: string
+  job_id: string
+  value_bytes: Buffer
+  value_digest: Buffer
+  created_at: Date
+}
+
+export interface CropRow {
+  proposal_id: string
+  image_index: number
+  render_state: 'queued' | 'ready' | 'failed' | null
+  removed: boolean
+  document: boolean
+  evidence_id: string
+  label: string
+}
+
+export interface QueuedLot {
+  id: string
+  subject_id: string
+  generation: string
+  retry_match: SealedMatchDto | null
+  /** The step's instructions saved when the lot was queued; null for none. */
+  step_instructions: string | null
+}
+
+/** The stages whose `/7` sessions serve a lot group. */
+export const LOT_GROUP_STAGES = ['research', 'images'] as const
+
+export type LotGroupStage = (typeof LOT_GROUP_STAGES)[number]
+
+/** Why a lot's part in a group ended while the group goes on. */
+export type MembershipEnd = 'released' | 'finished' | 'cancelled' | 'failed'
+
+export interface LotMember {
+  jobId: string
+  lotId: string
+  inputId: string
+  state: 'active' | MembershipEnd
+}
+
+/** How a lot's unclaimed queue entry ends without running. */
+export type UnclaimedEnd = 'superseded' | 'cancelled' | 'failed'
+
+export type FigureRow = {
+  question_id: string
+  figure_index: number
+  render_state: 'queued' | 'ready' | 'failed' | null
+  removed: boolean
+  document: boolean
+  label: string
+  page_width: number
+  page_height: number
+}
+
+export type Currentness = NonNullable<ProcessingJobDto['proposals'][number]['currentness']>
+
+/** A session proposal's staleness and the open questions that make it provisional. */
+export interface ProposalCurrentnessFacts {
+  stale: Extract<Currentness, { state: 'stale' }>['reason'] | null
+  /** Open questions of current attempts on the same subject sharing one of its fields. */
+  provisionalQuestionIds: string[]
+}
+
+export type JobStage = Stage | 'examine'
+
+export interface CurrentJob {
+  id: string
+  batch_id: string
+  subject_id: string | null
+  stage: JobStage
+  session_state: SessionStateDto | null
+  attempt_id: string | null
+  job_state: string
+  retry_match: SealedMatchDto | null
+  grouped: boolean
+  membership_state: string | null
+  manifest_bytes: Buffer | null
+  manifest_digest: Buffer | null
+}
 
 export const handlerVersion = 'processing/1'
 

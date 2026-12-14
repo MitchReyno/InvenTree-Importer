@@ -18,9 +18,9 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { recordLotLabel } from '#/capture/evidence-observations.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { notifyRevision } from '#/processing/currentness.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { notifyRevision } from '#/processing/currentness.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import {
   amendedFields,
@@ -54,6 +54,12 @@ import {
   type MatchRow,
 } from './state.ts'
 import { lockLot } from '#/capture/reads.service.ts'
+import {
+  leadJobOfBatch,
+  proposalSealedValue,
+  proposalMatchOfLot,
+} from '#/processing/reads.service.ts'
+import { addSupersededStale } from '#/processing/writes.service.ts'
 
 /** A lot's identity takes in at most this many noted proposals, as its contract bounds. */
 const MAX_IDENTITY_PROPOSALS = 32
@@ -291,10 +297,7 @@ async function settleWork(
 }
 
 async function proposalOf(client: PoolClient, proposalId: string) {
-  const rows = await client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
-    'SELECT value_bytes,value_digest FROM public.processing_proposal WHERE id=$1',
-    [proposalId],
-  )
+  const rows = await proposalSealedValue(client, proposalId)
   const found = rows.rows[0]
   if (!found || !sha256(found.value_bytes).equals(found.value_digest)) {
     throw new Error('identity_work_proposal_corrupt')
@@ -338,10 +341,7 @@ async function restsOnLotOutput(client: PoolClient, proposalIds: readonly string
   if (!proposalIds.length) {
     return false
   }
-  const rows = await client.query(
-    'SELECT 1 FROM public.processing_proposal_match WHERE proposal_id = ANY($1::uuid[]) AND lot_id=$2',
-    [[...proposalIds], lotId],
-  )
+  const rows = await proposalMatchOfLot(client, proposalIds, lotId)
   return (rows.rowCount ?? 0) > 0
 }
 
@@ -384,10 +384,7 @@ async function tellIdentity(
 
 /** The batch's Examine lead lineage, which hears of the fields Research added. */
 async function leadLineage(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ id: string }>(
-    "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine' LIMIT 1",
-    [batchId],
-  )
+  const rows = await leadJobOfBatch(client, batchId)
   return rows.rows[0]?.id
 }
 
@@ -617,11 +614,7 @@ export async function applyIdentityWork(
     return 'superseded' as const
   }
   if (!(await stillBuildsOn(client, row, work))) {
-    await client.query(
-      `INSERT INTO public.processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')
-       ON CONFLICT DO NOTHING`,
-      [proposalId],
-    )
+    await addSupersededStale(client, proposalId)
     await settleWork(client, work, 'superseded', row.identityRevision)
     await tellIdentity(
       client,

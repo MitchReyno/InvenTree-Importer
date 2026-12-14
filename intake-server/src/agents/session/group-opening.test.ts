@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import type { SessionBriefDto } from '@invimport/contracts'
 import { groupBrief } from '#/agents/session/group-opening.ts'
-import { briefPages, BRIEF_OPENING_MAX_BYTES, sealBrief } from '#/processing/brief-pages.ts'
+import { briefPages, BRIEF_OPENING_MAX_BYTES, sealBrief } from '#/processing/brief-pages.service.ts'
 import { describe } from 'node:test'
 
 describe('group-opening', () => {

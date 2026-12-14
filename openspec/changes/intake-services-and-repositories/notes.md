@@ -971,3 +971,103 @@ The fixes change a comment, a doc paragraph and formatting-only fixture files, s
 The tier-baseline run on `9e63626bb` (run 49385484257) matches the base run on `338f4dbae` (run 49373355800): 2251 cases in 7 shards on both sides. `test:pg` 1011 passed; `test:process:parallel` 1231 with 19 skipped; `test:process:serial` 9. No case changed outcome.
 
 `media/local-dispatcher-main.ts` is unchanged. `media/figure-render-consumer.ts` changed only its imports: `FIGURE_RENDER_CHANNEL` now comes from the figure-renders repository and the rest from the service. Its listen, unsubscribe-and-release and discard paths are untouched. The `pg_notify` statement is byte-identical and runs on the caller's client at the same point in the enqueue transaction.
+
+### PR-F: placement decisions (2026-12-15)
+
+- Processing outside `match` now has 18 repositories (answers, attempt-currentness, attempt-lots, attempt-state, attempts, brief-pages, inputs, jobs, lanes, lot-groups, lot-jobs, messages, proposal-staleness, proposals, question-details, questions, session-attempts, stage-config) and 43 services. `db/outbox.repository.ts` takes the outbox statements processing used to write inline.
+- Other modules reach processing through `reads.service.ts` (53 pass-throughs) and `writes.service.ts` (12): agents (17 files), capture, header and review.
+- Renames: `repository.ts` became `processing.service.ts`, `commands.ts` became `jobs.service.ts` and `jobs.ts` became `job-queue.service.ts`. `dependencies`, `media` and `research-sources` became services because they hold no SQL of their own.
+- A naming pass named each repository function for its statement (`select…`, `insert…`, `update…`). Functions with identical bodies in two repositories were merged (16 duplicate definitions). The carry-overs on agents' tables were split back into their base shapes (`insertNativeSession`, `insertJobSession`, `insertLineageSession`, `selectSessionStates`, `selectInterruptedSessionStates`, `selectAgentSlot`), since the design moves carry-overs unchanged.
+- `CLASSIFIED_SESSIONS` stays agents' fragment producer in `agents/session/sessions.ts`; processing's `selectBatchSessionSummaries` imports it. Moving it would have made a new processing producer.
+- `SESSION_PEER_LOTS` is the inline peer-lots subquery of `agents/tools/history.ts`, extracted unchanged into `session-attempts.repository.ts`. `entries-shrink.cjs` now treats a legacy statement extracted unchanged into a one-statement producer as a move: each removed legacy occurrence covers one consumer and can no longer back a `joined` entry. The design's shrink-check section and the tooling tests (four new cases, one mutation-checked) say so.
+- The worker-profile filter in `agents/session/slots.ts` (`queuedAhead`'s drain fence) was a single-owner reference to `processing_attempt.profile_id`. Agents still decides which profiles a worker runs (`workerRunsProfiles`). Processing's `attemptProfileIn` and `attemptProfileNotIn` in `attempts.repository.ts` build the predicate, reached through `reads.service.ts`, so `queuedAhead`'s joined read keeps its fingerprint (changed in round 1).
+- Literal to parameter, each passed by its service with the old value: `updateMembershipsReleased` state, `selectExamineCandidates` limit (`CANDIDATES_PER_SWEEP = 50`), `insertSessionLineage` kind, `updateReadyJobWaiting` state, `updateJobUnclaimed` state, `insertUnclaimedJob` state and queue generation (`FIRST_QUEUE_GENERATION = 1`), `updateJobClaimed` state, `updateDetachedJobSuperseded` state, `updateJobQueuedAttempt` state, `insertSupersededStale` reason and `updateMemberOpenQuestions` state.
+- Kept as storage shape: `brief-pages` `read_at=clock_timestamp()`, the `inputs` INSERT…SELECT that aggregates the selected rows with `jsonb_object_agg`, `proposals` `processing_match_binding($2)`, and `queue_generation+1` as the row's own counter step.
+- The map lists processing's 34 new joined statements with reasons: 30 reads, three locking reads and one write. Legacy entries fell from 532 to 288 and joined rose from 23 to 57.
+- Stale citations of processing paths in frontend tests, contracts testing helpers, `docs/agent-sessions.md` and `docs/tech-debt.md` now name functions. Other active changes' plans still cite old processing files and are left as written, as in PR-E, except `catch-version-skew-early`, whose cited file this PR deletes.
+
+### PR-F: adversarial pass before round 1 (2026-12-15, by me)
+
+- SQL text: `rawsql2` compares every SQL literal in base and head. The only differences are the eleven declared literal-to-parameter changes and counts dropped by merging identical functions (``sql`${}+1`` 18 to 13; the `evidence_removed` stale insert 2 to 1). Statement order within each turn (`order-f`) is unchanged except for 17 sites, each a call moved into a service with the same sequence of statements.
+- Merged functions: each pair used the same schema tables from the same module, so a merge cannot change which table a call reaches. tsc rules out duplicate or dangling imports.
+- Services hold no SQL beyond transaction control (`SET TRANSACTION`, savepoints). The Drizzle repositories write no literals.
+- The shrink rule: a multi-statement producer never matches a single legacy fingerprint. An extracted producer's consumers are capped by the removed legacy count. A removed occurrence spent on a producer cannot also back a `joined` entry (tested; dropping the deduction fails that test). The ownership check still places every producer in its owner's repository, so a copy in a foreign module fails.
+- Import cycles: `jobs.repository.ts` imports `CLASSIFIED_SESSIONS` from `agents/session/sessions.ts`, which reaches processing through `reads.service.ts`. The constant is read only inside a function, at call time, so module order cannot leave it undefined. `worker-profiles.ts` imports only drizzle.
+- Callers of the parameterised functions pass the old literal. tsc checks the literal types (`'released'`, `'unclaimed'`, `'queued'`, `'superseded'`, `'waiting_for_user'`, `'group'`, `'source_superseded'`).
+
+### PR-F: gates before round 1 (2026-12-15)
+
+- intake-server: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, ownership check 0 failures.
+- PG files covering the changed statements: lot groups, examine trigger, processing integration, stable identity, stage-output successors and stale edits, step instructions, VM-agent drain, session rows, answered questions and stage briefs, 161/161. The full PG and process tiers run in CI.
+- `entries-shrink.cjs` against `5f033a69e`: passes. Its tooling tests: 32/32.
+- Prettier on every changed file: clean.
+- Root: `lint:readability`, `lint:tests`, `lint:markdown`, `test:tooling`, `test:known-issues` and `lint:unused` all pass.
+
+### PR-F: review round 1 (2026-12-15, GPT-6.2 Sol, `3d797ecf6`)
+
+Four blocking findings, all fixed:
+
+1. The shrink check matched an extracted producer to a removed legacy statement by fingerprint alone, so a statement extracted into another owner's module passed. A removed statement now backs only a producer whose owner owns every table it names. Added a test, mutation-checked, and updated the design's shrink-check sentence.
+2. Two more repository writes chose their stale reason: the observation-removed insert (`'evidence_removed'`) and the broken-pins insert (`'source_superseded'`). The first now calls `insertCascadedStale`, whose text is the same statement with `$2`, and its callers pass `'evidence_removed'`. `insertBrokenPinsStale` takes `reason` as `$2`.
+3. `workerAttemptsFilter` put the VM-versus-host decision in a repository. `agents/session/worker-profiles.ts` now has `workerRunsProfiles`, which returns the profiles a worker runs (`only`) or never runs (`except`). `workerRunsColumn` uses it, and `queuedAhead` picks `attemptsSealedFor` or `attemptsNotSealedFor`. These are pass-throughs to `attemptProfileIn`/`attemptProfileNotIn` in `attempts.repository.ts`, which build the same `IN`/`NOT IN` on `profile_id` with the same bindings.
+4. `brief-pages`'s `read_at=clock_timestamp()` was not on the storage-shape list. The guideline now lists the statement's own time where a repeated write in one transaction must order after the last.
+
+Low, fixed: the declared changes' old and new text is below. Out of scope: `insertJobSession` and `insertLineageSession` still write `'queued'`. They are carry-overs that match base, and PR-H passes the state from the service when agents moves.
+
+Declared SQL text changes (old → new; each new placeholder is bound to the old value by its service):
+
+| Function | Old | New |
+| --- | --- | --- |
+| `updateMembershipsReleased` | `SET state='released'` | `SET state=$2` |
+| `selectExamineCandidates` | `LIMIT 50` | `LIMIT $7` |
+| `insertSessionLineage` | `VALUES($1,$2,'group',$3)` | `VALUES($1,$2,$4,$3)` |
+| `updateReadyJobWaiting` | `SET state='waiting_for_user'` | `SET state=$3` |
+| `updateJobUnclaimed` | `state='unclaimed'` | `state=$4` |
+| `insertUnclaimedJob` | `VALUES($1,$2,$3,$4,NULL,'unclaimed',now(),1,$5)` | `VALUES($1,$2,$3,$4,NULL,$6,now(),$7,$5)` |
+| `updateJobClaimed` | `state='queued'` | `state=$4` |
+| `updateDetachedJobSuperseded` | `SET state='superseded'` | `SET state=$2` |
+| `updateJobQueuedAttempt` | `state='queued'` | `state=$3` |
+| `insertSupersededStale` | `VALUES ($1,'source_superseded')` | `VALUES ($1,$2)` |
+| `updateMemberOpenQuestions` | `SET state='superseded'` | `SET state=$3` |
+| observation removed, now `insertCascadedStale` | `SELECT unnest($1::uuid[]),'evidence_removed'` | `SELECT unnest($1::uuid[]),$2` |
+| `insertBrokenPinsStale` | `SELECT unnest($1::uuid[]),'source_superseded'` | `SELECT unnest($1::uuid[]),$2` |
+
+Impact check of the round 1 fixes, before round 2:
+
+- Readers: `workerRunsColumn`'s other callers get the same `IN`/`NOT IN` over the same lists, now built from `workerRunsProfiles`. `insertCascadedStale`'s existing callers are unchanged, and the two moved callers pass `'evidence_removed'` (tsc checks the `StaleReason` type). The broken-pins caller passes `'source_superseded'`.
+- Siblings, found by search rather than memory: quoted literals in `SET`, `VALUES` or an `INSERT … SELECT` list across `processing/*.repository.ts` and `db/outbox.repository.ts`, and boolean or numeric literals in `SET` or `VALUES`. The remaining matches are predicates, JSON keys in reads, placeholders and the two carry-overs PR-H owns.
+- Order: `queuedAhead` still awaits `drainFenced` before building the predicate. `workerRunsProfiles` is a pure function, so computing it before the fence read changes nothing.
+- Shrink rule: the owner comes from the head map's `owners`, which the ownership check keeps complete; a statement on tables of two owners is never eligible.
+- Checks after the fixes: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, shrink tests 33/33, ownership check 0 failures, `entries-shrink.cjs 5f033a69e` passes, rawsql shows only the thirteen declared changes, and 8 PG/process files (stable identity, four stale/successor stage-output files, the three VM-agent drain files) 91/91.
+- Sibling found by `pnpm impact report`: `agents/session/session-execution.ts` builds the same `workerRunsColumn(config.profileId, processingAttempts.profileId)` inline, inside an agents joined statement that keeps its legacy entry until PR-H. It moves with that statement there.
+
+### PR-F: review round 2 (2026-12-15, GPT-6.2 Sol, `cc8a753a1`)
+
+1. Blocking, fixed: the extraction allowance also applied to a producer the base already listed (or one replacing a removed producer), so moving a listed producer and adding a consumer passed. The allowance now applies only to new producers. Added a mutation-checked test.
+2. Low, fixed: the `clock_timestamp()` wording described repeated writes in one transaction. The brief view is written once per transaction after a per-attempt advisory lock, so the guideline now says writes that must order by when they ran, such as a write after a serialising lock.
+3. Out of scope, PR-H: the brief-view advisory lock still runs inline in `agents/tools/brief-read.ts`. It becomes a named lock function when agents moves.
+
+Impact check of the fixes: the only reader of the allowance is the producer loop. A producer whose key the base lists, or that replaces a removed one, keeps the cap it had before round 1. `SESSION_PEER_LOTS` is a new producer, so the real map still passes. The guideline and design changes are wording only.
+
+The extraction allowance's shared rule, after two rounds of findings in it: a removed legacy statement S may fund consumers of producer P only when P is a single-statement producer with S's fingerprint (the analyser's, which normalises whitespace and interpolations), P is new to the map (not listed in the base and not replacing a removed producer), P sits in one of its owner's `*.repository.ts` files, that owner owns every table S names in both base and head, and the funded consumers are no more than S's removed occurrences, each spent once across producers and `joined` entries. Each clause has a tooling test that fails when the clause is removed (clauses added in round 3).
+
+### PR-F: review round 3 (2026-12-15, GPT-6.2 Sol, `cef8bc177`)
+
+The third round running with findings in the extraction allowance, so the loop is not converging on that class. `entries-shrink.cjs` is transitional tooling that PR-Z deletes, so its findings take the tooling bar Mitch set on 2026-12-11: a finding blocks only when a file in the repository or a planned task would hit it, and hypothetical inputs become Low known issues filed after merge. The SQL review found no runtime finding.
+
+1. The fingerprint is the analyser's, which normalises whitespace and interpolations and counts only ownership-relevant statements, so a producer whose text differs from the removed statement in those ways still earns credit. Nothing in the repository does this; `SESSION_PEER_LOTS` matches base byte for byte, and each later owner PR's review checks moved text against base. Left for a Low known issue after merge. Making the check prove byte identity would need the source trees, not only the maps.
+2. Producers with the same fingerprint in one module are grouped under the first name, so the freshness check cannot see a later name in that group. No module has such a pair today. Left for a Low known issue after merge.
+3. Fixed: credit now needs the producer in one of its owner's `*.repository.ts` files, and the table's owner must be the same in base and head. Planned owner PRs could hit this while a module is still unmigrated.
+4. Low, fixed: the extraction tests are now their own test with a base that has owners, covering the same producer key on both sides, a replacement, a non-repository file, a reassigned owner and a statement on two owners' tables. Mutating each clause fails at least one case.
+5. Low, fixed: the joined count in the placement notes now separates reads, locking reads and the write.
+
+Impact check of the fixes: `producers()` gains an `inRepository` flag read only by the producer loop. Base producers' flags are never read. The base-and-head owner comparison narrows eligibility only. The real map still passes, because `SESSION_PEER_LOTS` is in `processing/session-attempts.repository.ts` and `processing_attempt_lot` is processing's in both maps.
+
+### PR-F: review round 4 (2026-12-15, GPT-6.2 Sol, `11516ebdb`)
+
+No blocking findings; the loop has converged. Sol traced all thirteen declared changes to callers that supply the old values, confirmed the carry-overs and fragments byte for byte, and checked the drain filter's SQL and bindings for host, VM, retired and absent profiles.
+
+1. Low, left for a known issue after merge: the extraction allowance spends a removed legacy occurrence even when the same statement also stays as a standalone query in the owner's repository, so one removal can fund both. No current file or planned PR-G to PR-I task does this.
+2. Low, fixed: the lot-work state-machine comment had moved to `model.ts` with the types; it is back in `lot-work.service.ts` beside the transitions it describes. The fix commit changes comment lines only (checked by filtering the diff for non-comment lines), and tsc and ESLint pass on it.
+
+Open items to file as Low known issues once PR-F merges, against `tooling/data-layer/entries-shrink.cjs`: round 3 findings 1 (normalised fingerprint is not byte identity) and 2 (same-fingerprint producers grouped under the first name), and round 4 finding 1 (a standalone copy left beside the extracted producer). PR-Z deletes the file, which closes all three.

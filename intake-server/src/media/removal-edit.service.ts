@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { MediaSnapshotDto } from '@invimport/contracts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
-import { evidenceRemoved, evidenceRestored } from '#/processing/currentness.ts'
+import { evidenceRemoved, evidenceRestored } from '#/processing/currentness.service.ts'
 import { activeMediaGroups } from './context.service.ts'
 import {
   selectApprovalPinOfEvidence,

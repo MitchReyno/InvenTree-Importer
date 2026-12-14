@@ -13,7 +13,7 @@ import {
   claimProcessingCommand,
   interruptProcessing,
   type ResearchCommand,
-} from '#/processing/runner.ts'
+} from '#/processing/runner.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { describe } from 'node:test'
 
