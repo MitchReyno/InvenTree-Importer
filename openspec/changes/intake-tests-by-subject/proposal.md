@@ -100,7 +100,7 @@ None. This changes test layout and tooling, with no product behaviour, so the ch
 
 - **Applications and tooling:** `intake-server` tests and scripts; `tooling/test-placement/`; `tooling/test-budgets/allow.json`; `.github/workflows/deep.yml`; `.github/scripts/test_ci_paths.py`; the root and intake testing guides; active OpenSpec changes that name intake test paths.
 - **The fast suite loses the route tests.** The files that assemble the app leave `pnpm test` and run in the integration job, which needs the test PostgreSQL server even when a file does not use it. CI runs that job on every pull request that selects the intake checks.
-- **Seeded harnesses.** `request-recorder-sequence` is a seeded sequence test. If it leaves the fast suite, it joins `deep.yml`'s named list, as BI-060 did for the harnesses it moved.
+- **Seeded harnesses.** `request-recorder-sequence` is a seeded sequence test with its own fixed 25 seeds. It does not read the run profile, so it runs the same seeds in the integration job and Deep's coverage does not change.
 - **BI-052 (`intake-services-and-repositories`).** Its first PR (#813) is open and moves no code. Its owner PRs move source files and carry each colocated test, a step BI-060 widened to every kind. More tests are colocated after this change, so more move with their code. The move PR here rewrites BI-052's test paths. Whichever of the two has a PR open when the other merges takes a merge of `main`; Git follows the renames.
 - **Open branches.** Four open pull requests touch files under `intake-server/tests/` today (#576, #813, #822 and #828). The move PR's body lists the old and new path of every file.
 

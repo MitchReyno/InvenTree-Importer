@@ -45,3 +45,18 @@ Findings 4, 5 and 7 are one class: a reader of test paths that the first reader 
 - **Search for other tooling tests with fixed lists:** searched `tooling/tests` for `deepEqual` over workflow entries and file lists. `intake-runners.test.mjs` (Deep entries, the runner list) and `test-scripts.test.mjs` (`formerPg`) are the two. Both are now in the reader table.
 - **Search for dynamic route-module imports in tests:** `src/media/media-renditions.test.ts` imports a pure helper. `tests/media/media-renditions.functional.test.ts` imports `register` names, and is functional already.
 - **Rows that stay put and the register:** a kept row still gets its register entry, so `unlisted-tests-file` holds for files that never move.
+
+### Round 2 (2026-12-14, GPT-6.2 Sol, reviewed `d3e30dc6`)
+
+Two blocking findings and one minor, all accepted. Round 2 confirmed round 1's other fixes.
+
+1. **`request-recorder-sequence` reports no tuples, so the Deep evidence could not be produced.** It reads its own seed count, not the run profile. Fixed: it does not join Deep. No file that changes kind reads the run profile, and task 2.4 records that for each.
+2. **A split pinned file could leave a named suite running only some of its cases.** This is the reader class again, two rounds in a row, so I changed the rule instead of adding another check: a pinned file is never split. The class cannot occur for splits now.
+3. **Minor:** `pg-without-db` keeps the check's `db` capability, which counts a direct import, and adds app assembly.
+
+### Impact check before round 3 (on the round 2 fixes)
+
+- **What still reads a moved pinned file:** the move script rewrites every reader in the table for a file whose path changes, and the old-path search in task 3.7 checks it. That path is unchanged since round 1.
+- **Search for readers of the run profile among the files changing kind:** searched the eight files for the profile's names (`TEST_PROFILE`, the profile import, harness counts). No match.
+- **What the never-split rule costs:** a pinned file with several subjects stays whole in the closest shared directory or under `tests/`. About 45 files are pinned: the `run-media-pg.cjs` lists, two Deep entries, the required audits, the nine smoke files and the two contention stems.
+- **Files marked to split:** the draft kept them in place with a register entry that fitted none of the three reasons. They are now placed whole by rule 2 or 3 in the move PR, so every register entry is valid at each merge.
