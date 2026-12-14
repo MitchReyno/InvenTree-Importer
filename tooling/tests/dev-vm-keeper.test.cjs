@@ -168,3 +168,115 @@ test("a keeper that accepts the probe's call but never answers reads as not read
   assert.ok(Date.now() - began < 10_000, 'the probe answered at its deadline')
   assert.deepEqual(parseKeeperProbe(output), { marker, config: '{}', ready: false })
 })
+
+test(
+  'a second checkout waits for the guest install after the first host is killed',
+  { timeout: 15000 },
+  async (t) => {
+    const { claimInstall, fenceTurns, openTurns } = require(KEEPER)
+    const home = await limaHome(t)
+    const root = home.LIMA_HOME
+    const env = {
+      ...process.env,
+      ...home,
+      BENCH_TURN_KEEPER_ROOT: root,
+      PATH: root + ':' + process.env.PATH,
+    }
+    // macOS has no flock command. Lock the same inherited file description as BusyBox flock 9.
+    await writeFile(
+      join(root, 'flock'),
+      `#!/usr/bin/perl
+use Fcntl qw(:flock);
+open(my $lock, ">&=$ARGV[0]") or die $!;
+flock($lock,LOCK_EX) or die $!;
+`,
+      { mode: 0o755 },
+    )
+    const host = spawn(
+      process.execPath,
+      [
+        '-e',
+        `require(${JSON.stringify(KEEPER)}).claimVmLock("bench-agent-a").then(()=>{console.log("held");setInterval(()=>{},1000)})`,
+      ],
+      { env },
+    )
+    t.after(() => host.kill('SIGKILL'))
+    await once(host.stdout, 'data')
+    // The old guest is already inside the install lock. Let it finish only after takeover.
+    const installer = spawn(
+      'sh',
+      [
+        '-c',
+        claimInstall('echo paused; read reply; echo installed > "$state/marker"'),
+        'sh',
+        'first',
+        'none',
+      ],
+      { env },
+    )
+    t.after(() => installer.kill('SIGKILL'))
+    await once(installer.stdout, 'data')
+    // The reuse path can also have sent a fence whose guest shell hasn't run yet.
+    let delayedFence
+    await fenceTurns({
+      plan: { name: 'bench-agent-a' },
+      installClaim: 'first',
+      checkRelays: () => {},
+      exec: async (_, args) => {
+        delayedFence = args.slice(args.indexOf('sh') + 1)
+      },
+    })
+    let delayedOpen
+    await openTurns({
+      plan: { name: 'bench-agent-a' },
+      installClaim: 'first',
+      digest: 'digest',
+      exec: async (_, args) => {
+        delayedOpen = args.slice(args.indexOf('sh') + 1)
+      },
+    })
+    host.kill('SIGKILL')
+    let release
+    await waitFor(async () => {
+      release = await claimVmLock('bench-agent-a', { env }).catch(() => undefined)
+      return Boolean(release)
+    })
+    t.after(release)
+    const successor = spawn(
+      'sh',
+      ['-c', claimInstall('cat "$state/marker"'), 'sh', 'second', 'first'],
+      {
+        env,
+      },
+    )
+    t.after(() => successor.kill('SIGKILL'))
+    const closed = once(successor, 'close')
+    let observed = ''
+    successor.stdout.on('data', (chunk) => {
+      observed += chunk
+    })
+    await delay(100)
+    assert.equal(successor.exitCode, null)
+    installer.stdin.end('finish\n')
+    assert.equal((await closed)[0], 0)
+    assert.equal(observed.trim(), 'installed')
+    // A previous host sent a claim against the first owner. Its shell reaches the
+    // guest lock only now, after the successor's probe and before it opens admission.
+    const delayedClaim = ['-c', claimInstall('echo superseded'), 'sh', 'late', 'first']
+    assert.equal(execFileSync('sh', delayedClaim, { env, encoding: 'utf8' }).trim(), 'owner second')
+    // Stand in for the guest's timeout command and record any late admission change.
+    await writeFile(
+      join(root, 'timeout'),
+      '#!/bin/sh\ntest "$BENCH_TURN_INSTALL_CLAIM" = second || exit 1\necho "$*" >> "$BENCH_TURN_KEEPER_ROOT/actions"\n',
+      { mode: 0o755 },
+    )
+    assert.throws(() => execFileSync('sh', delayedFence, { env }))
+    assert.throws(() => execFileSync('sh', delayedOpen, { env }))
+    assert.equal(require('node:fs').existsSync(join(root, 'actions')), false)
+    execFileSync('sh', [...delayedFence.slice(0, -1), 'second'], { env })
+    assert.match(
+      require('node:fs').readFileSync(join(root, 'actions'), 'utf8'),
+      /bench-turn close.*\n.*bench-turn drain/,
+    )
+  },
+)

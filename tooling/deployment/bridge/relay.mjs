@@ -283,9 +283,10 @@ const ROUTE = codex ? 'codex' : subscription ? 'claude' : 'none'
 
 /**
  * The guest command for one turn connection. The turn keeper creates and removes the launch's
- * containers; its client attaches this connection to them and holds the run until it ends.
+ * containers, mounting what `selector` asks for; its client attaches this connection to them and
+ * holds the run until it ends.
  */
-function guestArgs(runId) {
+function guestArgs(runId, selector) {
   return [
     'shell',
     '--workdir=/',
@@ -299,6 +300,7 @@ function guestArgs(runId) {
     delivery,
     directory,
     image,
+    selector,
   ]
 }
 
@@ -359,23 +361,29 @@ function watchGuestErrors(stream, onClaimed) {
 }
 
 /**
- * A lane's offer to the coordinator, before any guest exists: `bench-lane/1`, the route
- * (see intake-server/src/agents/shared-vm/lane-offers.ts) and nothing else until it says `go`.
+ * A lane's offer to the coordinator, before any guest exists: `bench-lane/2`, the provider, its
+ * sign-in method and the kind of guest (see intake-server/src/agents/shared-vm/lane-offers.ts),
+ * and nothing else until it says `go`.
  */
 const LANE_OFFER =
   [
-    'bench-lane/1',
-    codex ? 'codex' : subscription ? 'claude' : 'none',
+    'bench-lane/2',
+    ROUTE,
+    ROUTE === 'none' ? 'none' : 'subscription',
     tools ? 'tools' : 'plain',
   ].join(' ') + '\n'
-/** The coordinator's request to start this lane's guest. */
-const LANE_START = 'go'
-/** An offer is answered with one short line; anything longer isn't the coordinator's. */
-const MAX_START_LINE = 16
+/**
+ * The coordinator's request to start this lane's guest for one waiter, naming what the turn keeper
+ * mounts: the route's default, one credential version, or nothing for a probe.
+ */
+const START_LINE = /^go (default|probe|[0-9a-f]{32})$/
+/** Long enough for `go` and a version ID; anything longer isn't the coordinator's. */
+const MAX_START_LINE = 64
 
 /**
- * Offers the lane and waits for the coordinator to ask for its guest; false when the connection
- * ends, says anything else or the relay stops first.
+ * Offers the lane and waits for the coordinator to ask for its guest, reading the start line whole
+ * however it is split; resolves its selector, or false when the connection ends, says anything
+ * else or the relay stops first.
  */
 async function awaitStart(socket) {
   socket.write(LANE_OFFER)
@@ -402,9 +410,10 @@ async function awaitStart(socket) {
         }
         return
       }
-      // Whatever follows `go` belongs to the guest's connection.
+      // Whatever follows the start line belongs to the guest's connection.
       rest = received.subarray(end + 1)
-      finish(received.subarray(0, end).toString('latin1') === LANE_START)
+      const line = START_LINE.exec(received.subarray(0, end).toString('latin1'))
+      finish(line ? line[1] : false)
     }
 
     socket.on('data', read)
@@ -471,17 +480,17 @@ async function abandonGuest(child, exited, runId) {
  * operator or a smoke test can tie a guest's containers to the connection that asked for them. The
  * turn keeper creates the containers, and `bench-turn launch` records each one under this run.
  */
-function launchRecord(runId, socket) {
+function launchRecord(runId, socket, selector) {
   const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
-  return { event: 'guest_launch', run_id: runId, ...lane, role: 'dispatch' }
+  return { event: 'guest_launch', run_id: runId, ...lane, role: 'dispatch', selector }
 }
 
 /** Carries one turn connection until its guest exits; resolves whether the guest was claimed. */
-async function carryTurn(socket, onClaimed) {
+async function carryTurn(socket, selector, onClaimed) {
   const runId = randomUUID()
   let claimed = false
-  const child = spawn('limactl', guestArgs(runId), { stdio: ['pipe', 'pipe', 'pipe'] })
-  process.stderr.write(JSON.stringify(launchRecord(runId, socket)) + '\n')
+  const child = spawn('limactl', guestArgs(runId, selector), { stdio: ['pipe', 'pipe', 'pipe'] })
+  process.stderr.write(JSON.stringify(launchRecord(runId, socket, selector)) + '\n')
   // A launcher that can't be started reports an error, and may not close.
   const exited = new Promise((resolve) => {
     child.once('close', resolve)
@@ -561,7 +570,8 @@ function startLane() {
       return
     }
     socket.on('error', () => socket.destroy())
-    if (!(await awaitStart(socket))) {
+    const selector = await awaitStart(socket)
+    if (!selector) {
       socket.destroy()
       // A refused or dropped offer: the replacement waits, so a refusing coordinator can't spin it.
       await waitFor(UNCLAIMED_RETRY_MS, undefined, stopping.signal)
@@ -570,7 +580,7 @@ function startLane() {
     leaveReady()
     fillLanes()
     // The guest's claim report only tells whether the coordinator went on to use the connection.
-    const claimed = await carryTurn(socket, () => {})
+    const claimed = await carryTurn(socket, selector, () => {})
     if (!claimed) {
       await waitFor(UNCLAIMED_RETRY_MS, undefined, stopping.signal)
     }

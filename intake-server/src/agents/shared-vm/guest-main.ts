@@ -9,6 +9,10 @@ import { pairing } from './pair.ts'
 import { providerProxy } from './provider-proxy.ts'
 import { TURN_POLICY_PATH } from './turn-policy.ts'
 import { TURN_CLAIMED_MARKER } from './turn-claimed.ts'
+import { laneFromEnvironment } from './lane-binding.ts'
+
+/** Where the keeper binds its removal records into a probe's guest (`container-specs.mjs`). */
+const REMOVAL_RECORDS = '/run/keeper-runs'
 
 async function main() {
   const socket = connect({
@@ -22,6 +26,8 @@ async function main() {
     const codex = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
     const provider = codex ? 'codex' : subscription ? 'claude' : undefined
     const isolated = process.env.INTAKE_VM_TOOL_WORKER === '1'
+    // What the keeper started this guest for and mounted, which its greeting reports.
+    const lane = laneFromEnvironment(process.env, provider ?? 'none')
     if (provider && !isolated) {
       const egress = await providerProxy(provider)
       socket.once('close', () => egress.close())
@@ -36,6 +42,8 @@ async function main() {
       // The relay reads this line to tell a connection the coordinator used from one it didn't.
       onClaimed: () => process.stderr.write(TURN_CLAIMED_MARKER + '\n'),
       memoryBytes: await guestMemoryBytes(),
+      lane,
+      ...(lane.selector === 'probe' ? { removalRecords: REMOVAL_RECORDS } : {}),
     })
   } catch (error) {
     socket.destroy()

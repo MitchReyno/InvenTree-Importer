@@ -541,7 +541,7 @@ async function createdBeforeBoot(context, ids) {
       before.add(fullId)
     }
   }
-  return ids.filter((id) => [...before].some((fullId) => fullId.startsWith(id)))
+  return [...before].filter((fullId) => ids.some((id) => fullId.startsWith(id)))
 }
 
 /**
@@ -555,13 +555,12 @@ async function createdBeforeBoot(context, ids) {
  */
 async function reclaimRunnerImages(context, { leftoverTurns = false, signal } = {}) {
   if (leftoverTurns) {
-    // TODO(#568): removes turn containers outside the turn keeper, its only intended owner.
     const ids = await leftoverTurnContainers(context)
     signal?.throwIfAborted()
-    if (ids.length > 0) {
-      // By ID, so a replacement of the same name is never taken. Without --force, a container
-      // that has started since the listing is refused, not killed.
-      await guestCommand(context, ['sudo', 'docker', 'rm', ...ids])
+    // Keep each request below the keeper's 4096-character frame limit.
+    for (let start = 0; start < ids.length; start += 50) {
+      signal?.throwIfAborted()
+      await guestCommand(context, ['sudo', 'bench-turn', 'sweep', ...ids.slice(start, start + 50)])
     }
   }
   signal?.throwIfAborted()

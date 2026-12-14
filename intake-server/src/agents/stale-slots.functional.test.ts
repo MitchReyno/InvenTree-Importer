@@ -2,20 +2,19 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { connect, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '#test/support/processing.ts'
-import { ownedResources, type Own } from '@invimport/test-kit/owned'
-import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
+import { laneOffer, offerGuest, rawGuest, realGuest } from '#test/support/vm-lanes.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
 import { lotSession } from '#test/support/sessions.ts'
+import { ownedResources, type Own } from '@invimport/test-kit/owned'
+import { freePort } from '@invimport/test-kit/io'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
@@ -84,29 +83,32 @@ describe('stale-slots', () => {
     return { worker, exited, output: () => output }
   }
 
-  /** A paired guest connection, retried until the worker's bridge listens. */
-  async function guestPeer(t: TestContext, root: string, port: number) {
+  /** Offer a lane as soon as the worker starts listening. The guest can delay its greeting. */
+  async function whenListening<T>(offer: () => Promise<T>) {
     const deadline = Date.now() + 60_000
     for (;;) {
       try {
-        const socket: TLSSocket = connect({
-          ...(await pairing(join(root, 'bench-guest'))),
-          port,
-          host: '127.0.0.1',
-          servername: 'bench-coordinator',
-        })
-        t.after(() => socket.destroy())
-        await once(socket, 'secureConnect')
-        const frames = new Frames(socket)
-        await frames.send(TOOL_GUEST_GREETING)
-        return { socket, frames }
+        return await offer()
       } catch (error) {
-        if (Date.now() > deadline) {
-          throw error
-        }
+        if (Date.now() > deadline) throw error
         await delay(200)
       }
     }
+  }
+
+  function workerLane(t: TestContext, root: string, port: number) {
+    return whenListening(() => laneOffer(t, { port, root }, 'claude', 'tools'))
+  }
+
+  function offeredPeer(t: TestContext, root: string, port: number) {
+    return whenListening(() =>
+      offerGuest(t, { port, root }, 'claude', 'tools', TOOL_GUEST_GREETING),
+    )
+  }
+
+  /** A paired guest that has greeted, once a turn or probe of the worker starts it. */
+  async function guestPeer(t: TestContext, root: string, port: number) {
+    return (await offeredPeer(t, root, port)).greeted
   }
 
   /**
@@ -163,7 +165,7 @@ describe('stale-slots', () => {
   }
 
   /** A fixture with one running `/3` Claude subscription turn dispatched to a paired fake guest. */
-  async function runningVmTurn(t: TestContext) {
+  async function startVmTurn(t: TestContext) {
     // Short: the pairing directory sits in it.
     const root = await mkdtemp('/tmp/stale-slots-')
     t.after(() => rm(root, { recursive: true, force: true }))
@@ -184,7 +186,7 @@ describe('stale-slots', () => {
     const capture = await fixture.seedCapture()
     const port = await freePort()
     const first = startWorker(own, fixture, root, port)
-    const guest = await guestPeer(t, root, port)
+    const offered = await workerLane(t, root, port)
     await until(
       async () => first.output(),
       (text) => text.includes('session supervisor ready'),
@@ -197,18 +199,103 @@ describe('stale-slots', () => {
       stages: ['research'],
     })
     assert.equal(started.status, 202, JSON.stringify(started.value))
-    const command = await guest.frames.read()
-    await guest.frames.send({
+    return {
+      own,
+      root,
+      fixture,
+      port,
+      first,
+      started: await offered.started,
+      batchId: capture.batch.id,
+    }
+  }
+
+  async function runningVmTurn(t: TestContext) {
+    const { own, root, fixture, port, first, started } = await startVmTurn(t)
+    const frames = await rawGuest(started, TOOL_GUEST_GREETING)
+    const command = await frames.read()
+    await frames.send({
       provider: { providerSessionId: 'fixture-session', actualModel: 'haiku' },
     })
-    assert.equal((await guest.frames.read()).ok, true)
+    assert.equal((await frames.read()).ok, true)
     const held = await heldSlot(fixture)
     assert.equal(held.length, 1)
     assert.equal(held[0].turn_child, 'vm')
     // The record is the exact command the guest received, so a later probe can name it.
     assert.equal(held[0].vm_command, JSON.stringify(command))
-    return { own, root, fixture, port, first, guest, command, attemptId: held[0].attempt_id }
+    return { own, root, fixture, port, first, command, attemptId: held[0].attempt_id }
   }
+
+  test(
+    'a worker dies after committing the VM command but before send, and restart reaps only that run',
+    { timeout: 180_000 },
+    async (t) => {
+      const { own, root, fixture, port, first, started, batchId } = await startVmTurn(t)
+      // session-runner.ts takes FOR SHARE in sendGate after coordinator.ts records the child.
+      // Hold its batch row before greeting, so the slot can commit but the command cannot leave.
+      const gate = await fixture.db.pool.connect()
+      const bytes: Buffer[] = []
+      started.socket.on('data', (chunk: Buffer) => bytes.push(chunk))
+      const closed = new Promise<void>((resolve) => started.socket.once('close', () => resolve()))
+      try {
+        await gate.query('BEGIN')
+        await gate.query('SELECT id FROM public.capture_batch WHERE id=$1 FOR UPDATE', [batchId])
+        await rawGuest(started, TOOL_GUEST_GREETING)
+        await until(
+          () => heldSlot(fixture),
+          (rows) => Boolean(rows[0]?.vm_command),
+          'committed command',
+        )
+        first.worker.kill('SIGKILL')
+        assert.equal((await first.exited)[1], 'SIGKILL')
+        await closed
+        assert.equal(bytes.length, 0)
+      } finally {
+        await gate.query('ROLLBACK')
+        gate.release()
+      }
+      const [slot] = await heldSlot(fixture)
+      assert.ok(slot.vm_command)
+      const command = JSON.parse(slot.vm_command)
+      assert.equal(command.credential.run_id, started.binding.run_id)
+      const recordsDir = join(root, 'runs')
+      const sessionsRoot = join(root, 'sessions')
+      await mkdir(sessionsRoot, { recursive: true })
+      await until(
+        () => readdir(recordsDir),
+        (files) => files.includes(started.binding.run_id + '.removed'),
+        'keeper removal',
+      )
+      const next = startWorker(own, fixture, root, port)
+      const probe = await (await workerLane(t, root, port)).started
+      assert.equal(probe.selector, 'probe')
+      assert.equal(probe.binding.version_id, null)
+      const reads = t.mock.method(Frames.prototype, 'read')
+      let providerStarts = 0
+      await realGuest({ root, recordsDir, sessionsRoot }, probe, async () => {
+        providerStarts++
+        throw new Error('unexpected provider start')
+      })
+      const packet = await reads.mock.calls[0].result
+      assert.ok(packet)
+      assertSameCommand(packet, command)
+      assert.equal(providerStarts, 0)
+      await until(
+        async () => next.output(),
+        (text) => text.includes('session supervisor ready'),
+        'restarted worker ready',
+      )
+      assert.deepEqual(await heldSlot(fixture), [])
+      assert.deepEqual(await session(fixture), {
+        attempt_id: slot.attempt_id,
+        session_state: 'interrupted',
+      })
+      assert.deepEqual(await failureCodes(fixture, slot.attempt_id), ['agent_worker_interrupted'])
+      assert.equal(await capabilityHeld(fixture, slot.attempt_id), false)
+      next.worker.kill('SIGTERM')
+      assert.equal((await next.exited)[0], 0, next.output())
+    },
+  )
 
   test(
     'a stopping worker waits for its VM turn’s removal proof and releases the slot',
@@ -408,25 +495,26 @@ describe('stale-slots', () => {
     { timeout: 120_000 },
     async (t) => {
       const { root, fixture, port, first, command, attemptId } = await runningVmTurn(t)
-      const watcher = await guestPeer(t, root, port)
-      let frame: Record<string, unknown> | undefined
-      void watcher.frames.read().then(
-        (value) => {
-          frame = value
+      const watcher = await offeredPeer(t, root, port)
+      let started = false
+      void watcher.greeted.then(
+        () => {
+          started = true
         },
         () => undefined,
       )
-      // Longer than the recheck interval, so a check that ignored the driving turn would ask.
+      // Longer than the recheck interval, so a check that ignored the driving turn would start a
+      // guest to ask.
       await delay(20_000)
-      assert.equal(frame, undefined)
+      assert.equal(started, false)
       const held = await heldSlot(fixture)
       assert.equal(held.length, 1)
       assert.equal(held[0].attempt_id, attemptId)
       assert.equal((await session(fixture)).session_state, 'running')
       assert.equal(await capabilityHeld(fixture, attemptId), true)
       assert.equal(first.worker.exitCode, null)
-      // The idle relay is not the shutdown probe's peer. Close it, then answer the probe the stop asks for.
-      watcher.socket.destroy()
+      // The idle lane is not the shutdown probe's. Close it, then answer the probe the stop asks for.
+      watcher.lane.destroy()
       first.worker.kill('SIGTERM')
       const prober = await guestPeer(t, root, port)
       assertSameCommand(await prober.frames.read(), command)
@@ -458,14 +546,16 @@ describe('stale-slots', () => {
         protectedHosts: [],
       })
       t.after(() => bridge.close())
-      const guest = await guestPeer(t, root, port)
+      const offered = await offeredPeer(t, root, port)
       let received = false
-      void guest.frames.read().then(
-        () => {
-          received = true
-        },
-        () => undefined,
-      )
+      void offered.greeted
+        .then((guest) => guest.frames.read())
+        .then(
+          () => {
+            received = true
+          },
+          () => undefined,
+        )
       const control = new AbortController()
       const turn = runSessionTurn(
         {
