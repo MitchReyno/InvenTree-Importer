@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, useClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -11,7 +12,6 @@ import {
   COMMAND_REQUEST_CHANNEL,
   credentialCommandClient,
   credentialCommandServer,
-  nondecreasingClock,
   openMessage,
   sealMessage,
   type CommandHeader,
@@ -163,16 +163,12 @@ describe('credential-command-channel', () => {
     }
   })
 
-  test('a wall clock stepped back revives no expired message', async () => {
+  test('a wall clock stepped back revives no expired message', async (t) => {
     const { pool } = notifyingPool()
     const { runs, run } = recordingRunner()
     let wall = Date.now()
-    const commands = credentialCommandServer(
-      pool,
-      binding,
-      run,
-      nondecreasingClock(() => wall),
-    )
+    useClock(t, { ...systemClock, epochMs: () => wall })
+    const commands = credentialCommandServer(pool, binding, run)
     const start = wall
     const replayed = sealMessage(binding, header({ expires_at: start + 1000 }), { command: save })
 

@@ -1,5 +1,6 @@
-import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { systemClock } from '#/time/clock.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
@@ -60,9 +61,10 @@ describe('model-catalog', () => {
     default: false,
   }
 
-  /** A clock the test moves by hand. */
-  function clock(start = '2026-11-25T22:12:00.000Z') {
+  /** Installs a wall clock the test moves by hand, for the rest of the test. */
+  function clock(t: TestContext, start = '2026-11-25T22:12:00.000Z') {
     let time = new Date(start).getTime()
+    useClock(t, { ...systemClock, wallNow: () => new Date(time) })
     return {
       now: () => new Date(time),
       advance(ms: number) {
@@ -147,7 +149,6 @@ describe('model-catalog', () => {
   function worker(
     fixture: Fixture,
     reader: (key: { provider: string; authentication: string }) => CatalogReader | undefined,
-    time = clock(),
     providers?: CatalogProviderSetting[],
     log?: EventLog,
   ) {
@@ -155,7 +156,6 @@ describe('model-catalog', () => {
       pool: fixture.runner.pool,
       scope: fixture.config,
       reader,
-      now: time.now,
       ...(log ? { log } : {}),
       providers: async () =>
         providers ?? [
@@ -188,9 +188,9 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const catalog = worker(fixture, (key) => (key.provider === 'claude' ? reader : undefined), time)
+    const catalog = worker(fixture, (key) => (key.provider === 'claude' ? reader : undefined))
     own(() => closed(catalog))
 
     // Before any read, the API answers the built-in list.
@@ -236,10 +236,10 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
     const log = recordingLog()
-    const catalog = worker(fixture, () => reader, time, undefined, log)
+    const catalog = worker(fixture, () => reader, undefined, log)
     own(() => closed(catalog))
     await round(catalog)
 
@@ -284,10 +284,10 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
     const log = recordingLog()
-    const catalog = worker(fixture, () => reader, time, undefined, log)
+    const catalog = worker(fixture, () => reader, undefined, log)
     own(() => closed(catalog))
     state.answers.push(new CatalogReadError('signed_out'))
     await round(catalog)
@@ -383,6 +383,7 @@ describe('model-catalog', () => {
     )
     // The reader's own source is the CLI's; the read says where this list came from.
     assert.equal(reader.source, 'cli')
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
@@ -420,8 +421,8 @@ describe('model-catalog', () => {
         return guest.read(signal)
       },
     }
-    const time = clock()
-    const catalog = worker(fixture, () => reader, time)
+    const time = clock(t)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
 
@@ -461,8 +462,8 @@ describe('model-catalog', () => {
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const reply = { current: 'claude-initialize-2.1.319.json' }
-    const time = clock()
-    const catalog = worker(fixture, () => recordedGuest(reply), time)
+    clock(t)
+    const catalog = worker(fixture, () => recordedGuest(reply))
     own(() => closed(catalog))
     await round(catalog)
     assert.equal((await claudeRow(fixture))?.models?.length, 13)
@@ -498,9 +499,9 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const catalog = worker(fixture, () => reader, time)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
     state.answers.push({ generation: 'rev-a', cliVersion: '2.1.319', models: [], notListed: true })
@@ -524,11 +525,11 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
     state.generations.push(new CatalogReadError('vm_unreachable'))
     state.answers.push({ generation: 'rev-a', cliVersion: '2.1.319', models: [], notListed: true })
-    const catalog = worker(fixture, () => reader, time)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
     const row = await claudeRow(fixture)
@@ -546,12 +547,12 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-b')
     // Read under rev-a, but the token is rev-b by the time it would be recorded.
     state.answers.push({ generation: 'rev-a', cliVersion: '2.1.319', models: [], notListed: true })
     state.answers.push({ generation: 'rev-b', cliVersion: '2.1.319', models: [], notListed: true })
-    const catalog = worker(fixture, () => reader, time)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
     assert.equal(state.reads, 2)
@@ -570,9 +571,9 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'native-agent/2' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('host-a', 'host')
-    const catalog = worker(fixture, () => reader, time)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
     assert.equal(state.reads, 1)
@@ -594,6 +595,7 @@ describe('model-catalog', () => {
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { reader } = fakeReader('rev-a')
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
@@ -648,6 +650,7 @@ describe('model-catalog', () => {
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { reader } = fakeReader('rev-a')
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
@@ -697,6 +700,7 @@ describe('model-catalog', () => {
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { state, reader } = fakeReader('rev-a')
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
@@ -725,6 +729,7 @@ describe('model-catalog', () => {
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { state, reader } = fakeReader('rev-a')
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
@@ -751,6 +756,7 @@ describe('model-catalog', () => {
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { state, reader } = fakeReader('rev-a')
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
@@ -781,6 +787,7 @@ describe('model-catalog', () => {
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { state, reader } = fakeReader('rev-a')
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
@@ -806,9 +813,9 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const catalog = worker(fixture, () => reader, time)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
 
@@ -841,6 +848,7 @@ describe('model-catalog', () => {
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { state, reader } = fakeReader('rev-a')
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
@@ -858,7 +866,8 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture, 'api_key')
-    const catalog = worker(fixture, () => undefined, clock(), [
+    clock(t)
+    const catalog = worker(fixture, () => undefined, [
       { provider: 'claude', authentication: 'api_key', enabled: true },
     ])
     own(() => closed(catalog))
@@ -901,7 +910,8 @@ describe('model-catalog', () => {
     }
     const secret = fixture.config.channelSecret
     const reader = hostClaudeApiReader(secret, () => key, fetcher)
-    const catalog = worker(fixture, () => reader, clock(), [
+    clock(t)
+    const catalog = worker(fixture, () => reader, [
       { provider: 'claude', authentication: 'api_key', enabled: true },
     ])
     own(() => closed(catalog))
@@ -952,6 +962,7 @@ describe('model-catalog', () => {
     own(async () => {
       globalThis.fetch = original
     })
+    clock(t)
     const catalog = worker(fixture, () => hostClaudeSubscriptionReader(host))
     own(() => closed(catalog))
     await round(catalog)
@@ -1027,6 +1038,7 @@ describe('model-catalog', () => {
           fail = reject
         }),
       )
+      clock(t)
       const catalog = worker(fixture, () => reader)
       own(() => closed(catalog))
       await catalog.pass()
@@ -1052,9 +1064,9 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const catalog = worker(fixture, () => reader, time)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
 
@@ -1085,14 +1097,13 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
     let enabled = true
     const catalog = modelCatalogWorker({
       pool: fixture.runner.pool,
       scope: fixture.config,
       reader: () => reader,
-      now: time.now,
       providers: async () => [{ provider: 'claude', authentication: 'subscription', enabled }],
     })
     own(() => closed(catalog))
@@ -1126,10 +1137,10 @@ describe('model-catalog', () => {
       fetcher,
     )
     const subscription = fakeReader('rev-a')
+    clock(t)
     const catalog = worker(
       fixture,
       (key) => (key.authentication === 'api_key' ? reader : subscription.reader),
-      clock(),
       [
         { provider: 'claude', authentication: 'api_key', enabled: true },
         { provider: 'codex', authentication: 'subscription', enabled: false },
@@ -1167,8 +1178,8 @@ describe('model-catalog', () => {
         has_more: false,
       })
     const reader = hostClaudeApiReader(fixture.config.channelSecret, () => key, fetcher)
-    const time = clock()
-    const catalog = worker(fixture, () => reader, time, [
+    const time = clock(t)
+    const catalog = worker(fixture, () => reader, [
       { provider: 'claude', authentication: 'api_key', enabled: true },
     ])
     own(() => closed(catalog))
@@ -1193,9 +1204,9 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const catalog = worker(fixture, () => reader, time)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await round(catalog)
 
@@ -1245,11 +1256,11 @@ describe('model-catalog', () => {
         return Reflect.get(target, property, receiver) as unknown
       },
     })
+    clock(t)
     const catalog = modelCatalogWorker({
       pool,
       scope: fixture.config,
       reader: () => reader,
-      now: clock().now,
       providers: async () => [
         { provider: 'claude', authentication: 'subscription', enabled: true },
       ],
@@ -1291,8 +1302,8 @@ describe('model-catalog', () => {
       () => host.env.OPENAI_API_KEY,
       fetcher,
     )
-    const time = clock()
-    const catalog = worker(fixture, () => reader, time, [
+    const time = clock(t)
+    const catalog = worker(fixture, () => reader, [
       { provider: 'codex', authentication: 'api_key', enabled: true },
     ])
     own(() => closed(catalog))
@@ -1319,13 +1330,13 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const { state, reader } = fakeReader('rev-b')
     // The first poll fails, so no generation is known when the first read starts.
     state.generations.push(new CatalogReadError('unavailable'))
     let release!: (read: CatalogRead) => void
     state.answers.push(new Promise((resolve) => (release = resolve)))
-    const catalog = worker(fixture, () => reader, time)
+    const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await catalog.pass()
     await readStarted(state, 1)
@@ -1403,6 +1414,7 @@ describe('model-catalog', () => {
         fail = reject
       }),
     )
+    clock(t)
     const catalog = worker(fixture, () => reader)
     own(() => closed(catalog))
     await catalog.pass()
@@ -1421,7 +1433,7 @@ describe('model-catalog', () => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
     t.after(() => fixture.dispose())
     await claudeOnly(fixture)
-    const time = clock()
+    const time = clock(t)
     const key = { provider: 'claude', authentication: 'subscription' } as const
     await observeCatalogGeneration(fixture.runner.pool, fixture.config, key, 'rev-a', time.now())
     const competitor = await fixture.db.pool.connect()
@@ -1499,11 +1511,11 @@ describe('model-catalog', () => {
         return Reflect.get(target, property, receiver) as unknown
       },
     })
+    clock(t)
     const catalog = modelCatalogWorker({
       pool,
       scope: fixture.config,
       reader: () => reader,
-      now: clock().now,
       providers: async () => [
         { provider: 'claude', authentication: 'subscription', enabled: true },
       ],

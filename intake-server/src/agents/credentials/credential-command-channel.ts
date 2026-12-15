@@ -3,6 +3,7 @@
 // a notification, so each message is sealed with AES-256-GCM under a key of its own, derived from
 // the Processing channel secret. The cleartext header is the associated data, so a sealed body
 // cannot be moved to another scope, request, dispatch key or deadline.
+import { clock } from '#/time/clock.ts'
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
@@ -205,11 +206,11 @@ export function replyAnswer(
   }
 }
 
-/** A clock that never goes back: each reading is the later of `now()` and the last reading. */
-export function nondecreasingClock(now = () => Date.now()) {
+/** Epoch milliseconds that never go back: each reading is the later of the clock's and the last. */
+export function nondecreasingClock() {
   let last = Number.NEGATIVE_INFINITY
   return () => {
-    last = Math.max(last, now())
+    last = Math.max(last, clock.epochMs())
     return last
   }
 }
@@ -227,12 +228,8 @@ export type CommandRunner = (
  * the same message reach the guest twice. A dispatch key reaches the guest at most once while this
  * process runs, and one command runs at a time per provider; another is answered `busy`.
  */
-export function credentialCommandServer(
-  pool: Pool,
-  binding: Binding,
-  run: CommandRunner,
-  clock: () => number = nondecreasingClock(),
-) {
+export function credentialCommandServer(pool: Pool, binding: Binding, run: CommandRunner) {
+  const liveTime = nondecreasingClock()
   // Each accepted request id until it expires; a pruned id has expired on a clock that never goes
   // back, so it is never live again.
   // TODO(#519): a worker restart empties this, so a captured command replays until its deadline.
@@ -246,7 +243,7 @@ export function credentialCommandServer(
     header.expires_at > now && header.expires_at <= now + MAX_COMMAND_AHEAD_MS
 
   const admit = (header: CommandHeader) => {
-    const now = clock()
+    const now = liveTime()
     if (!live(header, now)) {
       return false
     }
@@ -288,7 +285,7 @@ export function credentialCommandServer(
   }
 
   const answer = async (header: CommandHeader, command: CredentialCommand) => {
-    const budgetMs = header.expires_at - clock() - REPLY_MARGIN_MS
+    const budgetMs = header.expires_at - liveTime() - REPLY_MARGIN_MS
     if (budgetMs <= 0) {
       return
     }
@@ -363,7 +360,7 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
     }
     const opened = openMessage(binding, 'reply', message.payload)
     const waiter = opened ? waiters.get(opened.header.id) : undefined
-    if (!opened || !waiter || performance.now() >= waiter.deadline) {
+    if (!opened || !waiter || clock.now() >= waiter.deadline) {
       return
     }
     const answer = replyAnswer(waiter.provider, opened.body)
@@ -423,8 +420,8 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
     proceed: () => boolean = () => true,
   ): Promise<WorkerCommandAnswer | undefined> => {
     const notSent: WorkerCommandAnswer = { provider: command.provider, outcome: 'not_sent' }
-    const expiresAt = Date.now() + budgetMs
-    const deadline = performance.now() + budgetMs
+    const expiresAt = clock.epochMs() + budgetMs
+    const deadline = clock.now() + budgetMs
     const expiry = new AbortController()
     const timer = setTimeout(() => expiry.abort(), budgetMs)
     const expired = abortedAt(expiry.signal)
@@ -452,7 +449,7 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
         COMMAND_REQUEST_CHANNEL,
         sealed,
         expiresAt,
-        () => performance.now() < deadline && proceed(),
+        () => clock.now() < deadline && proceed(),
       )
       if (!published) {
         return notSent

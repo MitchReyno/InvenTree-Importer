@@ -1,5 +1,5 @@
 import { systemClock } from '#/time/clock.ts'
-import { useSystemClock, useClock } from '#test/support/clocks.ts'
+import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -103,15 +103,18 @@ exec sleep 600
       await chmod(join(bin, 'limactl'), 0o755)
 
       // The two credential services, as the provisioning scripts start them.
-      useClock(t, { ...systemClock, wallNow: () => new Date('2026-11-23T22:00:00.000Z') })
       const tokens = new VersionStore(join(root, 'claude-versions', 'token'))
-      await tokens.setDefault(
-        await tokens.createSecret({
-          secret: 'sk-ant-oat01-topology-sentinel-token',
-          checked: 'provider',
-          modelCount: 3,
-        }),
-      )
+      // Only the token's save is dated: the status read's time is compared with the real clock.
+      const savedAt = { ...systemClock, wallNow: () => new Date('2026-11-23T22:00:00.000Z') }
+      await withClock(savedAt, async () => {
+        await tokens.setDefault(
+          await tokens.createSecret({
+            secret: 'sk-ant-oat01-topology-sentinel-token',
+            checked: 'provider',
+            modelCount: 3,
+          }),
+        )
+      })
       const signins = new VersionStore(join(root, 'codex-versions', 'signin'))
       const account = new CodexAccount(signins, () => ({
         initialize: async () => {},

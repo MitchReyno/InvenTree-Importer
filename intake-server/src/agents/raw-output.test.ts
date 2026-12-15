@@ -1,3 +1,5 @@
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
@@ -32,6 +34,8 @@ import {
   transcriptLine,
 } from '#test/fixtures/raw-output-frames.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output', () => {
   const KIB = 1024
@@ -1041,9 +1045,10 @@ describe('raw-output', () => {
     )
   })
 
-  test('a slow finalizer past its backstop keeps size markers and is incomplete', async () => {
+  test('a slow finalizer past its backstop keeps size markers and is incomplete', async (t) => {
     let clock = 0
-    const rec = recorder({ now: () => clock })
+    useClock(t, { ...systemClock, now: () => clock })
+    const rec = recorder()
     for (let n = 0; n < 200; n += 1) {
       line(rec, sized(1023, n))
     }
@@ -1155,9 +1160,10 @@ describe('raw-output', () => {
     assert.equal(record.stderr.bytes_read, 120 * KIB + 1)
   })
 
-  test('a record that arrives after the cutoff is dropped', async () => {
+  test('a record that arrives after the cutoff is dropped', async (t) => {
     let clock = 0
-    const sink = new RawOutputSink(100, () => clock)
+    useClock(t, { ...systemClock, now: () => clock })
+    const sink = new RawOutputSink(100)
     const late = {
       finalize: async () => {
         clock = 150
@@ -1257,9 +1263,10 @@ describe('raw-output', () => {
     assert.ok(!record.stderr.text.includes('xyxy'))
   })
 
-  test('a record whose finalization holds the thread past the wait is dropped', async () => {
+  test('a record whose finalization holds the thread past the wait is dropped', async (t) => {
     let clock = 0
-    const sink = new RawOutputSink(60_000, () => clock)
+    useClock(t, { ...systemClock, now: () => clock })
+    const sink = new RawOutputSink(60_000)
     const record = await finish(recorder())
     // Finalization that held the thread for 60 ms: the record arrives before the wait's real timer
     // fires, but after the wait it was given.
@@ -1636,9 +1643,10 @@ describe('raw-output', () => {
 
   // PR-E task 7.1: nothing but bounded copying and counting while the turn runs.
 
-  test('nothing is kept once the capture cutoff has passed; it is only counted', async () => {
+  test('nothing is kept once the capture cutoff has passed; it is only counted', async (t) => {
     let clock = 0
-    const rec = recorder({ cutoff: 100, now: () => clock })
+    useClock(t, { ...systemClock, now: () => clock })
+    const rec = recorder({ cutoff: 100 })
     line(rec, sized(200, 1))
     err(rec, 'kept before the cutoff\n')
     clock = 100
@@ -1751,8 +1759,9 @@ describe('raw-output', () => {
     noCanary(record, CANARY.capability)
   })
 
-  test("a session recorder is given its turn's capture cutoff", async () => {
+  test("a session recorder is given its turn's capture cutoff", async (t) => {
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const rec = sessionRawOutputRecorder(
       { claudeExecutable: 'c', codexExecutable: 'x', stateRoot: '/s', env: {} },
       { provider: 'claude', authentication: 'api_key', model: 'm' },
@@ -1760,7 +1769,6 @@ describe('raw-output', () => {
       { variable: 'INTAKE_TOOL_CAPABILITY', value: CANARY.capability },
       50,
     )
-    Reflect.set(rec, 'now', () => clock)
     rec.providerStarted()
     line(rec, sized(200, 1))
     clock = 50

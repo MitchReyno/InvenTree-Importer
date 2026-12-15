@@ -1,4 +1,5 @@
 import '#/time/install.ts'
+import { clock } from '#/time/clock.ts'
 import {
   RAW_OUTPUT_RETENTION,
   RAW_OUTPUT_STORE_DEADLINE_MS,
@@ -539,7 +540,12 @@ async function main(log: EventLog) {
     })
 
     const startSettledRecheck = () => {
-      if (settledRecheck || shutdown.signal.aborted || Date.now() < recheckNotBefore || !owner) {
+      if (
+        settledRecheck ||
+        shutdown.signal.aborted ||
+        clock.epochMs() < recheckNotBefore ||
+        !owner
+      ) {
         return
       }
       const supervisor = owner
@@ -560,7 +566,7 @@ async function main(log: EventLog) {
         )
         .finally(() => {
           settledRecheck = undefined
-          recheckNotBefore = Date.now() + SETTLED_REAP_RECHECK_MS
+          recheckNotBefore = clock.epochMs() + SETTLED_REAP_RECHECK_MS
         })
     }
 
@@ -722,7 +728,7 @@ async function openRawOutputConnection(
     }
     const connection = await RawOutputConnection.open(
       connectionString,
-      performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS,
+      clock.now() + RAW_OUTPUT_STORE_DEADLINE_MS,
       signal,
     )
     // A pool that lost a connection while raw output dialed could need the slot it took.

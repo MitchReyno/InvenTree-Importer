@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parametersLogged } from '#/agents/raw-output-storage.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output-storage.raw-output-logging', () => {
   type Session = Parameters<typeof parametersLogged>[0]

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
@@ -5,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { keepClaudeTranscripts } from '#/agents/shared-vm/claude-transcripts.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('claude-transcripts', () => {
   /** A guest's kept state root, and a fresh turn container's home with its empty `~/.claude`. */

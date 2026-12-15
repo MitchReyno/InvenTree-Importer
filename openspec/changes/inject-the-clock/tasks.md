@@ -219,12 +219,12 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Verification: the conversion checks; the seeded harnesses that cover these files (turn errors, raw-output redaction and storage, continuation) at the quick profile locally and the CI profile in CI; the session and channel integration and functional files individually.
 - Risks and decisions: the injected time parameters these files have today (`nondecreasingClock`'s `now`, `workerStatusSource`'s `now` and `monotonicNow`, the model catalog worker's `now`, `RawOutputRecorderOptions.now`, `RawOutputSink`'s `now`) are removed, each after the same-member check. `RawOutputSink`'s cutoff is a value and stays one. The slicer keeps its real-time reads and gains its disable comments and `realTime` entry here (9.4). A `new Date()` inside a database write still moves with its statement to the owner's repository (D4), which reads `clock.wallNow()` there.
 
-- [ ] 9.1 Convert `failure-model.ts`, `sessions.ts`, `slots.service.ts`, `inbox.ts`, `outbox.service.ts` and `session-execution.service.ts`. The slot claim stamps time inside a database write, which moves to its owner's repository (D4).
-- [ ] 9.2 Convert `model-catalog/worker.ts` and `provider-status.ts`, removing their `() => Date` and monotonic parameters.
-- [ ] 9.3 Convert the two channels and `credential-commands.ts`.
-- [ ] 9.4 Convert `raw-output.ts` and `raw-output-storage.ts`. As `raw-output.ts` leaves `legacy`, put the slicer's two reads under their disable comments and add its `realTime` entry.
-- [ ] 9.5 Convert `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`. Session completion stamps time inside a database write, which moves to its owner's repository (D4).
-- [ ] 9.6 Run the conversion checks and delist all sixteen files.
+- [x] 9.1 Convert `failure-model.ts`, `sessions.ts`, `slots.service.ts`, `inbox.ts`, `outbox.service.ts` and `session-execution.service.ts`. The slot claim stamps time inside a database write, which moves to its owner's repository (D4).
+- [x] 9.2 Convert `model-catalog/worker.ts` and `provider-status.ts`, removing their `() => Date` and monotonic parameters.
+- [x] 9.3 Convert the two channels and `credential-commands.ts`.
+- [x] 9.4 Convert `raw-output.ts` and `raw-output-storage.ts`. As `raw-output.ts` leaves `legacy`, put the slicer's two reads under their disable comments and add its `realTime` entry.
+- [x] 9.5 Convert `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`. Session completion stamps time inside a database write, which moves to its owner's repository (D4).
+- [x] 9.6 Run the conversion checks and delist all sixteen files.
 
 ## 10. Agent child and the VM guest
 
@@ -245,7 +245,7 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - [x] 10.6 Convert `turn-timing.ts`; `at_ms` keeps its monotonic reading.
 - [x] 10.7 Build the guest bundle and run the guest unit and functional files.
 - [x] 10.8 Run the conversion checks and delist all thirteen files.
-- [ ] 10.9 Ask Mitch for a real-VM smoke run and record its result, or record that it was not run.
+- [x] 10.9 Ask Mitch for a real-VM smoke run and record its result, or record that it was not run.
 
 ## 11. Close the legacy list
 

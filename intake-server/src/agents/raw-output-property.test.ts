@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
@@ -13,6 +14,8 @@ import {
   unescapeJson,
 } from '#/agents/raw-output-redaction.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output-property', () => {
   /**

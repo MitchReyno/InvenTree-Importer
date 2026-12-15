@@ -3,6 +3,7 @@
 // session worker (`credential-command-channel.ts`). A mutating command keeps a receipt only for
 // the guest's acknowledgement of that action; nothing else is remembered, so a refusal, a timeout
 // or a lost answer is never reported as success.
+import { clock } from '#/time/clock.ts'
 import { tryLockCredentialCommand, unlockCredentialCommand } from '#/agents/locks.repository.ts'
 import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -221,12 +222,12 @@ const RECEIPT_RESERVE_MS = 3000
  * receipt read, the guest call and the receipt write all fit inside it and the socket's margin.
  */
 export function commandDeadline(provider: StatusProvider) {
-  return performance.now() + CREDENTIAL_COMMAND_BUDGET_MS[provider]
+  return clock.now() + CREDENTIAL_COMMAND_BUDGET_MS[provider]
 }
 
 /** What is left of `deadline` for the guest call, keeping `reserveMs`; none refuses unsent. */
 function budgetLeft(deadline: number, reserveMs = 0) {
-  const left = Math.floor(deadline - performance.now() - reserveMs)
+  const left = Math.floor(deadline - clock.now() - reserveMs)
   if (left <= 0) {
     throw new ProcessingError('credential_unavailable', 503)
   }

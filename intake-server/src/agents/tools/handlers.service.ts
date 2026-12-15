@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import {
   evidenceDescription,
   evidenceVersionSource,
@@ -2168,17 +2169,17 @@ async function storeQuestionFigures(
  * after the deadline doesn't count, so a render settling late is still not ready.
  */
 async function settledPreviews(context: SessionToolContext, preview: QueuedPreview) {
-  const deadline = Date.now() + (context.figurePreviewWaitMs ?? FIGURE_PREVIEW_WAIT_MS)
+  const deadline = clock.epochMs() + (context.figurePreviewWaitMs ?? FIGURE_PREVIEW_WAIT_MS)
   for (;;) {
     // The read, its connection included, gets only the time left; a late answer doesn't count.
     const state = await beforeDeadline(previewState(context, preview, deadline), deadline)
-    if (state === LATE || Date.now() > deadline) {
+    if (state === LATE || clock.epochMs() > deadline) {
       return 'not_ready' as const
     }
     if (!state.renders.some((render) => render.state === 'queued')) {
       return state
     }
-    await delay(Math.min(FIGURE_PREVIEW_POLL_MS, deadline - Date.now()))
+    await delay(Math.min(FIGURE_PREVIEW_POLL_MS, deadline - clock.epochMs()))
   }
 }
 
@@ -2188,11 +2189,11 @@ async function settledPreviews(context: SessionToolContext, preview: QueuedPrevi
  * server, so no read holds a connection past the wait and none starts after it.
  */
 async function previewState(context: SessionToolContext, preview: QueuedPreview, deadline: number) {
-  if (Date.now() >= deadline) {
+  if (clock.epochMs() >= deadline) {
     return LATE
   }
   const client = await context.pool.connect()
-  if (Date.now() >= deadline) {
+  if (clock.epochMs() >= deadline) {
     // Nothing was sent, so the connection goes back as it came.
     client.release()
     return LATE
@@ -2215,9 +2216,9 @@ async function previewState(context: SessionToolContext, preview: QueuedPreview,
   // A connection lost while checked out is reported here, not to the process. A discarded
   // connection keeps the handler, since it may still report its closing.
   client.on('error', onError)
-  const timer = setTimeout(closeAtDeadline, deadline - Date.now())
+  const timer = setTimeout(closeAtDeadline, deadline - clock.epochMs())
 
-  const past = () => released || Date.now() >= deadline
+  const past = () => released || clock.epochMs() >= deadline
 
   try {
     const renders = await previewRenders(client, preview.ids)
@@ -2257,7 +2258,7 @@ const LATE = Symbol('late')
  * its own; its result and any failure are dropped.
  */
 async function beforeDeadline<T>(work: Promise<T>, deadline: number): Promise<T | typeof LATE> {
-  const remaining = deadline - Date.now()
+  const remaining = deadline - clock.epochMs()
   if (remaining <= 0) {
     work.catch(() => undefined)
     return LATE
@@ -3054,7 +3055,7 @@ export function sessionTools(context: SessionToolContext) {
       withSession(context, token, { capture: false }, async (client, principal) => {
         const { text } = validated<{ text: string }>('SessionStatusArgs', args)
         const last = await lastStatusAt(client, principal.attemptId)
-        if (last && Date.now() - last.getTime() < context.statusIntervalMs) {
+        if (last && clock.epochMs() - last.getTime() < context.statusIntervalMs) {
           refuse(
             'status_rate_limited',
             `Status lines are limited to one every ${Math.ceil(context.statusIntervalMs / 1000)} seconds.`,

@@ -1,8 +1,11 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import pg from 'pg'
 import { RawOutputConnection } from '#/agents/raw-output-storage.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output-storage.raw-output-connection-open', () => {
   test('a dial that completes after its deadline, before the timer runs, is refused and ended', async (t) => {
