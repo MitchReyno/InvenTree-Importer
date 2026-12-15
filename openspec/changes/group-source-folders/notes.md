@@ -184,9 +184,11 @@ That test loads the `vm-hops` and `vm-pairing` support modules, which round 1's 
 
 Local evidence for task 2.4, run after the merge: `pnpm test:intake:unit` and `pnpm test:intake:policy` on the base `eca4ab329` and on `eac5b4782`. Unit: 2,347 tests pass on both. Policy: 62 pass on both. The reported lines (suites and cases, with nesting depth, name and outcome) are equal as a multiset: 2,487 for unit and 69 for policy. The two integration files that exercise the moved evidence modules, `handlers.service.evidence-citations.integration.test.ts` and `tests/agents/question-figures.integration.test.ts`, pass on `eac5b4782` (38 tests).
 
+The two functional tests whose place changed after the first functional run were each run at their final path, on the tree that became the commit: `shared-vm-lane-sequence.functional.test.ts` before `bc54e853f` and `turns/guest-turn.claim.functional.test.ts` before `2b3557475` (one test each, passing). The other functional files were not touched after their run on `9ee1e869c`.
+
 ### Review of the evidence record (commit 94b32729e)
 
-Three blocking findings, all in these notes: the older-image list named three paths that are not loaded from an older image; two `agents` group counts were wrong; and task 2.4 had no before-and-after unit and policy comparison and no local run of the integration test that uses `TurnEvidenceReleases`. The list and counts are corrected below, and the comparison and runs are recorded above.
+Three blocking findings, all in these notes: the older-image list named three paths that are not loaded from an older image; two `agents` group counts were wrong; and task 2.4 had no before-and-after unit and policy comparison and no local run of the integration test that uses `TurnEvidenceReleases`. The list and counts are corrected below, and the comparison and runs are recorded above. A second round asked for the functional run of the test round 3 moved; it had been run but not recorded, and is recorded above.
 
 ## PR-C: audit before the move (2026-12-15, on `eac5b4782`)
 
