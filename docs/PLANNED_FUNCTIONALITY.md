@@ -710,3 +710,13 @@ Fifty-five intake-server deadlines are measured on the wall clock, so a clock st
 - Size: Unknown — 55 wall-clock deadline reads and about twenty files with a timer set from a deadline on 2026-12-14.
 - Prerequisites: [BI-055](../openspec/changes/inject-the-clock/), not yet satisfied.
 - OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/monotonic-deadlines-and-clock-timers/)
+
+#### BI-065 — Intake-server logging through Pino
+
+Writing a log line in the intake server means being handed a logger, which is a parameter in 68 source files, and declaring the event in a 115-entry catalogue first. About 15 functions default that parameter to a discard logger, so a forgotten argument loses the record silently. Any file instead imports one Pino logger and calls `log.warn({ …fields }, 'message')`, and each record written during a request carries its ID without anything being passed down. Redaction of auth tokens and keys by value, and bounded error records, stay. The custom logger, the catalogue and the Fastify adapter are removed.
+
+- Change: `log-through-pino`
+- Status: Planned — plan in review, with three decisions awaiting Mitch (timestamps, raw-output events in the web process, records with no event code).
+- Size: L — one logger module, then a codemod over about 68 source files and the tests that build or pass a logger, in five PRs after the plan.
+- Prerequisites: The archive of [BI-055](../openspec/changes/inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/node-tests-on-vitest/).
+- OpenSpec: [log-through-pino](../openspec/changes/log-through-pino/)
