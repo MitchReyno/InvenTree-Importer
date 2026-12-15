@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { describe, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -7,6 +8,8 @@ import { CodexAccount, type AccountRpc } from './codex-login.ts'
 import { VersionStore } from './credential-versions.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { codexModels } from '#/agents/model-catalog/normalise.ts'
+
+useSystemClock()
 
 describe('shared-vm-codex-catalog', async () => {
   const id = 'be8d5568-670e-4618-a98a-557c7c7862d0'

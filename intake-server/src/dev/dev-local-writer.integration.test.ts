@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -27,6 +28,8 @@ import { applyTarget } from '#/operations/apply-target.service.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('dev-local-writer', () => {
   const LOCAL = 'http://127.0.0.1:4320'

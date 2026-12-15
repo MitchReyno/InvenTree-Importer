@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -82,7 +81,7 @@ describe('held-capacity', () => {
 
   /** Runs `run` with a recording log, and returns its records without their envelope. */
   async function logged<T>(run: (log: EventLog) => Promise<T>) {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const result = await run(log).catch((error: unknown) => error)
     const lines = log.records.map(({ time: _time, level: _level, role: _role, ...fields }) =>
       JSON.stringify(fields),
@@ -306,7 +305,7 @@ describe('held-capacity', () => {
     )
     await heldSlot(fixture, 4, noBridge.attempt, 'vm', '{"command":"d"}')
     const withoutBridge = await asSupervisor(fixture, (owner) =>
-      recoverHeldCapacity(owner, fixture.config, { log: discardLog(systemClock) }),
+      recoverHeldCapacity(owner, fixture.config, { log: discardLog() }),
     )
     assert.equal(
       withoutBridge.find((outcome) => outcome.attemptId === noBridge.attempt)?.reason,
@@ -315,7 +314,7 @@ describe('held-capacity', () => {
     // A guest that never answers within the bound confirms nothing.
     const timedOut = await asSupervisor(fixture, (owner) =>
       recoverHeldCapacity(owner, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
         reapCheckMs: 50,
         confirmVmReaped: (_command, signal) =>
           new Promise((resolve, reject) => {
@@ -340,7 +339,7 @@ describe('held-capacity', () => {
     await heldSlot(fixture, 0, session.attempt, 'vm', '{"command":"a"}')
     const outcomes = await asSupervisor(fixture, (owner) =>
       recoverHeldCapacity(owner, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
         confirmVmReaped: async () => {
           await fixture.db.pool.query('UPDATE agent_slot SET turn=2 WHERE attempt_id=$1', [
             session.attempt,
@@ -371,7 +370,7 @@ describe('held-capacity', () => {
     try {
       await assert.rejects(
         acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-          log: discardLog(systemClock),
+          log: discardLog(),
           confirmVmReaped: async () => {
             asked++
             return true
@@ -397,7 +396,7 @@ describe('held-capacity', () => {
     try {
       const outcomes = await asSupervisor(fixture, (owner) =>
         recoverHeldCapacity(owner, fixture.config, {
-          log: discardLog(systemClock),
+          log: discardLog(),
           confirmVmReaped: async () => {
             // A turn's record, written but not committed when the release runs, and committed after.
             await recorder.query('BEGIN')
@@ -437,7 +436,7 @@ describe('held-capacity', () => {
       const backend = await owner.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
       await assert.rejects(
         recoverHeldCapacity(owner, fixture.config, {
-          log: discardLog(systemClock),
+          log: discardLog(),
           confirmVmReaped: async () => {
             // The lock's connection ends while the worker's other connections stay up.
             await fixture.db.pool.query('SELECT pg_terminate_backend($1)', [backend.rows[0].pid])
@@ -465,7 +464,7 @@ describe('held-capacity', () => {
       fixture,
       (owner) =>
         recoverHeldCapacity(owner, otherContext, {
-          log: discardLog(systemClock),
+          log: discardLog(),
           confirmVmReaped: async () => {
             asked++
             return true
@@ -576,7 +575,7 @@ describe('held-capacity', () => {
     let most = 0
     const outcomes = await asSupervisor(fixture, (owner) =>
       recoverHeldCapacity(owner, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
         // Each proof starts a guest on demand, so two at once would start two guests.
         confirmVmReaped: async () => {
           asking++

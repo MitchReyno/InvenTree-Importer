@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -7,6 +7,8 @@ import { captureSnapshot, nextCapture, type CaptureStep } from '@invimport/contr
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('repository', () => {
   async function checked(value: Promise<unknown>): Promise<CaptureSnapshotDto> {
@@ -44,7 +46,7 @@ describe('repository', () => {
         targetId: identity.target,
         targetContextId: identity.context,
       }
-      const repo = captureService(db.pool, config, undefined, systemClock)
+      const repo = captureService(db.pool, config)
       let read = await checked(repo.create(randomUUID(), { title: 'Test batch', note: '' }))
       // The builder's default is a new batch's read once the server's random identities and times
       // are swapped for the builder's; its revision, cursor, notes and defaults are compared as built.

@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { barrier } from '#test/support/test-barrier.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -274,7 +273,7 @@ describe('decoder-admission', () => {
   })
 
   test('a decode whose launch fails answers 502 and records the error', async (t) => {
-    const log = recordingLog({ clock: systemClock, role: 'decoder-dispatcher' })
+    const log = recordingLog({ role: 'decoder-dispatcher' })
     const server = createDecoderDispatcher(
       image,
       1,

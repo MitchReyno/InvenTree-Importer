@@ -1,5 +1,5 @@
 import type { DefaultFact } from './credentials/credential-versions.ts'
-import { clock, systemClock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence/evidence-release.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
@@ -278,7 +278,7 @@ export async function startSessionBridge(
     throw new Error('invalid_bridge_port')
   }
   const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
-  const log = options?.log ?? discardLog(systemClock)
+  const log = options?.log ?? discardLog()
   const reportDrop = dropReporter(log)
   const idle = new Map<TLSSocket, Frames>()
   // Guests that send a turn's raw output record after its final frame when asked.

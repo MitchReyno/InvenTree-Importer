@@ -1,10 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { commandLocks } from '#/agents/credential-commands.service.ts'
 import type { CommandScope } from '#/db/authority.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

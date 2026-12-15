@@ -1,4 +1,3 @@
-import { systemClock } from '#/time/clock.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 // The paired command endpoint manages token, sign-in and API-key versions. Like the status endpoint, only the paired coordinator can connect, and it
 // needs no management key. It is a socket of its own, so the status socket keeps no action.
@@ -843,7 +842,7 @@ async function legacyChange(
   const after = await options.store.replaceDefault(replacement)
   // The change is made: a removal the keeper can't answer stays recorded for the next change or
   // start, and the answer still reports the save.
-  const log = options.log ?? discardLog(systemClock)
+  const log = options.log ?? discardLog()
   await resumeChange(options).catch((error: unknown) => {
     log.write('claude_replaced_removal_unfinished', { error })
   })
@@ -1122,7 +1121,7 @@ export async function startCommandService(
   run: CommandRunner,
   pairDirectory: string,
   socketPath: string,
-  log: EventLog = discardLog(systemClock),
+  log: EventLog = discardLog(),
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {

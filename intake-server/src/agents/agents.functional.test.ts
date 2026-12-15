@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { AgentChild } from '#/agents/child.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -14,6 +15,8 @@ import { runClaude } from '#/agents/claude.ts'
 import { decodeNativeResult } from '#/agents/result.ts'
 import { unsavedAgentSettings } from '#/agents/settings.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agents', () => {
   async function fixture(mode = 'success') {

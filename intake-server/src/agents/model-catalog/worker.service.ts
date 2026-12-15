@@ -2,7 +2,7 @@ import { vmCatalogRows, readVersion } from './vm-catalog.service.ts'
 import { clearStaleVersionReads, requestVersionRead } from './vm-catalog.repository.ts'
 // The session worker's model catalogue schedule: when each provider's list is read, and how a
 // read is published under the sign-in it belongs to.
-import { clock, systemClock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -76,7 +76,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   const now = options.now ?? (() => new Date())
   const pollMs = options.generationPollMs ?? CATALOG_GENERATION_POLL_MS
   const stopping = new AbortController()
-  const readRuns = keyedFailureRun(options.log ?? discardLog(systemClock), {
+  const readRuns = keyedFailureRun(options.log ?? discardLog(), {
     failed: 'model_catalog_read_retrying',
     recovered: 'model_catalog_read_recovered',
   })

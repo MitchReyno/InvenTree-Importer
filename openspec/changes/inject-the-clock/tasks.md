@@ -200,13 +200,13 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Acceptance: design D8; no non-test file under `intake-server/src` outside `time/` and the `legacy` list names `systemClock`.
 - TDD approach: a refactor under existing coverage.
 - Verification: the conversion checks; the integration and functional files PR-B's body lists, individually.
-- Risks and decisions: this is a second wide diff over PR-B's files and tests. Each removed parameter is checked for a same-member split first (D8): the Match sweep's schedule and settlement clocks and `connectionStatus`'s clock are the known two-input cases. The remaining `discardLog(systemClock)` bridges go, and `RawOutputEvents` may take its logger at load again only if that reads no time before an install; otherwise it keeps `attach`. The signatures the deployment smoke tests call against a previous image (`createServer`, `registerCapture`) return to their shape before PR-B, which a previous image from before or after PR-B both accept, since an extra trailing argument is ignored.
+- Risks and decisions: this is a second wide diff over PR-B's files and tests. Each removed parameter is checked for a same-member split first (D8): the Match sweep's schedule clock is the one that stays; its settlement clock and `connectionStatus`'s clock turned out not to need a parameter (`notes.md`). The remaining `discardLog(systemClock)` bridges go, and `RawOutputEvents` may take its logger at load again only if that reads no time before an install; otherwise it keeps `attach`. The signatures the deployment smoke tests call against a previous image (`createServer`, `registerCapture`) return to their shape before PR-B. A current build ignores an extra trailing argument, but an image built while these functions took a clock still requires it, so the files the smoke tests mount pass it through `withLegacyClock` and `legacyClockOption` (`tests/support/clocks.ts`).
 
-- [ ] 8.1 List every parameter and option member PR-A and PR-B added, from the two merge commits' diffs, with its callers.
-- [ ] 8.2 Remove them from logging, the entry-point helper and request timing, and from every caller.
-- [ ] 8.3 Remove them from the server modules and the Match sweep, and from every caller.
-- [ ] 8.4 Replace the tests' `systemClock` arguments with `useSystemClock()`, and their clock objects with `useClock`.
-- [ ] 8.5 Run the conversion checks. Update the guidelines to drop the wording about code that still takes a clock.
+- [x] 8.1 List every parameter and option member PR-A and PR-B added, from the two merge commits' diffs, with its callers.
+- [x] 8.2 Remove them from logging, the entry-point helper and request timing, and from every caller.
+- [x] 8.3 Remove them from the server modules and the Match sweep, and from every caller.
+- [x] 8.4 Replace the tests' `systemClock` arguments with `useSystemClock()`, and their clock objects with `useClock`.
+- [x] 8.5 Run the conversion checks. Update the guidelines to drop the wording about code that still takes a clock.
 
 ## 9. Agent sessions, tools and channels
 

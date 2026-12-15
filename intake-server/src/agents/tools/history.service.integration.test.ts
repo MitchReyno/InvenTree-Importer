@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -838,7 +837,7 @@ describe('session-history', () => {
           turn: '0',
           stage: 'turn',
         }),
-        discardLog(systemClock),
+        discardLog(),
       ),
     )
   }
@@ -1397,7 +1396,7 @@ describe('session-history', () => {
     await setState(fixture, research.attempt_id, 'running', 'running')
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))

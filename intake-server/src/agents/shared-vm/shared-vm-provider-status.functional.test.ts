@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
@@ -35,6 +35,8 @@ import {
   type StatusReader,
 } from '#/agents/shared-vm/provider-status.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-provider-status', () => {
   const loginId = 'be8d5568-670e-4618-a98a-557c7c7862d0'
@@ -139,7 +141,7 @@ describe('shared-vm-provider-status', () => {
   ) {
     const socketPath = join(root, provider + '-status', 'status.sock')
     const server = await serveProviderStatus({
-      log: discardLog(systemClock),
+      log: discardLog(),
       provider,
       pairing: await pairing(join(root, 'bench-guest')),
       socketPath,
@@ -457,7 +459,7 @@ describe('shared-vm-provider-status', () => {
     let starts = 0
     let failing = false
     let clock = 0
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const account = new CodexAccount(
       store,
       () => {
@@ -875,7 +877,7 @@ process.stdin.on('data', (chunk) => {
     const store = signins(root)
     await signIn(store)
     await writeFile(join(store.directory, 'refuse'), '')
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     // A long interval, so the failed check isn't started again while the test waits.
     const account = new CodexAccount(store, undefined, {
       status: { refreshTimeoutMs: 3000, minRefreshIntervalMs: 60_000 },
@@ -1522,7 +1524,7 @@ process.stdin.on('data', (chunk) => {
   test('a status read that fails unexpectedly answers unavailable and keeps its error', async (t) => {
     const root = await scratch(t, 'status-read-failed-')
     const { bridge, port } = await coordinator(t, root)
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     let fails = true
     const socketPath = await statusService(
       t,

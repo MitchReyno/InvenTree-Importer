@@ -81,7 +81,7 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     throw lost ?? error
   }
   let nextSweep = 0
-  const renders = figureRenderRuns(options.log ?? discardLog(clock))
+  const renders = figureRenderRuns(options.log ?? discardLog())
   try {
     while (!options.signal.aborted) {
       if (lost) {

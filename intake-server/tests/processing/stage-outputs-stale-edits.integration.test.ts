@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Edits to observations in Capture and Review, and what they make stale.
-import { systemClock } from '#/time/clock.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -260,7 +259,7 @@ describe('stage-outputs-stale-edits', () => {
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))

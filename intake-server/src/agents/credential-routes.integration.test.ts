@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -21,7 +21,6 @@ import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
 import { describe } from 'node:test'
 
 useSystemClock()
@@ -70,7 +69,7 @@ describe('credential-routes', () => {
     profile: ProcessingConfig = processing,
     pool: Pool = noDatabase,
   ) {
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     const sent: Sent[] = []
     const worker = {
       send: async (command: CredentialCommand, dispatchKey: string | null, budgetMs: number) => {

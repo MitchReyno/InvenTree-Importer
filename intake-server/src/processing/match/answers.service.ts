@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { canonicalRecord } from '@invimport/contracts/json'
@@ -236,7 +236,6 @@ async function bindTarget(
   lotId: string,
   planned: Planned,
   bound: Bound,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   if (planned.effect.kind !== 'decision') {
     return false
@@ -310,7 +309,6 @@ async function recordAnswer(
   config: ProcessingConfig,
   planned: Planned,
   batch: boolean,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   const record: MatchAnswerRecordDto = {
     answered_at: clock.wallNow().toISOString(),
@@ -343,7 +341,6 @@ async function applyAnswers(
   config: ProcessingConfig,
   batchId: string,
   choices: readonly Choice[],
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   const peek = await captureInTransaction(client, config, batchId, true)
   if (peek.snapshot.archived) {
@@ -382,7 +379,6 @@ async function applyAnswers(
       item.question.lotId,
       item,
       bound,
-      clock,
     )
     changed = relinked || changed
   }
@@ -413,7 +409,6 @@ async function applyAnswers(
       item,
       choices.length > 1,
       media.get(row!.lotId),
-      clock,
     )
   }
   if (changed) {
@@ -436,9 +431,8 @@ async function settleAnswer(
   planned: Planned,
   batch: boolean,
   media: LockedMediaInputs | undefined,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
-  await recordAnswer(client, config, planned, batch, clock)
+  await recordAnswer(client, config, planned, batch)
   await closeQuestion(client, row, 'answered')
   if (planned.effect.kind !== 'decision') {
     // Something else, or kept held: no decision; the lot stays held until Check again asks again.
@@ -508,7 +502,6 @@ export async function answerMatchQuestion(
   questionId: string,
   key: string,
   body: MatchAnswerDto,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   validate('MatchAnswer', body)
   const choice = choiceOf(questionId, body)
@@ -517,7 +510,7 @@ export async function answerMatchQuestion(
       client,
       commandScope(config, 'match_answer', batchId, key),
       { question_id: questionId, ...body },
-      () => applyAnswers(client, config, batchId, [choice], clock),
+      () => applyAnswers(client, config, batchId, [choice]),
     ),
   )
 }
@@ -529,7 +522,6 @@ export async function answerMatchBatch(
   batchId: string,
   key: string,
   body: MatchBatchAnswerDto,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   validate('MatchBatchAnswer', body)
   const ids = body.answers.map((answer) => answer.question_id)
@@ -547,7 +539,7 @@ export async function answerMatchBatch(
   }))
   return transaction(pool, (client) =>
     idempotent(client, commandScope(config, 'match_batch_answer', batchId, key), body, () =>
-      applyAnswers(client, config, batchId, choices, clock),
+      applyAnswers(client, config, batchId, choices),
     ),
   )
 }

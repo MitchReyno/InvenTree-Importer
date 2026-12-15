@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -109,7 +108,7 @@ describe('research', () => {
       const access = await researchAttemptAccess(fixture.runner.pool, fixture.config, command)
       const receipts = researchReceiptStore(fixture.runner.pool, access.scope)
       const broker = researchBroker({
-        log: discardLog(systemClock),
+        log: discardLog(),
         access,
         receipts,
         protectedOrigins: fixture.config.sourceProtectedOrigins,
@@ -506,7 +505,7 @@ describe('research', () => {
         createBroker: async (input) => {
           const access = await researchAttemptAccess(fixture.runner.pool, fixture.config, input)
           return researchBroker({
-            log: discardLog(systemClock),
+            log: discardLog(),
             access,
             receipts: researchReceiptStore(fixture.runner.pool, access.scope),
             readEvidence: async () => assert.fail('no media'),

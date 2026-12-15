@@ -1,8 +1,8 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Table tests of the turn-end codec: one fact per turn end, and per envelope what is sent and
 // what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.functional.test.ts.
 // Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
 // input no current sender produces (a newer or forged peer, or a mutated error).
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NativeSessionError } from '#/agents/failure-model.ts'
@@ -23,6 +23,8 @@ import {
 } from './turn-end.ts'
 import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('shared-vm-turn-end-codec', () => {
   // Claude's failed result (session-adapters.ts:289–296).
@@ -482,7 +484,7 @@ describe('shared-vm-turn-end-codec', () => {
   })
 
   test('a dropped field is logged as a fixed event without its value', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     // injected: a forged peer's cause
     const end = readFinalFrame(
       { failure: 'agent_turn_failed', cause: 'API Error: secret-value' },

@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { decoderSlots } from './local-launcher.ts'
 import { retireOwnerDecoders } from './decoder-cleanup.ts'
 import { chmod, lstat, rm } from 'node:fs/promises'
@@ -57,4 +56,4 @@ async function main(log: EventLog) {
   }
 }
 
-runEntrypoint('decoder-dispatcher', main, undefined, undefined, systemClock)
+runEntrypoint('decoder-dispatcher', main)

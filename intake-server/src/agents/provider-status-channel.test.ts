@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -12,6 +13,8 @@ import {
 import { workerStatusSource } from '#/agents/provider-status.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('provider-status-channel', () => {
   const binding = {

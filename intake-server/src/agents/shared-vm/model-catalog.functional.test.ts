@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -24,6 +24,8 @@ import {
 } from '#/agents/shared-vm/model-catalog.ts'
 import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('model-catalog', () => {
   const relay = resolve(import.meta.dirname, '../../../../tooling/deployment/bridge/relay.mjs')
@@ -111,7 +113,7 @@ exec sleep 600
       claudeStatusReader(tokens),
       guestPair,
       join(sockets, 'bench-claude-management.sock'),
-      discardLog(systemClock),
+      discardLog(),
     )
     const catalog = await startCatalogService(
       'claude',
@@ -121,7 +123,7 @@ exec sleep 600
       ),
       guestPair,
       join(sockets, 'bench-claude-catalog.catalog.sock'),
-      discardLog(systemClock),
+      discardLog(),
     )
     assert.ok(status && catalog)
     t.after(() => status.close())
@@ -477,7 +479,7 @@ exec sleep 600
         huge,
         join(root, 'bench-guest'),
         socket,
-        discardLog(systemClock),
+        discardLog(),
       )
       assert.ok(server)
       t.after(() => server.close())

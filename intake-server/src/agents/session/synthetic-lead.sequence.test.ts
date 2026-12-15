@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's seeded sequences of Review events, and the sequences they found failing.
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -21,6 +22,8 @@ import {
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('synthetic-lead.sequence', () => {
   const OPERATOR_ID = '00000000-0000-4000-8000-0000000000aa'

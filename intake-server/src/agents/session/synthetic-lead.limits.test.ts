@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's lots too large for one identity, within the envelope limit.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,6 +25,8 @@ import {
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('synthetic-lead.limits', () => {
   const notesOf = (photos: Photo[]) =>

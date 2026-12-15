@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import type { KeyCommand, GuestCommandAnswer } from './credentials/credential-command.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -30,6 +30,8 @@ import {
 import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 
+useSystemClock()
+
 describe('shared-vm-credential-command', () => {
   const token = 'sk-ant-oat01-credential-command-sentinel'
   const replacement = 'sk-ant-oat01-credential-command-replacement'
@@ -51,7 +53,7 @@ describe('shared-vm-credential-command', () => {
   async function coordinator(t: TestContext, root: string) {
     await pairedCertificates(root)
     const port = await freePort()
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       log,
       protectedHosts: [],
@@ -105,7 +107,7 @@ describe('shared-vm-credential-command', () => {
   async function claudeStore(_t: TestContext, root: string) {
     const directory = join(root, 'claude-versions', 'token')
     const versions = new VersionStore(directory)
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const runner = claudeVersionRunner({
       log,
       store: versions,

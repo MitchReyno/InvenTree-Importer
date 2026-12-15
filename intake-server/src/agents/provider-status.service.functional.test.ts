@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -140,7 +139,7 @@ exec sleep 600
           read,
           guestPair,
           join(sockets, `bench-${provider}-management.sock`),
-          discardLog(systemClock),
+          discardLog(),
         )
         assert.ok(server)
         own(async () => {
@@ -356,7 +355,7 @@ exec sleep 600
         claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
         join(root, 'bench-guest'),
         join(sockets, 'bench-claude-management.sock'),
-        discardLog(systemClock),
+        discardLog(),
       )
       assert.ok(server)
       t.after(() => server.close())
@@ -414,7 +413,7 @@ exec sleep 600
         claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
         join(root, 'bench-guest'),
         join(sockets, 'bench-claude-management.sock'),
-        discardLog(systemClock),
+        discardLog(),
       )
       assert.ok(server)
       t.after(() => server.close())

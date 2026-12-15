@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -339,7 +338,7 @@ describe('media-image-selection', () => {
       assert.deepEqual(await fixture.counts(), baseline)
 
       // A lot retired by a split keeps its history and takes no new images.
-      const capture = captureService(fixture.db.pool, fixture.binding, undefined, systemClock)
+      const capture = captureService(fixture.db.pool, fixture.binding)
       const current = captureValue(await capture.read(fixture.batch.id))
       await operatorReviewService(fixture.db.pool, {
         ...fixture.binding,

@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deferred } from '@invimport/test-kit'
 import { recordingLog } from '#/events/log.ts'
@@ -23,6 +23,8 @@ import { VersionStore } from './credentials/credential-versions.ts'
 import type { RetireClient } from './credentials/credential-command.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-credential-process', () => {
   /** A turn keeper that holds no version. */
@@ -188,7 +190,7 @@ describe('shared-vm-credential-process', () => {
         { mode: 0o700 },
       )
     await cliMode('answer')
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
 
     process.env.PATH = root + ':' + path
     t.after(() => {
