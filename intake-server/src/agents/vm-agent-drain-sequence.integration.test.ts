@@ -22,7 +22,7 @@ import {
   type ScheduledWorkflow,
 } from '#test/support/session-scheduler.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'

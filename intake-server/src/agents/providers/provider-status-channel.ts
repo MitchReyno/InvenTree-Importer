@@ -10,7 +10,7 @@ import type {
   BridgeProviderStatuses,
   BridgeStatusUnknownReason,
   CodexBridgeStatus,
-} from './shared-vm/coordinator.ts'
+} from '#/agents/shared-vm/coordinator.ts'
 
 export const STATUS_REQUEST_CHANNEL = 'bench_provider_status_request'
 export const STATUS_REPLY_CHANNEL = 'bench_provider_status_reply'

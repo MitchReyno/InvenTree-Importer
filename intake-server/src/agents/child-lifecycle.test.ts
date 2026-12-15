@@ -13,7 +13,7 @@ import {
   type ChildLifecycle,
   type ChildLimits,
 } from '#/agents/child-lifecycle.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { describe } from 'node:test'
 

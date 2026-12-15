@@ -7,8 +7,11 @@ import { registerAgents } from './agents/routes.ts'
 import {
   credentialCommandClient,
   type CredentialCommandClient,
-} from './agents/credential-command-channel.ts'
-import { commandLocks, type CommandLocks } from './agents/credential-commands.service.ts'
+} from './agents/credentials/credential-command-channel.ts'
+import {
+  commandLocks,
+  type CommandLocks,
+} from './agents/credentials/credential-commands.service.ts'
 import { devListenPort } from './dev/listen.ts'
 import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'

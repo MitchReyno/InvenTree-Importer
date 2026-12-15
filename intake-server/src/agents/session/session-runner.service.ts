@@ -1,5 +1,9 @@
-import { failureCauseCode, NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { retainSessionFailure } from '#/agents/failures.service.ts'
+import {
+  failureCauseCode,
+  NativeSessionError,
+  sessionFailure,
+} from '#/agents/failures/failure-model.ts'
+import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
 import type {
   AgentSelectionDto,
   RawOutputCaptureDto,

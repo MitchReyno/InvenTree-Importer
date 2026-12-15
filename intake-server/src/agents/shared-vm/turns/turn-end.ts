@@ -7,7 +7,7 @@ import {
   retainedCause,
   retainedProviderError,
   type ProviderErrorDto,
-} from '#/agents/failure-model.ts'
+} from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import type { EventLog } from '#/events/log.ts'
 import { refusalOutcome, TURN_OUTCOMES, type TurnOutcome } from '#/agents/shared-vm/journal.ts'

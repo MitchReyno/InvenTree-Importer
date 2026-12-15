@@ -3,7 +3,7 @@
 // session worker (`credential-command-channel.ts`). A mutating command keeps a receipt only for
 // the guest's acknowledgement of that action; nothing else is remembered, so a refusal, a timeout
 // or a lost answer is never reported as success.
-import { tryLockCredentialCommand, unlockCredentialCommand } from './locks.repository.ts'
+import { tryLockCredentialCommand, unlockCredentialCommand } from '#/agents/locks.repository.ts'
 import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -30,8 +30,8 @@ import {
 } from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
-import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
-import type { StatusProvider } from './shared-vm/provider-status.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import type { CredentialCommandClient, WorkerCommandAnswer } from './credential-command-channel.ts'
 
 /** The receipt action shared by every credential command, so one key serves one change. */

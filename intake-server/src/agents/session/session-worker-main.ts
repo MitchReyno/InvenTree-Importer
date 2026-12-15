@@ -80,12 +80,12 @@ import {
 } from './session-execution.service.ts'
 import { deliverMissingInstructions } from '#/agents/instructions.service.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import { serveProviderStatusRequests } from '#/agents/providers/provider-status-channel.ts'
 import {
   COMMAND_REQUEST_CHANNEL,
   credentialCommandServer,
   type WorkerCommandAnswer,
-} from '#/agents/credential-command-channel.ts'
+} from '#/agents/credentials/credential-command-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'

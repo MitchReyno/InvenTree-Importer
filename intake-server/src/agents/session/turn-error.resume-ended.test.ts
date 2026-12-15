@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { ClaudeEndedBeforeAdmission } from '#/agents/session/claude-session-admission.ts'
 import { cliEndedBeforeInit } from '#/agents/session/session-adapters.ts'
 import { describe } from 'node:test'

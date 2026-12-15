@@ -17,9 +17,9 @@ import {
   type CommandHeader,
   type CommandRunner,
   type WorkerCommandAnswer,
-} from '#/agents/credential-command-channel.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
-import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
+} from './credential-command-channel.ts'
+import { serveProviderStatusRequests } from '#/agents/providers/provider-status-channel.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

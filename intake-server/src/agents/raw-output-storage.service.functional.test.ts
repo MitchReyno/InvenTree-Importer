@@ -27,7 +27,7 @@ import {
   SessionCapacityUnavailable,
   SessionResumeUnavailable,
 } from '#/agents/session/session-adapters.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { RawOutputRecorder } from '#/agents/raw-output.ts'
 import { executedTuples, seedsFrom } from '@invimport/test-kit'

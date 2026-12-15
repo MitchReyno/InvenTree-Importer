@@ -12,7 +12,7 @@ import {
 import { CatalogReadError, claudeCliModels, codexModels } from '#/agents/model-catalog/normalise.ts'
 import { hostClaudeApiReader, hostCodexApiReader } from '#/agents/model-catalog/readers.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { FIXTURES } from '#test/support/paths.ts'
 import { describe } from 'node:test'
 

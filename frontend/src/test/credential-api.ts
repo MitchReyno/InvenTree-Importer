@@ -3,7 +3,7 @@ import { agentsClient } from '@invimport/contracts/client'
 /**
  * Test support for the sign-in dialogs: a real agents client over a mocked transport, and
  * replies shaped as the intake API's credential routes send them
- * (`intake-server/src/agents/credential-routes.ts`). The client validates each reply against the
+ * (`intake-server/src/agents/credentials/credential-routes.ts`). The client validates each reply against the
  * contract, so a reply here cannot exceed what the server can send.
  */
 

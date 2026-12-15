@@ -1,5 +1,5 @@
 import { strictJson } from '@invimport/contracts/json'
-import { NativeSessionError } from './failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import type { StdoutRefusal } from './raw-output.ts'
 
 /**

@@ -9,8 +9,8 @@ import { ResearchReapPendingError } from '#/research/errors.ts'
 import { nativeInstructions, nativeProfileId } from './policy.ts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from './environment.ts'
 import { stageNativePrompt, verifyInspectedSources } from './prompt.service.ts'
-import { runCodex } from './codex.ts'
-import { runClaude } from './claude.ts'
+import { runCodex } from './providers/codex.ts'
+import { runClaude } from './providers/claude.ts'
 import { recordSessionProgress } from './session/sessions.service.ts'
 
 /** The coordinator retains DB/channel authority. Children receive staged evidence and one selected auth route only. */

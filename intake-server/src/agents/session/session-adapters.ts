@@ -1,5 +1,5 @@
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
-import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
+import { NativeSessionError, providerError } from '#/agents/failures/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -15,7 +15,7 @@ import {
   TurnEnding,
   turnError,
 } from './turn-error.ts'
-import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
+import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/providers/codex.ts'
 import {
   hasAdmission,
   rememberAdmission,

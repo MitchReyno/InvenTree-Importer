@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentSelectionDto } from '@invimport/contracts'
-import { AgentChild, record } from './child.ts'
-import type { NativeAgentHost } from './environment.ts'
-import { NativeAgentResult, decodeNativeResult } from './result.ts'
-import type { NativePrompt, NativeProgress } from './types.ts'
+import { AgentChild, record } from '#/agents/child.ts'
+import type { NativeAgentHost } from '#/agents/environment.ts'
+import { NativeAgentResult, decodeNativeResult } from '#/agents/result.ts'
+import type { NativePrompt, NativeProgress } from '#/agents/types.ts'
 
 async function requireSubscription(
   host: NativeAgentHost,

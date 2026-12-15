@@ -1,7 +1,7 @@
 import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AgentChild, record } from '#/agents/child.ts'
-import { CODEX_CONFIG } from '#/agents/codex.ts'
+import { CODEX_CONFIG } from '#/agents/providers/codex.ts'
 import { requireCodexSessionVersion } from '#/agents/session/session-admission.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { codexVersion, listCodexModels } from '#/agents/model-catalog/cli-readers.ts'

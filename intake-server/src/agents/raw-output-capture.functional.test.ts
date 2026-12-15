@@ -17,7 +17,7 @@ import {
   TOOL_SESSION_LIMITS,
   type ChildLimits,
 } from '#/agents/child.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { RawOutputRecorder, RawOutputSink, type ChildOutputTap } from '#/agents/raw-output.ts'
 import {
   runClaudeSession,

@@ -7,13 +7,13 @@ import type {
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
-import type { CodexBridgeStatus } from './shared-vm/coordinator.ts'
+import type { CodexBridgeStatus } from '#/agents/shared-vm/coordinator.ts'
 import {
   requestProviderStatus,
   type ClaudeDisplayStatus,
   type DisplayProviderStatuses,
 } from './provider-status-channel.ts'
-import { lastSignInFailures } from './sign-in-failures.service.ts'
+import { lastSignInFailures } from '#/agents/failures/sign-in-failures.service.ts'
 
 /** A read of the guest is reused this long, so repeated page loads don't each reach the VM. */
 export const PROVIDER_STATUS_CACHE_MS = 5000

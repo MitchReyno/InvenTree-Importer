@@ -8,7 +8,7 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/credential-command-channel.test.ts",
+    "file": "intake-server/src/agents/credentials/credential-command-channel.test.ts",
     "issue": 643
   },
   {
@@ -52,7 +52,7 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/credential-routes.integration.test.ts",
+    "file": "intake-server/src/agents/credentials/credential-routes.integration.test.ts",
     "issue": 643
   },
   {

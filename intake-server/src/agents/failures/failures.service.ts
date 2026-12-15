@@ -9,7 +9,7 @@ import {
   type SessionFailureSummaryDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { recoveryFor } from '#/agents/failure-model.ts'
+import { recoveryFor } from './failure-model.ts'
 import {
   readContinuations,
   viewKey,

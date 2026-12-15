@@ -2,9 +2,9 @@ import type { Pool } from 'pg'
 import { validate, type ProviderSignInFailureDto } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { decodeJobInput } from '#/processing/session-input.ts'
-import type { StatusProvider } from './shared-vm/provider-status.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import { selectLatestSignInSessions } from './failures.repository.ts'
-import { LatestSessionRow } from './model.ts'
+import { LatestSessionRow } from '#/agents/model.ts'
 
 /** The provider's own refusal of a sign-in: never a missing token or an unreachable guest. */
 const REFUSED_SIGN_IN_KIND: Record<StatusProvider, string> = {

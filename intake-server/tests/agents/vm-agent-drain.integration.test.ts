@@ -23,7 +23,7 @@ import {
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'

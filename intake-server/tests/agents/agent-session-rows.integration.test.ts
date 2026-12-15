@@ -17,7 +17,11 @@ import { processingMediaFixture } from '#test/support/processing-media.ts'
 import { transaction } from '#/db/database.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { NativeSessionError, providerError, sessionFailure } from '#/agents/failure-model.ts'
+import {
+  NativeSessionError,
+  providerError,
+  sessionFailure,
+} from '#/agents/failures/failure-model.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'

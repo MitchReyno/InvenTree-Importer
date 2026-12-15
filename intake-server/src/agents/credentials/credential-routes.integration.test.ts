@@ -13,9 +13,9 @@ import {
   commandLocks,
   pollCodexSignIn,
   readClaudeCredential,
-} from '#/agents/credential-commands.service.ts'
-import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts'
-import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
+} from './credential-commands.service.ts'
+import type { WorkerCommandAnswer } from './credential-command-channel.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'

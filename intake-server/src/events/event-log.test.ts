@@ -41,7 +41,7 @@ import { VersionLimitError } from '#/agents/shared-vm/credentials/credential-ver
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { WalkRefused } from '#/agents/raw-output-frames.ts'
 import { RawOutputUnavailable } from '#/agents/raw-output-storage.service.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 
 useSystemClock()
 

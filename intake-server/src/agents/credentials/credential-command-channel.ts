@@ -11,14 +11,14 @@ import {
   processingChannelConfigured,
   type ProcessingConfig,
 } from '#/processing/attempts.service.ts'
-import type { BridgeCommandAnswer } from './shared-vm/coordinator.ts'
+import type { BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
 import {
   credentialCommand,
   guestCommandAnswer,
   type CredentialCommand,
-} from './shared-vm/credentials/credential-command.ts'
-import type { StatusProvider } from './shared-vm/provider-status.ts'
-import { notifyBefore, REPLY_MARGIN_MS } from './provider-status-channel.ts'
+} from '#/agents/shared-vm/credentials/credential-command.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
+import { notifyBefore, REPLY_MARGIN_MS } from '#/agents/providers/provider-status-channel.ts'
 
 export const COMMAND_REQUEST_CHANNEL = 'bench_credential_command_request'
 export const COMMAND_REPLY_CHANNEL = 'bench_credential_command_reply'

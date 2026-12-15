@@ -9,8 +9,8 @@ import {
   serveProviderStatusRequests,
   STATUS_REPLY_CHANNEL,
   STATUS_REQUEST_CHANNEL,
-} from '#/agents/provider-status-channel.ts'
-import { workerStatusSource } from '#/agents/provider-status.service.ts'
+} from './provider-status-channel.ts'
+import { workerStatusSource } from './provider-status.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { describe } from 'node:test'
 

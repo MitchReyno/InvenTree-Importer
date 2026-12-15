@@ -1,4 +1,4 @@
-import { NativeSessionError } from './failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 // `close()` waits on this binding, imported at load, so a test that mocks the global `setTimeout`
 // does not hold up the reap.

@@ -9,7 +9,7 @@ import {
   type CodexSignInCommandDto,
   type CodexSignInPollDto,
 } from '@invimport/contracts'
-import type { StatusProvider } from './shared-vm/provider-status.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import {
   changeClaudeCredential,
   changeCodexSignIn,

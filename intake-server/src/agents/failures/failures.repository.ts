@@ -1,6 +1,6 @@
 import type { SessionFailureDto } from '@invimport/contracts'
 import type { Pool, PoolClient } from 'pg'
-import type { LatestSessionRow } from './model.ts'
+import type { LatestSessionRow } from '#/agents/model.ts'
 
 export function insertSessionFailure(
   client: PoolClient,

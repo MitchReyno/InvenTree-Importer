@@ -9,7 +9,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { pendingSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { latestSessionFailures } from '#/agents/failures.service.ts'
+import { latestSessionFailures } from '#/agents/failures/failures.service.ts'
 import { transaction } from '#/db/database.ts'
 import { describe } from 'node:test'
 

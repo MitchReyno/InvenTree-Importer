@@ -11,7 +11,7 @@ import type { RawOutputMetaDto, RawOutputTurnDto, RawOutputTurnListDto } from '@
 import { processingFixture, type ProcessingFixtureOptions } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.service.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { readRawOutputList, readRawOutputTurn } from '#/agents/raw-output-reads.service.ts'
 import { RawOutputRecorder } from '#/agents/raw-output.ts'
 import { retainRawOutput } from '#/agents/raw-output-storage.service.ts'
