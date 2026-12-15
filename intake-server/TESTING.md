@@ -24,7 +24,7 @@ Leave full `pnpm test:intake:integration` and `pnpm test:intake:functional` runs
 
 - Usage, from `intake-server`: `node scripts/run-test-files.cjs [--name-pattern=<regex>] [--concurrency=<n>] [--timeout=<ms>|none] [--no-sweep] [--checkout=<dir>] [--] <file>...`. Cases get the 60-second deadline unless `--timeout` names another, and files run two at a time unless `--concurrency` says otherwise.
 - It prints one line per file, `test-file <pass|fail> <file> runner=<runner> passed=<n> failed=<n> skipped=<n>`, and exits non-zero when a file failed.
-- The stale-database sweep runs once, with the first files that reach the database, unless `--no-sweep` is given. A selection of unit and policy files needs no database and is not swept.
+- The stale-database sweep runs once, with the first files that reach the database, unless `--no-sweep` is given. A selection of unit and policy files needs no database and is not swept. A `--checkout` without a launcher is always swept, because its files may be named by directory.
 - With `--name-pattern` the placement guard still refuses what the file's kind may not do, but a functional file is not required to start a process, because one selected case may rightly start nothing. The run fails when the pattern ran no case.
 - `--checkout` names another checkout to run the files in. One with its own launcher is handed the selection. One without is run with the built-in runner directly, one file at a time, with no placement guard.
 

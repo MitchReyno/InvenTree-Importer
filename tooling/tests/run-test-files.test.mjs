@@ -234,13 +234,14 @@ test('a checkout without a launcher gets the built-in runner, one file at a time
       ['TSX', '--test', '--test-reporter=spec', '--test-name-pattern=one case', SERIAL],
     ],
   )
-  // As with a launcher: the first file that reaches the database sweeps, and a unit file never.
-  const sweeps = (files) =>
-    launcher
-      .legacyPlan(files, options({}), tools)
-      .map((step) => step.args.includes('--test-global-setup=tests/support/global-setup.ts'))
-  assert.deepEqual(sweeps([UNIT, FUNCTIONAL, SERIAL]), [false, true, false])
-  assert.deepEqual(sweeps([UNIT]), [false])
+  // An older checkout names its files by directory, so the first file sweeps whatever its name.
+  const [first, second] = launcher.legacyPlan(
+    ['tests/pg/media-executor.test.ts', FUNCTIONAL],
+    options({}),
+    tools,
+  )
+  assert.ok(first.args.includes('--test-global-setup=tests/support/global-setup.ts'))
+  assert.ok(!second.args.some((argument) => argument.startsWith('--test-global-setup')))
 })
 
 test('result lines round-trip and other output is ignored', () => {

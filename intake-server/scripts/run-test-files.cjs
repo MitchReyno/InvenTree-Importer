@@ -202,13 +202,13 @@ function plan(files, options, { ownership = nodeProjects, tools = TOOLS } = {}) 
  * belongs to one file. The only path whose result is read from runner output.
  */
 function legacyPlan(files, options, tools) {
-  const swept = options.sweep ? files.findIndex(reachesDatabase) : -1
   return files.map((file, index) => {
     const args = [tools.tsxCli(), '--test', '--test-reporter=spec']
     if (options.timeoutMs !== null) {
       args.push(`--test-timeout=${options.timeoutMs}`)
     }
-    if (index === swept) {
+    // Such a checkout may name its files by directory, so their kind is not read: always swept.
+    if (options.sweep && index === 0) {
       args.push(`--test-global-setup=${SWEEP}`)
     }
     if (options.namePattern) {
