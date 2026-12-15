@@ -3792,7 +3792,7 @@ Adversarial pass:
 Six blocking findings, all fixed:
 
 1. Two relative links in the archived proposal and design lost a level in the move. Both are fixed. A check that resolves every relative link in the archive found no others.
-2. #673, filed by PR-C, was missing from the open items. It is listed, and its case in `relay-turns.test.cjs` carries `TODO(#673)`.
+2. #673, filed by PR-C, was missing from the open items. It is listed, and its case in `relay-turns.test.cjs` carried a `TODO` naming #673 until the fix removed it.
 3. #715 was filed from #712, not by PR-E. It is listed as an earlier issue seen again.
 4. The design and task 8.3 said journey 5 visits every route, but it leaves out Match. Both now say so, and #790 owns the gap.
 5. BI-059 said both proofs use a stored baseline. Only the screenshot diff does: the masthead check samples frames on each run. The entry and the scaffold now describe each check and the assertions to keep.
