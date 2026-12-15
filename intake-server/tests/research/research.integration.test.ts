@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
 import { executeProcessingCommand } from '#/processing/delivery.service.ts'
@@ -25,7 +25,6 @@ import { researchReceiptStore } from '#/research/receipts.service.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { channelToken } from '#/processing/attempts/attempts.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

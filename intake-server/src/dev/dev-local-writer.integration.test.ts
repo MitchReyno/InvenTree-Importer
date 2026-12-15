@@ -14,7 +14,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import pg from 'pg'
 import {
   ensureLocalWriter,
@@ -27,7 +27,6 @@ import type { LocalDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.service.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { HISTORY_HEADER, type AgentSettingsUpdateDto } from '@invimport/contracts'
@@ -8,7 +8,6 @@ import { processingFixture } from '#test/support/processing.ts'
 import { requestProcessingFixtureJson } from '#test/support/processing-http.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

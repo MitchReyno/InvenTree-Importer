@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -33,7 +33,6 @@ import { cancelProcessing, startProcessing } from '#/processing/jobs/jobs.servic
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

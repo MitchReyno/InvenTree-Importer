@@ -185,3 +185,9 @@ One blocking finding, fixed: seven tests of `media/media-backfill.functional.tes
 
 No blocking findings. It cross-checked the remaining recorder uses against the sites PR-B and PR-C converted and found none stale. One non-blocking finding, fixed in a docs-only commit no round reviewed: these notes said five Match tests make API requests while capturing, and three do.
 
+### PR-C: CI failure and the merge of `main` (2026-12-16)
+
+- **A failing tooling test.** CI's "Packages and tooling" job failed on `4b2dc2453`: the codemod's whole-source test required more than 20 files still to change, and 12 were left. The tooling suite had not been run locally for this PR. The floor is now on source files read, which does not shrink as areas are converted.
+- **Merge of `main` at `3c1f73726`** (#950, intake integration tests on Vitest). Three files conflicted: `tests/agents/agent-settings.integration.test.ts`, `tests/agents/question-figures.integration.test.ts` and `tests/processing/match.integration.test.ts`. Each took `main`'s Vitest version, and this change's edits were applied again with the same steps as before.
+- Neither commit had a review round of its own.
+

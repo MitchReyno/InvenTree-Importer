@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
@@ -20,7 +20,6 @@ import { nativeProfileId } from '#/agents/policy.ts'
 import { stageNativePrompt } from '#/agents/prompt.service.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
 import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

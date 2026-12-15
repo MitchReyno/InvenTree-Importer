@@ -1,18 +1,18 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { processingFixture } from '#test/support/processing.ts'
 import { prewarm, relax, restoreIdleExpiry } from '#/db/database.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('database', () => {
   test('a relaxed pool gives its slots back before the next login, at the role limit', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const name = `intake_${randomUUID().replaceAll('-', '')}`
     const password = randomUUID()
     await fixture.db.pool.query(
@@ -40,7 +40,7 @@ describe('database', () => {
 
   test('restoring idle expiry on a real pool lets its prewarmed idle clients close', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = new pg.Pool({ connectionString: fixture.runner.url, max: 3, idleTimeoutMillis: 0 })
     pool.on('error', () => undefined)
     try {

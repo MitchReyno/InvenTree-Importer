@@ -54,12 +54,15 @@ class TierBaselineTests(unittest.TestCase):
                     json.dumps(
                         {
                             "file": "example.test.ts",
-                            "names": ["a"],
+                            # A name may hold a line break that is not the row's end.
+                            "names": ["keeps\u2028both lines"],
                             "type": "case",
                             "outcome": "pass",
-                        }
+                        },
+                        ensure_ascii=False,
                     )
-                    + "\n"
+                    + "\n",
+                    encoding="utf-8",
                 )
             self.assertEqual(problems(root, SHA, shards, inventory=True), [])
 

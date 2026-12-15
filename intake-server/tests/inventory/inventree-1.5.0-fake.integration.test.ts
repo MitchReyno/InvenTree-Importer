@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -7,7 +7,6 @@ import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { caseNamed, sequenceNamed, type RecordedStep } from '#test/support/inventree-recordings.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -55,12 +54,12 @@ describe('inventree-1.5.0-fake', () => {
   let db: Awaited<ReturnType<typeof isolatedDatabase>>
   let fake: Awaited<ReturnType<typeof inventoryFake>>
 
-  before(async () => {
+  beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
     fake = await inventoryFake(db.pool, 0, false, false, true, true, '127.0.0.1', 'inventree-1.5.0')
   })
 
-  after(async () => {
+  afterAll(async () => {
     await fake?.close()
     await db?.dispose()
   })

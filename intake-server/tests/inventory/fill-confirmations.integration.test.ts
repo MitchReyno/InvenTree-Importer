@@ -1,7 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import type { BatchMatchDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
@@ -12,7 +13,6 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -22,7 +22,7 @@ describe('fill-confirmations', () => {
 
   async function fakeReader(t: TestContext, fixture: Fixture, records: MatchFakeRecords) {
     const fake = await inventoryFake(fixture.db.pool)
-    t.after(() => fake.close())
+    testCleanup(t).after(() => fake.close())
     await fake.seedMatch(records)
     const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
     const transport = inventoryTransport({

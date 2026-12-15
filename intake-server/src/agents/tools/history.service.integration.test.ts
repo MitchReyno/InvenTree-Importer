@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -26,7 +26,6 @@ import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
 import { NativeSessionError, sessionFailure } from '#/agents/failures/failure-model.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

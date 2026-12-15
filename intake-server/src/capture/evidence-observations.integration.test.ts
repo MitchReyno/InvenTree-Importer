@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { lotItemCount, type CaptureSnapshotDto } from '@invimport/contracts'
@@ -17,7 +17,6 @@ import {
   regroup,
   type LeadWriter,
 } from '#/capture/evidence-observations.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

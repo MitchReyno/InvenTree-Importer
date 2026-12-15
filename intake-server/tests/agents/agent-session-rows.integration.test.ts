@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -27,7 +27,6 @@ import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { processingService } from '#/processing/processing.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

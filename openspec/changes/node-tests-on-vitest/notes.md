@@ -3,7 +3,7 @@
 ## Open items
 
 - [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
-- Deferred limit, in `design.md`'s risks: until task 4.3 compares the shards' case lists with the collection list, a workflow edit that makes the intake shard jobs run the wrong files is not caught. Task 4.3 owns it.
+- [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run; the functional tier is not converted yet.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
 - The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
 
@@ -395,6 +395,104 @@ Adversarial pass on it, before round 3: the deadline followed by `--project poli
 One low note, fixed: a quoted word after a script call passed the check, which took its opening quote for the end of a quoted command around the call. A file filter written as `"x.test.ts"` after the call, or after the deadline, was therefore read as no argument. That is older than this PR: the check has accepted a quote there since PR-A. A quote now ends the call only when the text before the call, on its line, leaves that quote open, as `time-runs.cjs "…" "name=pnpm … test:unit"` does. Tests cover a double- and a single-quoted filter, one after the deadline, and a line with a closed quote earlier on it. The real workflows still pass the check.
 
 This fix landed after round 3 and was not reviewed again; the loop is capped here, at three rounds, with nothing blocking in the last two.
+
+### PR-D: intake integration
+
+2026-12-16T03:30:11+11:00, PR-D, task 4. Base `3a694927a`, whose tier reports `pnpm tier:reports` took from `main`'s own run (49583187265): 1,052 cases in 121 integration files.
+
+The codemod converted all 121 files. By hand afterwards:
+
+- `session-continuation-groups.integration.test.ts`, the one file with subtests. Its parent case looped over seeded subtests, counted the ones that started and reported the count in `finally`. It is now a `describe` with that name: the seeded cases are generated as the file loads, from the same generator in the same order, and the count and its report moved to `afterAll`. The mapping drops the parent's one row. The parent's 300-second deadline (3,000 under `deep`) covered every case together; each case now has the project's 60 seconds, or none where the deep workflow passes `--timeout=none`.
+- `server.refusal.integration.test.ts`: one `t.mock.method` whose target is a cast, which the codemod does not read, became `vi.spyOn(...).mockImplementation(...)`.
+- Five `t.diagnostic` lines in three files write the same text to standard output. Three test callbacks lost the context parameter nothing else read.
+- `agent-settings.integration.test.ts` typed a helper's context inline as the built-in runner's; it takes `TestHooks`.
+
+Departures from the plan:
+
+- **`TestHooks.after` takes async hooks.** Eight call sites pass `{ after: own }`, the `own` of `ownedResources`, as a context, to `formedBatch` and `matchFixture`. Both helpers now take `TestHooks`, since a functional file still passes the built-in runner's context and an integration file Vitest's. `own` takes only functions that return a promise, so `TestHooks.after` is typed that way; `testCleanup` passes a hook on unchanged, and either taker awaits what it returns. `ownedResources` takes `TestHooks` itself and drops its cast. No runtime change: the test kit's own tests pass as they were.
+- **The no-sweep switch is read by the project list, not by the setup.** A test of the setup itself must import the database support, which the placement check refuses in a unit file. `vitestProjects` leaves the project's `globalSetup` out when `INTAKE_TEST_NO_SWEEP` is set, and a tooling probe runs the real `integration` project both ways. `design.md` says so.
+- **The shard report reads Vitest's JUnit as it is.** The plan expected a change. It labels a case by `classname` and `name`, which Vitest fills with the file and the `>`-joined path. A fixture holds it.
+- **`--maxWorkers` is in the script.** `test:pg` passes `--maxWorkers=${INTAKE_TEST_CONCURRENCY:-4}`, as it passed `--test-concurrency`. The collection check reads that argument as one that selects no file.
+- **The suite-reporter probe moved to the serial functional script**, the nearest script still on the built-in runner. Each probe starts a process, as a functional file must.
+
+Run locally through the launcher, against the disposable test server: 24 of the converted files, every one changed by hand among them, 290 cases, all passing, with a functional file (7 cases) beside them in two of the selections. One selection used the media runner's own arguments (`--no-sweep --concurrency=1`) and swept nothing. The shared development server is not running here, so `run-media-pg.cjs` itself was not run.
+
+The new rollup, run on the base's real shard reports with the current collection list beside each: both tiers reconcile, 121 integration files in four shards and 118 functional files in five.
+
+#### Adversarial pass before round 1 (PR-D)
+
+2026-12-16T03:30:11+11:00, PR-D, task 4. What the change does: moves 121 files to Vitest; adds the `integration` project with the sweep as its global setup; moves `test:pg`; names each shard report for both runners and uploads the collection list; makes the rollup hold the shards to the tier's files; reads the integration speed input from Vitest's JSON.
+
+- **A child process in an integration file.** A probe in the real `integration` project writes beside itself (allowed) and starts a child inside a `try` (refused, and the file fails). Passes.
+- **The sweep.** The same probe shows the setup runs before the file, and does not with the switch set. With `vitestProjects` ignoring the switch the probe fails; restored from a copy and compared.
+- **A shard run twice, a shard left out, another tier's file, no case list, no collection list, lists that differ between shards, unreadable lists.** Each fails the rollup, with a test. With the duplicate check off, and separately with the missing-file check off, the tests fail; restored from a copy and compared.
+- **A commit from before `--list`.** The shard step skips the list, and the rollup then failed with "No shard uploaded a collection list". I took that as acceptable for a tier baseline of an old commit. Round 1 did not: see below.
+- **Both report names set on every shard.** A built-in tier reads `INTAKE_TEST_*` and a Vitest tier `TEST_*`. Nothing in either tier starts the other runner, so neither writes the file twice.
+- **The seeded group cases.** Labels come from the generator at load, so a name filter still finds one case; a filtered run reports the cases that started, as before (#727). A failing case no longer stops at a shared parent deadline.
+- **`{ after: own }`.** `testCleanup` gives `own` the hook unchanged; `own` awaits it. `match.integration.test.ts`, which uses it six times, passes.
+- **Speed report.** Four Vitest reports for one package add up in one table; tried with two.
+
+Found and fixed in the pass: my first version of the `TestHooks` change wrapped each hook in an async function, which the test kit's own test of the built-in path refuses (it holds that each hook is registered itself). It is now a type change only.
+
+Not covered: the full tier, which runs in CI only; the shard split, which the rollup's new check proves in CI; the deep workflow's integration jobs, dispatched on the PR's head under task 4.5.
+
+#### Round 1 (PR-D)
+
+2026-12-16T03:43:40+11:00, PR-D, task 4. gpt-6.2-sol on `211a72a52`. One blocking finding, two low ones. All three fixed.
+
+1. **Blocking: a tier baseline of an older commit went red though every shard passed.** I had seen this in the pass and wrongly accepted it; `TESTING.md` promises a baseline run that succeeds when its tests do. Each shard now records `collection: uploaded` or `unsupported` in `shard.json`. The rollup skips the file check, and says so in the summary, only for a baseline run in which every shard says `unsupported` and none uploaded a list. Outside a baseline the workflow measures its own commit, which has the list, so a missing one still fails.
+2. Low: a case-list row holding only a file counted as evidence the file ran. A row must now have the reporters' shape: a file, a name path, a type and an outcome. Anything else makes the shard's list unreadable.
+3. Low: a baseline of a commit whose integration tier wrote JUnit alone lost its speed table. The speed step takes each shard's Vitest JSON, or its JUnit when there is none.
+
+Impact check of the fixes:
+
+- **Readers of `shard.json`**, by `grep -rn "shard.json" .github tooling`: `shard_report.py` (name, and now `collection`), `tier_baseline.py` (`sha` only) and `tier_reports.py` (copies the file). A new key breaks none.
+- **Siblings.** Both rollups get `BASELINE`; the functional one has the same exemption through the same function. The speed step exists only for the integration tier; the functional tier has none.
+- **What the exemption lets through.** Tried: a baseline in which one shard says `uploaded` and lost its list (fails), a baseline in which a shard says `unsupported` and a list is there (held to the list), a shard with no `shard.json` (already an error of its own, and not counted as unsupported), a non-baseline run with every shard `unsupported` (fails). Each has a test except the third, which the existing missing-metadata test covers.
+- **Row validation.** The real base reports for both tiers still reconcile, so the built-in reporter's rows pass it; the Vitest reporter's rows are held by the launcher runs. Skipped rows count, as before: a file whose cases all skip was still run.
+- **Order.** The list is now written before `shard.json`, so the metadata can say whether it was. Nothing reads either between the two.
+
+Mutations of the exemption (applied outside a baseline; one unsupported shard enough) each fail a test. On real reports: the base's four integration shards with the list removed and marked unsupported pass as a baseline and fail otherwise.
+
+#### Round 2 (PR-D)
+
+2026-12-16T03:53:43+11:00, PR-D, task 4. gpt-6.2-sol on `cefba5d44`. One finding it called blocking, two low ones.
+
+1. **Not fixed, and not blocking: `pnpm tier:reports <head>` with no `--workflow-ref` cannot collect this PR's head before it merges.** A head commit is measured by a baseline run, which uses `main`'s workflow unless told otherwise. `main`'s workflow names the integration reports for the built-in runner only, so the converted tier would pass and write none. The reviewer proposed reading the old names in the Vitest configuration too. I left it: `--workflow-ref <branch>` is the documented way to measure with a branch's own workflow and task 4.4 uses it; the gap closes when this PR merges, since `main`'s workflow then sets both pairs, and it reopens for no later commit. A fallback would be code to remove again in PR-E, and it would make any Vitest run started under a functional shard append to that shard's case list. PR-E has the same window for the functional names, and task 5.4 says to pass `--workflow-ref` there too.
+2. Low, fixed: a shard with reports and no `shard.json` was left out of the "every shard says unsupported" test, so three declarations could exempt four shards. Every report directory must now say so.
+3. Low, fixed: the case-list reader split rows with `splitlines()`, which also splits inside a name that holds U+2028. It splits on the line feed the reporters write.
+
+Impact check of the fixes: `predates_collection_list` and `inventory_files` are each called from one place, by `grep -n "predates_collection_list\|inventory_files(" .github/scripts`. A last line without a line feed, an empty file and blank lines still read as before: the blank-line skip is unchanged. A Windows line ending cannot occur, since both reporters write `\n`; if one did, `json.loads` accepts the trailing carriage return as whitespace.
+
+#### Round 3 (PR-D)
+
+2026-12-16T03:58:29+11:00, PR-D, task 4. gpt-6.2-sol on `b1980b565`. No blocking finding. The loop stops here, at its cap of three rounds. Two low notes, both fixed in a commit no round has read:
+
+1. `tier_baseline.py` reads case lists with the same `splitlines()` round 2 removed from the rollup. This is the sibling I should have found then: my search covered the two functions I changed and not the other readers of the format. `grep -rn "splitlines()" .github/scripts` now finds only a docstring split in `tier_reports.py`. The baseline reader splits on the line feed and skips the empty last piece.
+2. A list or `shard.json` that is not UTF-8 raised before the rollup could publish. The three readers treat it as unreadable, so the rollup names the shard and a baseline gets no exemption from it.
+
+#### In CI, and the merge of `main` (PR-D)
+
+2026-12-16T04:34:28+11:00, PR-D, tasks 4.4 and 4.5.
+
+**Case lists.** `pnpm tier:reports 317c21ef2 --workflow-ref test/node-tests-on-vitest-intake-integration` ran a baseline (run 49596759211). Integration, base `3a694927a` against `317c21ef2`: equal with the mapping, 1,051 cases in 121 files, one entry applied, the group file's parent. All four shards passed, each uploaded the collection list, and the rollup reconciled their files: 31, 30, 30 and 30.
+
+**Timing.** Shard jobs, base then converted, in seconds: 423, 376, 198, 454 (1,451 in all) against 165, 381, 403, 432 (1,381). Summed test time in the JUnit files: 3,635 against 3,515. No real change; Vitest splits the files differently, so single shards moved.
+
+**Functional, same run.** Unconverted. One case failed in shard 1/4 with `write EPIPE`: `media.functional.test.ts`, "opaque input handle locks digests…". It passed in the base's run on the same functional code. Filed as #952, Low. Every other functional case has the base's outcome.
+
+**Deep.** Dispatched on the branch at `317c21ef2` (run 49600109858): all ten jobs passed, among them the three integration files it runs at depth under `--timeout=none`: the group continuations (941 s), session continuation (1,075 s) and match (443 s).
+
+**Selections.** `run-media-pg.cjs` on the shared development server, which was running after all: `capacity` in `inputs` ran 2 of the file's 7 cases, so the name filter reaches Vitest; `research` ran 8; `startup`, a functional file, ran 1. None swept. Mixed selections through `test:files` are in the local runs above.
+
+**The merge of `main`.** `main` gained #947 (logging through Pino) after round 3. It conflicted in five files. Resolved by hand:
+
+- `intake-server/package.json`: `test:pg` stays the Vitest run. #947 added `--import ./tests/support/quiet-logs.ts` to the built-in scripts; under Vitest that file is a project setup file.
+- `node-projects.cjs`: `projectConfig` takes both `globalSetup` and #947's `setupFiles`, and the `integration` project gets `INTAKE_SETUP`, as `unit` and `policy` did, so an integration file that captures no logging writes none.
+- Three integration files #947 changed, and two it added (`worker.log-context`, `log-contract`), still on the built-in runner there: taken from `main` and converted again by the codemod. By hand: the same `vi.spyOn` in `server.refusal`, and `TestContext` to `TestHooks` in `log-contract`.
+- The sweep probe's stand-in package gained an empty `quiet-logs.ts`, since the project now loads one.
+
+The tier is 123 files. On the merged tree: typecheck, format, every lint, Python 146, tooling 53 of 53, the collection check (275 intake files on Vitest, 118 on the built-in runner), the fast suite (1,471 intake cases), and those five files with a logging functional file through the launcher: 98 integration cases and 5 functional, all passing. No review round has read the merge.
 
 ## Plan review
 

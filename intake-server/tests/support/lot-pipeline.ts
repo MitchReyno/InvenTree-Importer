@@ -1,3 +1,4 @@
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
@@ -128,7 +129,7 @@ export interface Successor {
  * its image.
  */
 export async function formedBatch(
-  t: { after: (fn: () => Promise<void>) => void },
+  t: TestHooks,
   {
     stageInputs = false,
     images = false,
@@ -190,7 +191,7 @@ export async function formedBatch(
     clock: systemClock,
   }
   const server = await startSessionToolServer(serverOptions)
-  t.after(async () => {
+  testCleanup(t).after(async () => {
     await server.close()
     await fixture.dispose()
     await rm(stateRoot, { recursive: true, force: true })

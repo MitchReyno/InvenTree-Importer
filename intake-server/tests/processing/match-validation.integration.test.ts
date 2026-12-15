@@ -1,7 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import type {
   BatchMatchDto,
   CaptureObservationDto,
@@ -27,7 +28,6 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { journalledReader } from '#/review/match-gate.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -61,7 +61,7 @@ describe('match-validation', () => {
     wrapMatchReader?: (reader: MatchReader) => MatchReader,
   ) {
     const fixture = await manualFixture({ effects: true, match: true, wrapMatchReader })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await fixture.fake.seedMatch(records)
     return fixture
   }

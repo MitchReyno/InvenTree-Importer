@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import type { Pool } from 'pg'
 import { migrate } from '#/operations/migrate.service.ts'
 import {
@@ -15,7 +16,6 @@ import {
   sweepStaleAllocations,
   withAdvisoryLock,
 } from '#test/support/stale-allocations.ts'
-import { describe } from 'node:test'
 
 describe('migrate', () => {
   async function migrationFiles() {
@@ -25,7 +25,7 @@ describe('migrate', () => {
 
   async function ownedDatabase(t: TestContext, options: { migrate?: boolean } = {}) {
     const db = await isolatedDatabase(options)
-    t.after(() => db.dispose())
+    testCleanup(t).after(() => db.dispose())
     return db
   }
 
@@ -45,7 +45,7 @@ describe('migrate', () => {
     const first = await ownedDatabase(t)
     const second = await ownedDatabase(t)
     const admin = adminPool(testAdminUrl())
-    t.after(() => admin.end())
+    testCleanup(t).after(() => admin.end())
 
     const applied = await first.pool.query<{ name: string }>(
       'SELECT name FROM schema_migration ORDER BY name',
@@ -108,7 +108,7 @@ describe('migrate', () => {
 
   test('a socket or endpoint-overriding admin URL is refused before any connection', (t) => {
     const original = process.env.INTAKE_TEST_ADMIN_URL
-    t.after(() => {
+    testCleanup(t).after(() => {
       process.env.INTAKE_TEST_ADMIN_URL = original
     })
     for (const url of [

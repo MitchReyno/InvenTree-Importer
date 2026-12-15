@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -364,5 +365,27 @@ test('the repository passes with its own root scripts and workflows', () => {
       collection.some((entry) => entry.package === name),
       name,
     )
+  }
+})
+
+test('--list writes the list of every file with its owner, which a shard keeps for its rollup', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'node-collection-list-'))
+  try {
+    const list = join(directory, 'collection.json')
+    const output = execFileSync(
+      process.execPath,
+      [join(root, 'tooling/test-placement/node-collection.cjs'), '--list', list],
+      { encoding: 'utf8' },
+    )
+    assert.equal(output, '')
+    const collection = JSON.parse(readFileSync(list, 'utf8'))
+    assert.deepEqual(collection, checkCollection().collection)
+    const integration = collection.filter(
+      (entry) => entry.package === 'intake-server' && entry.project === 'integration',
+    )
+    assert.ok(integration.length > 100)
+    assert.ok(integration.every((entry) => entry.file.endsWith('.integration.test.ts')))
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
   }
 })

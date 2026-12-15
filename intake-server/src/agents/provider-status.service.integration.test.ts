@@ -4,7 +4,8 @@ import { readReadiness } from './agent-readiness.service.ts'
 import { observeDefault } from './credentials/credential-default.service.ts'
 import { saveAgentSettings, saveAgentPage } from './settings.service.ts'
 import type { PoolClient } from 'pg'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -27,14 +28,13 @@ import {
 } from './providers/provider-status-channel.ts'
 import { readProviderStatus, workerStatusSource } from './providers/provider-status.service.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('provider-status', () => {
   test('key status reports only the chosen version, even when it changes during the read', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const version_id = 'a'.repeat(32)
     const replacement = 'b'.repeat(32)
     const select = async (id: string) => {
@@ -448,7 +448,7 @@ describe('provider-status', () => {
     { timeout: 90000 },
     async (t) => {
       const vm = await processingFixture({ profileId: 'shared-vm-agent/3' })
-      t.after(() => vm.dispose())
+      testCleanup(t).after(() => vm.dispose())
       const silent = await readProviderStatus(
         vm.api.pool,
         vm.config,
@@ -473,7 +473,7 @@ describe('provider-status', () => {
       })
 
       const native = await processingFixture()
-      t.after(() => native.dispose())
+      testCleanup(t).after(() => native.dispose())
       const none = await readProviderStatus(
         native.api.pool,
         native.config,

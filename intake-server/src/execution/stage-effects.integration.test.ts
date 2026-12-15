@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { transaction } from '#/db/database.ts'
@@ -14,7 +14,6 @@ import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { stageEffectsFixture } from '#test/support/stage-effects.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

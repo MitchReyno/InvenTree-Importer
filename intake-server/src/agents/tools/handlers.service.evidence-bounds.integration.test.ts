@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -21,7 +21,6 @@ import {
 } from '#/agents/tools/handlers.service.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

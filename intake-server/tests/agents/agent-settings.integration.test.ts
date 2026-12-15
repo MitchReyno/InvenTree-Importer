@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
@@ -39,7 +40,6 @@ import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { capturedLog } from '#test/support/logs.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -123,7 +123,7 @@ describe('agent-settings', () => {
 
   test('page saves report every problem, check revision first and keep credential changes off', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const save = (input: AgentSettingsUpdateDto) =>
       saveAgentSettings(fixture.api.pool, fixture.config, input)
     const page: AgentSettingsUpdateDto = { ...bothProviders('0'), page_save: 1 }
@@ -179,7 +179,7 @@ describe('agent-settings', () => {
 
   test('host page saves use only key presence reported by the worker', async (t) => {
     const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const page = { ...bothProviders('0'), page_save: 1 as const }
     const save = (codex: boolean) =>
       saveAgentSettings(fixture.api.pool, fixture.config, page, { codex })
@@ -192,7 +192,7 @@ describe('agent-settings', () => {
 
   test('a late default cannot undo removal or a guest reset and never overrides dispatch', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const runner = fixture.runner.pool
     const a = 'a'.repeat(32)
@@ -222,9 +222,9 @@ describe('agent-settings', () => {
     assert.deepEqual(await read(), [{ ...kind, selected: true, version_id: null }])
   })
 
-  async function credentialPageFixture(t: import('node:test').TestContext) {
+  async function credentialPageFixture(t: TestHooks) {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const holds = ['a'.repeat(32), 'b'.repeat(32)]
     for (const id of holds) {
       await fixture.db.pool.query(
@@ -363,7 +363,7 @@ describe('agent-settings', () => {
 
   test('page transaction adopts once, retires a replaced credential and replays after deletion', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.db.pool
     const save = (input: AgentSettingsUpdateDto) =>
       saveAgentPage(fixture.api.pool, fixture.config, input)

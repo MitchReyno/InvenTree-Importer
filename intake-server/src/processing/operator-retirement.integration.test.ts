@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -14,7 +14,6 @@ import { processingFixture } from '#test/support/processing.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { sha256 } from '#/db/authority.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

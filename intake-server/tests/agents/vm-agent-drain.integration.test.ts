@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -43,7 +44,6 @@ import {
   retainedVmWork,
   stampDrainCompleted,
 } from '#/agents/vm-drain.service.ts'
-import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
@@ -75,7 +75,7 @@ describe('vm-agent-drain', () => {
       }),
     )
     const root = await mkdtemp(join(tmpdir(), 'vm-agent-drain-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     // The real session tool server, so a turn's inbox reads go through `read_inbox`.
     const tools = await startSessionToolServer({
       log: discardLog(),
@@ -85,7 +85,7 @@ describe('vm-agent-drain', () => {
       statusIntervalMs: 0,
     })
     // The server before the database it uses.
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       await tools.close()
       await fixture.dispose()
     })

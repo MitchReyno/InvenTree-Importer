@@ -1,7 +1,7 @@
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, realpath, rm, stat, utimes } from 'node:fs/promises'
@@ -64,7 +64,6 @@ import { stageEvidence } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { capturedLog } from '#test/support/logs.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

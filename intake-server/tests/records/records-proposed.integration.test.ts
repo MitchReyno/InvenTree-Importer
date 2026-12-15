@@ -1,7 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import type {
   BatchMatchDto,
   BatchRecordsDto,
@@ -29,7 +30,6 @@ import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeli
 import { manualFixture } from '#test/support/manual.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
 import { pinnedValidationRefusal } from '#/processing/match/validation.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -40,7 +40,7 @@ describe('records-proposed', () => {
 
   async function fakeReader(t: TestContext, fixture: Fixture, records: MatchFakeRecords = {}) {
     const fake = await inventoryFake(fixture.db.pool)
-    t.after(() => fake.close())
+    testCleanup(t).after(() => fake.close())
     await fake.seedMatch(records)
     const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
     const transport = inventoryTransport({

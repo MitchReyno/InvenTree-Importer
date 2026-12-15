@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
@@ -9,7 +9,6 @@ import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ser
 import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
