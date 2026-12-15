@@ -5,7 +5,7 @@
 - [Proposal](proposal.md) and [design assessment](design.md). No new dependency.
 - No delta specs: the change declares `skip_specs: true`, because it moves files and changes no behaviour.
 - Change name: `group-source-folders`. Every branch and commit or PR subject includes it.
-- Linked item: BI-063 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
+- Linked item: BI-063 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
 - Fixes no known issue.
 
 ## Completion and commit ordering
@@ -63,7 +63,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [x] 3.1 Confirm PR-B and BI-052's archive PR have merged.
 - [x] 3.2 Classify each module and write the mappings, leaving in place `media/decoder-runner.ts`, `agents/raw-output-storage.service.ts` and every other path task 2.1's lists give for these modules, and any clock-listed file git would not report as a rename. Make task 2.1's lists for each module and fetch the base's tier reports.
 - [x] 3.3 Apply each module's mapping in its own commit, with its readers, including the `file` entries of `table-ownership.json`, the Deep workflow's matrix, `run-media-pg.cjs` and the unused-code baseline.
-- [ ] 3.4 Show each move is a rename, run the affected PostgreSQL and process files locally, and show every test case is unchanged as in task 2.4.
+- [x] 3.4 Show each move is a rename, run the affected PostgreSQL and process files locally, and show every test case is unchanged as in task 2.4.
 
 ## 4. Sync and archive
 
@@ -71,9 +71,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: Every box is checked, the final open items are in `notes.md`, the change is archived and BI-063 points to the archive.
 - Verification: `pnpm openspec:overlap --change group-source-folders` and no unchecked box.
 
-- [ ] 4.1 Reconcile `tasks.md` so every box outside this task is checked. Do not check work that has not been done.
-- [ ] 4.2 Run `pnpm openspec:overlap --change group-source-folders`. There is nothing to sync.
-- [ ] 4.3 Record the final open items in `notes.md`, archive the change, and update BI-063's status and links. Post-merge cleanup follows `openspec/schemas/bench-intake/guides/archive.md`.
+- [x] 4.1 Reconcile `tasks.md` so every box outside this task is checked. Do not check work that has not been done.
+- [x] 4.2 Run `pnpm openspec:overlap --change group-source-folders`. There is nothing to sync.
+- [x] 4.3 Record the final open items in `notes.md`, archive the change, and update BI-063's status and links. Post-merge cleanup follows `openspec/schemas/bench-intake/guides/archive.md`.
 
 ## Delivery evidence and lifecycle follow-up
 

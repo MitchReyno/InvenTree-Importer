@@ -9,7 +9,7 @@ This change moves those groups into subfolders named for their responsibility. E
 ## Change identity and linked items
 
 - Change: `group-source-folders`.
-- Linked item: BI-063 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status, priority and size.
+- Linked item: BI-063 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status, priority and size.
 - Fixes no known issue.
 
 ## Current behavior and evidence
