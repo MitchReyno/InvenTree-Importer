@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
@@ -137,6 +139,7 @@ describe('shared-vm-provider-status', () => {
   ) {
     const socketPath = join(root, provider + '-status', 'status.sock')
     const server = await serveProviderStatus({
+      log: discardLog(systemClock),
       provider,
       pairing: await pairing(join(root, 'bench-guest')),
       socketPath,
@@ -454,7 +457,7 @@ describe('shared-vm-provider-status', () => {
     let starts = 0
     let failing = false
     let clock = 0
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const account = new CodexAccount(
       store,
       () => {
@@ -872,7 +875,7 @@ process.stdin.on('data', (chunk) => {
     const store = signins(root)
     await signIn(store)
     await writeFile(join(store.directory, 'refuse'), '')
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     // A long interval, so the failed check isn't started again while the test waits.
     const account = new CodexAccount(store, undefined, {
       status: { refreshTimeoutMs: 3000, minRefreshIntervalMs: 60_000 },
@@ -1519,7 +1522,7 @@ process.stdin.on('data', (chunk) => {
   test('a status read that fails unexpectedly answers unavailable and keeps its error', async (t) => {
     const root = await scratch(t, 'status-read-failed-')
     const { bridge, port } = await coordinator(t, root)
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     let fails = true
     const socketPath = await statusService(
       t,

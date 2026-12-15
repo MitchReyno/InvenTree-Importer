@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { drainMedia } from './drain.ts'
 import { decoderSlots, localSlots } from './local-launcher.ts'
 import { readMediaStoreIdentity } from './store-identity.service.ts'
@@ -69,6 +70,11 @@ async function main(log: EventLog) {
   }
 }
 
-runEntrypoint('figure-render', main, () =>
-  writeMarker('stderr', 'Figure render consumer stopped; queued renders stay for the next one.'),
+runEntrypoint(
+  'figure-render',
+  main,
+  () =>
+    writeMarker('stderr', 'Figure render consumer stopped; queued renders stay for the next one.'),
+  undefined,
+  systemClock,
 )

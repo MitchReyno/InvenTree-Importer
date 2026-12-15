@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import type { Pool, PoolClient } from 'pg'
 import { cancelRunningStatement } from '#/db/database.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
@@ -37,7 +38,11 @@ export type StatementCanceller = (pool: Pool, client: PoolClient) => boolean
  * can't be cancelled: a pass whose socket closes or whose deadline passes leaves the queue, and a
  * checkout that completes after that is released at once without a transaction.
  */
-export function projectionGate(pool: Pool, cancel: StatementCanceller = cancelRunningStatement) {
+export function projectionGate(
+  pool: Pool,
+  cancel: StatementCanceller = cancelRunningStatement,
+  clock: Pick<Clock, 'now'>,
+) {
   const capacity = pool.options.max ?? 1
   let active = 0
   const waiting: (() => void)[] = []
@@ -87,7 +92,7 @@ export function projectionGate(pool: Pool, cancel: StatementCanceller = cancelRu
         client.release()
         throw abortReason(signal)
       }
-      return await inTransaction(pool, client, signal, work, cancel)
+      return await inTransaction(pool, client, signal, work, cancel, clock)
     } finally {
       leaveGate()
     }
@@ -108,6 +113,7 @@ async function inTransaction<T>(
   signal: AbortSignal,
   work: ProjectionWork<T>,
   cancel: StatementCanceller,
+  clock: Pick<Clock, 'now'>,
 ): Promise<T> {
   let discard = false
   let cancelled = false
@@ -118,7 +124,7 @@ async function inTransaction<T>(
   }
 
   const onAbort = () => {
-    settleBy = performance.now() + CANCEL_SETTLE_MS
+    settleBy = clock.now() + CANCEL_SETTLE_MS
     cancelled = cancel(pool, client)
   }
 
@@ -126,16 +132,22 @@ async function inTransaction<T>(
   client.on('error', onError)
   signal.addEventListener('abort', onAbort, { once: true })
   try {
-    const outcome = await settledOrStuck(transact(client, signal, work), signal, () => settleBy)
+    const outcome = await settledOrStuck(
+      transact(client, signal, work),
+      signal,
+      () => settleBy,
+      clock,
+    )
     if (!signal.aborted && outcome.kind === 'done') {
       return outcome.value
     }
     if (!signal.aborted && outcome.kind === 'failed') {
-      const rollbackBy = performance.now() + CANCEL_SETTLE_MS
+      const rollbackBy = clock.now() + CANCEL_SETTLE_MS
       const rolledBack = await settledOrStuck(
         client.query('ROLLBACK'),
         AbortSignal.abort(),
         () => rollbackBy,
+        clock,
       )
       discard ||= rolledBack.kind !== 'done'
       throw outcome.error
@@ -144,7 +156,12 @@ async function inTransaction<T>(
     if (outcome.kind === 'stuck' || cancelled) {
       discard = true
     } else {
-      const rolledBack = await settledOrStuck(client.query('ROLLBACK'), signal, () => settleBy)
+      const rolledBack = await settledOrStuck(
+        client.query('ROLLBACK'),
+        signal,
+        () => settleBy,
+        clock,
+      )
       discard ||= rolledBack.kind !== 'done'
     }
     throw abortReason(signal)
@@ -170,6 +187,7 @@ async function settledOrStuck<T>(
   running: Promise<T>,
   signal: AbortSignal,
   settleBy: () => number,
+  clock: Pick<Clock, 'now'>,
 ): Promise<Settled<T>> {
   const settled = running.then(
     (value): Settled<T> => ({ kind: 'done', value }),
@@ -178,7 +196,7 @@ async function settledOrStuck<T>(
   const stop = new AbortController()
   const stuck = new Promise<Settled<T>>((resolve) => {
     const expire = () => {
-      const remaining = Math.max(0, settleBy() - performance.now())
+      const remaining = Math.max(0, settleBy() - clock.now())
       const timer = setTimeout(() => resolve({ kind: 'stuck' }), remaining)
       stop.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
     }

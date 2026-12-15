@@ -14,9 +14,7 @@
   "response": {
     "status": 400,
     "body": {
-      "non_field_errors": [
-        "The fields name, email must make a unique set."
-      ]
+      "non_field_errors": ["The fields name, email must make a unique set."]
     }
   }
 }

@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -74,10 +76,13 @@ describe('media-renditions', () => {
       ) as Record<keyof typeof roles, pg.Pool>
       const decoder = database(roles.decoder.url)
       try {
-        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
-          title: 'Renditions',
-          note: '',
-        })) as CaptureSnapshotDto
+        const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
+          randomUUID(),
+          {
+            title: 'Renditions',
+            note: '',
+          },
+        )) as CaptureSnapshotDto
         validate('CaptureSnapshot', batch)
         const photo = await sharp({
           create: { width: 2400, height: 1600, channels: 3, background: '#406080' },
@@ -212,8 +217,13 @@ describe('media-renditions', () => {
           credentialRef: 'owned_media_fixture',
           apiKey: 'fake-only',
         }
-        const app = createServer(config, { mediaEnabled: true })
-        registerCapture(app, runtime.pool, config)
+        const app = createServer(
+          config,
+          { mediaEnabled: true },
+          discardLog(systemClock),
+          systemClock,
+        )
+        registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
         registerMediaRoutes(app, runtime.pool, config, store)
         config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
         apps.push(app)
@@ -221,7 +231,7 @@ describe('media-renditions', () => {
       }
       try {
         const repository = mediaService(db.pool, binding, store)
-        const capture = captureService(db.pool, binding)
+        const capture = captureService(db.pool, binding, undefined, systemClock)
         const batch = (await capture.create(randomUUID(), {
           title: 'Sized',
           note: '',
@@ -341,10 +351,13 @@ describe('media-renditions', () => {
       const decoderRole = await role(db, 'decoder')
       const decoder = database(decoderRole.url)
       try {
-        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
-          title: 'Rollback',
-          note: '',
-        })) as CaptureSnapshotDto
+        const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
+          randomUUID(),
+          {
+            title: 'Rollback',
+            note: '',
+          },
+        )) as CaptureSnapshotDto
         const photo = await sharp({
           create: { width: 2400, height: 1600, channels: 3, background: '#406080' },
         })
@@ -442,14 +455,17 @@ describe('media-renditions', () => {
         credentialRef: 'owned_media_fixture',
         apiKey: 'fake-only',
       }
-      const app = createServer(config, { mediaEnabled: true })
-      registerCapture(app, runtime.pool, config)
+      const app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
+      registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
       registerMediaRoutes(app, runtime.pool, config, store, join(root, 'crop-cache'))
       try {
-        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
-          title: 'Crops',
-          note: '',
-        })) as CaptureSnapshotDto
+        const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
+          randomUUID(),
+          {
+            title: 'Crops',
+            note: '',
+          },
+        )) as CaptureSnapshotDto
         const photo = await sharp({
           create: { width: 4000, height: 3000, channels: 3, background: '#406080' },
         })

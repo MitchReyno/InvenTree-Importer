@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -36,7 +37,7 @@ describe('capture-stock-details', () => {
       targetId: identity.target,
       targetContextId: identity.context,
     }
-    const repo = captureService(db.pool, binding)
+    const repo = captureService(db.pool, binding, undefined, systemClock)
     let batch = await checked(repo.create(randomUUID(), { title: 'Stock details', note: '' }))
     for (const label of ['Tube A', 'Tube B']) {
       batch = await checked(

@@ -142,7 +142,14 @@ describe('match drift scan', () => {
 
   /** Settles every pending search as one that found nothing. */
   async function settleSearches(fixture: Fixture) {
-    return settlePendingSearches(fixture.api.pool, fixture.config, clearSearch(fixture))
+    return settlePendingSearches(
+      fixture.api.pool,
+      fixture.config,
+      clearSearch(fixture),
+      undefined,
+      undefined,
+      systemClock,
+    )
   }
 
   /** How many sweep listeners are connected. */
@@ -381,7 +388,7 @@ describe('match drift scan', () => {
       batch.fixture.config,
       clearSearch(batch.fixture),
       failOnWarnings(),
-      { clock: fastClock(1, 5_000), driftLimit: 2 },
+      { clock: fastClock(1, 5_000), settleClock: systemClock, driftLimit: 2 },
     )
     own(() => sweep.stop())
     await until(

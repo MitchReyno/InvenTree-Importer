@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -553,6 +555,8 @@ describe('session-photo-views', () => {
   test('through the MCP endpoint, an unknown commit returns the uncertain-outcome result and no image', async () => {
     await withPhotoSession(async ({ fixture, session, token, context, args }) => {
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: commitLosingPool(fixture.runner.pool, 'committed'),
         config: fixture.config,
         store: context.store,
@@ -701,6 +705,8 @@ describe('session-photo-views', () => {
       const { fixture, capture, session, token, context } = setup
       const { noteSource, v6 } = proposals(setup)
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: fixture.runner.pool,
         config: fixture.config,
         store: context.store,

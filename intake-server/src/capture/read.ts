@@ -1,5 +1,5 @@
 import { IntakeError } from '#/errors/intake-error.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import {
   PositivePk,
   validate,
@@ -24,7 +24,7 @@ class InventoryAnswerUnusable extends IntakeError {
 /** Receives only a semantically constrained read closure, never a stock-send capability. */
 export function captureRead(
   read: (operation: ReadOperation) => Promise<Response>,
-  log: EventLog = discardLog(),
+  log: EventLog,
 ): CaptureRead {
   return async (operation) => {
     try {

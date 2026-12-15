@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ownedResources } from '@invimport/test-kit/owned'
@@ -27,7 +28,7 @@ describe('stage-replacement', () => {
         syntheticRoute: route,
       }
       const triggered = await triggerExamine(fixture.db.pool, config, {
-        log: discardLog(),
+        log: discardLog(systemClock),
         quietMs: 0,
       })
       assert.equal(triggered.created.length, 1)

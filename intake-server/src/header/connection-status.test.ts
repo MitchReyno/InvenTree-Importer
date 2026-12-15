@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { connectionStatus, observationFreshness } from '#/header/connection.ts'
@@ -19,10 +20,15 @@ describe('connection-status', () => {
       'javascript:alert(1)',
       'https://example.invalid/?secret=token',
     ]) {
-      const read = connectionStatus(binding, origin, async () => {
-        calls += 1
-        return new Response('{}')
-      })
+      const read = connectionStatus(
+        binding,
+        origin,
+        async () => {
+          calls += 1
+          return new Response('{}')
+        },
+        systemClock,
+      )
       const result = await read()
       assert.equal(result.target.state, 'unconfigured')
       assert.equal(result.target.navigation_url, null)
@@ -44,7 +50,7 @@ describe('connection-status', () => {
           settle = resolve
         })
       },
-      () => clock,
+      { epochMs: () => clock, now: () => systemClock.now() },
     )
     const first = read()
     const second = read()
@@ -72,6 +78,7 @@ describe('connection-status', () => {
       binding,
       'https://inventory.example.invalid/',
       () => new Promise<Response>(() => {}),
+      systemClock,
     )
     const result = read()
     t.mock.timers.tick(10000)
@@ -86,6 +93,7 @@ describe('connection-status', () => {
       binding,
       'https://inventory.example.invalid/',
       async () => new Response('{}', { headers: { 'content-type': 'application/json' } }),
+      systemClock,
     )
     assert.equal((await old()).target.state, 'reachable')
     const next = connectionStatus(
@@ -94,6 +102,7 @@ describe('connection-status', () => {
       async () => {
         throw new Error('private-provider-token')
       },
+      systemClock,
     )
     const observed = await next()
     assert.equal(observed.target.state, 'unavailable')
@@ -118,6 +127,7 @@ describe('connection-status', () => {
         binding,
         'https://inventory.example.invalid/',
         async () => new Response('{}', { status, headers: { 'content-type': contentType } }),
+        systemClock,
       )
       const observed = await read()
       assert.equal(observed.target.state, 'unavailable')
@@ -151,7 +161,7 @@ describe('connection-status', () => {
       credential: 'fake-probe-only',
     })
     try {
-      const read = connectionStatus(binding, origin, () => adapter.probe(target))
+      const read = connectionStatus(binding, origin, () => adapter.probe(target), systemClock)
       const observed = await read()
       assert.equal(observed.target.state, 'reachable')
       assert.equal(observed.target.failure_code, null)
@@ -172,11 +182,19 @@ describe('connection-status', () => {
       { ...binding, targetKind: 'owned_test' },
       'http://127.0.0.1:4999/',
       healthy,
+      systemClock,
     )()
-    const configured = await connectionStatus(binding, 'https://inventory.example.test/', healthy)()
+    const configured = await connectionStatus(
+      binding,
+      'https://inventory.example.test/',
+      healthy,
+      systemClock,
+    )()
     const unconfigured = await connectionStatus(
       { ...binding, targetKind: 'owned_test' },
       undefined,
+      undefined,
+      systemClock,
     )()
 
     assert.equal(owned.target.kind, 'owned_test')
@@ -202,7 +220,7 @@ describe('connection-status', () => {
       binding,
       'https://inventory.example.invalid/',
       healthy,
-      () => clock,
+      { epochMs: () => clock, now: () => systemClock.now() },
       version,
     )
     assert.equal((await read()).target.version, '0.17.10')
@@ -240,7 +258,7 @@ describe('connection-status', () => {
         binding,
         'https://inventory.example.invalid/',
         healthy,
-        Date.now,
+        systemClock,
         version,
       )()
       assert.equal(observed.target.state, 'reachable')
@@ -254,7 +272,7 @@ describe('connection-status', () => {
       binding,
       'https://inventory.example.invalid/',
       async () => new Response('{}', { status: 503 }),
-      Date.now,
+      systemClock,
       async () =>
         new Response('{"version":"0.17.10"}', { headers: { 'content-type': 'application/json' } }),
     )()
@@ -266,7 +284,7 @@ describe('connection-status', () => {
       binding,
       'https://inventory.example.invalid/',
       async () => new Response('{}', { headers: { 'content-type': 'application/json' } }),
-      Date.now,
+      systemClock,
       () => new Promise<Response>(() => {}),
     )()
     await Promise.resolve()
@@ -281,7 +299,7 @@ describe('connection-status', () => {
       const config = { ...binding, targetKind, credentialRef: 'not-part-of-scope' }
       const scoped = statusBinding(config)
       assert.deepEqual(scoped, { ...binding, targetKind, applyTarget: undefined })
-      const read = connectionStatus(scoped, undefined)
+      const read = connectionStatus(scoped, undefined, undefined, systemClock)
       assert.equal((await read()).target.kind, targetKind)
     }
   })
@@ -313,8 +331,8 @@ describe('connection-status', () => {
         writer_username: applyTarget.writer,
       }
       const reads = [
-        connectionStatus(scoped, undefined),
-        connectionStatus(scoped, 'https://inventory.example.test/', healthy),
+        connectionStatus(scoped, undefined, undefined, systemClock),
+        connectionStatus(scoped, 'https://inventory.example.test/', healthy, systemClock),
       ]
       for (const read of reads) {
         const { target } = await read()
@@ -328,7 +346,12 @@ describe('connection-status', () => {
           expected,
         )
       }
-      const unobserved = connectionStatus(scoped, 'https://inventory.example.test/', healthy)
+      const unobserved = connectionStatus(
+        scoped,
+        'https://inventory.example.test/',
+        healthy,
+        systemClock,
+      )
       assert.equal(unobserved.latest().target.writes, applyTarget.writes)
     }
   })
@@ -347,9 +370,8 @@ describe('connection-status', () => {
           settle = resolve
         })
       },
-      () => clock,
+      { epochMs: () => clock, now: () => clock },
       undefined,
-      () => clock,
     )
     // A background read completes; a forced check right after it still probes.
     const background = status()
@@ -386,6 +408,7 @@ describe('connection-status', () => {
         binding,
         'https://inventory.example.invalid/',
         async () => new Response('{}', { status, headers: { 'content-type': 'application/json' } }),
+        systemClock,
       )
       assert.equal((await read.check()).target.failure_code, failure)
     }
@@ -404,9 +427,8 @@ describe('connection-status', () => {
           settle = resolve
         })
       },
-      () => clock,
+      { epochMs: () => clock, now: () => clock },
       undefined,
-      () => clock,
     )
     const slow = status.check()
     clock += 4000
@@ -426,6 +448,7 @@ describe('connection-status', () => {
         new Promise<Response>((resolve) => {
           setTimeout(() => resolve(Response.json({})), 9000)
         }),
+      systemClock,
     )
     const pending = read()
     t.mock.timers.tick(9000)
@@ -464,7 +487,7 @@ describe('connection-status', () => {
       async () => {
         throw new DOMException('slow protected read', 'TimeoutError')
       },
-      Date.now,
+      systemClock,
       async () => Response.json({}),
     )
     const observed = await read()
@@ -487,7 +510,7 @@ describe('connection-status', () => {
         async () => {
           throw new DOMException('slow protected read', 'TimeoutError')
         },
-        Date.now,
+        systemClock,
         async () => root,
       )
       const { target } = await read()

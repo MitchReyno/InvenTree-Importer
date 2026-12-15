@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import type { Pool, PoolClient } from 'pg'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { strictJson } from '@invimport/contracts/json'
@@ -386,6 +387,7 @@ async function askWithoutSearch(
     kind: MatchQuestionKindDto
     notes: MatchQuestionNoteDto[]
   },
+  clock: Pick<Clock, 'wallNow'>,
 ) {
   const requested = await requestSearch(client, {
     batchId: row.batchId,
@@ -396,7 +398,7 @@ async function askWithoutSearch(
     reason: 'amendment_question',
   })
   const generation = BigInt(requested.generation)
-  const result = await settleWithoutReads(client, config, requested.request, input.notes)
+  const result = await settleWithoutReads(client, config, requested.request, input.notes, clock)
   const fresh = (await lockMatch(client, row.lotId))!
   const label = snapshot.lots.find((lot) => lot.id === row.lotId)?.label ?? 'this lot'
   const question = matchQuestion(input.kind, label, result)
@@ -463,6 +465,7 @@ async function applyAmendment(
   row: MatchRow,
   work: WorkRow,
   amendment: ResearchIdentityV1Dto,
+  clock: Pick<Clock, 'wallNow'>,
 ) {
   const identity = decodeIdentity(row)
   if ((identity.amendments?.length ?? 0) >= MAX_AMENDMENTS) {
@@ -480,23 +483,31 @@ async function applyAmendment(
   const { keys, coreKeys } = await searchKeysOf(client, amended, operator)
   if (kind === 'replacing') {
     // Not merged: the identity stands until the operator decides.
-    const asked = await askWithoutSearch(client, config, snapshot, row, {
-      identity,
-      ...(await searchKeysOf(client, identity, operator)),
-      kind: 'conflict',
-      notes: conflictNotes(judged, amendment),
-    })
+    const asked = await askWithoutSearch(
+      client,
+      config,
+      snapshot,
+      row,
+      {
+        identity,
+        ...(await searchKeysOf(client, identity, operator)),
+        kind: 'conflict',
+        notes: conflictNotes(judged, amendment),
+      },
+      clock,
+    )
     return { settlement: 'question' as const, ...asked }
   }
   const identifying = row.state === 'identifying'
   if (kind === 'unresolved' || (identifying && !searchable(keys))) {
-    const asked = await askWithoutSearch(client, config, snapshot, row, {
-      identity: amended,
-      keys,
-      coreKeys,
-      kind: 'unresolved',
-      notes: amendmentNotes(amendment),
-    })
+    const asked = await askWithoutSearch(
+      client,
+      config,
+      snapshot,
+      row,
+      { identity: amended, keys, coreKeys, kind: 'unresolved', notes: amendmentNotes(amendment) },
+      clock,
+    )
     return { settlement: 'question' as const, ...asked }
   }
   const requested = await requestSearch(client, {
@@ -564,6 +575,7 @@ export async function applyIdentityWork(
   client: PoolClient,
   config: ProcessingConfig,
   proposalId: string,
+  clock: Pick<Clock, 'wallNow'>,
 ) {
   const found = await selectIdentityWork(client, proposalId)
   const work = found[0]
@@ -608,7 +620,7 @@ export async function applyIdentityWork(
   const value = await proposalOf(client, proposalId)
   const outcome =
     work.kind === 'amendment'
-      ? await applyAmendmentValue(client, config, snapshot, row, work, value)
+      ? await applyAmendmentValue(client, config, snapshot, row, work, value, clock)
       : await applyNote(client, snapshot, row, work, value)
   if (outcome.settlement === 'merged' && outcome.revision !== work.baseRevision) {
     const amendment = value as ResearchIdentityV1Dto
@@ -665,9 +677,10 @@ async function applyAmendmentValue(
   row: MatchRow,
   work: WorkRow,
   value: unknown,
+  clock: Pick<Clock, 'wallNow'>,
 ): Promise<{ settlement: Settlement; revision: bigint; label?: string; questionId?: string }> {
   validate('ResearchIdentityV1', value)
-  return applyAmendment(client, config, snapshot, row, work, value as ResearchIdentityV1Dto)
+  return applyAmendment(client, config, snapshot, row, work, value as ResearchIdentityV1Dto, clock)
 }
 
 /**
@@ -737,7 +750,8 @@ export async function applyPendingIdentityWork(
   pool: Pool,
   config: ProcessingConfig,
   limit = IDENTITY_WORK_LIMIT,
-  runs?: IdentityWorkRuns,
+  runs: IdentityWorkRuns | undefined,
+  clock: Pick<Clock, 'wallNow'>,
 ) {
   const pending = await selectPendingProposals(
     pool,
@@ -762,7 +776,7 @@ export async function applyPendingIdentityWork(
   for (const work of pending.rows) {
     try {
       const outcome = await transaction(pool, (client) =>
-        applyIdentityWork(client, config, work.proposal_id),
+        applyIdentityWork(client, config, work.proposal_id, clock),
       )
       if (outcome) {
         outcomes.push(outcome)

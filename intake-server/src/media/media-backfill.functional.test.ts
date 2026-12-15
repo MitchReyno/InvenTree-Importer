@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -69,7 +70,7 @@ describe('media-backfill', () => {
     url.password = password
     const decoder = database(url.toString())
     const repository = mediaService(db.pool, binding, store)
-    const capture = captureService(db.pool, binding)
+    const capture = captureService(db.pool, binding, undefined, systemClock)
     const batch = (await capture.create(randomUUID(), {
       title: 'Retained',
       note: '',
@@ -291,7 +292,7 @@ describe('media-backfill', () => {
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const run = (target: string, now?: () => Date) =>
           backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now, runs })
@@ -335,7 +336,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(store) : value
           },
         })
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const step = (store: BlobStore, now?: () => Date) =>
           mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { now, runs })
@@ -388,7 +389,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         assert.equal(
           await mediaWorkerStep(refusing, fixture.store, fixture.binding, image!, {
@@ -539,7 +540,7 @@ describe('media-backfill', () => {
         await chmod(path(corrupt), 0o600)
         await writeFile(path(corrupt), 'not the retained page')
         await chmod(path(unreadable), 0o000)
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 3; index++) {
@@ -640,7 +641,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
             runs: backfillRuns(log),
@@ -702,7 +703,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
             runs: backfillRuns(log),
@@ -748,7 +749,7 @@ describe('media-backfill', () => {
           }
           return step === 'busy' ? busy : withDecoderAdmission(admitImage, kind, busy, action)
         }) as unknown as typeof withDecoderAdmission
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 4; index++) {

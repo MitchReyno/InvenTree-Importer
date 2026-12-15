@@ -88,7 +88,16 @@ describe('stage-preparation', () => {
       const settled = await settlePendingSearches(
         fixture.api.pool,
         processing(fixture),
-        matchSearch(fixture.api.pool, processing(fixture), fixture.matchReader),
+        matchSearch(
+          fixture.api.pool,
+          processing(fixture),
+          fixture.matchReader,
+          undefined,
+          systemClock,
+        ),
+        undefined,
+        undefined,
+        systemClock,
       )
       if (!settled.length && !scan.pageFilled) {
         return
@@ -830,7 +839,10 @@ describe('stage-preparation', () => {
     await settlePendingSearches(
       fixture.api.pool,
       processing(fixture),
-      matchSearch(fixture.api.pool, processing(fixture), undefined),
+      matchSearch(fixture.api.pool, processing(fixture), undefined, undefined, systemClock),
+      undefined,
+      undefined,
+      systemClock,
     )
     assert.equal(
       (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)?.state,

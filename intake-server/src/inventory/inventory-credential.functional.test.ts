@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -96,7 +98,7 @@ describe('inventory-credential', () => {
   }
 
   async function credentialServer(overrides: Overrides = {}) {
-    const app = createServer(config)
+    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
     const probes: string[] = []
     let changes = 0
     let fences = 0
@@ -118,7 +120,7 @@ describe('inventory-credential', () => {
       changed: () => {
         changes += 1
       },
-      log: overrides.log,
+      log: overrides.log ?? discardLog(systemClock),
     })
     // Reading bootstrap boots the server, so it comes after every route is registered.
     const csrf = (
@@ -280,7 +282,7 @@ describe('inventory-credential', () => {
     await writeFile(join(dist, 'index.html'), '<!doctype html>')
     await symlink(join(directory, CREDENTIAL_FILE), join(dist, 'token.txt'))
     await symlink(directory, join(dist, 'linked'))
-    const app = createServer(config)
+    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
     await registerFrontendAssets(app, dist, directory)
 
     const page = await app.inject({ url: '/', headers: { host: '127.0.0.1:4334' } })
@@ -316,10 +318,15 @@ describe('inventory-credential', () => {
 
   test('repeated resets never hold a status request: it answers unobserved and the next read probes', async () => {
     const releases: (() => void)[] = []
-    const status = connectionStatus(binding, 'https://inventory.example.invalid/', async () => {
-      await new Promise<void>((resolve) => releases.push(resolve))
-      return json(200)
-    })
+    const status = connectionStatus(
+      binding,
+      'https://inventory.example.invalid/',
+      async () => {
+        await new Promise<void>((resolve) => releases.push(resolve))
+        return json(200)
+      },
+      systemClock,
+    )
 
     const waiting = status()
     for (let reset = 0; reset < 3; reset += 1) {
@@ -733,7 +740,7 @@ describe('inventory-credential', () => {
 
   test('a candidate token its probe error quotes is redacted from the probe failure record', async (t) => {
     const candidate = 'candidate-quoted-by-probe-0123456789'
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const server = await credentialServer({
       secretsDir: await secretsDir(t),
       log,
@@ -782,7 +789,7 @@ describe('inventory-credential', () => {
       ],
     ]
     for (const [label, answer, context] of answers) {
-      const log = recordingLog()
+      const log = recordingLog({ clock: systemClock })
       const server = await credentialServer({
         secretsDir: await secretsDir(t),
         log,
@@ -799,7 +806,7 @@ describe('inventory-credential', () => {
   })
 
   test('a check answer that is not valid UTF-8 keeps the decoder error as its cause', async (t) => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const server = await credentialServer({
       secretsDir: await secretsDir(t),
       log,
@@ -1175,9 +1182,8 @@ describe('inventory-credential', () => {
         }
         return outcome
       },
-      Date.now,
+      { epochMs: Date.now, now: () => clock },
       undefined,
-      () => clock,
       holder,
     )
 

@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -48,7 +50,7 @@ describe('records-existing', () => {
       'get_category:9': { status: 500 },
       'get_category:10': { status: 200, body: { pk: 11, name: 'Wrong record' } },
     })
-    const read = existingValuesReader(fake)
+    const read = existingValuesReader({ ...fake, clock: systemClock })
     const result = await read([
       mappedRecord('part:a', 'part', '12'),
       mappedRecord('company:manufacturer:7', 'company', '7'),
@@ -109,7 +111,7 @@ describe('records-existing', () => {
     const records = Array.from({ length: MAX_EXISTING_RECORDS + 3 }, (_, n) =>
       mappedRecord(`category:${n + 1}`, 'category', String(n + 1)),
     )
-    const result = await existingValuesReader(fake)(records)
+    const result = await existingValuesReader({ ...fake, clock: systemClock })(records)
     assert.equal(result.records.length, MAX_EXISTING_RECORDS)
     assert.equal(result.truncated, true)
     assert.equal(reads.length, MAX_EXISTING_RECORDS)
@@ -120,7 +122,7 @@ describe('records-existing', () => {
     const { target: fake, reads } = target({})
     const slow = {
       ...fake,
-      now: () => clock,
+      clock: { now: () => clock },
       read: async (operation: ReadOperation) => {
         clock += 20000
         return fake.read(operation)
@@ -144,7 +146,7 @@ describe('records-existing', () => {
         body: { pk: 3, name: 'Resistance', units: ['Ω'] },
       },
     })
-    const result = await existingValuesReader(fake)([
+    const result = await existingValuesReader({ ...fake, clock: systemClock })([
       mappedRecord('part:a', 'part', '12'),
       mappedRecord('part:b', 'part', '13'),
       mappedRecord('part:c', 'part', '14'),
@@ -161,7 +163,7 @@ describe('records-existing', () => {
     const { target: fake } = target({})
     const hanging = {
       ...fake,
-      now: () => clock,
+      clock: { now: () => clock },
       // The first read never answers; the clock passes the budget meanwhile.
       read: (operation: ReadOperation) => {
         clock = 14990
@@ -189,9 +191,9 @@ describe('records-existing', () => {
     fence?: () => Promise<void>
   }) {
     const { target: fake, reads } = target(options.rows)
-    const app = createServer(routeConfig)
+    const app = createServer(routeConfig, undefined, discardLog(systemClock), systemClock)
     registerRecords(app, routeConfig, async () => options.projection(), {
-      read: existingValuesReader(fake),
+      read: existingValuesReader({ ...fake, clock: systemClock }),
       fence: options.fence ?? (async () => undefined),
     })
     const boot = await app.inject({

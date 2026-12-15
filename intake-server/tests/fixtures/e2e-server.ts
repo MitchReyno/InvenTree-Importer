@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
 import { createServer as createHttpServer, type Server } from 'node:http'
@@ -182,6 +184,7 @@ function startMediaConsumer(
         store,
         fixture.config,
         decoder.image,
+        { log: discardLog(systemClock) },
       ).catch((error: unknown) => {
         say(`media decode failed: ${String(error)}`)
         return false

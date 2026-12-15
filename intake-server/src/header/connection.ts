@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
 import type { DevConfig } from '#/config.ts'
@@ -153,11 +154,10 @@ export type ConnectionStatusReader = (() => Promise<ConnectionStatusDto>) & {
 export function connectionStatus(
   binding: Binding,
   origin: string | undefined,
-  probe?: TargetProbe,
-  now: () => number = Date.now,
+  probe: TargetProbe | undefined,
+  /** `epochMs` dates observations; `now` times the forced-check window, so a clock change can't skip it. */
+  clock: Pick<Clock, 'epochMs' | 'now'>,
   version?: TargetProbe,
-  /** Monotonic milliseconds for the forced-check window, so a clock change can't skip it. */
-  elapsed: () => number = () => performance.now(),
   /**
    * The read token in use: its source is reported with each observation, captured when the
    * probe starts, and the token itself is used only to keep it out of the version string.
@@ -227,7 +227,7 @@ export function connectionStatus(
       if (started !== generation) {
         return
       }
-      const at = now()
+      const at = clock.epochMs()
       const versionString = read?.version ?? null
       completed = {
         at,
@@ -295,7 +295,10 @@ export function connectionStatus(
     const observation = completed
     return {
       ...scope,
-      target: { ...observation.value, freshness: observationFreshness(observation.at, now()) },
+      target: {
+        ...observation.value,
+        freshness: observationFreshness(observation.at, clock.epochMs()),
+      },
     }
   }
 
@@ -304,7 +307,11 @@ export function connectionStatus(
     if (none) {
       return none
     }
-    if (!completed || now() - completed.at >= CACHE_MS || now() < completed.at) {
+    if (
+      !completed ||
+      clock.epochMs() - completed.at >= CACHE_MS ||
+      clock.epochMs() < completed.at
+    ) {
       await observe(url!, probe!)
     }
     return latest()
@@ -323,7 +330,7 @@ export function connectionStatus(
     if (
       completed &&
       lastForced !== undefined &&
-      elapsed() - lastForced < MIN_FORCED_CHECK_INTERVAL_MS
+      clock.now() - lastForced < MIN_FORCED_CHECK_INTERVAL_MS
     ) {
       return latest()
     }
@@ -331,7 +338,7 @@ export function connectionStatus(
     await observe(url!, probe!)
     // A check that began with the old token can't charge the new token's window.
     if (started === generation) {
-      lastForced = elapsed()
+      lastForced = clock.now()
     }
     return latest()
   }

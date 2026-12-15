@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -1212,6 +1214,8 @@ describe('question-figures', () => {
       }
       const stop = consumer(setup, fakeRenderer(options))
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: setup.fixture.runner.pool,
         config: setup.fixture.config,
         store: setup.store,
@@ -1507,7 +1511,7 @@ describe('question-figures', () => {
         [exhausted!.id, randomUUID(), new Date(t0.getTime() + 3_600_000), MAX_RENDER_ATTEMPTS],
       )
       const ok = fakeRenderer()
-      const renderLog = recordingLog()
+      const renderLog = recordingLog({ clock: systemClock })
       const renderRuns = figureRenderRuns(renderLog)
       const step = (clock: () => Date, render: RenderView = ok) =>
         renderFigureStep(media.pool, store, binding, render, clock, renderRuns)

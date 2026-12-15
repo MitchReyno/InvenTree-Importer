@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { failureRun } from '#/events/failure-run.ts'
 import type { EventLog } from '#/events/log.ts'
 import { eq } from 'drizzle-orm'
@@ -61,15 +62,16 @@ export function scopedConnectionStatus(
   pool: Pool,
   binding: StatusBinding,
   origin: string | undefined,
-  probe?: TargetProbe,
-  version?: TargetProbe,
+  probe: TargetProbe | undefined,
+  version: TargetProbe | undefined,
   /** The read token the probes use; only its source is reported, never the token. */
-  credential?: { state: () => InventoryCredentialDto; current: () => string },
+  credential: undefined | { state: () => InventoryCredentialDto; current: () => string },
   /** Each poll's outcome; `scopeError` is set when the scope read itself failed. */
-  report?: (outcome: string, elapsedMs: number, scopeError?: unknown) => void,
+  report: ((outcome: string, elapsedMs: number, scopeError?: unknown) => void) | undefined,
+  clock: Pick<Clock, 'epochMs' | 'now'>,
 ) {
   const scope = statusBinding(binding)
-  const status = connectionStatus(scope, origin, probe, Date.now, version, undefined, credential)
+  const status = connectionStatus(scope, origin, probe, clock, version, credential)
 
   const fenced = (run: () => Promise<ConnectionStatusDto>) => async () => {
     const generation = status.generation()
@@ -97,7 +99,7 @@ export function scopedConnectionStatus(
   }
 
   async function poll(started: number) {
-    const start = performance.now()
+    const start = clock.now()
     let outcome = 'scope_unavailable'
     let next = 4000 + Math.random() * 500
     let scopeError: unknown
@@ -112,7 +114,7 @@ export function scopedConnectionStatus(
       scopeError = error ?? new Error('scope_read_failed')
     } finally {
       if (started === epoch) {
-        report?.(outcome, Math.round(performance.now() - start), scopeError)
+        report?.(outcome, Math.round(clock.now() - start), scopeError)
         schedule(next)
       }
     }

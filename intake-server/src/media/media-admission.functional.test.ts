@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { barrier } from '#test/support/test-barrier.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -59,10 +61,13 @@ describe('media-admission', () => {
           join(root, 'blobs'),
           await readMediaStoreIdentity(db.pool),
         )
-        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
-          title: 'Parallel',
-          note: '',
-        })) as CaptureSnapshotDto
+        const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
+          randomUUID(),
+          {
+            title: 'Parallel',
+            note: '',
+          },
+        )) as CaptureSnapshotDto
         const repo = mediaService(db.pool, binding, store)
         const photo = await sharp({
           create: { width: 720, height: 480, channels: 3, background: 'red' },
@@ -71,7 +76,8 @@ describe('media-admission', () => {
           .toBuffer()
         for (let i = 1; i <= 3; i++)
           await repo.upload(batch.id, randomUUID(), String(i), `Photo ${i}`, photo)
-        const run = () => processMediaCommand(db.pool, store, binding, image!)
+        const run = () =>
+          processMediaCommand(db.pool, store, binding, image!, { log: discardLog(systemClock) })
         const first = run()
         pending.push(first)
         await Promise.race([

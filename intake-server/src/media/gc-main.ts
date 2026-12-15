@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { database, transaction } from '#/db/database.ts'
 import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
 import { blobReferenced } from './blob-reference.service.ts'
@@ -33,9 +34,14 @@ async function main() {
   }
 }
 
-runEntrypoint('media-gc', main, () =>
-  writeMarker(
-    'stderr',
-    'Media collection refused or interrupted; retained references remain authoritative.',
-  ),
+runEntrypoint(
+  'media-gc',
+  main,
+  () =>
+    writeMarker(
+      'stderr',
+      'Media collection refused or interrupted; retained references remain authoritative.',
+    ),
+  undefined,
+  systemClock,
 )

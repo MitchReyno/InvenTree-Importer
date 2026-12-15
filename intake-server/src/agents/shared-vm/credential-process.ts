@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { keyRunner, keyCatalogReader, catalogByMethod, sweepIncompleteKeys } from './api-key.ts'
 import { isKeyCommand } from './credential-command.ts'
 import type { Server } from 'node:net'
@@ -66,7 +67,7 @@ export async function startCredentialProcess(
   startProxy: () => Promise<Server | undefined>,
   keeper: RetireClient,
   retry?: KeeperRetry,
-  log: EventLog = discardLog(),
+  log: EventLog = discardLog(systemClock),
 ): Promise<Server[]> {
   const servers: Server[] = []
   // An earlier process's file never says this one is ready.

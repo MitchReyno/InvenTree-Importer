@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -75,6 +76,8 @@ describe('vm-agent-drain', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     // The real session tool server, so a turn's inbox reads go through `read_inbox`.
     const tools = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -239,7 +242,10 @@ describe('vm-agent-drain', () => {
   async function reapConfirmed(fixture: Fixture) {
     const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     try {
-      await recoverHeldCapacity(lock.owner, fixture.config, { confirmVmReaped: async () => true })
+      await recoverHeldCapacity(lock.owner, fixture.config, {
+        log: discardLog(systemClock),
+        confirmVmReaped: async () => true,
+      })
     } finally {
       lock.owner.release(true)
     }
@@ -306,7 +312,7 @@ describe('vm-agent-drain', () => {
       { code: 'vm_agent_draining', statusCode: 409 },
     )
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [])
@@ -363,7 +369,7 @@ describe('vm-agent-drain', () => {
     )) as { attempt_id: string }
     assert.notEqual(replaced.attempt_id, interrupted.attempt)
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     assert.equal(swept.created.length, 1)
@@ -884,8 +890,12 @@ describe('vm-agent-drain', () => {
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
     assert.equal(
-      (await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 }))
-        .created.length,
+      (
+        await triggerExamine(fixture.writer.pool, fixture.config, {
+          log: discardLog(systemClock),
+          quietMs: 0,
+        })
+      ).created.length,
       1,
     )
     const lead = await leadOf(fixture, capture.batch.id)
@@ -919,7 +929,10 @@ describe('vm-agent-drain', () => {
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Front')
     const trigger = () =>
-      triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+      triggerExamine(fixture.writer.pool, fixture.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
     assert.equal((await trigger()).created.length, 1)
     const lead = await leadOf(fixture, capture.batch.id)
     const scheduled = scheduler()
@@ -944,7 +957,10 @@ describe('vm-agent-drain', () => {
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
     const trigger = () =>
-      triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+      triggerExamine(fixture.writer.pool, fixture.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
     assert.equal((await trigger()).created.length, 1)
     const lead = await leadOf(fixture, capture.batch.id)
     // The lead's first turn, run by its command workflow, sees chat arrive and settles queued.

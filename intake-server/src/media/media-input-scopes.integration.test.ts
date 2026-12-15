@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -117,7 +118,7 @@ describe('media-input-scopes', () => {
         )
         await rollback(reader)
       }
-      const foreignCapture = captureService(fixture.pool, fixture.binding)
+      const foreignCapture = captureService(fixture.pool, fixture.binding, undefined, systemClock)
       const otherCreated = await foreignCapture.create(randomUUID(), {
         title: 'Other owned batch',
         note: '',
@@ -214,7 +215,7 @@ describe('media-input-scopes', () => {
     const fixture = await mediaScopeFixture()
     const client = await fixture.pool.connect()
     try {
-      const capture = captureService(fixture.pool, fixture.binding)
+      const capture = captureService(fixture.pool, fixture.binding, undefined, systemClock)
       let currentBatch = fixture.batch
       for (let index = 0; index < 97; index++) {
         const edited = await capture.edit(currentBatch.id, randomUUID(), {
@@ -460,13 +461,15 @@ describe('media-input-scopes', () => {
         [extraPin, fixture.batch.id, other.versionId, Buffer.from(other.digest, 'hex')],
       )
       await client.query('COMMIT')
-      const otherCreated = await captureService(fixture.pool, fixture.binding).create(
-        randomUUID(),
-        {
-          title: 'Other retained-command scope',
-          note: '',
-        },
-      )
+      const otherCreated = await captureService(
+        fixture.pool,
+        fixture.binding,
+        undefined,
+        systemClock,
+      ).create(randomUUID(), {
+        title: 'Other retained-command scope',
+        note: '',
+      })
       validate('CaptureSnapshot', otherCreated)
       const otherBatchId = (otherCreated as CaptureSnapshotDto).id
 
@@ -585,10 +588,14 @@ describe('media-input-scopes', () => {
         ]),
         { code: '23000' },
       )
-      await captureService(fixture.pool, fixture.binding).edit(fixture.batch.id, randomUUID(), {
-        expected_revision: fixture.batch.revision,
-        change: { kind: 'batch', archived: true },
-      })
+      await captureService(fixture.pool, fixture.binding, undefined, systemClock).edit(
+        fixture.batch.id,
+        randomUUID(),
+        {
+          expected_revision: fixture.batch.revision,
+          change: { kind: 'batch', archived: true },
+        },
+      )
       await reader.query('BEGIN')
       await assert.rejects(
         lockCaptureForInputs(reader, fixture.binding, fixture.batch.id),

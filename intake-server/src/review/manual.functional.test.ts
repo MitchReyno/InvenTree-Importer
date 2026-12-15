@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { recordingLog } from '#/events/log.ts'
@@ -480,7 +481,7 @@ describe('manual', () => {
   })
 
   test('unavailable preparation reads retain intents/results without a plan; changed facts during reads block publication', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const fixture = await manualFixture({ log })
     try {
       const capture = await fixture.seedCapture()

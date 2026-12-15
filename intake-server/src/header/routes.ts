@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance } from 'fastify'
 import {
@@ -33,9 +34,10 @@ export function registerHeader(
   /** Reads and forced checks; resetting belongs to whoever changes the token. */
   connection: (() => Promise<ConnectionStatusDto>) & Pick<ConnectionStatusReader, 'check'>,
   work: (batchId?: string) => Promise<HeaderWorkDto>,
+  clock: Pick<Clock, 'epochMs' | 'now'>,
 ) {
   const configured = bootstrap(config).status === 'configured'
-  const unconfigured = connectionStatus(config, undefined)
+  const unconfigured = connectionStatus(config, undefined, undefined, clock)
   app.register(async (scope) => {
     scope.setErrorHandler(
       readModelError(

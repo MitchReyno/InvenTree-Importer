@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import type { KeyCommand, GuestCommandAnswer } from './credential-command.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -51,7 +52,7 @@ describe('shared-vm-credential-command', () => {
   async function coordinator(t: TestContext, root: string) {
     await pairedCertificates(root)
     const port = await freePort()
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       log,
       protectedHosts: [],
@@ -105,7 +106,7 @@ describe('shared-vm-credential-command', () => {
   async function claudeStore(_t: TestContext, root: string) {
     const directory = join(root, 'claude-versions', 'token')
     const versions = new VersionStore(directory)
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const runner = claudeVersionRunner({
       log,
       store: versions,

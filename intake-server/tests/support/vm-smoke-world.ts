@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import type { Pool } from 'pg'
@@ -209,6 +211,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     }),
   )
   const server = await startSessionToolServer({
+    clock: systemClock,
+    log: discardLog(systemClock),
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,

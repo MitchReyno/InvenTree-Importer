@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -195,7 +196,7 @@ describe('startup-timeouts', () => {
           batchId: capture.batch.id,
           turnCount: 3n,
         },
-        discardLog(),
+        discardLog(systemClock),
       ),
     )
     await fixture.db.pool.query(

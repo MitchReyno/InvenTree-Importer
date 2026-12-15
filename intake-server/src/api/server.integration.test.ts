@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import Fastify from 'fastify'
@@ -203,7 +205,7 @@ describe('server', () => {
       INTAKE_TARGET_ID: secondId,
       INTAKE_TARGET_CONTEXT_ID: id,
     })
-    const app = createServer(config)
+    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
     app.post(
       '/fixture',
       { schema: { body: schemas.BatchCreate, response: { 200: schemas.BatchCreate } } },
@@ -291,7 +293,7 @@ describe('server', () => {
     } finally {
       await app.close()
     }
-    const missing = createServer(devConfig({}))
+    const missing = createServer(devConfig({}), undefined, discardLog(systemClock), systemClock)
     try {
       assert.equal(
         (
@@ -309,7 +311,12 @@ describe('server', () => {
       INTAKE_DEV_API_KEY: 'fake-test-key-only',
       INTAKE_CREDENTIAL_REF: 'fixture-v1',
     })
-    const app = createServer(config, { mediaEnabled: false, historyId: history })
+    const app = createServer(
+      config,
+      { mediaEnabled: false, historyId: history },
+      discardLog(systemClock),
+      systemClock,
+    )
     app.post(
       '/fixture',
       { schema: { body: schemas.BatchCreate, response: { 200: schemas.BatchCreate } } },
@@ -358,11 +365,17 @@ describe('server', () => {
       INTAKE_DEV_API_KEY: 'fake-test-key-only',
       INTAKE_CREDENTIAL_REF: 'fixture-v1',
     })
-    const app = createServer(config)
+    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
     // Schema validation refuses these bodies before any query, so no database is reached.
-    registerProcessing(app, {} as Pool, processingConfig(config, {}), (async () => {
-      throw new Error('not reached')
-    }) as unknown as LockCapture)
+    registerProcessing(
+      app,
+      {} as Pool,
+      processingConfig(config, {}),
+      (async () => {
+        throw new Error('not reached')
+      }) as unknown as LockCapture,
+      systemClock,
+    )
     try {
       const host = { host: '127.0.0.1:4310' }
       const csrf = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token
@@ -404,7 +417,12 @@ describe('server', () => {
   })
 
   test('generated typed client consumes actual loopback bootstrap API', async () => {
-    const app = createServer(devConfig({ INTAKE_ORIGIN: 'http://127.0.0.1:4319' }))
+    const app = createServer(
+      devConfig({ INTAKE_ORIGIN: 'http://127.0.0.1:4319' }),
+      undefined,
+      discardLog(systemClock),
+      systemClock,
+    )
     try {
       await app.listen({ host: '127.0.0.1', port: 4319 })
       const response = await intakeClient('http://127.0.0.1:4319').bootstrap()

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -69,7 +70,10 @@ describe('agent-hints', () => {
   ) {
     const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     try {
-      return await recoverHeldCapacity(owner, fixture.config, { confirmVmReaped })
+      return await recoverHeldCapacity(owner, fixture.config, {
+        log: discardLog(systemClock),
+        confirmVmReaped,
+      })
     } finally {
       owner.release(true)
     }
@@ -207,7 +211,7 @@ describe('agent-hints', () => {
               batchId: capture.batch.id,
               turnCount: 0n,
             },
-            discardLog(),
+            discardLog(systemClock),
           )
           assert.equal(published, true)
           throw new Error('rolled_back')
@@ -518,6 +522,8 @@ describe('agent-hints', () => {
   test('status lines publish status hints, replies and inbox reads session hints; an applied mode publishes Processing’s', async () => {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

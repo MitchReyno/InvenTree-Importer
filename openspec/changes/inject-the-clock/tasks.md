@@ -128,11 +128,11 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Verification: the conversion checks, plus the log format and request recorder tests.
 - Risks and decisions: 74 source files import `events/log.ts`. `discardLog` stamps a record when its logger is redirected, so it takes a clock too; 36 non-test and 84 test call sites construct one on 2026-12-15, 16 of the former as a default. Count the `processLog`, `discardLog` and `recordingLog` call sites first. `agents/raw-output-events.ts` builds its process-wide instance with a `discardLog()` default when the module loads; 4.4 moves that (D2).
 
-- [ ] 4.1 Count callers and record the numbers in the PR body.
-- [ ] 4.2 Convert `events/log.ts` and every caller, entry points and `runEntrypoint` included.
-- [ ] 4.3 Convert `events/request-recorder.ts` and its installers.
-- [ ] 4.4 `RawOutputEvents` holds no logger until `attach` and drops an event emitted before it (D2). Add the rule to the guidelines' "Time" section: a process that uses `rawOutputEvents` attaches a logger at start. List every entry point whose import graph reaches `agents/raw-output-events.ts`, with the command used, in the PR body. The four that attach a logger today keep doing so (`session-worker-main.ts`, `shared-vm/credential-main.ts`, `shared-vm/guest-main.ts`, `shared-vm/tool-worker.ts`); confirm each attaches before anything that can emit runs. Every other one attaches `discardLog(systemClock)` at start, which is what the default gave it. Tests that relied on the default attach a discard logger. Replace each other `discardLog()` default with the caller's logger or a clock passed in, as D2 says for any default.
-- [ ] 4.5 Run the conversion checks and delist both files.
+- [x] 4.1 Count callers and record the numbers in the PR body.
+- [x] 4.2 Convert `events/log.ts` and every caller, entry points and `runEntrypoint` included.
+- [x] 4.3 Convert `events/request-recorder.ts` and its installers.
+- [x] 4.4 `RawOutputEvents` holds no logger until `attach` and drops an event emitted before it (D2). Add the rule to the guidelines' "Time" section: a process that uses `rawOutputEvents` attaches a logger at start. List every entry point whose import graph reaches `agents/raw-output-events.ts`, with the command used, in the PR body. The four that attach a logger today keep doing so (`session-worker-main.ts`, `shared-vm/credential-main.ts`, `shared-vm/guest-main.ts`, `shared-vm/tool-worker.ts`); confirm each attaches before anything that can emit runs. Every other one attaches `discardLog(systemClock)` at start, which is what the default gave it. Tests that relied on the default attach a discard logger. Replace each other `discardLog()` default with the caller's logger or a clock passed in, as D2 says for any default.
+- [x] 4.5 Run the conversion checks and delist both files.
 
 ## 5. Server modules
 
@@ -145,12 +145,12 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - Verification: the conversion checks; the integration files for capture, records, header, review and Match individually.
 - Risks and decisions: `connectionStatus` takes an epoch `now` and a monotonic `elapsed`; both come from one clock, and `completed.at` keeps stamping `observed_at` and marking a future-dated observation stale from the wall reading, so `connection-status.test.ts`'s backward-step case passes unchanged. `settle.ts` also runs in the session worker, so its clock is threaded from `session-worker-main.ts` in this PR. If BI-052 has moved a file, convert it at its new path. If it has split one so that git reports no rename, the new service takes the clock as any new file must, and the old file leaves the legacy list once it has no direct read left.
 
-- [ ] 5.1 Thread the clock through `createServer` and the route registrations, and update the test support that assembles the app.
-- [ ] 5.2 Convert the capture and records files.
-- [ ] 5.3 Convert the header files, replacing `connectionStatus`'s two time parameters with one clock.
-- [ ] 5.4 Convert `live/projection-gate.ts` and the three review files.
-- [ ] 5.5 Convert the three Match files. `settle.ts` stamps time inside database writes, which move to the Match repository with the clock's wall reader, called at the same expression, after the result digest as today (D4). The sweep's clock and settlement's wall reading are separate inputs today (D1): `match.integration`'s lost-listener case drives the sweep with a `fastClock` while `settle.ts` stamps real time. Keep them separate, with production passing one clock for both.
-- [ ] 5.6 Run the conversion checks and delist all fourteen files.
+- [x] 5.1 Thread the clock through `createServer` and the route registrations, and update the test support that assembles the app.
+- [x] 5.2 Convert the capture and records files.
+- [x] 5.3 Convert the header files, replacing `connectionStatus`'s two time parameters with one clock.
+- [x] 5.4 Convert `live/projection-gate.ts` and the three review files.
+- [x] 5.5 Convert the three Match files. `settle.ts` stamps time inside database writes, which move to the Match repository with the clock's wall reader, called at the same expression, after the result digest as today (D4). The sweep's clock and settlement's wall reading are separate inputs today (D1): `match.integration`'s lost-listener case drives the sweep with a `fastClock` while `settle.ts` stamps real time. Keep them separate, with production passing one clock for both.
+- [x] 5.6 Run the conversion checks and delist all fourteen files.
 
 ## 6. Media
 

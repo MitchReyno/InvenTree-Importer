@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -42,11 +44,19 @@ describe('capture', () => {
     }
     let reads = 0
     const start = async () => {
-      const app = createServer(config)
-      await registerCapture(app, runtime.pool, config, async (op) => {
-        reads++
-        return { label: `${op.model === 'part' ? '100 Ω resistor' : 'Drawer'} ${op.pk}` }
-      })
+      const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+      await registerCapture(
+        app,
+        runtime.pool,
+        config,
+        async (op) => {
+          reads++
+          return { label: `${op.model === 'part' ? '100 Ω resistor' : 'Drawer'} ${op.pk}` }
+        },
+        undefined,
+        undefined,
+        systemClock,
+      )
       config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
       return app
     }

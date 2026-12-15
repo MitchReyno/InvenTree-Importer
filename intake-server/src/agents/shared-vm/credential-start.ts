@@ -17,7 +17,7 @@ export interface StartKeeper {
   keeper: RetireClient
   retry?: KeeperRetry
   /** Where the start's records go; none are kept by default. */
-  log?: EventLog
+  log: EventLog
 }
 
 /**

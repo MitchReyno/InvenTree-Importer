@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -80,7 +81,7 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     throw lost ?? error
   }
   let nextSweep = 0
-  const renders = figureRenderRuns(options.log ?? discardLog())
+  const renders = figureRenderRuns(options.log ?? discardLog(systemClock))
   try {
     while (!options.signal.aborted) {
       if (lost) {

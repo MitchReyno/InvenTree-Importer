@@ -1,3 +1,5 @@
+import { capturedClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -35,6 +37,10 @@ describe('connection-health', () => {
         }
         return Response.json({})
       },
+      undefined,
+      undefined,
+      undefined,
+      systemClock,
     )
     try {
       const binding = {
@@ -93,6 +99,10 @@ describe('connection-health', () => {
         probes += 1
         return Response.json({})
       },
+      undefined,
+      undefined,
+      undefined,
+      systemClock,
     )
     try {
       const pending = status.check()
@@ -131,6 +141,8 @@ describe('connection-health', () => {
       undefined,
       undefined,
       () => finished(),
+      // Built before `Date` is mocked, so the observation's age stays on real time.
+      capturedClock(),
     )
     try {
       t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
@@ -174,7 +186,7 @@ describe('connection-health', () => {
         return typeof value === 'function' ? (value as Function).bind(target) : value
       },
     })
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const status = scopedConnectionStatus(
       pool,
       { actorId: identity.actor, targetId: identity.target, targetContextId: identity.context },
@@ -183,6 +195,7 @@ describe('connection-health', () => {
       undefined,
       undefined,
       targetHealthReport(log),
+      systemClock,
     )
     const scopeEvents = () =>
       log.records.filter((record) => String(record.event).startsWith('target_health_scope'))

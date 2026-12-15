@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
@@ -142,13 +144,17 @@ describe('session-slots', () => {
       ])
       assert.equal(await claim(fixture, c.attempt), true)
       await assert.rejects(
-        acquireAgentSupervisor(fixture.runner.pool, fixture.config),
+        acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+          log: discardLog(systemClock),
+        }),
         /agent_reap_confirmation_required/,
       )
       for (const session of [a, b, c]) {
         await release(fixture, session.attempt)
       }
-      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config)
+      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+        log: discardLog(systemClock),
+      })
       owner.release(true)
     } finally {
       await fixture.dispose()

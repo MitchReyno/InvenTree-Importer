@@ -10,9 +10,7 @@
   "response": {
     "status": 400,
     "body": {
-      "model_type": [
-        "\"stock.stockitem\" is not a valid choice."
-      ]
+      "model_type": ["\"stock.stockitem\" is not a valid choice."]
     }
   }
 }

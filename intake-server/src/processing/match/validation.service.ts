@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import type { Pool, PoolClient } from 'pg'
 import { strictJson } from '@invimport/contracts/json'
 import { targetAgrees } from '@invimport/contracts'
@@ -300,6 +301,7 @@ export async function validationSearch(
   standing: Pick<ValidationStanding, 'lotId' | 'request' | 'targetPartPk'> &
     Partial<Pick<ValidationStanding, 'chosen'>>,
   deadline: number,
+  clock: Pick<Clock, 'epochMs'>,
 ): Promise<ValidationSearch> {
   if (standing.chosen && typeof standing.targetPartPk === 'string') {
     return chosenPartValidation(pool, config, reader, standing.lotId, standing.targetPartPk)
@@ -308,10 +310,15 @@ export async function validationSearch(
   let candidates: ValidationSearch['candidates'] = 'not_searched'
   if (strong) {
     candidates = reader
-      ? await remoteCandidates(pool, config, reader, standing.request, deadline, {
-          kind: 'validation',
-          target: standing.targetPartPk,
-        })
+      ? await remoteCandidates(
+          pool,
+          config,
+          reader,
+          standing.request,
+          deadline,
+          { kind: 'validation', target: standing.targetPartPk },
+          clock,
+        )
       : 'unavailable'
   }
   const approvals = await transaction(pool, (client) =>

@@ -1,4 +1,4 @@
-import { performance } from 'node:perf_hooks'
+import type { Clock } from '#/time/clock.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Level } from './catalogue.ts'
 import type { EventLog } from './log.ts'
@@ -41,16 +41,17 @@ export function installRequestRecorder(
   app: FastifyInstance,
   log: EventLog,
   options: {
+    clock: Pick<Clock, 'now'>
     quietRoutes?: ReadonlySet<string>
     /** A request only a catch-all route answered, recorded as unmatched (null route). */
     unmatched?: (request: FastifyRequest) => boolean
     events?: RecorderEvents
-  } = {},
+  },
 ) {
   const quiet = options.quietRoutes ?? new Set<string>()
   const events = options.events ?? { completed: 'request_completed', aborted: 'request_aborted' }
   app.addHook('onRequest', (request, reply, done) => {
-    const started = performance.now()
+    const started = options.clock.now()
     const route = options.unmatched?.(request) ? null : (request.routeOptions.url ?? null)
     const level: Level | undefined = route !== null && quiet.has(route) ? 'debug' : undefined
     let mode: Mode = 'http'
@@ -61,7 +62,7 @@ export function installRequestRecorder(
       request_id: request.id,
       method: request.method,
       route,
-      duration_ms: Math.round(performance.now() - started),
+      duration_ms: Math.round(options.clock.now() - started),
     })
 
     const once = (write: () => void) => {
