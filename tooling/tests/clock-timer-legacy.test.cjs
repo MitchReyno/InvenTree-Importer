@@ -234,7 +234,17 @@ test('timerDisableFailures counts clock/no-direct-timers and blanket disables wi
     'export const banner = `row ${1} complete`\n/* eslint clock/no-direct-timers: off */\nexport const a = setTimeout(() => {}, 10)\n',
   )
   assert.deepEqual(timerDisableFailures(cwd, [entry(1)]), [
-    'intake-server/src/inline-off.ts: inline eslint rule override for clock/no-direct-timers is forbidden; use eslint-disable-next-line',
+    'intake-server/src/inline-off.ts: inline eslint rule override is forbidden; use eslint-disable-next-line',
+  ])
+  rmSync(join(cwd, 'intake-server/src/inline-off.ts'))
+
+  // Unicode-escaped inline rule overrides are also refused.
+  write(
+    'intake-server/src/inline-unicode.ts',
+    '/* eslint { "clock/no-direct-\\u0074imers": "off" } */\nexport const a = setTimeout(() => {}, 10)\n',
+  )
+  assert.deepEqual(timerDisableFailures(cwd, [entry(1)]), [
+    'intake-server/src/inline-unicode.ts: inline eslint rule override is forbidden; use eslint-disable-next-line',
   ])
 })
 
@@ -278,25 +288,42 @@ test('socketTimeoutFailures verifies member .setTimeout counts and ignores globa
       'export function shadowed(globalThis: { setTimeout(ms: number): void }) {',
       "  globalThis['setTimeout'](50)",
       '}',
+      'export const namedFn = function named(globalThis: { setTimeout(ms: number): void }) {',
+      '  globalThis.setTimeout(60)',
+      '}',
+      'export function defaultInit(x = globalThis.setTimeout(() => {}, 10)) {',
+      '  const globalThis = { setTimeout(_ms: number) {} }',
+      '  globalThis.setTimeout(70)',
+      '  return x',
+      '}',
       '',
     ].join('\n'),
+  )
+  write(
+    'intake-server/src/mod-shadow.ts',
+    'const globalThis = { setTimeout(_ms: number) {} }\nglobalThis.setTimeout(10)\n',
   )
   write('intake-server/src/sock.test.ts', 'export const x = (s: any) => s.setTimeout(10)\n')
   write('intake-server/src/time/clock.ts', 'export const x = (s: any) => s.setTimeout(10)\n')
 
   const entry = (calls, reason = 'socket idle reset') => ({ file: 'src/sock.ts', calls, reason })
-  assert.deepEqual(socketTimeoutFailures(cwd, [entry(3)]), [])
-  assert.deepEqual(socketTimeoutFailures(cwd, []), [
-    'intake-server/src/sock.ts: 3 member .setTimeout() call(s) with no socketTimeouts entry',
+  const modEntry = { file: 'src/mod-shadow.ts', calls: 1, reason: 'module-level local socket' }
+  assert.deepEqual(socketTimeoutFailures(cwd, [entry(5), modEntry]), [])
+  assert.deepEqual(socketTimeoutFailures(cwd, [modEntry]), [
+    'intake-server/src/sock.ts: 5 member .setTimeout() call(s) with no socketTimeouts entry',
   ])
-  assert.deepEqual(socketTimeoutFailures(cwd, [entry(1)]), [
-    'intake-server/src/sock.ts: 3 member .setTimeout() call(s), socketTimeouts says 1',
+  assert.deepEqual(socketTimeoutFailures(cwd, [entry(1), modEntry]), [
+    'intake-server/src/sock.ts: 5 member .setTimeout() call(s), socketTimeouts says 1',
   ])
-  assert.deepEqual(socketTimeoutFailures(cwd, [entry(3, '')]), [
+  assert.deepEqual(socketTimeoutFailures(cwd, [entry(5, ''), modEntry]), [
     'intake-server/src/sock.ts: socketTimeouts entry has no reason',
   ])
   assert.deepEqual(
-    socketTimeoutFailures(cwd, [entry(3), { file: 'src/none.ts', calls: 1, reason: 'r' }]),
+    socketTimeoutFailures(cwd, [
+      entry(5),
+      modEntry,
+      { file: 'src/none.ts', calls: 1, reason: 'r' },
+    ]),
     ['intake-server/src/none.ts: socketTimeouts says 1, found none'],
   )
 })

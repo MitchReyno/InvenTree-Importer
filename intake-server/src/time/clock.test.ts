@@ -236,6 +236,20 @@ describe('clock timer helpers', () => {
       return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === blockedCause
     })
     assert.equal(fake.pending(), 0)
+
+    // An earlier abort listener advancing the clock past the deadline must still reject, not resolve.
+    const advancingController = new AbortController()
+    advancingController.signal.addEventListener('abort', () => {
+      fake.advance(2_000)
+    })
+    const advancingWait = sleep(1_000, { signal: advancingController.signal })
+    const advancingCause = new Error('aborted before timer fired')
+    advancingController.abort(advancingCause)
+    await assert.rejects(advancingWait, (error: unknown) => {
+      const err = error as Error & { code?: string; cause?: unknown }
+      return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === advancingCause
+    })
+    assert.equal(fake.pending(), 0)
   })
 
   it('every clamps zero intervals, cancels cleanly, and rearms from actual start with ceil rounding', (t) => {
@@ -281,6 +295,21 @@ describe('clock timer helpers', () => {
     assert.equal(fake.pending(), 0)
     fake.advance(50_000)
     assert.deepEqual(heartbeatTicks, [base + 19_999, base + 29_999.1])
+
+    // A throwing callback still rearms the interval unless cancelled before throwing.
+    let throwingTicks = 0
+    const stopThrowing = every(100, () => {
+      throwingTicks += 1
+      if (throwingTicks === 1) {
+        throw new Error('transient tick failure')
+      }
+    })
+    assert.throws(() => fake.advance(100), /transient tick failure/)
+    assert.equal(fake.pending(), 1)
+    fake.advance(100)
+    assert.equal(throwingTicks, 2)
+    stopThrowing()
+    assert.equal(fake.pending(), 0)
   })
 
   it('timeoutSignal fires TimeoutError, defaults unref true, and clears timer on cancel or parent abort', (t) => {
@@ -320,5 +349,15 @@ describe('clock timer helpers', () => {
     blockedParent.abort(new Error('blocked parent'))
     assert.equal(blockedComposed.signal.aborted, true)
     assert.equal(fake.pending(), 0)
+
+    // Pre-aborted parent schedules no timer and returns a distinct composed signal with the same reason.
+    const preAborted = new AbortController()
+    const preReason = new Error('already aborted')
+    preAborted.abort(preReason)
+    const preComposed = timeoutSignal(500, { signal: preAborted.signal })
+    assert.equal(fake.pending(), 0)
+    assert.notEqual(preComposed.signal, preAborted.signal)
+    assert.equal(preComposed.signal.aborted, true)
+    assert.equal(preComposed.signal.reason, preReason)
   })
 })

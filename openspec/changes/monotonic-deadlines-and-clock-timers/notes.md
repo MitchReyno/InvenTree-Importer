@@ -148,3 +148,14 @@
   3. Important: `socketTimeoutFailures` disagreed with ESLint on `globalThis.globalThis.setTimeout` and shadowed `globalThis['setTimeout']`. Switched `socketTimeoutFailures` to use the exact same `parseForESLint` scope manager and `classifyReceiver` from `ast-helpers.cjs`, with paired regressions.
   4. Minor: Replaced the duplicated scheduler in `intake-server/src/time/clock.test.ts` with `manualClock()` from `#test/support/clocks.ts` wrapped with a thin call recorder.
 - **Pre-review impact check (Round 4):** Added `tooling/clock/ast-helpers.cjs` to `tooling/tests/formatting.test.mjs` fixture copies; verified `clock.test.ts`, `clocks.test.ts`, `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `formatting.test.mjs`, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:tests`, `lint:markdown`, `typecheck:intake`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 4 (Codex `gpt-6.2-sol`, reviewed `6c82075fe`)
+
+- **Findings (0 Critical, 4 Important, 2 Minor, 0 Nitpick):**
+  1. Important: `ast-helpers.cjs` manual scope walk disagreed with `scopeManager` on module-level bindings, named function expressions, and default parameter initializers. Replaced manual scope walking with `buildReferenceMap(scopeManager)` using the parser's own `ref.resolved` in both ESLint and `socketTimeoutFailures`, with paired fixtures.
+  2. Important: `clock/no-direct-timers` missed default-parameter destructuring (`AssignmentPattern`). Added `AssignmentPattern` visitor routing to `checkDestructuring`, with global and shadowed fixtures.
+  3. Important: `timerDisableFailures` checked raw comment text for `clock/no-direct-timers`, missing Unicode-escaped inline `/* eslint { "clock/no-direct-\u0074imers": "off" } */`. Updated `timerDisableFailures` to forbid all inline `/* eslint ... */` block configuration comments in `intake-server/src`, with a Unicode-escape fixture.
+  4. Important: `sleep` could resolve if an earlier abort listener advanced the clock past the deadline before `sleep`'s abort listener ran. Added a shared `finish()` path and `if (signal?.aborted)` check in the timer callback, with a regression.
+  5. Minor: `every` dropped the interval if the callback threw. Moved rearming into `finally` when `!stopped`, with a regression.
+  6. Minor: `timeoutSignal` returned `parent` directly when pre-aborted instead of `AbortSignal.any([parent])`. Updated to return `AbortSignal.any([parent])` (still scheduling zero timers), with a regression.
+- **Pre-review impact check (Round 5):** Verified zero `/* eslint ... */` inline configs exist in `intake-server/src`; ran clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:tests`, `lint:markdown`, `typecheck:intake`, and `format:check`.

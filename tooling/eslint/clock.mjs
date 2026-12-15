@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import astHelpers from '../clock/ast-helpers.cjs'
 
-const { classifyReceiver, staticPatternKey, staticPropertyName } = astHelpers
+const { buildReferenceMap, classifyReceiver, staticPatternKey, staticPropertyName } = astHelpers
 
 const RULE_FILE = 'intake-server/clock-rule.json'
 const PACKAGE = 'intake-server'
@@ -39,6 +39,7 @@ export const noDirectTimersRule = {
   meta: { type: 'problem', schema: [] },
   create(context) {
     const reported = new Set()
+    const refMap = buildReferenceMap(context.sourceCode.scopeManager)
     const reportGlobalRef = (ref) => {
       if (ref.isValueReference === false) return
       const id = ref.identifier
@@ -67,8 +68,7 @@ export const noDirectTimersRule = {
     }
     const checkDestructuring = (pattern, source) => {
       if (!pattern || pattern.type !== 'ObjectPattern' || !source) return
-      const scope = context.sourceCode.getScope(pattern)
-      walkObjectPattern(pattern, classifyReceiver(scope, source))
+      walkObjectPattern(pattern, classifyReceiver(refMap, source))
     }
     return {
       'Program:exit'(program) {
@@ -84,8 +84,7 @@ export const noDirectTimersRule = {
       },
       MemberExpression(node) {
         const prop = staticPropertyName(node)
-        const scope = context.sourceCode.getScope(node)
-        const receiver = classifyReceiver(scope, node.object)
+        const receiver = classifyReceiver(refMap, node.object)
         if (
           (receiver === 'global' && TIMER_GLOBALS.has(prop)) ||
           (receiver === 'abortSignal' && prop === 'timeout')
@@ -97,6 +96,9 @@ export const noDirectTimersRule = {
         checkDestructuring(node.id, node.init)
       },
       AssignmentExpression(node) {
+        checkDestructuring(node.left, node.right)
+      },
+      AssignmentPattern(node) {
         checkDestructuring(node.left, node.right)
       },
       ImportDeclaration(node) {

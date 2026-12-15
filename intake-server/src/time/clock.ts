@@ -101,10 +101,20 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
     let settled = false
     let abortSubscription: Disposable | undefined
 
-    const onAbort = () => {
+    const finish = () => {
+      if (settled) {
+        return false
+      }
       settled = true
       abortSubscription?.[Symbol.dispose]()
       abortSubscription = undefined
+      return true
+    }
+
+    const onAbort = () => {
+      if (!finish()) {
+        return
+      }
       cancelTimer()
       reject(abortError(signal?.reason))
     }
@@ -112,9 +122,13 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
     const cancelTimer = clock.after(
       ms,
       () => {
-        settled = true
-        abortSubscription?.[Symbol.dispose]()
-        abortSubscription = undefined
+        if (signal?.aborted) {
+          onAbort()
+          return
+        }
+        if (!finish()) {
+          return
+        }
         resolve()
       },
       options?.unref === undefined ? undefined : { unref: options.unref },
@@ -143,12 +157,14 @@ export function every(ms: number, fire: () => void, options?: AfterOptions): () 
       return
     }
     const started = clock.now()
-    fire()
-    if (stopped) {
-      return
+    try {
+      fire()
+    } finally {
+      if (!stopped) {
+        const nextDelay = Math.ceil(Math.max(0, started + period - clock.now()))
+        schedule(nextDelay)
+      }
     }
-    const nextDelay = Math.ceil(Math.max(0, started + period - clock.now()))
-    schedule(nextDelay)
   }
 
   schedule(period)
@@ -178,7 +194,7 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
   const parent = options?.signal
   if (parent?.aborted) {
     return {
-      signal: parent,
+      signal: AbortSignal.any([parent]),
       cancel: () => undefined,
     }
   }

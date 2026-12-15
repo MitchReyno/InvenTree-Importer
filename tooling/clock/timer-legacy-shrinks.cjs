@@ -10,7 +10,12 @@ const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { parser: tsParser } = require('typescript-eslint')
-const { classifyReceiver, staticPropertyName, unwrapExpression } = require('./ast-helpers.cjs')
+const {
+  buildReferenceMap,
+  classifyReceiver,
+  staticPropertyName,
+  unwrapExpression,
+} = require('./ast-helpers.cjs')
 
 const RULE_FILE = 'intake-server/clock-rule.json'
 const PACKAGE = 'intake-server'
@@ -143,7 +148,7 @@ function parseForAudit(file, text) {
 }
 
 function parsedComments(file, text) {
-  return (parseForAudit(file, text).ast.comments ?? []).map((comment) => comment.value)
+  return parseForAudit(file, text).ast.comments ?? []
 }
 
 function unquoteRuleName(name) {
@@ -153,8 +158,9 @@ function unquoteRuleName(name) {
 
 /**
  * Every disable comment for `clock/no-direct-timers` (or a blanket disable naming no rule, or an
- * inline `eslint` rule override) that is not a scoped `eslint-disable-next-line
- * clock/no-direct-timers -- real time timer: <reason>` counted by `realTimeTimers`.
+ * inline `/* eslint ... *\/` rule configuration comment) that is not a scoped
+ * `eslint-disable-next-line clock/no-direct-timers -- real time timer: <reason>` counted by
+ * `realTimeTimers`.
  */
 function timerDisableFailures(root, realTimeTimers) {
   const failures = []
@@ -163,11 +169,10 @@ function timerDisableFailures(root, realTimeTimers) {
   for (const file of sourceFiles(root)) {
     let count = 0
     for (const comment of parsedComments(file, fs.readFileSync(path.join(root, file), 'utf8'))) {
-      const trimmed = comment.trim()
-      const inlineRule = /^eslint\s+([\s\S]*)$/.exec(trimmed)
-      if (inlineRule && inlineRule[1].includes(TIMER_RULE)) {
+      const trimmed = comment.value.trim()
+      if (comment.type === 'Block' && /^eslint(?:\s|$)/.test(trimmed)) {
         failures.push(
-          `${file}: inline eslint rule override for ${TIMER_RULE} is forbidden; use eslint-disable-next-line`,
+          `${file}: inline eslint rule override is forbidden; use eslint-disable-next-line`,
         )
         continue
       }
@@ -227,16 +232,16 @@ function socketTimeoutFailures(root, socketTimeouts) {
     if (file === CLOCK_MODULE) continue
     const text = fs.readFileSync(path.join(root, file), 'utf8')
     const { ast, scopeManager, visitorKeys } = parseForAudit(file, text)
+    const refMap = buildReferenceMap(scopeManager)
     let count = 0
-    const visit = (node, currentScope) => {
+    const visit = (node) => {
       if (!node || typeof node !== 'object') return
-      const nextScope = scopeManager?.acquire(node) ?? currentScope
       if (node.type === 'CallExpression') {
         const callee = unwrapExpression(node.callee)
         if (
           callee?.type === 'MemberExpression' &&
           staticPropertyName(callee) === 'setTimeout' &&
-          classifyReceiver(nextScope, callee.object) !== 'global'
+          classifyReceiver(refMap, callee.object) !== 'global'
         ) {
           count += 1
         }
@@ -244,13 +249,13 @@ function socketTimeoutFailures(root, socketTimeouts) {
       for (const key of visitorKeys[node.type] ?? []) {
         const child = node[key]
         if (Array.isArray(child)) {
-          for (const item of child) visit(item, nextScope)
+          for (const item of child) visit(item)
         } else if (child && typeof child.type === 'string') {
-          visit(child, nextScope)
+          visit(child)
         }
       }
     }
-    visit(ast, scopeManager?.globalScope ?? null)
+    visit(ast)
     if (count > 0) counted.set(file, count)
   }
   for (const [file, count] of counted) {

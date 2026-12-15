@@ -2,8 +2,9 @@
 
 // Shared ESTree/TSESTree receiver-classification helpers used by both the ESLint rule
 // (`tooling/eslint/clock.mjs`) and the standalone timer/socket audit
-// (`tooling/clock/timer-legacy-shrinks.cjs`) so both tools agree on every wrapper, nested
-// destructuring and shadowed binding.
+// (`tooling/clock/timer-legacy-shrinks.cjs`). Both resolve identifier bindings through the
+// parser's own `scopeManager` references so module bindings, named function expressions, and
+// default parameter initializers are classified identically.
 
 function unwrapExpression(node) {
   let current = node
@@ -42,49 +43,60 @@ function staticPatternKey(prop) {
   return null
 }
 
-function isUnshadowedGlobal(scope, node, name) {
-  const unwrapped = unwrapExpression(node)
-  if (!unwrapped || unwrapped.type !== 'Identifier' || unwrapped.name !== name) return false
-  for (let current = scope; current; current = current.upper) {
-    const variable = current.set.get(name)
-    if (variable) return variable.defs.length === 0
+/** Builds a lookup from each AST `Identifier` node to its `scopeManager` `Reference`. */
+function buildReferenceMap(scopeManager) {
+  const map = new Map()
+  if (!scopeManager) return map
+  for (const scope of scopeManager.scopes) {
+    for (const ref of scope.references) {
+      map.set(ref.identifier, ref)
+    }
   }
-  return true
+  return map
 }
 
-function isGlobalObject(scope, node) {
+function isUnshadowedGlobal(refMap, node, name) {
+  const unwrapped = unwrapExpression(node)
+  if (!unwrapped || unwrapped.type !== 'Identifier' || unwrapped.name !== name) return false
+  const ref = refMap.get(unwrapped)
+  if (!ref) return true
+  return !ref.resolved || ref.resolved.defs.length === 0
+}
+
+function isGlobalObject(refMap, node) {
   const unwrapped = unwrapExpression(node)
   if (
-    isUnshadowedGlobal(scope, unwrapped, 'globalThis') ||
-    isUnshadowedGlobal(scope, unwrapped, 'global')
+    isUnshadowedGlobal(refMap, unwrapped, 'globalThis') ||
+    isUnshadowedGlobal(refMap, unwrapped, 'global')
   ) {
     return true
   }
   if (unwrapped?.type === 'MemberExpression') {
     const prop = staticPropertyName(unwrapped)
-    return (prop === 'globalThis' || prop === 'global') && isGlobalObject(scope, unwrapped.object)
+    return (prop === 'globalThis' || prop === 'global') && isGlobalObject(refMap, unwrapped.object)
   }
   return false
 }
 
-function isGlobalAbortSignal(scope, node) {
+function isGlobalAbortSignal(refMap, node) {
   const unwrapped = unwrapExpression(node)
-  if (isUnshadowedGlobal(scope, unwrapped, 'AbortSignal')) return true
+  if (isUnshadowedGlobal(refMap, unwrapped, 'AbortSignal')) return true
   return (
     unwrapped?.type === 'MemberExpression' &&
     staticPropertyName(unwrapped) === 'AbortSignal' &&
-    isGlobalObject(scope, unwrapped.object)
+    isGlobalObject(refMap, unwrapped.object)
   )
 }
 
 /** Classifies a receiver expression as `'global'`, `'abortSignal'`, or `'other'`. */
-function classifyReceiver(scope, node) {
-  if (isGlobalObject(scope, node)) return 'global'
-  if (isGlobalAbortSignal(scope, node)) return 'abortSignal'
+function classifyReceiver(refMap, node) {
+  if (isGlobalObject(refMap, node)) return 'global'
+  if (isGlobalAbortSignal(refMap, node)) return 'abortSignal'
   return 'other'
 }
 
 module.exports = {
+  buildReferenceMap,
   classifyReceiver,
   isGlobalAbortSignal,
   isGlobalObject,

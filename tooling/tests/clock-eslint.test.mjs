@@ -51,6 +51,8 @@ const TIMERS = [
   'export const nonNullAbort = (AbortSignal!).timeout(10)',
   'export const { AbortSignal: { timeout: nestedAbortTimeout } } = globalThis',
   'export const doubleGlobal = globalThis.globalThis.setTimeout(() => {}, 10)',
+  'export function defaultParamDestructure({ setTimeout: later } = globalThis) { return later }',
+  'export function defaultParamInit(x = globalThis.setTimeout(() => {}, 10)) { const globalThis = { setTimeout() {} }; return [x, globalThis] }',
   "export { setTimeout as reexportedTimeout } from 'node:timers'",
   "export * from 'node:timers/promises'",
   "import { setImmediate as immediate } from 'node:timers/promises'",
@@ -60,10 +62,12 @@ const TIMERS = [
   'export const ok2 = (sock: { setTimeout(ms: number): void }) => sock.setTimeout(10)',
   'export type Handle = ReturnType<typeof setTimeout>',
   'export const ok3 = (setTimeout: () => void) => setTimeout()',
-  'export const ok4 = (globalThis: { setTimeout(): void; AbortSignal: { timeout(): void } }, AbortSignal: { timeout(): void }) => { const { "setTimeout": s } = globalThis; const { "timeout": t } = AbortSignal; const { AbortSignal: { timeout: gt } } = globalThis; return [s, t, gt, (AbortSignal!).timeout()] }',
+  'export const ok4 = (globalThis: { setTimeout(): void; AbortSignal: { timeout(): void } }, AbortSignal: { timeout(): void }) => { const { "setTimeout": s } = globalThis; const { "timeout": t } = AbortSignal; const { AbortSignal: { timeout: gt } } = globalThis; const fn = ({ setTimeout: d } = globalThis) => d; return [s, t, gt, fn, (AbortSignal!).timeout()] }',
   'export const ok5 = [delay, repeat, timersNs, immediate]',
 ]
-const TIMER_LINES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+const TIMER_LINES = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+]
 const TEST_SUPPORT = "export const support = () => import('#test/support/clocks.ts')"
 
 // File: its lines, and the line numbers ESLint must refuse.
@@ -153,7 +157,7 @@ const REFUSED = {
   'time/deadline.ts': [1, 3, 4, 5],
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/timers.ts': TIMER_LINES,
-  'agents/legacy-timer.ts': [31],
+  'agents/legacy-timer.ts': [33],
   'agents/real-timer.ts': [3],
   'agents/cross-category.ts': [2, 4],
   'agents/library.test.ts': [11, 12, 13],
