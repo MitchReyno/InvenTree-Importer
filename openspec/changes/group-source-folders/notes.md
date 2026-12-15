@@ -55,3 +55,7 @@ Impact check: plan text only. Searched `grep -n "import specifiers\|only changed
 ### Adversarial pass before round 3
 
 Tried the older-image rule on each planned folder: the frontend is not in an app image's `src`, so PR-A is unaffected; `shared-vm` and the three modules get their lists in tasks 2.1 and 3.2 before any mapping. Tried the test rule on a test with one subject (moves with it) and with subjects in two groups (stays at the common level). Nothing new found.
+
+### Round 3 (commit 48a310553, 2026-12-15)
+
+No blocking finding. One wording note, fixed: the older-image rule now covers the tests the smoke run executes rather than every file under `tests/`, and task 2's outcome depends on that list.
