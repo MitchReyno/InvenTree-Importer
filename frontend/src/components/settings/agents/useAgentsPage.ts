@@ -269,6 +269,7 @@ export function useAgentsPage({
       // The draft a past attempt spoke of is gone; a new edit starts with nothing said.
       setStatus({ kind: 'idle' })
       setMarking(false)
+      setBoth([])
     }
     report(form.getValues(), against, frozen !== null)
   }
@@ -403,7 +404,7 @@ export function useAgentsPage({
     restart(settings, { ...rebased, credentials })
   }
 
-  async function afterConflict() {
+  async function afterConflict(sent: FrozenSave) {
     let newer: AgentSettingsDto
     try {
       newer = await client.settings()
@@ -419,7 +420,12 @@ export function useAgentsPage({
     if (!mounted.current) {
       return
     }
-    const rebased = rebaseDraft(form.getValues(), fieldsOf(latest.current.base), fieldsOf(newer))
+    const rebased = rebaseDraft(
+      form.getValues(),
+      fieldsOf(latest.current.base),
+      fieldsOf(newer),
+      draftFields(sent.values),
+    )
     publish(newer)
     // Edits the newer settings already hold leave nothing to check or save.
     const left = pageChanges(rebased.values, fieldsOf(newer)).length > 0
@@ -497,7 +503,7 @@ export function useAgentsPage({
     if (outcome.kind === 'saved') {
       afterSaved(outcome.settings, sent)
     } else if (outcome.kind === 'conflict') {
-      await afterConflict()
+      await afterConflict(sent)
     } else if (
       outcome.kind === 'invalid' &&
       outcome.problems.length > 0 &&

@@ -331,6 +331,25 @@ describe('a page the server refuses', () => {
     expect(server.sent()).toHaveLength(1)
   })
 
+  test('a value set back after a lost save stays the operator’s when the retry conflicts', async () => {
+    const { server } = await renderAgents()
+    moreSessions()
+    server.deliver('lost-before-commit')
+    press('Save changes')
+    await wait()
+    fewerSessions()
+    server.otherTab({ session_concurrency: 2 })
+    press('Try again')
+    await wait()
+
+    expect(stepper().getByRole('status')).toHaveTextContent('3')
+    expect(bar().getByText(/Agent settings changed elsewhere at/)).toBeVisible()
+    expect(screen.getByText('Changed in both places')).toBeVisible()
+    press('Save changes')
+    await wait()
+    expect(server.saved.session_concurrency).toBe(3)
+  })
+
   test('a refusal of a resent save marks nothing on a draft that was fixed meanwhile', async () => {
     const { server } = await renderAgents(bothOn)
     server.credentials({

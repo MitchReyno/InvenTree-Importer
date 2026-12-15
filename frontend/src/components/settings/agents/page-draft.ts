@@ -333,12 +333,20 @@ export function heldCredentials(values: PageValues) {
 
 /**
  * The draft moved onto newer settings: every field the operator changed since `base` keeps their
- * value, every other field takes the newer one, and credential changes stay. `both` names the
- * fields changed in both places.
+ * value, every other field takes the newer one, and credential changes stay. A field set back to
+ * its `base` value after a save carried it as `sent` is the operator's change too. `both` names
+ * the fields changed in both places.
  */
-export function rebaseDraft(values: PageValues, base: SettingsFields, newer: SettingsFields) {
+export function rebaseDraft(
+  values: PageValues,
+  base: SettingsFields,
+  newer: SettingsFields,
+  sent: SettingsFields = base,
+) {
   const draft = draftFields(values)
-  const edited = FIELD_KEYS.filter((key) => !sameField(draft, base, key))
+  const edited = FIELD_KEYS.filter(
+    (key) => !sameField(draft, base, key) || !sameField(draft, sent, key),
+  )
   const rebased = pageValues(withFields(newer, draft, edited))
   const both = edited.filter((key) => !sameField(base, newer, key))
 

@@ -1976,3 +1976,11 @@ Non-blocking, left (Low): between a replayed save's receipt and the read that fo
 Non-blocking, fixed: a conflict banner no longer comes back on a new edit after the draft was undone to nothing; the Web research row keeps its mark when readiness disables it.
 
 Non-blocking, left for follow-up (to file as known issues when this merges): a save the app's write gate blocks before it is sent reads as a lost answer (Low; needs an app-wide lifecycle transition at the moment of the first Save); the sequence test's model accepts the base value for a field set back to the saved value while a save was out, so it could miss that edit being dropped (Low, Testing).
+
+**PR-D1 review round 6 (`e1f93abdf`).** Independent read-only review, same bar as round 5. BLOCKING, one finding (an edit lost). Fixed.
+
+1. A value set back to what was saved while a lost save was out was dropped when the retry met a conflict: the rebase compared the draft with the old settings only, so the field took the other tab's value. The rebase after a conflict now also keeps every field that differs from what the save carried, and marks it changed in both places when the newer value differs.
+
+Non-blocking, fixed: a "Changed in both places" mark no longer returns on a fresh edit after the draft was undone to nothing.
+
+Non-blocking, left (Low): when a replayed save is confirmed, its read fails and the operator has edited since, the bar says "Saved" with Reload and does not count the later edits, though their fields are marked; Reload keeps them. Confirmed credentials still counting as unsaved in that state is PR-D2's, with task 8.0a.
