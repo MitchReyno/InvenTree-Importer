@@ -20,3 +20,21 @@ Tried to break the plan against the tree at `fcdd32ef2`:
 - Files added between plan and move. Each move reclassifies on its own base.
 
 Nothing else found.
+
+### Round 1 (commit 25d02a6f6, 2026-12-15)
+
+Five blocking findings, all fixed in the plan:
+
+1. A moved file's own relative paths (`import.meta.url` fixtures, a child's working directory) break even when their targets stay. The design now allows and lists these corrections.
+2. The rewrite recipe broke the import rule for a top-level importer of a moved file, and missed edges where only the importer moves. It now resolves every edge and writes the specifier from both final paths.
+3. `decoder-dispatch.sh` loads `src/media/decoder-runner.ts` inside the previous app image. That file stays put, and each move checks for others like it.
+4. Tasks 2 and 3 lacked the local run of affected PostgreSQL and process files, and the shard comparison was loose. Both are now stated.
+5. PR-C could start before PR-B merged, and archive and Done accepted handed-over work. The map now orders them and requires merges.
+
+Non-blocking, fixed: more named path readers, the top-level count (24), and "one PR per folder" wording.
+
+Impact check of these fixes: they change plan text only. Siblings searched with `grep -n "handed over\|one PR per folder\|import or export specifier" openspec/changes/group-source-folders/*.md`; every match now follows the new wording.
+
+### Adversarial pass before round 2
+
+Tried each fix against the tree: the new specifier rule on a top-level importer, a moved importer and two files in one new folder (all give a legal specifier); the stay-put rule against `shared-vm`, whose smoke-loaded files task 2.1 must list before any mapping; the ordering against a late #903 (task 2 waits, task 1 does not). Nothing new found.

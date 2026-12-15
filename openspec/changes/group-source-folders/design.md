@@ -13,7 +13,7 @@ The proposal's table shows where files pile up. For the first folder, a script c
 | `figures` | 10 | `Figure*`, `Crop*`, `QuestionFigure*`, `useRetriedImage` |
 | `images` | 7 | `Images*`, `ProcessingImage*` |
 | `history` | 7 | `History*`, the two history style files |
-| top level | 25 | `Processing*` pages, the lot table and details, `StepPage` and the rest |
+| top level | 24 | `Processing*` pages, the lot table and details, `StepPage` and the rest |
 
 About 60 imports cross a group boundary, most of them between the top level and `session` or `history`. None forms a new cycle, because the imports themselves do not change.
 
@@ -46,11 +46,15 @@ A test moves with the file it is named for. A fixture or style module moves with
 
 ### Moving the files
 
-A throwaway script applies a reviewed mapping with `git mv` and rewrites import specifiers: a `./X` import whose target moved to another folder becomes `#/…`, and an import between two files in the same new folder stays `./X`. The mapping goes in the PR body. Prettier runs on the files whose import lines changed length.
+A throwaway script applies a reviewed mapping with `git mv` and rewrites import specifiers. It resolves every import edge on the old tree, in files that move and in files that import them, then writes each specifier from the two final paths: `./…` when the target is in the importer's folder or below it, `#/…` otherwise. So a top-level file imports `./images/ProcessingImages`, and a moved file imports `#/components/processing/ProcessingParts`. The mapping goes in the PR body. Prettier runs on the files whose import lines changed length.
+
+A moved file can also hold a path worked out from its own location: `new URL('../…', import.meta.url)`, `import.meta.dirname`, a child process's entry point or working directory. Each such literal in a moved file is found by search and corrected so it resolves to the same target as before, and the PR body lists them. These are the only non-import lines a move may change.
+
+A file that something outside the build loads by path stays where it is when that path cannot change with it. `tooling/deployment/tests/decoder-dispatch.sh` imports `src/media/decoder-runner.ts` inside the previous app image as well as the current one, so `decoder-runner.ts` does not move. Each move checks the deployment smoke scripts for other files of this kind.
 
 ### Every reader of a path
 
-Before each move, every moved file's old path and base name is searched across the repository, and each match is updated or noted as needing no change. Known readers: `knip.json`, `intake-server/clock-rule.json`, `intake-server/scripts/build-guest.cjs`, `tooling/test-budgets/allow.json`, `intake-server/tests/placement.json`, `intake-server/table-ownership.json`, `tooling/deployment`, the architecture documents and active plans under `openspec/changes/`. Archived plans are left as they are.
+Before each move, every moved file's old path and base name is searched across the repository, and each match is updated or noted as needing no change. Known readers: the Deep workflow's matrix in `.github/workflows/deep.yml`, `intake-server/scripts/run-media-pg.cjs` and its tooling tests, `tooling/unused-code/baseline.json`, policy tests that build a source path with `join()`, `knip.json`, `intake-server/clock-rule.json`, `intake-server/scripts/build-guest.cjs`, `tooling/test-budgets/allow.json`, `intake-server/tests/placement.json`, `intake-server/table-ownership.json`, `tooling/deployment`, the architecture documents and active plans under `openspec/changes/`. Archived plans are left as they are.
 
 Two readers have rules of their own, as BI-052's session reported:
 
@@ -86,19 +90,19 @@ Nothing persisted changes. No stored value holds a source path.
 
 | Claim | Evidence |
 | --- | --- |
-| The move is a rename | `git diff -M --stat` shows only renames; a script confirms every changed line in a renamed file is an import or export specifier |
+| The move is a rename | `git diff -M --stat` shows only renames; a script confirms every changed line in a renamed file is an import or export specifier or a listed path literal |
 | Frontend tests are preserved | The list of test names from Vitest before and after, compared with file paths mapped: equal, with the same outcomes |
-| Intake tests are preserved | `pnpm tier:reports` for base and head: every case present with the same outcome, files mapped; the unit and policy suites compared locally |
+| Intake tests are preserved | `pnpm tier:reports` for base and head, each shard manifest's commit checked, the shards of a tier combined (a rename can move a file to another shard), then the mapped file paths, full case names and outcomes compared as multisets, skips included. The unit and policy suites are compared locally, and the PostgreSQL and process files that test a moved subject are run locally with `pnpm db:intake test:files` first. The PR's own CI stays a separate gate |
 | Nothing else broke | Typecheck, lint, `lint:tests`, `lint:unused`, format check, the frontend build, and for `shared-vm` the guest build tests |
 | No stale path | The search above, recorded in the PR body |
 
 ## Migration, rollout and recovery
 
-Each folder is one PR and can be reverted on its own. An open PR that touches a moved folder merges `main`; git follows the renames for edits inside files, and new files added to the old location are moved by hand using the PR's mapping.
+Each of the three move PRs can be reverted on its own; PR-C holds one commit per module. An open PR that touches a moved folder merges `main`; git follows the renames for edits inside files, and new files added to the old location are moved by hand using the PR's mapping.
 
 ## Risks and open decisions
 
-- **Open branches.** A move conflicts with any branch adding files to the same folder. Each move is announced to the sessions known to be working there, and is done in one PR per folder to keep the window short.
+- **Open branches.** A move conflicts with any branch adding files to the same folder. Each move is announced to the sessions known to be working there, and each move PR is kept short-lived.
 - **BI-052.** Task 3's folders are being reorganised by that change, and its archive PR shares SQL again in files task 3 would move. Task 3 starts only after that archive PR merges.
 - **A group that reads wrong in practice.** The mapping is reviewed before the move, and a later move is cheap.
 - **Guest image paths.** Covered above; if a `shared-vm` entry point cannot move without changing a built image's layout, it stays where it is and the PR says so.
