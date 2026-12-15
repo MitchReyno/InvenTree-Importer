@@ -1,6 +1,5 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -101,7 +100,7 @@ describe('inventory-credential', () => {
   }
 
   async function credentialServer(overrides: Overrides = {}) {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     const probes: string[] = []
     let changes = 0
     let fences = 0
@@ -123,7 +122,6 @@ describe('inventory-credential', () => {
       changed: () => {
         changes += 1
       },
-      log: overrides.log ?? discardLog(),
     })
     // Reading bootstrap boots the server, so it comes after every route is registered.
     const csrf = (
@@ -285,7 +283,7 @@ describe('inventory-credential', () => {
     await writeFile(join(dist, 'index.html'), '<!doctype html>')
     await symlink(join(directory, CREDENTIAL_FILE), join(dist, 'token.txt'))
     await symlink(directory, join(dist, 'linked'))
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     await registerFrontendAssets(app, dist, directory)
 
     const page = await app.inject({ url: '/', headers: { host: '127.0.0.1:4334' } })

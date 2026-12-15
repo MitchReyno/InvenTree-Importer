@@ -9,7 +9,6 @@ import {
   type StatusProvider,
   type StatusReader,
 } from '#/agents/shared-vm/provider-status.ts'
-import type { EventLog } from '#/events/log.ts'
 import { log } from '#/events/log.ts'
 
 /**
@@ -76,7 +75,6 @@ export async function startStatusService(
   read: StatusReader,
   pairDirectory: string,
   socketPath: string,
-  _log: EventLog,
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {
@@ -85,5 +83,5 @@ export async function startStatusService(
     log.warn({ event: 'provider_status_unavailable', error })
     return undefined
   }
-  return serveProviderStatus({ provider, pairing: identity, socketPath, read, log: _log })
+  return serveProviderStatus({ provider, pairing: identity, socketPath, read })
 }

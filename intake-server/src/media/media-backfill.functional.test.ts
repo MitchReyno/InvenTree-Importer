@@ -13,7 +13,7 @@ import type { BlobStore } from './blobs/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
 import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.service.ts'
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { database } from '#/db/database.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
@@ -288,8 +288,8 @@ describe('media-backfill', () => {
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
-        const log = capturedLog(t)
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         const run = (target: string, now?: () => Date) =>
           steppedTo(now, () =>
             backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { runs }),
@@ -334,8 +334,8 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(store) : value
           },
         })
-        const log = capturedLog(t)
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         const step = (store: BlobStore, now?: () => Date) =>
           steppedTo(now, () =>
             mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { runs }),
@@ -389,8 +389,8 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = capturedLog(t)
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         assert.equal(
           await mediaWorkerStep(refusing, fixture.store, fixture.binding, image!, {
             runs,
@@ -540,8 +540,8 @@ describe('media-backfill', () => {
         await chmod(path(corrupt), 0o600)
         await writeFile(path(corrupt), 'not the retained page')
         await chmod(path(unreadable), 0o000)
-        const log = capturedLog(t)
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 3; index++) {
           outcomes.push(
@@ -643,10 +643,10 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = capturedLog(t)
+        const log = captureLogs(t)
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
-            runs: backfillRuns(log),
+            runs: backfillRuns(),
           }),
           'interrupted',
         )
@@ -705,10 +705,10 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = capturedLog(t)
+        const log = captureLogs(t)
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
-            runs: backfillRuns(log),
+            runs: backfillRuns(),
           }),
           'interrupted',
         )
@@ -751,8 +751,8 @@ describe('media-backfill', () => {
           }
           return step === 'busy' ? busy : withDecoderAdmission(admitImage, kind, busy, action)
         }) as unknown as typeof withDecoderAdmission
-        const log = capturedLog(t)
-        const runs = backfillRuns(log)
+        const log = captureLogs(t)
+        const runs = backfillRuns()
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 4; index++) {
           outcomes.push(

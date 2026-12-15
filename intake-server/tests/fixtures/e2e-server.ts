@@ -1,6 +1,4 @@
 import '#/time/install.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import { discardLog } from '#/events/log.ts'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import type { ChildProcess } from 'node:child_process'
 import { createServer as createHttpServer, type Server } from 'node:http'
@@ -14,7 +12,6 @@ import { installHostDecoder } from '../support/host-decoder.ts'
 import { startupOwner } from '../support/startup-owner.ts'
 
 // Raw output's events are discarded in this process.
-rawOutputEvents.attach(discardLog())
 
 // The end-to-end layer's server: the built UI and API on one origin, a real database, the owned
 // inventory fake, the manual runner and a media consumer on the host test decoder. Playwright's
@@ -188,7 +185,7 @@ function startMediaConsumer(
         store,
         fixture.config,
         decoder.image,
-        { log: discardLog() },
+        {},
       ).catch((error: unknown) => {
         say(`media decode failed: ${String(error)}`)
         return false

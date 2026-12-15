@@ -28,7 +28,6 @@ import {
 import { nativeTurn } from './native-turn.ts'
 import { providerRoute } from '#/agents/shared-vm/lane-binding.ts'
 import { isolatedToolTurnAt, TOOL_WORKER_SOCKET } from '#/agents/shared-vm/tool-client.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
 import {
   commandCredential,
@@ -65,8 +64,6 @@ export interface GuestTurnOptions {
   lane: LaneBinding
   /** On a probe lane, the keeper's removal records, read-only and opened by run. */
   removalRecords?: string
-  /** Where the turn's records go; none are kept by default. */
-  log?: EventLog
 }
 
 /** How long a reap probe waits for its proof to appear. */
@@ -334,13 +331,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         run: async () => {
           const runNative =
             options.runNative ??
-            (isolated
-              ? isolatedToolTurnAt(
-                  TOOL_WORKER_SOCKET,
-                  turnCredential(lane),
-                  options.log ?? discardLog(),
-                )
-              : nativeTurn)
+            (isolated ? isolatedToolTurnAt(TOOL_WORKER_SOCKET, turnCredential(lane)) : nativeTurn)
           await runNative(
             {
               manifest,

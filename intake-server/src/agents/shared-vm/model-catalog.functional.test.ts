@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -113,7 +112,6 @@ exec sleep 600
       claudeStatusReader(tokens),
       guestPair,
       join(sockets, 'bench-claude-management.sock'),
-      discardLog(),
     )
     const catalog = await startCatalogService(
       'claude',
@@ -123,7 +121,6 @@ exec sleep 600
       ),
       guestPair,
       join(sockets, 'bench-claude-catalog.catalog.sock'),
-      discardLog(),
     )
     assert.ok(status && catalog)
     t.after(() => status.close())
@@ -474,13 +471,7 @@ exec sleep 600
         }),
       }
       const socket = join(root, 'catalog.sock')
-      const server = await startCatalogService(
-        'codex',
-        huge,
-        join(root, 'bench-guest'),
-        socket,
-        discardLog(),
-      )
+      const server = await startCatalogService('codex', huge, join(root, 'bench-guest'), socket)
       assert.ok(server)
       t.after(() => server.close())
       const { connect: connectNet } = await import('node:net')

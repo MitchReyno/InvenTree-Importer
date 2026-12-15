@@ -1,7 +1,7 @@
 import { clock } from '#/time/clock.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { Level } from './catalogue.ts'
-import { log, withLogContext, type EventLog } from './log.ts'
+import type { Level } from './log.ts'
+import { log, withLogContext } from './log.ts'
 
 /** What a request's ending is decided by: its HTTP response, or, once handed off, its socket. */
 type Mode = 'http' | 'upgrade_candidate' | 'handed_off'
@@ -41,7 +41,6 @@ export function requestRecorder(request: FastifyRequest): RequestRecorder | unde
  */
 export function installRequestRecorder(
   app: FastifyInstance,
-  _log: EventLog,
   options: {
     quietRoutes?: ReadonlySet<string>
     /** A request only a catch-all route answered, recorded as unmatched (null route). */

@@ -38,8 +38,7 @@ import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { discardLog } from '#/events/log.ts'
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -682,7 +681,6 @@ describe('agent-settings', () => {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
       await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
         quietMs: 0,
       })
       const lead = await fixture.db.pool.query<{ input_id: string }>(
@@ -706,11 +704,11 @@ describe('agent-settings', () => {
     try {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      const log = capturedLog(t)
+      const log = captureLogs(t)
       // An earlier sweep's failure left the batch to retry.
       const retrying = new Set([capture.batch.id])
       const sweep = () =>
-        triggerExamine(fixture.writer.pool, fixture.config, { log, quietMs: 0, retrying })
+        triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0, retrying })
 
       assert.deepEqual((await sweep()).created, [])
       assert.equal(log.records.length, 0)

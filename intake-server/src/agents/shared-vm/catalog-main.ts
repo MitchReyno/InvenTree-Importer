@@ -8,9 +8,8 @@ import { claudeCatalogReader, startCatalogService } from './credentials/credenti
 import { VersionStore } from './credentials/credential-versions.ts'
 import { CATALOG_SOCKET } from './model-catalog.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import type { EventLog } from '#/events/log.ts'
 
-async function main(log: EventLog) {
+async function main() {
   process.umask(0o077)
   await providerProxy('claude')
   await startCatalogService(
@@ -21,7 +20,6 @@ async function main(log: EventLog) {
     ),
     '/run/bench-pair',
     CATALOG_SOCKET,
-    log,
   )
 }
 

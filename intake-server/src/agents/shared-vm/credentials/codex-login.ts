@@ -24,7 +24,7 @@ import {
   type RemovalEffects,
 } from './credential-intent.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { log, discardLog, type EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
@@ -237,8 +237,6 @@ const NO_KEEPER: RetireClient = {
 export interface CodexAccountOptions {
   status?: Partial<CodexStatusOptions>
   keeper?: RetireClient
-  /** Where the account's records go; none are kept by default. */
-  log?: EventLog
 }
 
 /**
@@ -270,11 +268,7 @@ export class CodexAccount {
   /** Bumped by each sign-in change, so a check that started before it is never reported. */
   private generation = 0
 
-  private readonly log: EventLog
-  private readonly checkRuns: FailureRun<
-    'codex_account_check_retrying',
-    'codex_account_check_recovered'
-  >
+  private readonly checkRuns: FailureRun
 
   constructor(
     private readonly store: VersionStore,
@@ -283,8 +277,7 @@ export class CodexAccount {
   ) {
     this.status = { ...CODEX_STATUS_OPTIONS, ...options.status }
     this.keeper = options.keeper ?? NO_KEEPER
-    this.log = options.log ?? discardLog()
-    this.checkRuns = failureRun(undefined, {
+    this.checkRuns = failureRun({
       failed: 'codex_account_check_retrying',
       recovered: 'codex_account_check_recovered',
     })
@@ -390,7 +383,7 @@ export class CodexAccount {
     }
     this.busy = true
     try {
-      await finishAtStart(this.store, this.removalEffects(), retry, this.log)
+      await finishAtStart(this.store, this.removalEffects(), retry)
     } finally {
       this.busy = false
     }

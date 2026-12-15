@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { ExternalGate } from './ownership.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import type { StockSnapshot } from './authority.service.ts'
-import type { Level } from '#/events/catalogue.ts'
+import type { Level } from '#/events/log.ts'
 import { parseLogLevel, writeWhole } from '#/events/log.ts'
 
 export interface WorkerInput {

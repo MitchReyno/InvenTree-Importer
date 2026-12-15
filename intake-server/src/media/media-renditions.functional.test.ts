@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -186,7 +185,7 @@ describe('media-renditions', () => {
           credentialRef: 'owned_media_fixture',
           apiKey: 'fake-only',
         }
-        const app = createServer(config, { mediaEnabled: true }, discardLog())
+        const app = createServer(config, { mediaEnabled: true })
         registerCapture(app, runtime.pool, config)
         registerMediaRoutes(app, runtime.pool, config, store)
         config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
@@ -390,7 +389,7 @@ describe('media-renditions', () => {
         credentialRef: 'owned_media_fixture',
         apiKey: 'fake-only',
       }
-      const app = createServer(config, { mediaEnabled: true }, discardLog())
+      const app = createServer(config, { mediaEnabled: true })
       registerCapture(app, runtime.pool, config)
       registerMediaRoutes(app, runtime.pool, config, store, join(root, 'crop-cache'))
       try {

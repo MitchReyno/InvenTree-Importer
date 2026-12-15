@@ -1,6 +1,4 @@
-import { legacyClockOption, withLegacyClock } from './clocks.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import { discardLog } from '#/events/log.ts'
+import { legacyClockOption } from './clocks.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import type { Pool } from 'pg'
@@ -213,7 +211,6 @@ export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
   )
   const server = await startSessionToolServer({
     ...legacyClockOption,
-    log: withLegacyClock(discardLog),
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,
@@ -318,8 +315,6 @@ export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
     turnCapacity: options.turnCapacity ?? bridge.turnCapacity,
   }
   if (options.rawOutput) {
-    const restoreLog = rawOutputEvents.attach(withLegacyClock(discardLog))
-    own(async () => restoreLog())
     const writing = new AbortController()
     deps.rawOutputWriter = startRawOutputWriter(fixture.runner.pool, writing.signal)
     own(async () => {

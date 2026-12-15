@@ -4,7 +4,6 @@
 import { CatalogReadError, isProviderAnswer } from '#/agents/model-catalog/normalise.ts'
 import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
 import { CLAUDE_TOKEN_PATTERN } from './credential-command.ts'
-import type { EventLog } from '#/events/log.ts'
 import { log } from '#/events/log.ts'
 
 /**
@@ -20,8 +19,6 @@ export type TokenCheck =
 export interface TokenCheckOptions {
   fetcher?: typeof fetch
   signal: AbortSignal
-  /** Where a check that got no answer keeps why. */
-  log?: EventLog
 }
 
 export async function checkClaudeToken(

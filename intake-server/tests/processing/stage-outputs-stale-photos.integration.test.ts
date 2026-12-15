@@ -27,7 +27,6 @@ import {
   tools,
   type StaleCase,
 } from '#test/support/stage-outputs.ts'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -80,7 +79,6 @@ describe('stage-outputs-stale-photos', () => {
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
@@ -150,7 +148,6 @@ describe('stage-outputs-stale-photos', () => {
     // The LED lot gets a second observation on a photo of its own.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))

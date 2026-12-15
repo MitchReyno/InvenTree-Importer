@@ -1,6 +1,13 @@
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
-import { BINDINGS } from './catalogue.ts'
 import type { ErrorRecord } from './error-record.ts'
+
+/** Log levels, lowest first. */
+export const LEVELS = ['debug', 'info', 'warn', 'error'] as const
+export type Level = (typeof LEVELS)[number]
+
+/** The identifiers a log context may bind to every record written inside it. */
+export const BINDINGS = ['request_id', 'batch_id', 'lot_id', 'session_id', 'job_id'] as const
+export type Binding = (typeof BINDINGS)[number]
 
 /** Longest string a record keeps, in UTF-16 code units, before it is clipped with a marker. */
 export const MAX_STRING_CHARS = 4096

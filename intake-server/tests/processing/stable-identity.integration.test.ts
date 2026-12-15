@@ -13,7 +13,6 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -49,7 +48,6 @@ describe('stable-identity', () => {
     // A later photo of the same reel joins the LED lot: its observation set changes.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
@@ -91,7 +89,6 @@ describe('stable-identity', () => {
     )
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))

@@ -20,8 +20,7 @@ import type { SessionDriverContext } from '#/agents/session/session-runner.servi
 import type { TurnChild } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { describe } from 'node:test'
-import type { RecordingLog } from '#/events/log.ts'
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs, type CapturedLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -55,11 +54,11 @@ describe('shared-vm-turn-capacity', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     const bridge = await startSessionBridge(
       join(root, 'bench-coordinator'),
       port,
-      { protectedHosts: [], log },
+      { protectedHosts: [] },
       undefined,
       undefined,
       TIMING,
@@ -504,7 +503,7 @@ describe('shared-vm-turn-capacity', () => {
   ])
 
   /** The timing records in the coordinator's log, by event. */
-  function timingEvents(log: RecordingLog) {
+  function timingEvents(log: CapturedLogs) {
     return (event: string) =>
       log.records.filter(
         (record): record is TimingRecord =>

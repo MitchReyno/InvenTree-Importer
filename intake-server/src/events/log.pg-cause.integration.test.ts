@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { recordingLog } from '#/events/log.ts'
-import { captureLogs } from '#test/support/logs.ts'
+import { log } from '#/events/log.ts'
+import { captureLogs, startLogCapture } from '#test/support/logs.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -37,10 +37,11 @@ describe('log-error-record', () => {
     } catch (error) {
       caught = new LotWriteFailed('lot write failed', { cause: error, context: { lot_id: 'L-7' } })
     }
-    const log = recordingLog()
-    log.write('match_scan_failed', { error: caught })
+    const capture = startLogCapture()
+    log.warn({ event: 'match_scan_failed', error: caught })
+    capture.stop()
 
-    const recorded = log.records[0]!.error as ErrorRecord
+    const recorded = capture.records[0]!.error as ErrorRecord
     assert.equal(recorded.type, 'LotWriteFailed')
     assert.equal(recorded.code, 'lot_write_failed')
     assert.deepEqual(recorded.context, { lot_id: 'L-7' })

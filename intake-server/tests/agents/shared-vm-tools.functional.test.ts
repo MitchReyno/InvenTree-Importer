@@ -1,5 +1,4 @@
-import { legacyClockOption, useSystemClock, withLegacyClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
+import { legacyClockOption, useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -189,7 +188,6 @@ describe('shared-vm-tools', () => {
         own(() => rm(stateRoot, { recursive: true, force: true }))
         const server = await startSessionToolServer({
           ...legacyClockOption,
-          log: withLegacyClock(discardLog),
           pool: fixture.runner.pool,
           config: fixture.config,
           statusIntervalMs: 0,

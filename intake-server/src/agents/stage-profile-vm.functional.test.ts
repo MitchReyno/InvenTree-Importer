@@ -29,8 +29,7 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from './shared-vm/turns/guest-turn.ts'
 import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -64,7 +63,6 @@ describe('stage-profile-vm', () => {
     const blobs = store ? await store(fixture) : undefined
     const photo = await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500', blobs)
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     const {
@@ -129,7 +127,6 @@ describe('stage-profile-vm', () => {
     let toolUrl = 'http://127.0.0.1:1'
     if (options.tools) {
       const server = await startSessionToolServer({
-        log: discardLog(),
         pool: fixture.runner.pool,
         config: fixture.config,
         store,
@@ -168,9 +165,8 @@ describe('stage-profile-vm', () => {
       toolUrl = 'http://127.0.0.1:' + (forwarder.address() as AddressInfo).port + '/mcp'
     }
     const port = await freePort()
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
-      log,
       protectedHosts,
       ...(options.releaseHoldMs !== undefined ? { releaseHoldMs: options.releaseHoldMs } : {}),
     })

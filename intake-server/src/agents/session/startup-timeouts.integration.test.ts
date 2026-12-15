@@ -18,7 +18,6 @@ import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -190,16 +189,12 @@ describe('startup-timeouts', () => {
       [session.attempt],
     )
     await transaction(fixture.runner.pool, (client) =>
-      interruptSession(
-        client,
-        {
-          attemptId: session.attempt,
-          jobId: session.job,
-          batchId: capture.batch.id,
-          turnCount: 3n,
-        },
-        discardLog(),
-      ),
+      interruptSession(client, {
+        attemptId: session.attempt,
+        jobId: session.job,
+        batchId: capture.batch.id,
+        turnCount: 3n,
+      }),
     )
     await fixture.db.pool.query(
       "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",

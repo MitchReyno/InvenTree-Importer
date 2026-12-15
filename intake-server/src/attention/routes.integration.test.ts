@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { BatchAttentionDto } from '@invimport/contracts'
@@ -41,7 +40,7 @@ describe('attention-routes', () => {
   }
 
   test('the attention read uses the host gate, validates the batch id and serializes the contract', async () => {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     const reads: string[] = []
     registerAttention(app, config, async (batchId) => {
       reads.push(batchId)
@@ -76,7 +75,7 @@ describe('attention-routes', () => {
   })
 
   test('a missing batch reports its capture error without leaking details', async () => {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     registerAttention(app, config, async () => {
       throw new CaptureError(404, 'batch_not_found')
     })
@@ -96,7 +95,7 @@ describe('attention-routes', () => {
 
   test('an unconfigured setup refuses the read before touching storage', async () => {
     const unconfigured = devConfig({ INTAKE_ORIGIN: 'http://127.0.0.1:4333' })
-    const app = createServer(unconfigured, undefined, discardLog())
+    const app = createServer(unconfigured)
     let reads = 0
     registerAttention(app, unconfigured, async () => {
       reads += 1

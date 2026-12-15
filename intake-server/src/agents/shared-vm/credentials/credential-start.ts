@@ -6,7 +6,6 @@ import type { RetireClient } from './credential-command.ts'
 import { importLegacyClaude, importLegacyCodex } from './credential-import.ts'
 import { finishAtStart, finishRecordedChange, type KeeperRetry } from './credential-intent.ts'
 import type { VersionStore } from './credential-versions.ts'
-import type { EventLog } from '#/events/log.ts'
 
 /**
  * The keeper a start reaches, and how long it waits for one it can't. The rollback conversion
@@ -16,8 +15,6 @@ import type { EventLog } from '#/events/log.ts'
 export interface StartKeeper {
   keeper: RetireClient
   retry?: KeeperRetry
-  /** Where the start's records go. */
-  log: EventLog
 }
 
 /**
@@ -31,7 +28,7 @@ export async function prepareClaude(
 ) {
   await tokens.sweepIncomplete()
   if (start) {
-    await finishAtStart(tokens, { keeper: start.keeper }, start.retry, start.log)
+    await finishAtStart(tokens, { keeper: start.keeper }, start.retry)
   } else {
     await finishRecordedChange(tokens)
   }

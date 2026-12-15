@@ -22,7 +22,7 @@ import { lockMediaRevision } from './batches.service.ts'
 import { retainBlob } from './blobs/blob-reference.service.ts'
 import { decodeIsolated, type DispatchOptions } from './decoder-runner.ts'
 import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
-import { log, withLogContext, type EventLog } from '#/events/log.ts'
+import { log, withLogContext } from '#/events/log.ts'
 import { MEDIA_TOOLCHAIN, type DecodedMedia } from '@invimport/media-decoder/protocol'
 import { DECODER_BUILD } from './media.service.ts'
 import { retainedDerivedRecipe } from './projection.ts'
@@ -181,10 +181,8 @@ async function publishDecoded(
 
 export type MediaCommandOutcome = 'decoded' | 'deferred' | 'busy' | 'idle'
 
-/** How a media command dispatches, and where an interrupted decode is recorded. */
-export interface MediaCommandOptions extends DispatchOptions {
-  log: EventLog
-}
+/** How a media command dispatches. */
+export type MediaCommandOptions = DispatchOptions
 
 /**
  * Reserve a slot before claiming. An explicit busy refusal after the claim defers the command.

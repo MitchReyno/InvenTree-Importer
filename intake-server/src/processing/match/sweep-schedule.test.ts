@@ -1,7 +1,7 @@
 import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { deferred, runs } from '@invimport/test-kit'
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import type { TestHooks } from '@invimport/test-kit'
 import { manualClock, useSystemClock } from '#test/support/clocks.ts'
 import type { Clock } from '#/time/clock.ts'
@@ -36,7 +36,7 @@ function sweepHarness(t: TestHooks, { earlyMs = 0 } = {}) {
     ...time.clock,
     after: (ms, fire) => time.clock.after(Math.max(0, ms - earlyMs), fire),
   }
-  const log = capturedLog(t)
+  const log = captureLogs(t)
   const starts: number[] = []
   const passes: Array<ReturnType<typeof deferred<SweepPassResult>>> = []
   const attempts: Attempt[] = []
@@ -56,7 +56,6 @@ function sweepHarness(t: TestHooks, { earlyMs = 0 } = {}) {
       attempts.push(attempt)
       return attempt.result.promise
     },
-    log,
     clock,
   )
 

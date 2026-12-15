@@ -1,5 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
 import { failOnWarnings } from '#test/support/logs.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -17,7 +17,6 @@ import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -181,8 +180,9 @@ describe('stage-briefs', () => {
       // sweep as `main.ts` does, so the lot's search settles and its successors queue.
       fixture.config.syntheticRoute = 'local'
       await fixture.stop()
+      failOnWarnings(t)
       await fixture.start({
-        matchSweep: { reader: undefined, log: failOnWarnings(t) },
+        matchSweep: { reader: undefined },
       })
       const capture = await fixture.seedCapture()
       const batchId = capture.batch.id
@@ -273,7 +273,6 @@ describe('stage-briefs', () => {
       const batchId = capture.batch.id
       await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
       await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(),
         quietMs: 0,
       })
       const before = await startWorker(fixture, root, 'local')
@@ -333,7 +332,7 @@ describe('stage-briefs', () => {
     await triggerExamine(
       fixture.writer.pool,
       { ...fixture.config, syntheticRoute: 'local' },
-      { log: discardLog(), quietMs: 0 },
+      { quietMs: 0 },
     )
     assert.equal(await leadVersion(fixture, local.batch.id), 'bench-intake-input/7')
     const bridged = await fixture.seedCapture()

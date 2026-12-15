@@ -12,7 +12,6 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
-import type { EventLog } from '#/events/log.ts'
 import { requestRecorder } from '#/events/request-recorder.ts'
 import { projectHeads } from './projection.service.ts'
 import {
@@ -37,7 +36,6 @@ export function registerLive(
   pool: Pool,
   config: DevConfig,
   historyId: string | undefined,
-  _log: EventLog,
 ) {
   const configured = bootstrap(config).status === 'configured'
   const gate = projectionGate(pool)

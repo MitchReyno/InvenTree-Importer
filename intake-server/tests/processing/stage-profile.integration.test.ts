@@ -28,7 +28,6 @@ import {
   syntheticSessionDriver,
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -412,7 +411,6 @@ describe('stage-profile', () => {
     )
     assert.equal(fixture.config.syntheticRoute, 'bridge')
     const created = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(created.created.length, 1)

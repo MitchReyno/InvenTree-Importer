@@ -1,6 +1,4 @@
 import '#/time/install.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import { discardLog } from '#/events/log.ts'
 import { cutoverPhase } from '#/config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.service.ts'
@@ -19,7 +17,6 @@ import {
 } from './connection-limit.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
-import type { EventLog } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -54,7 +51,6 @@ async function newState(
   root: string,
   target: DevelopmentTarget,
   serverId: string,
-  log: EventLog,
 ): Promise<DevState> {
   await writeFile(
     join(root, 'initializing'),
@@ -71,7 +67,7 @@ async function newState(
       target.kind === 'local-inventree'
         ? (await readLocalInventree(process.env)).instanceId
         : undefined
-    const state = { ...(await readonlyState(root, target, instanceId, log)), serverId }
+    const state = { ...(await readonlyState(root, target, instanceId)), serverId }
     await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
     return state
   }
@@ -89,7 +85,7 @@ async function newState(
         `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}; ${rolePasswordSql(name, password)}`,
       )
       if (purpose === 'processing') {
-        reportProcessingGrant(log, name, await grantProcessing(fixture.db.pool, name, 'runner'))
+        reportProcessingGrant(name, await grantProcessing(fixture.db.pool, name, 'runner'))
       }
       if (purpose === 'media') {
         await grantMedia(fixture.db.pool, name, 'decoder')
@@ -189,9 +185,7 @@ async function localWriter(pool: Pool, root: string, state: LocalDevState) {
   )
 }
 
-async function main(log: EventLog) {
-  // Raw output's events are discarded in this process.
-  rawOutputEvents.attach(discardLog())
+async function main() {
   // A launcher already running when this build arrived retains its earlier child environments.
   // Its reload must stop before setup creates state or activates effects for that earlier plan.
   const launch = process.env.INTAKE_DEV_STAGE_CUTOVER
@@ -215,7 +209,7 @@ async function main(log: EventLog) {
     if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT') {
       throw error
     }
-    await newState(root, target, serverId, log)
+    await newState(root, target, serverId)
   }
   const state = await readDevState(root)
   assertStateServer(state, serverId)
@@ -248,11 +242,7 @@ async function main(log: EventLog) {
     await grantMedia(db.pool, apiRole, 'api')
     await grantProcessing(db.pool, apiRole)
     await raiseConnectionLimit(db.pool, apiRole, WEB_CONNECTION_LIMIT)
-    reportProcessingGrant(
-      log,
-      processingRole,
-      await grantProcessing(db.pool, processingRole, 'runner'),
-    )
+    reportProcessingGrant(processingRole, await grantProcessing(db.pool, processingRole, 'runner'))
     // A namespace made before the worker kept a raw output connection gets room for it here.
     await raiseConnectionLimit(db.pool, processingRole, PROCESSING_CONNECTION_LIMIT)
     await grantMedia(db.pool, mediaRole, 'decoder')

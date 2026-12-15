@@ -1,9 +1,8 @@
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 // Every multi-step credential change records its intent first (design decision 3). Each change
 // here is stopped after its Nth step, for every N, then the management process "restarts": new
 // store and account objects run the same start-up the process runs, and the invariants are checked.
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import { cleanupScope, testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
@@ -139,7 +138,6 @@ describe('shared-vm-credential-intent', () => {
   /** The management process's start, with its keeper. */
   function startClaude(g: Guest, store: VersionStore, keeper: Keeper) {
     return prepareClaude(g.paths, store, {
-      log: discardLog(),
       keeper: keeper.client,
       retry: retryNow(),
     })
@@ -147,7 +145,6 @@ describe('shared-vm-credential-intent', () => {
 
   function startCodex(g: Guest, store: VersionStore, account: CodexAccount, keeper: Keeper) {
     return prepareCodex(g.paths, store, {
-      log: discardLog(),
       account,
       keeper: keeper.client,
       retry: retryNow(),
@@ -616,8 +613,8 @@ describe('shared-vm-credential-intent', () => {
 
     // Back within the retries: the sign-out finishes before the start completes.
     keeper.state.failures = 2
-    const log = capturedLog(t)
-    const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log })
+    const log = captureLogs(t)
+    const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
     await startCodex(g, restarted, again, keeper)
     assert.equal((await restarted.list()).default, null)
     assert.ok(!existsSync(restarted.path(kept)))
@@ -652,11 +649,11 @@ describe('shared-vm-credential-intent', () => {
 
     codex.state.logoutFails = true
     const restarted = g.store('signin')
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     await startCodex(
       g,
       restarted,
-      new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log }),
+      new CodexAccount(restarted, codex.factory, { keeper: keeper.client }),
       keeper,
     )
     // The logout's error is kept, and a given-up sign-out is not written as a recovery.

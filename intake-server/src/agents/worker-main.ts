@@ -20,7 +20,6 @@ import { lockAgentSupervisor } from './worker.service.ts'
 import { requireFreeCapacity, writeHeldCapacityChecked } from './held-capacity.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
-import type { EventLog } from '#/events/log.ts'
 
 function localDatabaseUrl(value: string | undefined) {
   if (!value) {
@@ -37,7 +36,7 @@ function localDatabaseUrl(value: string | undefined) {
 }
 
 /** Explicit supervised process. The web process never imports or launches this entrypoint. */
-async function main(log: EventLog) {
+async function main() {
   const config = processingConfig(devConfig(process.env), process.env)
   if (config.profileId !== nativeProfileId || !config.channelSecret) {
     throw new Error('native_agent_configuration_required')
@@ -65,7 +64,6 @@ async function main(log: EventLog) {
     // This worker has no VM bridge, so only a turn that started nothing outside it is released.
     const recovered = await requireFreeCapacity(owner, config, {
       signal: shutdown.signal,
-      log,
     })
     if (process.env.INTAKE_AGENT_RECOVER_ONLY === '1') {
       writeHeldCapacityChecked(recovered.length)

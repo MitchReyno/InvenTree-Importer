@@ -1,4 +1,4 @@
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deferred } from '@invimport/test-kit'
@@ -192,7 +192,7 @@ describe('shared-vm-credential-process', () => {
         { mode: 0o700 },
       )
     await cliMode('answer')
-    const log = capturedLog(t)
+    const log = captureLogs(t)
 
     process.env.PATH = root + ':' + path
     t.after(() => {
@@ -205,7 +205,6 @@ describe('shared-vm-credential-process', () => {
       idleKeeper,
       startedAt,
       undefined,
-      log,
     )
     t.after(() => {
       for (const server of servers) server.close()

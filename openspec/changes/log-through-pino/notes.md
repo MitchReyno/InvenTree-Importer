@@ -118,12 +118,39 @@ The codemod converted 25 calls in 12 of the 173 source files under `src/agents`.
 
 **Tests moved (5.4).** To `capturedLog(t)` or a capture: `shared-vm/credentials/claude-token-check.test.ts`, `shared-vm-credential-intent.test.ts`, `shared-vm/turns/turn-end.codec.test.ts`, `model-catalog/model-catalog.functional.test.ts`, `raw-output-storage.service.functional.test.ts`, `shared-vm/coordinator.turn-capacity.functional.test.ts`, `credential-process.functional.test.ts`, `shared-vm-claude-catalog.functional.test.ts`, `shared-vm-credential-command.functional.test.ts`, `shared-vm-provider-status.functional.test.ts`, `shared-vm-turn-end.functional.test.ts`, `stage-profile-vm.functional.test.ts`, `held-capacity.service.integration.test.ts` and `supervisor-fence.service.integration.test.ts`. Two needed more than a swap: the settlement-fence test in `raw-output-storage.service.functional.test.ts` watched for `settlement_fence_refused` through `redirect` and now watches through a capture started inside its stderr helper, since the newest capture receives the records; and the turn-end hop test read a second recorder from its bridge fixture and now reads the one capture.
 
+## Task 6: remove the passed-down loggers (PR-E)
+
+**Counts before (6.1).** Under `src` (tests beside the code included) and `tests`, as files / uses: `EventLog` 72 / 176 and 4 / 9; `discardLog` 70 / 225 and 40 / 140; `recordingLog` 6 / 25 and 4 / 9; `processLog` 7 / 26 and 2 / 4; `RecordingLog` 3 / 6 and 3 / 6; `rawOutputEvents.attach` 2 and 7 files; failure-run helper calls passing `undefined` 21 in 16 files. After: none of these names, no `events/catalogue` import and no `fastify-logger` import remains (`grep -rnE` over `src` and `tests`).
+
+**How (6.2).** A one-off script on the TypeScript language service, not committed, removed each parameter typed as a logger together with the argument at that position in every call found by find-references, then each logger property with its object-literal and destructuring uses. Unused imports were removed with the language service's organise-imports. The typecheck then named what was left, which was finished by hand: the callback type of `runEntrypoint`, functions passed as values through `withLegacyClock`, class fields, and helpers in tests.
+
+**The events module (6.3, 6.4).**
+
+- `log.ts` loses `EventLog`, `processLog`, `processLogFromEnvironment`, `discardLog`, `recordingLog` and `RecordingLog`, and gains `configureLogFromEnvironment(role, env)`. `Level` and the binding names move to `record-line.ts` and are exported from `log.ts`.
+- `catalogue.ts` and `fastify-logger.ts` are deleted. Nothing declares an event's level or fields any more.
+- `runEntrypoint` configures the logger and calls `main()` with no argument. Its stop records were all `error` in the catalogue and are written with `log.error`.
+- The failure-run helpers take only the two event names. They write the failure at `warn` and the recovery at `info`: every one of the 19 pairs in `src` had exactly those levels in the catalogue.
+- `RawOutputEvents.attach` is deleted with its ten callers. The events keep a level table of their own in `raw-output-events.ts`, copied from the catalogue (`raw_output_disabled` is `info`, the rest `warn`), because one call site chooses its event when it runs.
+- `turn-timing.ts` declares its timing fields itself.
+- The codemod and its test are deleted.
+
+**Tests (6.3).** `tests/support/logs.ts` keeps `captureLogs`, `startLogCapture` and `loggedErrorLine`; `failOnWarnings(t)` now returns nothing and only checks at the test's end; `capturedLog` and the `into` option are gone, and their callers use `captureLogs(t)`. `tests/support/web-logging.ts` hands a route the capture. `event-log.test.ts` writes through `log` under a capture. Deleted, as tests of removed behaviour: the two Fastify adapter tests, the catalogue's field typecheck, the per-call level override, child bindings (context is covered in `log.test.ts`), and the failure-run case for "no logger given", which is now the only case and is covered by the two tests beside it.
+
+**Found while converting.**
+
+- Where a test passed `failOnWarnings(t)` as the logger argument, removing the argument removed the check. It is back as a statement at all six sites (`match.integration` four, `match-drift.integration`, `stage-briefs.functional`). A per-file count of capture calls before and after found no other loss.
+- `tests/support/vm-hops.ts` now captures for its bridge fixture, so in the turn-end hop test the fixture's capture, being newer, receives the later records; the test reads the hops after the fixture from `fixture.log`, as it did before PR-D.
+- Trailing `undefined` arguments left where a logger had been last were removed, except three that a required parameter still needs.
+
+**Documents (6.5).** `intake-server/CODE_GUIDELINES.md` gains a Logging section (the raw-output rule moves into it from Time), and `intake-server/ARCHITECTURE.md` gains one describing the module as built. Each claim was read against `log.ts`, `record-line.ts`, `entrypoint.ts`, `request-recorder.ts`, `log-controller.ts`, `db/database.ts` and the entry points. The README's startup-refusal paragraph and `docs/development.md` already matched. Task 6's own verification line named `npx tsx --test` for unit files and now names Vitest.
+
+**Related known issues (6.6).** #693 and #845 were fixed and closed by PR-A. #706 (launcher), #829 (catch handlers that bind no error) and #839 (a full raw-output queue counting events below the minimum level) are not changed by this task and stay open with their TODOs.
+
 ## Open items
 
 - A credential that spells part of an event code rewrites that code in the written line, since every string is redacted by value. Low: [#945](https://github.com/MitchReyno/InvenTree-Importer/issues/945).
 - A timer, socket or listener first started inside a request, and kept for the life of the process, writes its later records under that request's ID, because Node keeps the context a resource was made in. Pooled database connections are handled; other such resources are not searched for. Low: [#946](https://github.com/MitchReyno/InvenTree-Importer/issues/946).
 - Only pools made by `database()` open their connections outside the log context. The DBOS system pools in `session-worker-main.ts` and the dev pools do not; no request context exists in those processes today. No task opens a context in those processes, so this stays a limit to check if one ever does.
-- `intake-server/ARCHITECTURE.md` and the README still describe the catalogue and the always-written lifecycle records; task 6 rewrites them (design, "Docs").
 
 ## Review rounds
 
@@ -241,3 +268,11 @@ Impact check of the fixes: the return type has no reader that used the narrower 
 ### PR-D round 2 (GPT-6.2 Sol, head `6e90d91e4`, 2026-12-16)
 
 No blocking findings; the three round 1 fixes were confirmed. One non-blocking wording point, fixed in the next commit (docs only, not reviewed again): the guidelines said a process that discards the events "calls nothing", while the web process and `dev/setup.ts` still call the no-op `attach`. The rule now says such a process does not call `enable()`.
+
+### PR-E: impact check and adversarial pass before round 1 (2026-12-16)
+
+- **Readers.** Every signature that took a logger changed, in one commit; the typecheck over `src` and `tests` is the proof that no caller is left. Entry points: each `main` takes no argument, and `runEntrypoint` configures the logger first, as before.
+- **Siblings.** The same removal applies to parameters, properties, class fields and callback types; the script named the callback types and class fields it would not touch, and each was done by hand.
+- **Order.** `main.ts` and the apply worker configure the logger at the same points as before, with `configureLog` in place of `processLog`.
+- **State.** None added. The raw-output `enabled` flag is unchanged.
+- **Tried to break.** An argument with an effect removed with its parameter (found: `failOnWarnings(t)`, fixed); a capture nested under a fixture's capture (found in the turn-end test, fixed); a helper that read a recorder parameter (three, restored with the capture type); a required parameter after a removed trailing argument (three, restored); failure-run levels against every pair in the old catalogue; raw-output levels against the old catalogue; the stop record when `INTAKE_LOG_LEVEL` is invalid (still written at `error` under the role).

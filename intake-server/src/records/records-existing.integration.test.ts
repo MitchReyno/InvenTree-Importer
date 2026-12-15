@@ -1,6 +1,5 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import {
@@ -193,7 +192,7 @@ describe('records-existing', () => {
     fence?: () => Promise<void>
   }) {
     const { target: fake, reads } = target(options.rows)
-    const app = createServer(routeConfig, undefined, discardLog())
+    const app = createServer(routeConfig)
     registerRecords(app, routeConfig, async () => options.projection(), {
       read: existingValuesReader({ ...fake }),
       fence: options.fence ?? (async () => undefined),

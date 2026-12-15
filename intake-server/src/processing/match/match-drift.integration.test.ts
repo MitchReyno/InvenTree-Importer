@@ -1,3 +1,4 @@
+import { failOnWarnings } from '#test/support/logs.ts'
 import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import type { Pool, PoolClient } from 'pg'
@@ -12,7 +13,6 @@ import {
 import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { until } from '@invimport/test-kit/io'
-import { failOnWarnings } from '#test/support/logs.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { DRIFT_SKIP_MS, driftMemory } from '#/processing/match/drift-memory.ts'
 import { systemClock } from '#/time/clock.ts'
@@ -378,13 +378,11 @@ describe('match drift scan', () => {
     const db = database(batch.fixture.api.url, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
     own(() => db.close())
     // No timer further ahead than 5 s fires: no fallback, only the gap and notifications.
-    const sweep = startMatchSweep(
-      db.pool,
-      batch.fixture.config,
-      clearSearch(batch.fixture),
-      failOnWarnings(t),
-      { clock: fastClock(1, 5_000), driftLimit: 2 },
-    )
+    failOnWarnings(t)
+    const sweep = startMatchSweep(db.pool, batch.fixture.config, clearSearch(batch.fixture), {
+      clock: fastClock(1, 5_000),
+      driftLimit: 2,
+    })
     own(() => sweep.stop())
     await until(
       'the sweep listens',

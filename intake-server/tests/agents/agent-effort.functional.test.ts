@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -288,7 +287,6 @@ describe('agent-effort', () => {
     const stateRoot = await mkdtemp(join(tmpdir(), 'agent-effort-'))
     release(() => rm(stateRoot, { recursive: true, force: true }))
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,
@@ -373,7 +371,6 @@ describe('agent-effort', () => {
     const stateRoot = await mkdtemp(join(tmpdir(), 'agent-effort-'))
     release(() => rm(stateRoot, { recursive: true, force: true }))
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

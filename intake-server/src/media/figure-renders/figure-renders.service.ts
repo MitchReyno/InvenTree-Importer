@@ -1,7 +1,6 @@
 import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { discardLog, type EventLog } from '#/events/log.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 import {
   assertMediaLitViewRecipe,
@@ -52,9 +51,9 @@ import {
   type ReleasedBlob,
 } from './figure-renders.repository.ts'
 import { selectPagePreview } from '#/media/previews.repository.ts'
-export type { PreviewRow, ReleasedBlob } from './figure-renders.repository.ts'
 import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+export type { PreviewRow, ReleasedBlob } from './figure-renders.repository.ts'
 
 /** A render that fails this many times settles as failed. */
 export const MAX_RENDER_ATTEMPTS = 3
@@ -409,13 +408,10 @@ async function deferClaim(pool: Pool, claim: ClaimedRender, now: Date) {
 export type RenderStepOutcome = 'rendered' | 'failed' | 'retrying' | 'idle'
 
 /** Renders whose attempt failed, keyed by render request; a consumer keeps one across steps. */
-export type FigureRenderRuns = KeyedFailureRun<
-  'figure_render_attempt_failed',
-  'figure_render_recovered'
->
+export type FigureRenderRuns = KeyedFailureRun
 
-export function figureRenderRuns(_log: EventLog): FigureRenderRuns {
-  return keyedFailureRun(undefined, {
+export function figureRenderRuns(): FigureRenderRuns {
+  return keyedFailureRun({
     failed: 'figure_render_attempt_failed',
     recovered: 'figure_render_recovered',
   })
@@ -430,7 +426,7 @@ export async function renderFigureStep(
   store: BlobStore,
   binding: CaptureBinding,
   render: RenderView,
-  runs: FigureRenderRuns = figureRenderRuns(discardLog()),
+  runs: FigureRenderRuns = figureRenderRuns(),
 ): Promise<RenderStepOutcome> {
   const claimed = await claimRender(pool, binding, clock.wallNow())
   if (!claimed) {

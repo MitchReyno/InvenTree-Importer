@@ -280,7 +280,7 @@ describe('request-recorder-sequence', () => {
         throw new Error('no projection database in this test')
       },
     } as unknown as Pool
-    return loggedServer((app, log, config) => {
+    return loggedServer((app, _log, config) => {
       app.addHook('preValidation', async (request) => {
         const pause = request.headers['x-test-pause']
         if (typeof pause === 'string') {
@@ -313,7 +313,7 @@ describe('request-recorder-sequence', () => {
       app.post(ECHO, async (request) => request.body)
       // Fastify marks itself closing just before these hooks run.
       app.addHook('preClose', async () => onPreClose())
-      registerLive(app, pool, config, undefined, log)
+      registerLive(app, pool, config, undefined)
     })
   }
 

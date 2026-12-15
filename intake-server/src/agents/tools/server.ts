@@ -18,7 +18,7 @@ import {
 import { sessionTools, type SessionToolOutput } from './handlers.service.ts'
 import { ASK_GUIDANCE } from './ask-guidance.ts'
 import type { SessionImageOperations } from './image-tools.service.ts'
-import { log, type EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { requestLogging } from '#/events/log-controller.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
@@ -224,8 +224,6 @@ function toolResult(output: SessionToolOutput) {
 }
 
 export interface SessionToolServerOptions {
-  /** Where the server's request and failure records go. */
-  log: EventLog
   pool: Pool
   writerPool?: Pool
   cropCacheDir?: string
@@ -260,7 +258,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     bodyLimit: 1024 * 1024,
   })
   // First, so a request the host guard refuses is still recorded.
-  installRequestRecorder(app, options.log, {
+  installRequestRecorder(app, {
     events: { completed: 'tool_request_completed', aborted: 'tool_request_aborted' },
   })
 

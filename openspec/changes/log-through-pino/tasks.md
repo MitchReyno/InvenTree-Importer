@@ -165,16 +165,16 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Prerequisites: tasks 3, 4 and 5 merged.
 - Acceptance: a repository search finds no logger parameter, no import of a removed name and no `discardLog` argument. Behaviour is unchanged.
 - TDD approach: not test-first. The typecheck and `pnpm lint:unused` prove the removal; the existing suites prove behaviour.
-- Verification: `pnpm typecheck:intake`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:markdown`; the events unit files with `npx tsx --test`; the events integration and functional files with `pnpm db:intake test:files`; the full tiers in CI.
+- Verification: `pnpm typecheck:intake`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:markdown`; the events unit files with `npx vitest run --project unit <file>` from `intake-server`; the events integration and functional files with `pnpm db:intake test:files`; the full tiers in CI.
 - Risks and decisions: check each known issue the proposal lists as related (#693, #706, #829, #839, #845). For each one this change fixed, remove its `TODO` and say `Fixes #n` in this PR.
 
-- [ ] 6.1 Search `src` and `tests` for logger parameters, arguments and the names to be removed, and record the counts in `notes.md`.
-- [ ] 6.2 Remove every logger parameter, default and argument, including the server factories' and their callers under `src/operations`, `src/records` and `tests/support`. `runEntrypoint` stops handing `main` a logger.
-- [ ] 6.3 Remove the failure-run helpers' first parameter and every `undefined` passed to it. Move the remaining tests and fixtures that use `recordingLog` or `discardLog`, `tests/support/web-logging.ts` included, to `captureLogs` or to nothing, so the failure-run, request-recorder and logger coverage stays. Delete only tests of removed behaviour.
-- [ ] 6.4 Delete the old names, the catalogue, the adapter and the codemod.
-- [ ] 6.5 Update the documents, and check every logging claim in them against the code.
-- [ ] 6.6 Review the related known issues and close or update each.
-- [ ] 6.7 Run the verification commands.
+- [x] 6.1 Search `src` and `tests` for logger parameters, arguments and the names to be removed, and record the counts in `notes.md`.
+- [x] 6.2 Remove every logger parameter, default and argument, including the server factories' and their callers under `src/operations`, `src/records` and `tests/support`. `runEntrypoint` stops handing `main` a logger.
+- [x] 6.3 Remove the failure-run helpers' first parameter and every `undefined` passed to it. Move the remaining tests and fixtures that use `recordingLog` or `discardLog`, `tests/support/web-logging.ts` included, to `captureLogs` or to nothing, so the failure-run, request-recorder and logger coverage stays. Delete only tests of removed behaviour.
+- [x] 6.4 Delete the old names, the catalogue, the adapter and the codemod.
+- [x] 6.5 Update the documents, and check every logging claim in them against the code.
+- [x] 6.6 Review the related known issues and close or update each.
+- [x] 6.7 Run the verification commands.
 
 ## 7. Sync specs and archive
 

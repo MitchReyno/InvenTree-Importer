@@ -1,5 +1,4 @@
 import type { Pool } from 'pg'
-import type { EventLog } from '#/events/log.ts'
 import { grantCaptureAgentWrites, grantCaptureInputLocks } from '#/capture/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -13,11 +12,7 @@ export interface ProcessingGrantOutcome {
 }
 
 /** Records what a processing grant could not do on the provisioner's log. */
-export function reportProcessingGrant(
-  _log: EventLog,
-  role: string,
-  outcome: ProcessingGrantOutcome,
-) {
+export function reportProcessingGrant(role: string, outcome: ProcessingGrantOutcome) {
   if (outcome.parameterLoggingUnset !== undefined) {
     log.warn({
       event: 'raw_output_parameter_logging_unset',

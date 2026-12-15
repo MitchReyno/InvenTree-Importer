@@ -6,7 +6,6 @@ import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
-import type { EventLog } from '#/events/log.ts'
 import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
@@ -21,7 +20,6 @@ export async function readonlyState(
   root: string,
   target: ReadTarget,
   instanceId: string | undefined,
-  log: EventLog,
 ): Promise<ReadOnlyDevState | LocalDevState> {
   const db = await isolatedDatabase({ retainedDev: true })
   try {
@@ -50,7 +48,7 @@ export async function readonlyState(
         await grantMedia(db.pool, name, 'api')
         await grantProcessing(db.pool, name)
       } else if (purpose === 'processing') {
-        reportProcessingGrant(log, name, await grantProcessing(db.pool, name, 'runner'))
+        reportProcessingGrant(name, await grantProcessing(db.pool, name, 'runner'))
       } else {
         await grantMedia(db.pool, name, 'decoder')
         await grantProjection(db.pool, name)

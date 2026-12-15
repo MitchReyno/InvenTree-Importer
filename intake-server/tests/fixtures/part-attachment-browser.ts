@@ -1,13 +1,10 @@
 import '#/time/install.ts'
-import { discardLog } from '#/events/log.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { manualProcess } from '../support/manual-process.ts'
 import { seedPartAttachment } from '../support/part-attachment.ts'
 
 // Raw output's events are discarded in this process.
-rawOutputEvents.attach(discardLog())
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 if (!image || !/^sha256:[a-f0-9]{64}$/.test(image)) {

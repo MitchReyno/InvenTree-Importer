@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -58,9 +57,7 @@ describe('media-busy-decoder', () => {
           await repository.upload(batch.id, randomUUID(), String(revision++), label, bytes)
         },
         work(worker = 0) {
-          return processMediaCommand(pools[worker]!.pool, store, binding, image ?? unusedImage, {
-            log: discardLog(),
-          })
+          return processMediaCommand(pools[worker]!.pool, store, binding, image ?? unusedImage, {})
         },
         async version(label: string) {
           const snapshot = await repository.snapshot(batch.id)

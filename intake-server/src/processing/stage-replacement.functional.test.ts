@@ -7,7 +7,6 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { manualProcess } from '#test/support/manual-process.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -30,7 +29,6 @@ describe('stage-replacement', () => {
         syntheticRoute: route,
       }
       const triggered = await triggerExamine(fixture.db.pool, config, {
-        log: discardLog(),
         quietMs: 0,
       })
       assert.equal(triggered.created.length, 1)

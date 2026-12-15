@@ -24,7 +24,6 @@ import {
   type CatalogKey,
   type CatalogRow,
 } from './model-catalog.service.ts'
-import { type EventLog } from '#/events/log.ts'
 import { keyedFailureRun } from '#/events/failure-run.ts'
 import { updateCatalogRefreshRequested } from './model-catalog.repository.ts'
 
@@ -43,8 +42,6 @@ export interface CatalogProviderSetting extends CatalogKey {
 
 export interface CatalogWorkerOptions {
   versioned?: boolean
-  /** Where the worker's records go; none are kept by default. */
-  log?: EventLog
   pool: Pool
   scope: CaptureBinding
   /** The reader for a key, or undefined where that mode has no route to its sign-in. */
@@ -75,7 +72,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   const { pool, scope } = options
   const pollMs = options.generationPollMs ?? CATALOG_GENERATION_POLL_MS
   const stopping = new AbortController()
-  const readRuns = keyedFailureRun(undefined, {
+  const readRuns = keyedFailureRun({
     failed: 'model_catalog_read_retrying',
     recovered: 'model_catalog_read_recovered',
   })

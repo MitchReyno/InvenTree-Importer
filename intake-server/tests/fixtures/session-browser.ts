@@ -1,6 +1,4 @@
 import '#/time/install.ts'
-import { discardLog } from '#/events/log.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 import { processingFixture } from '../support/processing.ts'
 
 // Raw output's events are discarded in this process.
-rawOutputEvents.attach(discardLog())
 
 /**
  * Explicit qualification entrypoint only. Serves the built UI with the `synthetic-session/1`

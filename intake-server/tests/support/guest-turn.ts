@@ -1,4 +1,3 @@
-import { discardLog } from '#/events/log.ts'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -96,7 +95,6 @@ export async function guestTurn(
   await mkdir(join(sessionsRoot, job), { recursive: true, mode: 0o700 })
   await writeFile(join(sessionsRoot, job, 'fake-session.json'), JSON.stringify({ mode, log }))
   const tools = await startSessionToolServer({
-    log: discardLog(),
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,
