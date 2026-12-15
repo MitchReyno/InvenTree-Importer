@@ -31,7 +31,8 @@ MAX_WAIT_MINUTES = 360
 GH_SECONDS = 120
 DOWNLOAD_SECONDS = 900
 BASELINE_WORKFLOW = "tier-baseline.yml"
-CI_WORKFLOW = ".github/workflows/ci.yml"
+CI_WORKFLOW = "ci.yml"
+CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
 SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process)-\d+")
 
 
@@ -69,7 +70,8 @@ def runs_from_api(
         entry
         for entry in commit_runs
         if entry["event"] == "push"
-        and entry["path"] == CI_WORKFLOW
+        # GitHub may add "@<ref>" to the path.
+        and entry["path"].split("@")[0] == CI_WORKFLOW_PATH
         and entry["head_sha"] == sha
     ]
     baselines = [
@@ -156,7 +158,8 @@ def find_reports(
                 log(f"No run to reuse. Started a tier baseline for {sha}")
             elif clock() - dispatched_at >= APPEAR_SECONDS:
                 raise NoReports(_summary(sha, rejected))
-        sleep(min(POLL_SECONDS, deadline - clock()))
+        # A slow call may have used up the budget; the next pass then ends the wait.
+        sleep(max(0.0, min(POLL_SECONDS, deadline - clock())))
 
 
 def _summary(sha: str, rejected: dict[tuple[int, int], list[str]]) -> str:
@@ -187,7 +190,8 @@ class GithubCli:
 
     def runs(self, sha: str) -> list[Run]:
         commit_runs = self._api(
-            f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={sha}&event=push&per_page=100"
+            f"repos/{{owner}}/{{repo}}/actions/workflows/{CI_WORKFLOW}/runs"
+            f"?head_sha={sha}&event=push&per_page=100"
         )
         baseline_runs = self._api(
             f"repos/{{owner}}/{{repo}}/actions/workflows/{BASELINE_WORKFLOW}/runs?per_page=100"

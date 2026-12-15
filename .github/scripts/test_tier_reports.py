@@ -189,6 +189,19 @@ class FindReportsTests(unittest.TestCase):
         self.assertEqual(github.downloaded, ["1-1", "1-2"])
         self.assertEqual(github.dispatched, [])
 
+    def test_a_slow_start_past_the_deadline_ends_the_wait(self):
+        clock = Clock()
+
+        class Slow(FakeGithub):
+            def dispatch(self, sha):
+                super().dispatch(sha)
+                clock.now += 5 * POLL_SECONDS
+
+        github = Slow([[]])
+        with self.assertRaises(NoReports):
+            self.find(github, clock=clock, wait_seconds=POLL_SECONDS)
+        self.assertEqual(github.dispatched, [SHA])
+
     def test_the_last_sleep_stops_at_the_deadline(self):
         github = FakeGithub([[run(1, "in_progress", None)]])
         with self.assertRaises(NoReports):
@@ -243,6 +256,7 @@ class RunsFromApiTests(unittest.TestCase):
     def test_pushes_of_the_commit_and_baselines_named_for_it_count(self):
         commit_runs = [
             self.api_run(1),
+            self.api_run(4, path=".github/workflows/ci.yml@main", status="in_progress"),
             # A pull request run tests the merge commit, not this one.
             self.api_run(2, event="pull_request"),
             self.api_run(3, path=".github/workflows/deep.yml"),
@@ -261,10 +275,10 @@ class RunsFromApiTests(unittest.TestCase):
             self.api_run(7, display_title="Tier baseline"),
         ]
         found = runs_from_api(commit_runs, baseline_runs, SHA)
-        self.assertEqual([entry.id for entry in found], [5, 1])
+        self.assertEqual([entry.id for entry in found], [5, 4, 1])
         self.assertEqual(found[0].status, "in_progress")
         self.assertIsNone(found[0].conclusion)
-        self.assertEqual(found[1].url, "https://example.test/runs/1")
+        self.assertEqual(found[2].url, "https://example.test/runs/1")
 
 
 class ShardArtifactsTests(unittest.TestCase):
