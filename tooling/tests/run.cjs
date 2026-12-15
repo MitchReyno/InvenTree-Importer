@@ -92,6 +92,7 @@ function signalGroup(group, signal) {
 function killFile(group) {
   const owned = new Set([group])
   signalGroup(group, 'SIGSTOP')
+  // TODO(#890): a child changing group as it is stopped can be missed by the last scan.
   for (let scan = 0; scan < MAX_GROUP_SCANS; scan++) {
     const reached = groupsReachedFrom(owned, listProcesses())
     const started = [...reached].filter((found) => !owned.has(found))
@@ -167,6 +168,7 @@ async function runSuite(
   const running = new Set()
 
   cancel?.addEventListener('abort', () => {
+    // TODO(#891): the kills are synchronous, so a second signal waits for them.
     for (const group of running) {
       killFile(group)
     }
