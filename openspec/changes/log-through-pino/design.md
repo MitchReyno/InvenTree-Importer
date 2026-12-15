@@ -153,7 +153,7 @@ The request recorder (`events/request-recorder.ts`) writes through `log` and kee
 
 - **Capturing:** `captureLogs(t)` in `tests/support` swaps the module's stream for one that keeps each line as written and its parsed record, and restores it when the test ends. It captures everything written through the module, Fastify's lines included.
 - **Quiet by default:** the test scripts already preload `tooling/test-placement/guard.mjs`. A second preload switches the root logger off, so a test that does not capture writes nothing and never reads the clock for a timestamp. Tests that pass `discardLog` today need nothing more. Under Vitest this becomes a `setupFiles` entry.
-- **Level and clock:** `captureLogs` switches the logger on at `debug`, as `recordingLog` records, and restores it afterwards. A capturing test therefore needs a clock installed, through the existing helpers in `tests/support/clocks.ts`. The web-logging fixture and the request-recorder sequence test pass `systemClock` to the old logger today, so task 2 has them install one.
+- **Level and clock:** `captureLogs` switches the logger on at `debug`, as `recordingLog` records, and restores it afterwards. A capturing test therefore needs a clock installed, through the existing helpers in `tests/support/clocks.ts`. The request-recorder sequence test already installs one with `useSystemClock()`, and task 2 keeps that. The web-logging fixture installs none today, so task 2 adds it.
 
 **Rejected.** Detecting the test runner inside `log.ts` would put a test switch in production code.
 

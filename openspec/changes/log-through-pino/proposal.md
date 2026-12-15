@@ -25,7 +25,7 @@ Observed on `main` at `14a6196c6`:
 - **The VM guest logs too.** `agents/shared-vm/guest-main.ts` and `agents/shared-vm/turns/guest-turn.ts` use `EventLog`. `scripts/build-guest.cjs:120–147` builds them with esbuild but leaves every third-party package external, to be loaded from the runner image (`tooling/deployment/images/runner.Dockerfile`).
 - **The request recorder passes IDs itself.** `events/request-recorder.ts` writes `request.id` explicitly on its `finish`, `close` and upgrade paths, which run after the handler has returned.
 - **Some records are relied on by name.** `openspec/specs/operations-backup-restore/spec.md` requires `web_draining` on SIGTERM, and `docs/development.md:88` tells an operator to wait for `vm_agent_drain_complete`.
-- **Tests depend on the logger objects.** 43 test files call `recordingLog(` and 76 pass `discardLog(`.
+- **Tests depend on the logger objects.** 39 test files and three support modules call `recordingLog(`, and 76 test files pass `discardLog(`.
 - **The launcher keys on `event`.** `tooling/dev/log-format.cjs:251` treats a line as a structured record only when `event`, `level` and `role` are all strings. `time` is optional.
 - **The earlier plan rejected Pino.** The archived `structured-intake-logging` design gave three reasons: Fastify would apply its own serializers to any logger, Pino would have to be bundled into the guest, and a module-level singleton is a hidden global. It rejected `AsyncLocalStorage` as unproven across DBOS workflows.
 
