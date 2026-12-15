@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
 import type { EventLog } from '#/events/log.ts'
 import {
@@ -137,7 +137,6 @@ async function boundedRead(
   pk: string,
   deadline: number,
   includeTags = false,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   const remaining = Math.min(10000, deadline - clock.epochMs())
   if (remaining <= 0) {
@@ -162,7 +161,6 @@ async function observePreparation(
   context: PreparationContext,
   deadline: number,
   log: EventLog,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   const requests = new Map<
     string,
@@ -257,7 +255,6 @@ async function observePreparation(
             request.pk,
             deadline,
             request.partIdentity?.tags !== undefined,
-            clock,
           )
           label = observed.label
           mapping = observed.mapping
@@ -397,7 +394,6 @@ export async function prepareSelection(
   attachmentRead: ManualAttachmentRead | undefined,
   match: MatchGateDeps = {},
   log: EventLog,
-  clock: Pick<Clock, 'epochMs'>,
 ): Promise<ManualPreparationResultDto> {
   let context: PreparationContext | undefined
   const started = (await transaction(pool, (client) =>
@@ -500,7 +496,7 @@ export async function prepareSelection(
   }
   const retained = context
   const deadline = clock.epochMs() + 30000
-  const readIssues = await observePreparation(pool, read, retained, deadline, log, clock)
+  const readIssues = await observePreparation(pool, read, retained, deadline, log)
   readIssues.push(
     ...(await observePartTransfers(
       pool,
@@ -514,7 +510,6 @@ export async function prepareSelection(
         transfers: retained.partTransfers,
       },
       deadline,
-      clock,
     )),
   )
   // Pass 3: Match's search rerun as preparation target reads, within the same read budget.
@@ -524,7 +519,6 @@ export async function prepareSelection(
     { batchId, commandId: retained.commandId },
     retained.matchStandings,
     deadline,
-    clock,
   )
   return transaction(pool, async (client) => {
     const capture = await lockedCapture(client, config, batchId)

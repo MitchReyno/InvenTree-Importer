@@ -1,10 +1,9 @@
-import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { recordingLog, type EventLog } from '#/events/log.ts'
 
 /** A test logger that fails the test on any `warn` or `error` record, naming its event. */
 export function failOnWarnings(): EventLog {
-  const log = recordingLog({ clock: systemClock })
+  const log = recordingLog()
   const checked: EventLog = {
     write(event, fields, options) {
       log.write(event, fields, options)
@@ -22,7 +21,7 @@ export function failOnWarnings(): EventLog {
 
 /** The error record a process would log for this failure, as one line. */
 export function loggedErrorLine(error: unknown): string {
-  const log = recordingLog({ clock: systemClock, role: 'test' })
+  const log = recordingLog({ role: 'test' })
   log.write('process_stopped', { error })
   return log.lines[0]!
 }

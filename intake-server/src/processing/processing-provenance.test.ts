@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -15,6 +16,8 @@ import { catalogueSources, validateProposalSources } from '#/processing/provenan
 import { AUTOMATION_NOTE_TEXT, automationNoteId } from '#/capture/context-input.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('processing-provenance', () => {
   /** Descriptor fixture only; no decoder, media bytes, model or provider is invoked. */

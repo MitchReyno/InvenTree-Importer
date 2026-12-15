@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
@@ -22,6 +22,8 @@ import {
   type GuestCatalogReader,
 } from '#/agents/shared-vm/model-catalog.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-claude-catalog', () => {
   const token = 'sk-ant-oat01-claude-catalog-sentinel_value'
@@ -267,7 +269,7 @@ describe('shared-vm-claude-catalog', () => {
     await pairedCertificates(root)
     const socketPath = join(root, 'catalog.sock')
     const endpoint = await serveModelCatalog({
-      log: discardLog(systemClock),
+      log: discardLog(),
       provider: 'claude',
       pairing: await pairing(join(root, 'bench-guest')),
       socketPath,
@@ -328,7 +330,7 @@ describe('shared-vm-claude-catalog', () => {
         return { versionId, source: 'api', cliVersion: null, raw: [] }
       },
     }
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const request = {
       catalog: 'read',
       within_ms: 5000,
@@ -371,7 +373,7 @@ describe('shared-vm-claude-catalog', () => {
         { status: 200 },
       )
     const { fetcher } = scriptedFetch([reset, json(401, refusal('Invalid bearer token'))])
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const request = {
       catalog: 'read',
       within_ms: 5000,

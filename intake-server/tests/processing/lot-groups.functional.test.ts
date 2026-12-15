@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -121,8 +120,6 @@ describe('lot-groups', () => {
         notes: [],
       }),
       1,
-      undefined,
-      systemClock,
     )
   }
 
@@ -257,7 +254,7 @@ describe('lot-groups', () => {
         [anchorJob.job_id],
       )
     })
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const reclaimed = (await stageJobs(fixture, batchId, 'images')).find(
       (job) => job.job_id === anchorJob.job_id,
     )!
@@ -303,7 +300,7 @@ describe('lot-groups', () => {
         )
       }
     })
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const jobs = await stageJobs(fixture, batchId, 'images')
     return jobIds.map((jobId) => jobs.find((job) => job.job_id === jobId)!.attempt_id)
   }
@@ -625,7 +622,7 @@ describe('lot-groups', () => {
       })
     await leave([anchorJob])
     await leave(images.map((job) => job.job_id).filter((jobId) => jobId !== anchorJob))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const next = (await stageJobs(fixture, batchId, 'images'))[0].attempt_id!
     assert.notEqual(next, first)
 
@@ -1112,7 +1109,7 @@ describe('lot-groups', () => {
       stages: ['research'],
     })
     assert.equal(start.status, 202, JSON.stringify(start.value))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const lot = (await stageJobs(fixture, batchId, 'research')).find(
       (job) => job.lot_id === subject.id,
     )!
@@ -1148,9 +1145,6 @@ describe('lot-groups', () => {
           },
         ],
       }),
-      undefined,
-      undefined,
-      systemClock,
     )
     assert.deepEqual(settled, ['question'])
     const match = await fixture.http(`/batches/${batchId}/match`)
@@ -1396,7 +1390,6 @@ describe('lot-groups', () => {
           fixture.db.pool,
           fixture.config as unknown as HeaderReadConfig,
           batchId,
-          systemClock,
         )
         const research = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
           .research
@@ -1443,12 +1436,7 @@ describe('lot-groups', () => {
     assert.equal(current.rows[0].state, 'waiting_for_user')
     // The lot waits for its search, not for the operator: its stage counts it behind Match's hold.
     const header = (
-      await headerWork(
-        fixture.db.pool,
-        fixture.config as unknown as HeaderReadConfig,
-        batchId,
-        systemClock,
-      )
+      await headerWork(fixture.db.pool, fixture.config as unknown as HeaderReadConfig, batchId)
     ).batch_steps?.find((entry) => entry.batch_id === batchId)
     assert.equal(header?.steps.research.waiting, 0)
     assert.ok((header?.steps.research.queued ?? 0) >= 1, JSON.stringify(header?.steps.research))
@@ -1509,7 +1497,7 @@ describe('lot-groups', () => {
         { requeue: true },
       ),
     )
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const replacement = (await stageJobs(fixture, batchId, 'research')).find(
       (lot) => lot.job_id === moved.job_id,
     )!
@@ -1558,7 +1546,7 @@ describe('lot-groups', () => {
       { kind: 'lot_left', lot_id: images[0].lot_id, why: 'released' },
     ])
     // The released lot joins a later group of its own.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const claimed = (await stageJobs(fixture, batchId, 'images')).find(
       (row) => row.job_id === images[0].job_id,
     )!
@@ -1594,7 +1582,7 @@ describe('lot-groups', () => {
         [first.job_id],
       )
     })
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const runs = lotClaimRuns(log)
     const refusing = refusingClaims(fixture.writer.pool)
     await claimLotGroups(refusing, fixture.config, runs)
@@ -1633,7 +1621,7 @@ describe('lot-groups', () => {
       expected_revision: current.rows[0].revision,
       attempt_id: attempt,
     })
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const runs = lotClaimRuns(log)
     await claimLotGroups(refusingClaims(fixture.writer.pool), fixture.config, runs)
     // The old slot still holds the lot: the pair's work waits, so its failure stays open.
@@ -1720,7 +1708,7 @@ describe('lot-groups', () => {
     // A retry of the same command returns the same receipt.
     assert.deepEqual(await cancel(), first)
     assert.equal((await settleClear(fixture)).length, 1)
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const cancelled = (await stageJobs(fixture, batchId, 'images')).find(
       (row) => row.job_id === images[2].job_id,
     )!
@@ -1765,11 +1753,7 @@ describe('lot-groups', () => {
         expected_revision: await revision(job),
         expected_capture_revision: (await batch.read()).revision,
       })
-      await claimLotGroups(
-        fixture.writer.pool,
-        fixture.config,
-        lotClaimRuns(discardLog(systemClock)),
-      )
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
       return (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === job)!
     }
     await cancel(a.job_id)
@@ -1779,7 +1763,7 @@ describe('lot-groups', () => {
     await cancel(b.job_id)
     assert.equal((await restart(b.job_id)).state, 'unclaimed')
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     assert.ok(
       (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === b.job_id)
         ?.attempt_id,
@@ -1826,11 +1810,11 @@ describe('lot-groups', () => {
     assert.deepEqual(await restart(), accepted)
     const state = async () =>
       (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === job.job_id)!
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     assert.equal((await state()).state, 'unclaimed')
     assert.equal((await state()).attempt_id, null)
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const next = await state()
     assert.ok(next.attempt_id)
     assert.notEqual(next.attempt_id, attempt)
@@ -1913,8 +1897,8 @@ describe('lot-groups', () => {
       }
     })
     await Promise.all([
-      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock))),
-      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock))),
+      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog())),
+      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog())),
     ])
     const live = await fixture.db.pool.query<{ job_id: string; holders: number }>(
       `SELECT m.job_id, count(*)::int AS holders FROM processing_attempt_lot m
@@ -1981,16 +1965,16 @@ describe('lot-groups', () => {
       ),
     )
     await fail(first)
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const waiting = await stageJobs(fixture, batchId, 'research')
     assert.ok(waiting.every((row) => row.state === 'unclaimed' && row.attempt_id === null))
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, first))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const again = await stageJobs(fixture, batchId, 'research')
     assert.ok(again.every((row) => row.state === 'queued' && row.attempt_id !== first))
     const second = again[0].attempt_id!
     await fail(second)
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const settled = await stageJobs(fixture, batchId, 'research')
     // Failed twice in a row: no third session; Start fresh moves each on.
     assert.ok(settled.every((row) => row.attempt_id === second))
@@ -2089,7 +2073,7 @@ describe('lot-groups', () => {
       /lot_claim_entry_changed/,
     )
     // The next pass claims the current entry, as a group of one on its own lineage.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const [claimed] = await stageJobs(fixture, batchId, 'research')
     assert.equal(claimed.state, 'queued')
     assert.ok(claimed.lineage_id, 'a one-lot claim is a group')
@@ -2348,7 +2332,7 @@ describe('lot-groups', () => {
     assert.equal((await chat('While in the first session.')).status, 200)
     await requeueLot(fixture, batchId, lot)
     assert.equal((await chat('While waiting for the next.')).status, 200)
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     const g2 = (await stageJobs(fixture, batchId, 'research')).find(
       (row) => row.job_id === lot,
     )!.attempt_id!

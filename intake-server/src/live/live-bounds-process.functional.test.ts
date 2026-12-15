@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -10,6 +11,8 @@ import {
   PROJECTION_DEADLINE_MS,
 } from '#/live/projection-gate.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('live-bounds-process', () => {
   /** Opens a socket and subscribes to every batch; resolves once the subscription is sent. */

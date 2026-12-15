@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -7,6 +8,8 @@ import { grantRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'
 import { isolatedDatabase, migrateBefore } from '#test/support/database.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('dev-retained-grants', () => {
   test(

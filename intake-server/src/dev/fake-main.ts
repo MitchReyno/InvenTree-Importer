@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { inventoryFake } from '../../tests/fixtures/inventory-fake.ts'
 import { database } from '#/db/database.ts'
 import { readDevState } from './state.ts'
@@ -23,10 +22,6 @@ async function main() {
   await db.close()
 }
 
-runEntrypoint(
-  'dev-fake-inventory',
-  main,
-  () => writeMarker('stderr', 'Owned development inventory stopped.'),
-  undefined,
-  systemClock,
+runEntrypoint('dev-fake-inventory', main, () =>
+  writeMarker('stderr', 'Owned development inventory stopped.'),
 )

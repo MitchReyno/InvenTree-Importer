@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
@@ -10,6 +10,8 @@ import { registerLive } from '#/live/routes.ts'
 import type { LogRecord } from '#/events/log.ts'
 import { loggedServer, until } from '#test/support/web-logging.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('request-recorder-sequence', () => {
   const SEEDS = Number(process.env.RECORDER_SEQUENCE_SEEDS ?? 25)
@@ -312,7 +314,7 @@ describe('request-recorder-sequence', () => {
       app.post(ECHO, async (request) => request.body)
       // Fastify marks itself closing just before these hooks run.
       app.addHook('preClose', async () => onPreClose())
-      registerLive(app, pool, config, undefined, log, systemClock)
+      registerLive(app, pool, config, undefined, log)
     })
   }
 

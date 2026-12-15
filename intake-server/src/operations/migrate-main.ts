@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { migrate } from './migrate.service.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
@@ -18,4 +17,4 @@ async function main() {
   }
 }
 
-runEntrypoint('migrate', main, undefined, undefined, systemClock)
+runEntrypoint('migrate', main)

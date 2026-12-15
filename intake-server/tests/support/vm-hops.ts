@@ -1,6 +1,5 @@
 // Each VM hop's real endpoints with the test in place of its peer: the tool worker with a
 // controlled turn, the guest's turn handler on a paired TLS socket, and raw frame I/O.
-import { systemClock } from '#/time/clock.ts'
 import type { TestContext } from 'node:test'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -348,7 +347,7 @@ export async function bridgeFixture(t: TestContext) {
   keeper.defaults.claude = FIXTURE_VERSION
   keeper.defaults.codex = FIXTURE_VERSION
   const port = await freePort()
-  const log = recordingLog({ clock: systemClock })
+  const log = recordingLog()
   const bridge = await startSessionBridge(
     join(root, 'bench-coordinator'),
     port,

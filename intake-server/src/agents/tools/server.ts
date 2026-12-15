@@ -1,4 +1,3 @@
-import type { Clock } from '#/time/clock.ts'
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -229,7 +228,6 @@ function toolResult(output: SessionToolOutput) {
 export interface SessionToolServerOptions {
   /** Where the server's request and failure records go. */
   log: EventLog
-  clock: Pick<Clock, 'now'>
   pool: Pool
   writerPool?: Pool
   cropCacheDir?: string
@@ -268,7 +266,6 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
   })
   // First, so a request the host guard refuses is still recorded.
   installRequestRecorder(app, log, {
-    clock: options.clock,
     events: { completed: 'tool_request_completed', aborted: 'tool_request_aborted' },
   })
 

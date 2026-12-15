@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -66,8 +65,8 @@ describe('media', () => {
     let loseReceipt = false
 
     async function start() {
-      const app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
-      registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
+      const app = createServer(config, { mediaEnabled: true }, discardLog())
+      registerCapture(app, runtime.pool, config)
       registerMediaRoutes(app, runtime.pool, config, store)
       app.addHook('onSend', async (request, reply, payload) => {
         if (loseReceipt && request.url.endsWith('/media/originals')) {

@@ -1,4 +1,3 @@
-import type { Clock } from '#/time/clock.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -52,7 +51,6 @@ export function registerManual(
    */
   match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
   log: EventLog,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   const repository = manualService(
     pool,
@@ -65,7 +63,6 @@ export function registerManual(
       confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
     },
     log,
-    clock,
   )
   const configured = bootstrap(config).status === 'configured'
   registerOperatorReview(app, pool, config, log)

@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -26,16 +25,11 @@ describe('capture-settings', () => {
   test('settings save is atomic and preserves context, exact values and request identity', async () => {
     const db = await isolatedDatabase()
     const identity = await seedAuthority(db.pool)
-    const repo = captureService(
-      db.pool,
-      {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      },
-      undefined,
-      systemClock,
-    )
+    const repo = captureService(db.pool, {
+      actorId: identity.actor,
+      targetId: identity.target,
+      targetContextId: identity.context,
+    })
     try {
       let saved = await checked(
         repo.create(randomUUID(), { title: 'Original', note: 'Keep packets separate' }),
@@ -101,16 +95,11 @@ describe('capture-settings', () => {
   test('supplier observations and explicit lot context are target-bound, inherited defaults retain independent versions', async () => {
     const db = await isolatedDatabase()
     const identity = await seedAuthority(db.pool)
-    const repo = captureService(
-      db.pool,
-      {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      },
-      undefined,
-      systemClock,
-    )
+    const repo = captureService(db.pool, {
+      actorId: identity.actor,
+      targetId: identity.target,
+      targetContextId: identity.context,
+    })
     try {
       let saved = await checked(repo.create(randomUUID(), { title: 'Context', note: '' }))
       saved = await checked(
@@ -273,7 +262,7 @@ describe('capture-settings', () => {
       targetId: identity.target,
       targetContextId: identity.context,
     }
-    const repo = captureService(db.pool, binding, undefined, systemClock)
+    const repo = captureService(db.pool, binding)
     try {
       let saved = await checked(repo.create(randomUUID(), { title: 'Packets', note: '' }))
       saved = await checked(
@@ -380,16 +369,11 @@ describe('capture-settings', () => {
         ],
       )
       await migrate(db.pool)
-      const repo = captureService(
-        db.pool,
-        {
-          actorId: identity.actor,
-          targetId: identity.target,
-          targetContextId: identity.context,
-        },
-        undefined,
-        systemClock,
-      )
+      const repo = captureService(db.pool, {
+        actorId: identity.actor,
+        targetId: identity.target,
+        targetContextId: identity.context,
+      })
       let saved = await repo.read(batchId)
       assert.equal(saved.context, undefined)
       assert.equal(saved.title, 'Legacy title')
@@ -446,16 +430,11 @@ describe('capture-settings', () => {
   test('composite settings preserve scoped human notes and roll back foreign subjects', async () => {
     const db = await isolatedDatabase()
     const identity = await seedAuthority(db.pool)
-    const repo = captureService(
-      db.pool,
-      {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      },
-      undefined,
-      systemClock,
-    )
+    const repo = captureService(db.pool, {
+      actorId: identity.actor,
+      targetId: identity.target,
+      targetContextId: identity.context,
+    })
     try {
       let saved = await checked(repo.create(randomUUID(), { title: 'Scoped notes', note: '' }))
       saved = await checked(

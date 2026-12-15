@@ -1,5 +1,6 @@
-import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -17,6 +18,8 @@ import { registerRecords } from '#/records/routes.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('records-existing', () => {
   const context = '00000000-0000-4000-8000-0000000000c1'
@@ -50,7 +53,7 @@ describe('records-existing', () => {
       'get_category:9': { status: 500 },
       'get_category:10': { status: 200, body: { pk: 11, name: 'Wrong record' } },
     })
-    const read = existingValuesReader({ ...fake, clock: systemClock })
+    const read = existingValuesReader({ ...fake })
     const result = await read([
       mappedRecord('part:a', 'part', '12'),
       mappedRecord('company:manufacturer:7', 'company', '7'),
@@ -111,18 +114,18 @@ describe('records-existing', () => {
     const records = Array.from({ length: MAX_EXISTING_RECORDS + 3 }, (_, n) =>
       mappedRecord(`category:${n + 1}`, 'category', String(n + 1)),
     )
-    const result = await existingValuesReader({ ...fake, clock: systemClock })(records)
+    const result = await existingValuesReader({ ...fake })(records)
     assert.equal(result.records.length, MAX_EXISTING_RECORDS)
     assert.equal(result.truncated, true)
     assert.equal(reads.length, MAX_EXISTING_RECORDS)
   })
 
-  test('records not reached within the request’s budget read as unavailable', async () => {
+  test('records not reached within the request’s budget read as unavailable', async (t) => {
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const { target: fake, reads } = target({})
     const slow = {
       ...fake,
-      clock: { now: () => clock },
       read: async (operation: ReadOperation) => {
         clock += 20000
         return fake.read(operation)
@@ -146,7 +149,7 @@ describe('records-existing', () => {
         body: { pk: 3, name: 'Resistance', units: ['Ω'] },
       },
     })
-    const result = await existingValuesReader({ ...fake, clock: systemClock })([
+    const result = await existingValuesReader({ ...fake })([
       mappedRecord('part:a', 'part', '12'),
       mappedRecord('part:b', 'part', '13'),
       mappedRecord('part:c', 'part', '14'),
@@ -158,12 +161,12 @@ describe('records-existing', () => {
     )
   })
 
-  test('a read still in flight when the budget runs out is cut off as unavailable', async () => {
+  test('a read still in flight when the budget runs out is cut off as unavailable', async (t) => {
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const { target: fake } = target({})
     const hanging = {
       ...fake,
-      clock: { now: () => clock },
       // The first read never answers; the clock passes the budget meanwhile.
       read: (operation: ReadOperation) => {
         clock = 14990
@@ -191,9 +194,9 @@ describe('records-existing', () => {
     fence?: () => Promise<void>
   }) {
     const { target: fake, reads } = target(options.rows)
-    const app = createServer(routeConfig, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(routeConfig, undefined, discardLog())
     registerRecords(app, routeConfig, async () => options.projection(), {
-      read: existingValuesReader({ ...fake, clock: systemClock }),
+      read: existingValuesReader({ ...fake }),
       fence: options.fence ?? (async () => undefined),
     })
     const boot = await app.inject({

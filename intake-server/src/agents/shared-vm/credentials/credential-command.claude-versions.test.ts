@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
@@ -12,6 +13,8 @@ import {
 } from './credential-command.ts'
 import type { TokenCheck } from './claude-token-check.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-claude-versions-command', () => {
   const token = 'sk-ant-oat01-versions-command-sentinel'

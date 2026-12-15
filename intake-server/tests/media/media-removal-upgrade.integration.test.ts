@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -8,6 +9,8 @@ import { migrate } from '#/operations/migrate.service.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-removal-upgrade', () => {
   const REMOVAL_MIGRATION = '0031_media_evidence_removal.sql'

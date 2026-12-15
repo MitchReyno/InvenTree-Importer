@@ -1,4 +1,3 @@
-import type { Clock } from '#/time/clock.ts'
 import type { EventLog } from '#/events/log.ts'
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
@@ -103,7 +102,6 @@ export function manualService(
   attachmentRead: ManualAttachmentRead | undefined,
   match: MatchGateDeps = {},
   log: EventLog,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   return {
     async activity() {
@@ -158,7 +156,7 @@ export function manualService(
     review: (batchId: string, key: string, input: Parameters<typeof markReviewed>[4]) =>
       markReviewed(pool, config, batchId, key, input),
     prepare: (batchId: string, key: string, input: Parameters<typeof prepareSelection>[5]) =>
-      prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match, log, clock),
+      prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match, log),
     approve: (key: string, input: Parameters<typeof approvePreparation>[3]) =>
       approvePreparation(pool, config, key, input, match),
     command: (

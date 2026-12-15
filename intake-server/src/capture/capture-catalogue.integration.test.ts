@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -21,6 +21,8 @@ import { catalogueReader } from '#/capture/catalogue.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-catalogue', () => {
   type Handler = (url: URL, response: ServerResponse) => void | Promise<void>
@@ -151,21 +153,18 @@ describe('capture-catalogue', () => {
       credential: 'fake-only',
     })
     const binding = { targetId: identity.target, contextId: identity.context }
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     await registerCapture(
       app,
       runtime.pool,
       config,
-      captureRead((operation) => transport.read(binding, operation), discardLog(systemClock)),
+      captureRead((operation) => transport.read(binding, operation), discardLog()),
       catalogueReader({
-        clock: systemClock,
-        log: discardLog(systemClock),
+        log: discardLog(),
         list: (operation, timeoutMs) => transport.list(binding, operation, timeoutMs),
         read: (operation) => transport.read(binding, operation),
         targetContextId: identity.context,
       }),
-      undefined,
-      systemClock,
     )
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     const token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json())
@@ -305,8 +304,8 @@ describe('capture-catalogue', () => {
       credentialRef: 'catalogue_fixture',
       apiKey: 'fake-only',
     }
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
-    await registerCapture(app, db.pool, config, undefined, undefined, undefined, systemClock)
+    const app = createServer(config, undefined, discardLog())
+    await registerCapture(app, db.pool, config)
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     const token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json())
       .csrf_token as string

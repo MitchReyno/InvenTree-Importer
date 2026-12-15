@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -18,6 +18,8 @@ import {
 } from '@invimport/contracts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture', () => {
   test('capture public HTTP/PG: distinct contributions, history, revisions, observations, defaults, restart and restricted authority', async () => {
@@ -44,19 +46,11 @@ describe('capture', () => {
     }
     let reads = 0
     const start = async () => {
-      const app = createServer(config, undefined, discardLog(systemClock), systemClock)
-      await registerCapture(
-        app,
-        runtime.pool,
-        config,
-        async (op) => {
-          reads++
-          return { label: `${op.model === 'part' ? '100 Ω resistor' : 'Drawer'} ${op.pk}` }
-        },
-        undefined,
-        undefined,
-        systemClock,
-      )
+      const app = createServer(config, undefined, discardLog())
+      await registerCapture(app, runtime.pool, config, async (op) => {
+        reads++
+        return { label: `${op.model === 'part' ? '100 Ω resistor' : 'Drawer'} ${op.pk}` }
+      })
       config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
       return app
     }

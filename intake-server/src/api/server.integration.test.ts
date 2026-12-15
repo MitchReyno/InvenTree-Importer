@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import Fastify from 'fastify'
@@ -16,6 +16,8 @@ import { registerProcessing } from '#/processing/routes.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
+
+useSystemClock()
 
 describe('server', () => {
   const id = '00000000-0000-4000-8000-000000000001'
@@ -205,7 +207,7 @@ describe('server', () => {
       INTAKE_TARGET_ID: secondId,
       INTAKE_TARGET_CONTEXT_ID: id,
     })
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     app.post(
       '/fixture',
       { schema: { body: schemas.BatchCreate, response: { 200: schemas.BatchCreate } } },
@@ -293,7 +295,7 @@ describe('server', () => {
     } finally {
       await app.close()
     }
-    const missing = createServer(devConfig({}), undefined, discardLog(systemClock), systemClock)
+    const missing = createServer(devConfig({}), undefined, discardLog())
     try {
       assert.equal(
         (
@@ -311,12 +313,7 @@ describe('server', () => {
       INTAKE_DEV_API_KEY: 'fake-test-key-only',
       INTAKE_CREDENTIAL_REF: 'fixture-v1',
     })
-    const app = createServer(
-      config,
-      { mediaEnabled: false, historyId: history },
-      discardLog(systemClock),
-      systemClock,
-    )
+    const app = createServer(config, { mediaEnabled: false, historyId: history }, discardLog())
     app.post(
       '/fixture',
       { schema: { body: schemas.BatchCreate, response: { 200: schemas.BatchCreate } } },
@@ -365,17 +362,11 @@ describe('server', () => {
       INTAKE_DEV_API_KEY: 'fake-test-key-only',
       INTAKE_CREDENTIAL_REF: 'fixture-v1',
     })
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     // Schema validation refuses these bodies before any query, so no database is reached.
-    registerProcessing(
-      app,
-      {} as Pool,
-      processingConfig(config, {}),
-      (async () => {
-        throw new Error('not reached')
-      }) as unknown as LockCapture,
-      systemClock,
-    )
+    registerProcessing(app, {} as Pool, processingConfig(config, {}), (async () => {
+      throw new Error('not reached')
+    }) as unknown as LockCapture)
     try {
       const host = { host: '127.0.0.1:4310' }
       const csrf = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token
@@ -420,8 +411,7 @@ describe('server', () => {
     const app = createServer(
       devConfig({ INTAKE_ORIGIN: 'http://127.0.0.1:4319' }),
       undefined,
-      discardLog(systemClock),
-      systemClock,
+      discardLog(),
     )
     try {
       await app.listen({ host: '127.0.0.1', port: 4319 })

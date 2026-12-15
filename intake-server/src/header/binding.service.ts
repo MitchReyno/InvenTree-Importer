@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { failureRun } from '#/events/failure-run.ts'
 import type { EventLog } from '#/events/log.ts'
 import type { Pool, PoolClient } from 'pg'
@@ -55,16 +55,15 @@ export function scopedConnectionStatus(
   pool: Pool,
   binding: StatusBinding,
   origin: string | undefined,
-  probe: TargetProbe | undefined,
-  version: TargetProbe | undefined,
+  probe?: TargetProbe,
+  version?: TargetProbe,
   /** The read token the probes use; only its source is reported, never the token. */
-  credential: undefined | { state: () => InventoryCredentialDto; current: () => string },
+  credential?: { state: () => InventoryCredentialDto; current: () => string },
   /** Each poll's outcome; `scopeError` is set when the scope read itself failed. */
-  report: ((outcome: string, elapsedMs: number, scopeError?: unknown) => void) | undefined,
-  clock: Pick<Clock, 'epochMs' | 'now'>,
+  report?: (outcome: string, elapsedMs: number, scopeError?: unknown) => void,
 ) {
   const scope = statusBinding(binding)
-  const status = connectionStatus(scope, origin, probe, version, credential, clock)
+  const status = connectionStatus(scope, origin, probe, version, credential)
 
   const fenced = (run: () => Promise<ConnectionStatusDto>) => async () => {
     const generation = status.generation()

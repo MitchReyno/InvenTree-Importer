@@ -143,7 +143,7 @@ export async function backfillRenditions(
   options: BackfillOptions = {},
 ): Promise<BackfillOutcome | null> {
   const ownerId = randomUUID()
-  const runs = options.runs ?? backfillRuns(options.log ?? discardLog(clock))
+  const runs = options.runs ?? backfillRuns(options.log ?? discardLog())
   await recoverAbandoned(pool, binding, clock.wallNow())
   const candidates = await selectEligiblePreviews(
     pool,
@@ -333,7 +333,7 @@ export async function mediaWorkerStep(
   image: string,
   options: BackfillOptions = {},
 ): Promise<WorkerStep> {
-  const log = options.log ?? discardLog(clock)
+  const log = options.log ?? discardLog()
   const runs = options.runs ?? backfillRuns(log)
   if (await processMediaCommand(pool, store, binding, image, { log })) {
     return 'decoded'

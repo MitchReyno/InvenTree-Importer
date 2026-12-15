@@ -32,7 +32,7 @@ import { registerCapture } from './capture/routes.ts'
 import { lockCaptureForEdit } from './capture/capture.service.ts'
 import { matchCaptureHooks } from './processing/match/match.service.ts'
 import { registerMatchSweep } from './processing/match/sweep.service.ts'
-import { systemClock } from './time/clock.ts'
+import { clock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
 import { registerProcessing } from './processing/routes.ts'
 import { BlobStore } from './media/blob-store.service.ts'
@@ -155,7 +155,7 @@ function bindReadOnlyTarget(
 
 async function main(log: EventLog) {
   // Raw output's events are discarded in this process.
-  rawOutputEvents.attach(discardLog(systemClock))
+  rawOutputEvents.attach(discardLog())
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
@@ -233,7 +233,6 @@ async function main(log: EventLog) {
         historyId,
       },
       log,
-      systemClock,
     )
     server.addHook('onClose', releaseStore)
     registerReadiness(
@@ -245,7 +244,7 @@ async function main(log: EventLog) {
       process.env.INTAKE_DEPLOYMENT_ID,
     )
     if (db) {
-      registerLive(server, projectionDb!.pool, config, historyId, log, systemClock)
+      registerLive(server, projectionDb!.pool, config, historyId, log)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
@@ -263,19 +262,10 @@ async function main(log: EventLog) {
             read: targetReads.read,
             targetContextId: config.targetContextId,
             log,
-            clock: systemClock,
           })
         : undefined
       const processing = processingConfig(config, process.env)
-      registerCapture(
-        server,
-        db.pool,
-        config,
-        read,
-        catalogue,
-        matchCaptureHooks(processing),
-        systemClock,
-      )
+      registerCapture(server, db.pool, config, read, catalogue, matchCaptureHooks(processing))
       const runtime = {
         deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
         readOrigin: process.env.INTAKE_READ_ORIGIN,
@@ -283,7 +273,7 @@ async function main(log: EventLog) {
       }
       const manualConfig = { ...config, ...runtime }
       const headerConfig = { ...manualConfig, ...processing }
-      registerProcessing(server, db.pool, processing, lockCaptureForEdit, systemClock)
+      registerProcessing(server, db.pool, processing, lockCaptureForEdit)
       // Match's searches run here, the process that holds the target-bound reader.
       const reader = targetReads
         ? matchReader({
@@ -292,14 +282,7 @@ async function main(log: EventLog) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(
-        server,
-        process.env.INTAKE_DATABASE_URL!,
-        processing,
-        reader,
-        log,
-        systemClock,
-      )
+      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, log, clock)
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
@@ -318,16 +301,11 @@ async function main(log: EventLog) {
         targetReads?.serverVersion,
         readTarget?.holder,
         targetHealthReport(log),
-        systemClock,
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
-      registerHeader(
-        server,
-        config,
-        connection,
-        (batchId) => headerWork(db.pool, headerConfig, batchId, systemClock),
-        systemClock,
+      registerHeader(server, config, connection, (batchId) =>
+        headerWork(db.pool, headerConfig, batchId),
       )
       registerInventoryCredential(server, {
         secretsDir: secretsDir,
@@ -354,13 +332,7 @@ async function main(log: EventLog) {
         server,
         config,
         // The attention reads write no records.
-        attentionReader(
-          db.pool,
-          manualConfig,
-          readRecords.withProcessing,
-          discardLog(systemClock),
-          systemClock,
-        ),
+        attentionReader(db.pool, manualConfig, readRecords.withProcessing, discardLog()),
       )
       registerRecords(
         server,
@@ -370,7 +342,6 @@ async function main(log: EventLog) {
           read: existingValuesReader({
             targetContextId: config.targetContextId,
             read: targetReads.read,
-            clock: systemClock,
           }),
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
@@ -384,7 +355,6 @@ async function main(log: EventLog) {
         processing,
         { reader },
         log,
-        systemClock,
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {
@@ -424,10 +394,10 @@ async function main(log: EventLog) {
 /** The root logger, or a refusal already written when `INTAKE_LOG_LEVEL` names no level. */
 function rootLog(): EventLog | undefined {
   try {
-    return processLogFromEnvironment('web', process.env, systemClock)
+    return processLogFromEnvironment('web', process.env)
   } catch (error) {
     // No minimum level exists yet; lifecycle records are written at any level.
-    processLog({ role: 'web', level: 'error', clock: systemClock }).write('web_startup_refused', {
+    processLog({ role: 'web', level: 'error' }).write('web_startup_refused', {
       code: startupFailureCode(error),
     })
     process.exitCode = 1
