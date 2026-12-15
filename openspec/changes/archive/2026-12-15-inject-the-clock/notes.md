@@ -258,4 +258,4 @@ No blocking finding; four non-blocking. 2026-12-15T02:05+11:00, fixed in one bat
 ## Archive
 
 - **2026-12-15T21:42+11:00, task 12.** Every box outside task 12 was already checked. `pnpm openspec:overlap --change inject-the-clock` reported no conflict; the change has no delta specs. Delivered in #870, #895, #903, #919, #924, #930 and #934. The open items above are final: each one about merged behaviour has an open issue (#481, #508, #519, #902, #928, #931, #933), the legacy clock helpers are BI-011's, and wall-clock deadlines and timers are BI-062's.
-
+- **Review of the archive PR (GPT-6.2 Sol, on `d1f97b4d7`):** one finding, fixed: BI-055's Size line said six delivery PRs where seven delivered it. The reviewer confirmed the seven PRs are in `main`, every box is checked, the links resolve, and strict validation of the archived change passes.

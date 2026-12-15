@@ -697,7 +697,7 @@ Fifty-three intake-server files, 27 of them in `agents`, read the time directly 
 
 - Change: `inject-the-clock`
 - Status: Done — PR-A (#870) and PR-B (#895) built the clock, the rule and the first conversions with the clock passed as an argument. On 2026-12-15 Mitch replaced the argument with a process-wide clock that throws when none is installed: PR-G1 (#903) added it and converted media, PR-G2 (#919) removed the arguments, PR-E (#924) and PR-D (#930) converted the agent and session files, and PR-F (#934) removed the emptied list. Its closing search found direct reads only in the clock module and the slicer's two counted ones. Mitch narrowed the change to the reads on 2026-12-14; deadlines and timers are BI-062's.
-- Size: L — 54 source files, their callers and 25 entry points on 2026-12-14, in six delivery PRs (rule and list, four conversions by area, list removal) and a final archive PR; no product change.
+- Size: L — 54 source files, their callers and 25 entry points on 2026-12-14, delivered in seven PRs (rule and list, two conversions with the clock as an argument, the process-wide clock, removing the arguments, two more conversions, list removal) and a final archive PR; no product change.
 - Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, with [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), whose owner PRs move some of the same files and whose services take the clock, and with BI-054 (`read-config-at-the-edges`), which names the same entry points.
 - OpenSpec: [inject-the-clock](../openspec/changes/archive/2026-12-15-inject-the-clock/)
 
