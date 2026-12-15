@@ -188,7 +188,7 @@ describe('match', () => {
 
   async function stageJobs(fixture: Fixture, lotId: string) {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
     const rows = await fixture.db.pool.query<{
       stage: string
       attempt_id: string
@@ -481,7 +481,13 @@ describe('match', () => {
       [a.id],
     )
     const request = decodeRequest(second.rows[0].request_bytes)
-    const early = await matchSearch(fixture.api.pool, fixture.config, reader)(request)
+    const early = await matchSearch(
+      fixture.api.pool,
+      fixture.config,
+      reader,
+      undefined,
+      systemClock,
+    )(request)
     // While a newer search is pending, the open question can't be answered.
     const refused = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
@@ -495,7 +501,7 @@ describe('match', () => {
     // The older result arriving after the newer one is discarded.
     assert.equal(
       await transaction(fixture.api.pool, (client) =>
-        settleInTransaction(client, fixture.config, request, early),
+        settleInTransaction(client, fixture.config, request, early, systemClock),
       ),
       'discarded',
     )
@@ -513,7 +519,7 @@ describe('match', () => {
     fixture: Fixture,
     reader: MatchReader,
     log: EventLog,
-    options: SweepOptions = { clock: systemClock },
+    options: SweepOptions = { clock: systemClock, settleClock: systemClock },
     wrap: (search: MatchSearch) => MatchSearch = (search) => search,
   ) {
     const db = database(fixture.api.url, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
@@ -521,7 +527,7 @@ describe('match', () => {
     const sweep = startMatchSweep(
       db.pool,
       fixture.config,
-      wrap(matchSearch(db.pool, fixture.config, reader)),
+      wrap(matchSearch(db.pool, fixture.config, reader, undefined, systemClock)),
       log,
       options,
     )
@@ -567,7 +573,10 @@ describe('match', () => {
     const own = ownedResources(t)
     const { fixture, reader } = await matchFixture({ after: own })
     // Real time, but no timer further ahead than 5 s fires: not the 15 s fallback.
-    ownSweep(own, fixture, reader, failOnWarnings(), { clock: fastClock(1, 5_000) })
+    ownSweep(own, fixture, reader, failOnWarnings(), {
+      clock: fastClock(1, 5_000),
+      settleClock: systemClock,
+    })
     await until(
       'the sweep listens',
       () => listenerPids(fixture),
@@ -599,7 +608,14 @@ describe('match', () => {
         return search(request)
       }
     // No timer further ahead than 5 s fires: the 2 s backoff can, the 15 s fallback can't.
-    ownSweep(own, fixture, reader, recordingLog(), { clock: fastClock(1, 5_000) }, failOnce)
+    ownSweep(
+      own,
+      fixture,
+      reader,
+      recordingLog({ clock: systemClock }),
+      { clock: fastClock(1, 5_000), settleClock: systemClock },
+      failOnce,
+    )
     await until(
       'the sweep listens',
       () => listenerPids(fixture),
@@ -676,9 +692,9 @@ describe('match', () => {
   test('a lost listener is logged once, the sweep keeps settling each second, and it listens again', async (t) => {
     const own = ownedResources(t)
     const { fixture, reader } = await matchFixture({ after: own })
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     // Ten times real time: the 15 s fallback takes 1.5 s.
-    ownSweep(own, fixture, reader, log, { clock: fastClock(10) })
+    ownSweep(own, fixture, reader, log, { clock: fastClock(10), settleClock: systemClock })
     const [pid] = await until(
       'the sweep listens',
       () => listenerPids(fixture),
@@ -1034,14 +1050,14 @@ describe('match', () => {
       [a.id],
     )
     const request = decodeRequest(pending.rows[0].request_bytes)
-    const search = matchSearch(fixture.api.pool, fixture.config, reader)
+    const search = matchSearch(fixture.api.pool, fixture.config, reader, undefined, systemClock)
     const found = await search(request)
     await fake.fault('read_unavailable')
     const unavailable = await search(request)
     assert.equal(unavailable.searched, 'unavailable')
     const settle = (result: typeof found) =>
       transaction(fixture.api.pool, (client) =>
-        settleInTransaction(client, fixture.config, request, result),
+        settleInTransaction(client, fixture.config, request, result, systemClock),
       )
     assert.equal(await settle(found), 'question')
     assert.equal(await settle(unavailable), 'discarded')
@@ -1295,7 +1311,10 @@ describe('match', () => {
     await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
-      matchSearch(fixture.api.pool, fixture.config, short),
+      matchSearch(fixture.api.pool, fixture.config, short, undefined, systemClock),
+      undefined,
+      undefined,
+      systemClock,
     )
     assert.equal(await state(), 'unavailable')
     // Reads slower than the whole search's budget.
@@ -1311,7 +1330,10 @@ describe('match', () => {
     await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
-      matchSearch(fixture.api.pool, fixture.config, slow, 100),
+      matchSearch(fixture.api.pool, fixture.config, slow, 100, systemClock),
+      undefined,
+      undefined,
+      systemClock,
     )
     assert.equal(await state(), 'unavailable')
     // Once InvenTree reads in full, the lot is asked about.
@@ -1328,11 +1350,18 @@ describe('match', () => {
       if (request.batch_id === first.capture.batch.id) {
         throw new Error('search_failed')
       }
-      return matchSearch(fixture.api.pool, fixture.config, reader)(request)
+      return matchSearch(fixture.api.pool, fixture.config, reader, undefined, systemClock)(request)
     }
     // The sweep takes one request at a time; the first batch's two fail and wait.
     for (let sweep = 0; sweep < 4; sweep += 1) {
-      await settlePendingSearches(fixture.api.pool, fixture.config, failing, 1).catch(() => [])
+      await settlePendingSearches(
+        fixture.api.pool,
+        fixture.config,
+        failing,
+        1,
+        undefined,
+        systemClock,
+      ).catch(() => [])
     }
     const lots = (await readMatch(fixture, second.capture.batch.id)).lots
     assert.deepEqual(
@@ -1868,7 +1897,10 @@ describe('match', () => {
     await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
-      matchSearch(fixture.api.pool, fixture.config, gone),
+      matchSearch(fixture.api.pool, fixture.config, gone, undefined, systemClock),
+      undefined,
+      undefined,
+      systemClock,
     )
     const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
@@ -1951,7 +1983,7 @@ describe('match', () => {
       assert.equal(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
-            log: discardLog(),
+            log: discardLog(systemClock),
             quietMs: 0,
           })
         ).created.length,
@@ -1970,6 +2002,8 @@ describe('match', () => {
       const root = await realpath(await mkdtemp(join(tmpdir(), 'start-before-examine-')))
       own(() => rm(root, { recursive: true, force: true }))
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: fixture.runner.pool,
         writerPool: fixture.writer.pool,
         config: fixture.config,
@@ -1999,7 +2033,7 @@ describe('match', () => {
                 photo = true
               } else if (!attempt) {
                 await triggerExamine(fixture.writer.pool, fixture.config, {
-                  log: discardLog(),
+                  log: discardLog(systemClock),
                   quietMs: 0,
                 })
                 const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
@@ -2144,7 +2178,10 @@ describe('match', () => {
     await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
-      matchSearch(fixture.api.pool, fixture.config, gone),
+      matchSearch(fixture.api.pool, fixture.config, gone, undefined, systemClock),
+      undefined,
+      undefined,
+      systemClock,
     )
     const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
@@ -2385,17 +2422,18 @@ describe('match', () => {
 
   test('the sweep recovers its settle run only once every failed request has left', async (t) => {
     const { fixture, reader } = await matchFixture(t)
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const failing = await operatorLots(fixture, MPN)
     let failBatch: string | undefined = failing.capture.batch.id
     const search: MatchSearch = async (request) => {
       if (request.batch_id === failBatch) {
         throw new Error('search_failed')
       }
-      return matchSearch(fixture.api.pool, fixture.config, reader)(request)
+      return matchSearch(fixture.api.pool, fixture.config, reader, undefined, systemClock)(request)
     }
     const { pass } = matchSweepRuns(fixture.api.pool, fixture.config, search, log, {
       clock: systemClock,
+      settleClock: systemClock,
     })
 
     await pass()
@@ -2421,7 +2459,7 @@ describe('match', () => {
 
   test('a failed request another sweep settles between passes clears the settle run', async (t) => {
     const { fixture, reader } = await matchFixture(t)
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     await operatorLots(fixture, MPN)
     const { pass } = matchSweepRuns(
       fixture.api.pool,
@@ -2430,7 +2468,7 @@ describe('match', () => {
         throw new Error('search_failed')
       },
       log,
-      { clock: systemClock },
+      { clock: systemClock, settleClock: systemClock },
     )
     await pass()
     assert.deepEqual(events(log), ['match_settle_failed'])
@@ -2443,7 +2481,7 @@ describe('match', () => {
 
   test('a failed request a newer one replaced between passes counts as superseded', async (t) => {
     const { fixture, reader } = await matchFixture(t)
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const { capture, a } = await operatorLots(fixture, MPN)
     const { pass } = matchSweepRuns(
       fixture.api.pool,
@@ -2452,7 +2490,7 @@ describe('match', () => {
         throw new Error('search_failed')
       },
       log,
-      { clock: systemClock },
+      { clock: systemClock, settleClock: systemClock },
     )
     await pass()
     // A newer check replaces lot A's failed request; another sweep discards it and settles the rest.
@@ -2466,15 +2504,15 @@ describe('match', () => {
 
   test('a failed drift scan recovers on the next pass that scans an empty queue', async (t) => {
     const { fixture, reader } = await matchFixture(t)
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     let down = true
     const pool = faultyPool(fixture.api.pool, () => down)
     const { pass } = matchSweepRuns(
       pool,
       fixture.config,
-      matchSearch(fixture.api.pool, fixture.config, reader),
+      matchSearch(fixture.api.pool, fixture.config, reader, undefined, systemClock),
       log,
-      { clock: systemClock },
+      { clock: systemClock, settleClock: systemClock },
     )
     await pass()
     await pass()
@@ -2496,12 +2534,17 @@ describe('match', () => {
       if (request.batch_id === failing.capture.batch.id) {
         throw new Error('search_failed')
       }
-      return matchSearch(fixture.api.pool, fixture.config, reader)(request)
+      return matchSearch(fixture.api.pool, fixture.config, reader, undefined, systemClock)(request)
     }
     const outcomes: MatchOutcome[] = []
     await assert.rejects(
-      settlePendingSearches(fixture.api.pool, fixture.config, search, undefined, (outcome) =>
-        outcomes.push(outcome),
+      settlePendingSearches(
+        fixture.api.pool,
+        fixture.config,
+        search,
+        undefined,
+        (outcome) => outcomes.push(outcome),
+        systemClock,
       ),
       /search_failed/,
     )
@@ -2521,7 +2564,10 @@ describe('match', () => {
     const settled = await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
-      matchSearch(fixture.api.pool, fixture.config, reader),
+      matchSearch(fixture.api.pool, fixture.config, reader, undefined, systemClock),
+      undefined,
+      undefined,
+      systemClock,
     )
     assert.ok(Array.isArray(settled))
 
@@ -2539,9 +2585,16 @@ describe('match', () => {
       if (searchFails) {
         throw new Error('search_failed')
       }
-      return matchSearch(fixture.api.pool, fixture.config, reader)(request)
+      return matchSearch(fixture.api.pool, fixture.config, reader, undefined, systemClock)(request)
     }
-    const error = await settlePendingSearches(deferDown, fixture.config, flaky).then(
+    const error = await settlePendingSearches(
+      deferDown,
+      fixture.config,
+      flaky,
+      undefined,
+      undefined,
+      systemClock,
+    ).then(
       () => assert.fail('expected a failure'),
       (caught: unknown) => caught,
     )
@@ -2552,8 +2605,11 @@ describe('match', () => {
       ['search_failed', 'database unreachable'],
     )
 
-    const log = recordingLog()
-    const { pass } = matchSweepRuns(deferDown, fixture.config, flaky, log, { clock: systemClock })
+    const log = recordingLog({ clock: systemClock })
+    const { pass } = matchSweepRuns(deferDown, fixture.config, flaky, log, {
+      clock: systemClock,
+      settleClock: systemClock,
+    })
     await pass()
     // The settle failure keeps its key; the failed save is a database failure, in the scan run.
     assert.deepEqual(events(log), ['match_settle_failed', 'match_scan_failed'])

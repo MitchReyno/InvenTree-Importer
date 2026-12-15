@@ -1,3 +1,6 @@
+import { discardLog } from '#/events/log.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { systemClock } from '#/time/clock.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { createServer } from 'node:net'
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
@@ -11,11 +14,17 @@ import {
 } from '@invimport/contracts'
 import { captureService } from '#/capture/capture.service.ts'
 import { syntheticDevelopmentRunner } from '#/dev/synthetic-runner.ts'
-import { dispatchProcessingCommands, executeProcessingCommand } from '#/processing/delivery.service.ts'
+import {
+  dispatchProcessingCommands,
+  executeProcessingCommand,
+} from '#/processing/delivery.service.ts'
 import type { RestrictedResearchRunner } from '#/processing/runner.service.ts'
 import { processingFixture } from '../support/processing.ts'
 import { processingMediaFixture } from '../support/processing-media.ts'
 import { processingCheckpoint } from '../support/processing-process.ts'
+
+// Raw output's events are discarded in this process.
+rawOutputEvents.attach(discardLog(systemClock))
 
 /** Explicit qualification entrypoint only. Never imported by an application or normal test. */
 async function availablePort(): Promise<number> {
@@ -50,7 +59,7 @@ function captureValue(value: unknown): CaptureSnapshotDto {
 }
 
 async function seedCapture(fixture: Awaited<ReturnType<typeof processingFixture>>) {
-  const repository = captureService(fixture.api.pool, fixture.config)
+  const repository = captureService(fixture.api.pool, fixture.config, undefined, systemClock)
   let batch = captureValue(
     await repository.create(randomUUID(), {
       title: 'SYNTHETIC · two physical packets',

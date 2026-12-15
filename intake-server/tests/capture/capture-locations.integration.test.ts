@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -18,7 +19,7 @@ describe('capture-locations', () => {
 
   async function setup() {
     const fixture = await mediaScopeFixture()
-    const capture = captureService(fixture.pool, fixture.binding)
+    const capture = captureService(fixture.pool, fixture.binding, undefined, systemClock)
     let batch = fixture.batch
     let mediaRevision = (
       await fixture.pool.query('SELECT revision::text FROM media_batch WHERE batch_id=$1', [

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -376,7 +377,10 @@ describe('agent-settings', () => {
       })
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+      await triggerExamine(fixture.writer.pool, fixture.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
       const lead = await fixture.db.pool.query<{ input_id: string }>(
         `SELECT a.input_id FROM processing_attempt a JOIN processing_job j ON j.id=a.job_id
        WHERE j.batch_id=$1 AND j.stage='examine'`,
@@ -398,7 +402,7 @@ describe('agent-settings', () => {
     try {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      const log = recordingLog()
+      const log = recordingLog({ clock: systemClock })
       // An earlier sweep's failure left the batch to retry.
       const retrying = new Set([capture.batch.id])
       const sweep = () =>

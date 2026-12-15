@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -145,7 +146,7 @@ export async function backfillRenditions(
 ): Promise<BackfillOutcome | null> {
   const now = options.now ?? (() => new Date())
   const ownerId = randomUUID()
-  const runs = options.runs ?? backfillRuns(options.log ?? discardLog())
+  const runs = options.runs ?? backfillRuns(options.log ?? discardLog(systemClock))
   await recoverAbandoned(pool, binding, now())
   const candidates = await selectEligiblePreviews(pool, binding, now(), CANDIDATES_PER_PASS)
   const admit = options.admit ?? withDecoderAdmission
@@ -331,7 +332,7 @@ export async function mediaWorkerStep(
   image: string,
   options: BackfillOptions = {},
 ): Promise<WorkerStep> {
-  const log = options.log ?? discardLog()
+  const log = options.log ?? discardLog(systemClock)
   const runs = options.runs ?? backfillRuns(log)
   if (await processMediaCommand(pool, store, binding, image, { log })) {
     return 'decoded'

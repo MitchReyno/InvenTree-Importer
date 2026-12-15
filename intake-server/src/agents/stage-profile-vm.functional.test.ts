@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -61,7 +62,7 @@ describe('stage-profile-vm', () => {
     const blobs = store ? await store(fixture) : undefined
     const photo = await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500', blobs)
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     const {
@@ -126,6 +127,8 @@ describe('stage-profile-vm', () => {
     let toolUrl = 'http://127.0.0.1:1'
     if (options.tools) {
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: fixture.runner.pool,
         config: fixture.config,
         store,
@@ -164,7 +167,7 @@ describe('stage-profile-vm', () => {
       toolUrl = 'http://127.0.0.1:' + (forwarder.address() as AddressInfo).port + '/mcp'
     }
     const port = await freePort()
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       log,
       protectedHosts,

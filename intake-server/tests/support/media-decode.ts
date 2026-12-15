@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -23,7 +25,9 @@ export async function decodeQueuedMedia(
 ) {
   const deadline = performance.now() + DECODE_WAIT_MS
   for (;;) {
-    const outcome = await runMediaCommand(pool, store, binding, image)
+    const outcome = await runMediaCommand(pool, store, binding, image, {
+      log: discardLog(systemClock),
+    })
     if (outcome === 'decoded') {
       return
     }
@@ -49,7 +53,9 @@ export async function expectNoQueuedMedia(
 ) {
   const deadline = performance.now() + DECODE_WAIT_MS
   for (;;) {
-    const outcome = await runMediaCommand(pool, store, binding, image)
+    const outcome = await runMediaCommand(pool, store, binding, image, {
+      log: discardLog(systemClock),
+    })
     if (outcome === 'idle') {
       return
     }

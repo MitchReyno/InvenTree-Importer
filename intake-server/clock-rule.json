@@ -56,15 +56,6 @@
     "src/agents/tools/handlers.ts",
     "src/agents/tools/inbox.ts",
     "src/agents/tools/outbox.service.ts",
-    "src/capture/capture.service.ts",
-    "src/capture/catalogue.ts",
-    "src/capture/routes.ts",
-    "src/events/log.ts",
-    "src/events/request-recorder.ts",
-    "src/header/binding.ts",
-    "src/header/connection.ts",
-    "src/header/work.ts",
-    "src/live/projection-gate.ts",
     "src/media/backfill.service.ts",
     "src/media/blob-store.service.ts",
     "src/media/decoder-admission.ts",
@@ -74,14 +65,7 @@
     "src/media/figure-render-consumer.ts",
     "src/media/figure-renders.service.ts",
     "src/media/gc-main.ts",
-    "src/media/local-launcher.ts",
-    "src/processing/match/answers.service.ts",
-    "src/processing/match/search.service.ts",
-    "src/processing/match/settle.service.ts",
-    "src/records/existing.ts",
-    "src/review/match-gate.service.ts",
-    "src/review/part-attachments.service.ts",
-    "src/review/prepare-selection.service.ts"
+    "src/media/local-launcher.ts"
   ],
   "realTime": []
 }

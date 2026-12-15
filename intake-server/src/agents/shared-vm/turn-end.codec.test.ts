@@ -2,6 +2,7 @@
 // what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.functional.test.ts.
 // Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
 // input no current sender produces (a newer or forged peer, or a mutated error).
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NativeSessionError } from '#/agents/failure-model.ts'
@@ -481,7 +482,7 @@ describe('shared-vm-turn-end-codec', () => {
   })
 
   test('a dropped field is logged as a fixed event without its value', () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     // injected: a forged peer's cause
     const end = readFinalFrame(
       { failure: 'agent_turn_failed', cause: 'API Error: secret-value' },

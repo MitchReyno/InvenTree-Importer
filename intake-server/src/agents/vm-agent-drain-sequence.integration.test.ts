@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -330,7 +331,7 @@ describe('vm-agent-drain-sequence', () => {
       evidenceLead: async () => {
         await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
         const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-          log: discardLog(),
+          log: discardLog(systemClock),
           quietMs: 0,
         })
         return `evidence for the lead: ${swept.notified.length} notices`
@@ -338,7 +339,7 @@ describe('vm-agent-drain-sequence', () => {
       evidenceNoLead: async () => {
         await photoWithNote(fixture, other.batch.id, 'Tray', 'Resistor 10k')
         const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-          log: discardLog(),
+          log: discardLog(systemClock),
           quietMs: 0,
         })
         return `evidence without a lead: ${swept.created.length} created`
@@ -609,6 +610,7 @@ describe('vm-agent-drain-sequence', () => {
         const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
         try {
           const outcomes = await recoverHeldCapacity(lock.owner, fixture.config, {
+            log: discardLog(systemClock),
             confirmVmReaped: async () => true,
           })
           return `reap ${outcomes.filter((outcome) => outcome.released).length}`

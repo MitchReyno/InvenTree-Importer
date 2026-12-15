@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -540,11 +541,12 @@ describe('processing', () => {
       )
       assert.deepEqual((await fixture.http(`/batches/${capture.batch.id}`)).value, before.value)
 
-      const saved = await captureService(fixture.api.pool, fixture.config).edit(
-        capture.batch.id,
-        randomUUID(),
-        edit,
-      )
+      const saved = await captureService(
+        fixture.api.pool,
+        fixture.config,
+        undefined,
+        systemClock,
+      ).edit(capture.batch.id, randomUUID(), edit)
       const final = await fixture.http(`/batches/${capture.batch.id}`)
       assert.deepEqual(saved, final.value, 'public response cursor reflects the committed event')
       assert.equal(BigInt(final.value.cursor.sequence), BigInt(before.value.cursor.sequence) + 1n)

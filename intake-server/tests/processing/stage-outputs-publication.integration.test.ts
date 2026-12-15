@@ -1,4 +1,5 @@
 // What a Processing stage may publish, and the typed outputs it stores.
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -374,7 +375,10 @@ describe('stage-outputs-publication', () => {
     // released; the lead's own turn already fetched and released the tray.
     await photoWithNote(fixture, batchId, 'Bag', '10k resistor', batch.store)
     await photoWithNote(fixture, batchId, 'Box', '1N4148 diode', batch.store)
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     const versions = await fixture.db.pool.query<{
       label: string
       evidence_id: string

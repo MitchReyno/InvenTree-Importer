@@ -1,5 +1,7 @@
 // Lanes started for one credential version (design decision 6): start lines, greetings bound to
 // their offer, the turn command's credential, and probes that read the keeper's removal records.
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -184,7 +186,11 @@ describe('shared-vm-lanes', () => {
               realGuest(
                 world,
                 started,
-                isolatedToolTurnAt(join(root, 'run/turn/worker.sock'), worker.credential),
+                isolatedToolTurnAt(
+                  join(root, 'run/turn/worker.sock'),
+                  worker.credential,
+                  discardLog(systemClock),
+                ),
               ),
             ])
           }
@@ -275,7 +281,7 @@ describe('shared-vm-lanes', () => {
               await realGuest(
                 world,
                 started,
-                isolatedToolTurnAt(worker.socketPath, worker.credential),
+                isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog(systemClock)),
               )
               await worker.running
             } else {

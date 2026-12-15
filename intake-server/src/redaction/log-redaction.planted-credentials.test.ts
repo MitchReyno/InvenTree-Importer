@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { IntakeError } from '#/errors/intake-error.ts'
@@ -200,7 +201,7 @@ describe('log-redaction-property', () => {
       cause: random.int(2) === 0 ? aggregate : leaf,
       context: { lot_id: next() },
     })
-    const log = recordingLog({ role: 'web', redactor })
+    const log = recordingLog({ clock: systemClock, role: 'web', redactor })
     log.child({ request_id: next() }).write('match_settle_failed', {
       lot_id: next(),
       generation: next(random.pick(caps)),

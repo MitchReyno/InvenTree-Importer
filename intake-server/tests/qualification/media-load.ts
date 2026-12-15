@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { cameraPhotos, recordPublicationTimes } from './media-load-fixtures.ts'
 // Explicit disposable workload. Invoke once per profile so each run gets fresh database and RSS counters.
 import { decoderResources } from './decoder-resources.ts'
@@ -82,12 +83,12 @@ async function run() {
     credentialRef: 'synthetic',
     apiKey: 'synthetic',
   }
-  const app = createServer(config, { mediaEnabled: true })
+  const app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
   const store = await BlobStore.initialize(
     join(root, 'blobs'),
     await readMediaStoreIdentity(db.pool),
   )
-  registerCapture(app, ordinary.pool, config)
+  registerCapture(app, ordinary.pool, config, undefined, undefined, undefined, systemClock)
   registerMediaRoutes(app, ordinary.pool, config, store)
   const stop = new AbortController()
   let targetDown = profile === 'adverse'
@@ -108,6 +109,7 @@ async function run() {
     (signal) => fetch(targetOrigin + '/api/', { signal }),
     undefined,
     (outcome, ms) => outcomes.push({ outcome, ms, at: Date.now() }),
+    systemClock,
   )
   const engine = process.env.INTAKE_BENCH_ENGINE_SOCKET
   assert.ok(engine, 'Select the local engine socket for synthetic container metrics')
@@ -198,7 +200,12 @@ async function run() {
       .png()
       .toBuffer()
     const seed = await upload(maintenance.id, 1, data)
-    assert.equal(await processMediaCommand(media.pool, store, binding, image!), true)
+    assert.equal(
+      await processMediaCommand(media.pool, store, binding, image!, {
+        log: discardLog(systemClock),
+      }),
+      true,
+    )
     await transaction(db.pool, async (client) => {
       await client.query(
         'ALTER TABLE media_preview_rendition DISABLE TRIGGER media_preview_rendition_immutable',
@@ -334,7 +341,15 @@ async function run() {
     worker = (
       profile === 'original'
         ? legacy()
-        : drainMedia(media.pool, store, binding, image!, slots, stop.signal, discardLog())
+        : drainMedia(
+            media.pool,
+            store,
+            binding,
+            image!,
+            slots,
+            stop.signal,
+            discardLog(systemClock),
+          )
     ).catch((e) => {
       workerFailure ??= e
       stop.abort()

@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -94,7 +96,13 @@ describe('attention', () => {
     const fixture = await manualFixture({ processing: true })
     const runnerPool = fixture.processingRunner!.pool
     const config = fixture.config as unknown as ProcessingConfig
-    const server = await startSessionToolServer({ pool: runnerPool, config, statusIntervalMs: 0 })
+    const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
+      pool: runnerPool,
+      config,
+      statusIntervalMs: 0,
+    })
     try {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id

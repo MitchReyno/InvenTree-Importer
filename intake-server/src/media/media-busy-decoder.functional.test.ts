@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -56,10 +58,13 @@ describe('media-busy-decoder', () => {
     process.env.INTAKE_MEDIA_DISPATCH_SOCKET = dispatcher.socket
     const repository = mediaService(db.pool, binding, store)
     try {
-      const batch = (await captureService(db.pool, binding).create(randomUUID(), {
-        title: 'Busy decoder',
-        note: '',
-      })) as CaptureSnapshotDto
+      const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
+        randomUUID(),
+        {
+          title: 'Busy decoder',
+          note: '',
+        },
+      )) as CaptureSnapshotDto
       let revision = 1
       await run({
         dispatcher,
@@ -72,7 +77,9 @@ describe('media-busy-decoder', () => {
           await repository.upload(batch.id, randomUUID(), String(revision++), label, bytes)
         },
         work(worker = 0) {
-          return processMediaCommand(pools[worker]!.pool, store, binding, image ?? unusedImage)
+          return processMediaCommand(pools[worker]!.pool, store, binding, image ?? unusedImage, {
+            log: discardLog(systemClock),
+          })
         },
         async version(label: string) {
           const snapshot = await repository.snapshot(batch.id)

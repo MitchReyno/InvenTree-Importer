@@ -1,4 +1,5 @@
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { Clock } from '#/time/clock.ts'
+import type { EventLog } from '#/events/log.ts'
 import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_QUERY_MAX_CHARACTERS,
@@ -35,9 +36,8 @@ interface CatalogueTarget {
   list: (operation: ListOperation, timeoutMs: number) => Promise<Response>
   read: (operation: ReadOperation) => Promise<Response>
   targetContextId: string
-  /** Injectable monotonic clock in milliseconds; defaults to performance.now. */
-  now?: () => number
-  log?: EventLog
+  clock: Pick<Clock, 'now'>
+  log: EventLog
 }
 
 const PAGE_BODY_MAX_BYTES = 512 * 1024
@@ -209,8 +209,7 @@ function numericId(query: string) {
 
 export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   let inFlight = 0
-  const now = target.now ?? (() => performance.now())
-  const log = target.log ?? discardLog()
+  const log = target.log
 
   async function bounded<T>(work: () => Promise<T>): Promise<T> {
     if (inFlight >= MAX_CONCURRENT_READS) {
@@ -309,7 +308,7 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   /** Name-ordered snapshot independent of strict search, so typo matches can still be ranked. */
   async function candidates(model: CatalogueModelDto): Promise<CatalogueCandidatesDto> {
     const result = await bounded(async () => {
-      const deadline = now() + SNAPSHOT_DEADLINE_MS
+      const deadline = target.clock.now() + SNAPSHOT_DEADLINE_MS
       const byPk = new Map<string, CatalogueRecordDto>()
       let total = 0
       let exhausted = false
@@ -317,14 +316,14 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
         const limit = Math.min(SNAPSHOT_PAGE_SIZE, CATALOGUE_CANDIDATE_LIMIT - offset)
         const operation = { kind: listKind(model), limit, offset }
         // Every request and body read gets only what remains of the whole snapshot budget.
-        const requestBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - now()))
+        const requestBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - target.clock.now()))
         if (requestBudget < 1) {
           invalid()
         }
         const response = await target.list(operation, requestBudget)
-        const bodyBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - now()))
+        const bodyBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - target.clock.now()))
         const page = await decodePage(model, response, operation, bodyBudget)
-        if (now() > deadline) {
+        if (target.clock.now() > deadline) {
           invalid()
         }
         total = page.count

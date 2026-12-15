@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
@@ -50,8 +51,8 @@ async function main(log: EventLog) {
 
 runEntrypoint(
   'dev-media',
-  main,
-  // The summary is built from the redacted report, so it is written as it stands.
+  main, // The summary is built from the redacted report, so it is written as it stands.
   (error) => writeWhole(2, `${stopSummary(stopReport(error))}\n`),
   'development_decoder_stopped',
+  systemClock,
 )

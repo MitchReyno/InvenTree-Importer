@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -381,7 +382,7 @@ describe('session-continuation', () => {
         const unresumable = outcome === 'resume_unavailable'
         // Inside the batch and from outside it, the job and its stage's counts agree.
         for (const open of [batchId, undefined]) {
-          const read = await headerWork(fixture.db.pool, config, open)
+          const read = await headerWork(fixture.db.pool, config, open, systemClock)
           const item = read.work.find((entry) => entry.kind === 'processing' && entry.id === job)
           assert.equal(
             item?.kind === 'processing' && item.state,

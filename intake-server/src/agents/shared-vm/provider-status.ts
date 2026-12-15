@@ -7,7 +7,7 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { connect, type ConnectionOptions } from 'node:tls'
 import { Frames } from './frames.ts'
 import { settled } from '#/events/settled.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { decodeDefaultFact, VERSION_ID_PATTERN, type DefaultFact } from './credential-versions.ts'
@@ -216,7 +216,7 @@ export interface StatusServiceOptions {
   read: StatusReader
   deadlineMs?: number
   /** Where an unexpected read failure is recorded before it is answered `unavailable`. */
-  log?: EventLog
+  log: EventLog
 }
 
 /**
@@ -226,7 +226,7 @@ export interface StatusServiceOptions {
 export async function serveProviderStatus(options: StatusServiceOptions): Promise<Server> {
   const { provider, socketPath } = options
   const deadlineMs = options.deadlineMs ?? GUEST_STATUS_DEADLINE_MS
-  const reads = failureRun(options.log ?? discardLog(), {
+  const reads = failureRun(options.log, {
     failed: 'provider_status_read_retrying',
     recovered: 'provider_status_read_recovered',
   })

@@ -1,6 +1,7 @@
 import { writeSync } from 'node:fs'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
+import type { Clock } from '#/time/clock.ts'
 import { processRedactor, registerEnvironmentSecrets } from '#/redaction/secrets.ts'
 import {
   BINDINGS,
@@ -71,7 +72,7 @@ interface Formatter {
   role: string
   level: Level
   redactor: LogRedactor
-  now: () => Date
+  clock: Pick<Clock, 'wallNow'>
 }
 
 function buildFields(event: EventCode, fields: Record<string, unknown>) {
@@ -286,7 +287,7 @@ function formatRecord(
     capString(formatter.redactor.redact(text), ''),
   ) as LogRecord
   const envelope: LogRecord = {
-    time: formatter.now().toISOString(),
+    time: formatter.clock.wallNow().toISOString(),
     level,
     role: formatter.role,
     event,
@@ -358,7 +359,7 @@ export interface ProcessLogOptions {
   /** Defaults to stderr. */
   fd?: number
   redactor?: LogRedactor
-  now?: () => Date
+  clock: Pick<Clock, 'wallNow'>
 }
 
 /**
@@ -373,7 +374,7 @@ export function processLog(options: ProcessLogOptions): EventLog {
     role: options.role,
     level: options.level,
     redactor: options.redactor ?? processRedactor(),
-    now: options.now ?? (() => new Date()),
+    clock: options.clock,
   }
   return logger(formatter, {}, (line) => {
     if (broken) {
@@ -390,20 +391,24 @@ export function processLog(options: ProcessLogOptions): EventLog {
 /**
  * The root logger for a process configured by its environment: it registers the environment's
  * credentials first, then reads `INTAKE_LOG_LEVEL`. Throws `InvalidLogLevel` for an unknown level,
- * after which the caller writes its refusal with `processLog({ role, level: 'error' })`.
+ * after which the caller writes its refusal with `processLog({ role, level: 'error', clock })`.
  */
-export function processLogFromEnvironment(role: string, env: NodeJS.ProcessEnv): EventLog {
+export function processLogFromEnvironment(
+  role: string,
+  env: NodeJS.ProcessEnv,
+  clock: Pick<Clock, 'wallNow'>,
+): EventLog {
   registerEnvironmentSecrets(env)
-  return processLog({ role, level: parseLogLevel(env.INTAKE_LOG_LEVEL) })
+  return processLog({ role, level: parseLogLevel(env.INTAKE_LOG_LEVEL), clock })
 }
 
 /** A logger that writes nothing, for servers built where no record matters. */
-export function discardLog(): EventLog {
+export function discardLog(clock: Pick<Clock, 'wallNow'>): EventLog {
   const formatter: Formatter = {
     role: 'discard',
     level: 'error',
     redactor: processRedactor(),
-    now: () => new Date(),
+    clock,
   }
   return logger(formatter, {}, () => undefined)
 }
@@ -416,16 +421,19 @@ export interface RecordingLog extends EventLog {
 }
 
 /** A logger for tests: it formats records exactly as `processLog` does and keeps them. */
-export function recordingLog(
-  options: { role?: string; level?: Level; redactor?: LogRedactor } = {},
-): RecordingLog {
+export function recordingLog(options: {
+  clock: Pick<Clock, 'wallNow'>
+  role?: string
+  level?: Level
+  redactor?: LogRedactor
+}): RecordingLog {
   const lines: string[] = []
   const records: LogRecord[] = []
   const formatter: Formatter = {
     role: options.role ?? 'test',
     level: options.level ?? 'debug',
     redactor: options.redactor ?? processRedactor(),
-    now: () => new Date(),
+    clock: options.clock,
   }
   const root = logger(formatter, {}, (line) => {
     lines.push(line)

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import type {
@@ -95,7 +96,16 @@ describe('header-match-work', () => {
       const settled = await settlePendingSearches(
         fixture.api.pool,
         processing(fixture),
-        matchSearch(fixture.api.pool, processing(fixture), fixture.matchReader),
+        matchSearch(
+          fixture.api.pool,
+          processing(fixture),
+          fixture.matchReader,
+          undefined,
+          systemClock,
+        ),
+        undefined,
+        undefined,
+        systemClock,
       )
       if (!settled.length) {
         return
@@ -108,6 +118,7 @@ describe('header-match-work', () => {
       fixture.api.pool,
       fixture.config as unknown as HeaderReadConfig,
       batchId,
+      systemClock,
     )
     const entry = header.batch_steps?.find((candidate) => candidate.batch_id === batchId)
     assert.ok(entry, 'the open batch is always counted')
@@ -196,7 +207,11 @@ describe('header-match-work', () => {
     // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
     // couldn't answer stays Research's. Its finished Research isn't held; its Images still is.
     // The session worker's claim gives the queued job its attempt, which then finishes.
-    await claimLotGroups(fixture.writer!.pool, processing(fixture), lotClaimRuns(discardLog()))
+    await claimLotGroups(
+      fixture.writer!.pool,
+      processing(fixture),
+      lotClaimRuns(discardLog(systemClock)),
+    )
     const ran = await fixture.api.pool.query<{ id: string; current_attempt_id: string }>(
       "SELECT id,current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [capture.b.id],
@@ -275,7 +290,12 @@ describe('header-match-work', () => {
     await settle(fixture)
     await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
 
-    const header = await headerWork(fixture.api.pool, fixture.config as unknown as HeaderReadConfig)
+    const header = await headerWork(
+      fixture.api.pool,
+      fixture.config as unknown as HeaderReadConfig,
+      undefined,
+      systemClock,
+    )
     assert.ok(header.paused_batches.some((entry) => entry.batch_id === batchId))
     assert.deepEqual(header.match_batches, [batchId])
     const entry = header.batch_steps?.find((candidate) => candidate.batch_id === batchId)
@@ -319,6 +339,7 @@ describe('header-match-work', () => {
       fixture.api.pool,
       fixture.config as unknown as HeaderReadConfig,
       batchId,
+      systemClock,
     )
     const oldHeader = forReadLevel({ [READ_LEVEL_HEADER]: '1' }, header)
     assert.deepEqual(

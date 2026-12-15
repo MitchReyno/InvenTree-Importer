@@ -22,7 +22,7 @@ import { lockMediaRevision } from './batches.service.ts'
 import { retainBlob } from './blob-reference.service.ts'
 import { decodeIsolated, type DispatchOptions } from './decoder-runner.ts'
 import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { MEDIA_TOOLCHAIN, type DecodedMedia } from '@invimport/media-decoder/protocol'
 import { DECODER_BUILD } from './media.service.ts'
 import { retainedDerivedRecipe } from './projection.ts'
@@ -183,7 +183,7 @@ export type MediaCommandOutcome = 'decoded' | 'deferred' | 'busy' | 'idle'
 
 /** How a media command dispatches, and where an interrupted decode is recorded. */
 export interface MediaCommandOptions extends DispatchOptions {
-  log?: EventLog
+  log: EventLog
 }
 
 /**
@@ -195,7 +195,7 @@ export async function runMediaCommand(
   store: BlobStore,
   binding: CaptureBinding,
   image: string,
-  dispatch: MediaCommandOptions = {},
+  dispatch: MediaCommandOptions,
 ): Promise<MediaCommandOutcome> {
   return withDecoderAdmission<MediaCommandOutcome>(image, 'decode', 'busy', () =>
     processAdmittedCommand(pool, store, binding, image, dispatch),
@@ -232,7 +232,7 @@ async function processAdmittedCommand(
       return 'deferred'
     }
     // Unknown infrastructure/library failures do not claim the source is malformed.
-    const log = (dispatch.log ?? discardLog()).child({ batch_id: command.batch_id })
+    const log = dispatch.log.child({ batch_id: command.batch_id })
     log.write('media_decode_interrupted', { command_id: command.id, error })
     decoded = { state: 'interrupted', toolchain: MEDIA_TOOLCHAIN, pages: [] }
   }
@@ -246,7 +246,7 @@ export async function processMediaCommand(
   store: BlobStore,
   binding: CaptureBinding,
   image: string,
-  dispatch: MediaCommandOptions = {},
+  dispatch: MediaCommandOptions,
 ) {
   const outcome = await runMediaCommand(pool, store, binding, image, dispatch)
   return outcome === 'decoded' || outcome === 'deferred'

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -232,7 +233,7 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock()
     const { state, reader } = fakeReader('rev-a')
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const catalog = worker(fixture, () => reader, time, undefined, log)
     own(() => closed(catalog))
     await round(catalog)
@@ -280,7 +281,7 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock()
     const { state, reader } = fakeReader('rev-a')
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const catalog = worker(fixture, () => reader, time, undefined, log)
     own(() => closed(catalog))
     state.answers.push(new CatalogReadError('signed_out'))
