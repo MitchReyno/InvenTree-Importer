@@ -20,13 +20,15 @@ Complete and verify a checkbox action, then check it before committing the work,
 | 2. Subject table and move tooling  | Tooling, test-only | Task 1 for the rules the table follows | Design: placed by subject; the subject table; moving the files. Verification: table and reader rows        |
 | 3. The move                        | Test-only, docs    | Tasks 1 and 2 merged                   | Design: moving the files; every reader. Verification: case, script, kind, harness and reference rows       |
 | 4. The splits                      | Test-only          | Task 3 merged                          | Design: splitting files. Verification: case row, keyed without file                                        |
-| 5. Sync and archive                | Docs               | Tasks 1–4 merged                       | No unchecked box; overlap check; strict validation                                                         |
+| 6. Intake checks named by kind | CI | None | Design: CI checks named by kind. Verification: the workflow tests; CI green with the new names required |
+| 5. Sync and archive                | Docs               | Tasks 1–4 and 6 merged                       | No unchecked box; overlap check; strict validation                                                         |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work                                                                                                                                                                      | Task/checklist coverage | Why this boundary is sensible                                                         | Prerequisites and merge order             | Base, branch and subject                                                                                               | Verification and merge gates                                                                                                                                  |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PR-A   | The register findings and the app-assembly rule exist, switched off for the real tree; the reviewed subject table, its consistency test, the move script and its rehearsal. No test file moves | 1, 2                    | Everything the move relies on is reviewed as tooling and as a table before any rename | None                                      | `main`, `test/intake-tests-by-subject-rules`, `test(intake-tests-by-subject): add subject placement rules and table`   | Tooling tests with RED evidence; the rehearsal's checks; `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`; independent review; CI green        |
+| PR-A2 | The intake server's CI jobs are one group, Intake Tests, with a check per kind; functional runs in four parallel shards; the required-check ruleset follows the names | 6 | A CI-only change that renames required checks merges alone, so the ruleset changes with exactly one merge | None; before PR-B, so the move's CI runs under the new names | `main`, `ci/intake-tests-by-subject-ci-jobs`, `ci(intake-tests-by-subject): group intake checks by kind` | `.github/scripts` tests; `pnpm test:tooling`; independent review; CI green on the new names; ruleset updated at merge |
 | PR-B   | Every row of the table applied: files renamed and moved, readers rewritten, the register written, both checks switched on, the guides rewritten                                                | 3                       | A rename-only diff keeps Git's rename detection and a mechanical review               | PR-A merged; merge on the day it is green | `main`, `test/intake-tests-by-subject-move`, `test(intake-tests-by-subject): place intake tests by subject`            | Case rows equal between the exact base and head through `tier-baseline.yml`; no old path outside the table; independent review; CI green, every tier included |
 | PR-C   | The marked files split and each part placed; the table and one-off scripts deleted                                                                                                             | 4                       | Splits change file contents, so they stay out of the rename-only PR                   | PR-B merged                               | `main`, `test/intake-tests-by-subject-split`, `test(intake-tests-by-subject): split tests that cover several subjects` | Case rows equal keyed without file and outer `describe()`; independent review; CI green                                                                       |
 | PR-Z   | Reconcile tasks, record final open items, archive, update the index                                                                                                                            | 5                       | Closes the change once its work has merged                                            | PR-A, PR-B and PR-C merged                | `main`, `docs/intake-tests-by-subject-archive`, `docs(intake-tests-by-subject): sync specs and archive`                | Overlap check; strict validation; no unchecked box in the archived `tasks.md`; review; CI green                                                               |
@@ -112,11 +114,33 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [x] 4.2 Save the split map from the table in the PR body, then delete `intake-subjects.json`, `intake-subjects.cjs`, `intake-move.cjs` and their tests, and confirm nothing else reads them.
 - [x] 4.3 On the PR's final head, after the deletion, compare the rows of type `case` with the exact base through `tier-baseline.yml` with `fast` set. The saved split map gives each part's original file, and the key leaves out only the outer suite name. Record the comparison in the PR body.
 
+## 6. Intake checks named by kind
+
+- PR delivery: PR-A2. Added on 2026-12-14 at Mitch's request, after PR-A.
+- Outcome: Every intake-server test job is a check named `Intake Tests / <kind>`. Unit and Policy are one job each. Integration and Functional are shards named `<kind> (n/m)` under a rollup named for the kind. No job stands in for several kinds.
+- Scope and approach:
+  - `.github/workflows/intake-database.yml` becomes `intake-tests.yml`, and takes the unit and policy jobs from `test.yml`. Those two do not run in a tier baseline.
+  - `test.yml` loses the summary job that required unit, policy and packages together. Its packages job is named Packages and tooling and is required by name.
+  - The parallel functional files run in four shards, not two: each of the two took about 15 minutes of a 20-minute limit.
+  - Unit, Policy and Packages and tooling get a time limit, so a test that leaves a child behind cannot hold a job for hours.
+  - Readers: `ci.yml`, `tier-baseline.yml`, `tier_baseline.py`, the `.github/scripts` tests, `tooling/tests/test-placement.test.mjs`, and the CI paragraphs of `README.md`, `TESTING.md`, `intake-server/TESTING.md`, `contracts/TESTING.md`, `docs/tech-debt.md` and `AGENTS.md`.
+- Prerequisites: None.
+- Acceptance: [CI checks named by kind](design.md#ci-checks-named-by-kind).
+- TDD approach: the `.github/scripts` tests are changed first and seen failing against the old workflows, then the workflows are changed.
+- Verification: `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`, `pnpm test:tooling`, `pnpm format:check`, `pnpm lint:markdown`, and CI on the PR, where every new check name reports.
+- Risks and decisions: Ruleset 26298509 names the required checks. It changes in the same merge, or `main` accepts nothing. Every pull request open at that moment must merge `main` before its checks match.
+
+- [x] 6.1 RED then GREEN: the workflow tests expect `intake-tests.yml` with jobs `unit`, `policy`, `integration` and `functional`, the shard names, no summary job in `test.yml`, and four parallel functional shards in the tier baseline.
+- [x] 6.2 Move and rename the jobs, shard functional in four, add the time limits, and update every reader and guide.
+- [x] 6.4 RED then GREEN, from review: a rollup fails when a shard uploaded no report, whatever the combined job result says; each rollup is told its matrix's row count, and a test ties the two. Unit and Policy get a read-only token.
+- [x] 6.5 RED then GREEN, from review: a rollup skips only on the condition that skips its shards and otherwise always runs, with its report step always run and deciding the result. The test reads each rollup job on its own.
+- [ ] 6.3 CI on the ready PR reports every new check name. Then replace the three old required names in the ruleset with `Test / Packages and tooling` and `Intake Tests / Unit`, `Policy`, `Integration` and `Functional`, and merge.
+
 ## 5. Sync and archive
 
 - PR delivery: PR-Z, the change's final PR.
 - Outcome: Every `tasks.md` box is checked, the final open items are in `notes.md`, the change is archived, and BI-061's index entry points to the archive.
-- Prerequisites: PR-A, PR-B and PR-C merged.
+- Prerequisites: PR-A, PR-A2, PR-B and PR-C merged.
 - Verification: `pnpm openspec:overlap --change intake-tests-by-subject`, strict validation, and no unchecked box in `tasks.md`.
 
 - [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch.
