@@ -112,7 +112,7 @@ const REFUSED = {
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/library.test.ts': [11, 12, 13],
   'time/other.test.ts': [1, 2, 3, 4],
-  'agents/legacy.ts': [12, 13, 14, 15, 16],
+  'agents/legacy.ts': [11, 12, 13, 14, 15, 16],
   'agents/slicer.ts': [3],
   'main.ts': [...READ_LINES, 12],
   'legacy-main.ts': [11],

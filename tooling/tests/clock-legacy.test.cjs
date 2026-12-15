@@ -11,6 +11,7 @@ const {
   disableFailures,
   installFailures,
   main,
+  ownershipFailures,
   staleFailures,
 } = require('../clock/legacy-shrinks.cjs')
 
@@ -174,6 +175,10 @@ test('an entry point installs the clock in its first import', (t) => {
   write('intake-server/src/late-main.ts', `${other}import '#/time/install.ts'\n`)
   write('intake-server/src/bare-main.ts', other)
   write('intake-server/src/other-main.ts', "import '#/overtime/install.ts'\n")
+  write(
+    'intake-server/src/inline-main.ts',
+    "console.log('starting'); import './start.ts'\nimport '#/time/install.ts'\n",
+  )
   write('intake-server/src/commented-main.ts', `/*\nimport '#/time/install.ts'\n*/\n${other}`)
   write('intake-server/src/lined-main.ts', `// import '#/time/install.ts'\n${other}`)
   write('intake-server/src/nested-main.ts', "import './other/time/install.ts'\n")
@@ -188,6 +193,7 @@ test('an entry point installs the clock in its first import', (t) => {
     'src/late-main.ts',
     'src/bare-main.ts',
     'src/other-main.ts',
+    'src/inline-main.ts',
     'src/commented-main.ts',
     'src/lined-main.ts',
     'src/nested-main.ts',
@@ -199,11 +205,55 @@ test('an entry point installs the clock in its first import', (t) => {
     "entry point src/late-main.ts: its first import must be '#/time/install.ts'",
     "entry point src/bare-main.ts: its first import must be '#/time/install.ts'",
     "entry point src/other-main.ts: its first import must be '#/time/install.ts'",
+    "entry point src/inline-main.ts: its first import must be '#/time/install.ts'",
     "entry point src/commented-main.ts: its first import must be '#/time/install.ts'",
     "entry point src/lined-main.ts: its first import must be '#/time/install.ts'",
     "entry point src/nested-main.ts: its first import must be '#/time/install.ts'",
     "entry point src/exporting-main.ts: its first import must be '#/time/install.ts'",
     'entry point src/gone-main.ts: no such file',
+  ])
+})
+
+test('only entry points and the test helpers name the installer', (t) => {
+  const { cwd, write } = repository(t)
+  const install = "import '#/time/install.ts'\n"
+  write('intake-server/src/time/clock.ts', 'export function installClock() {}\n')
+  write('intake-server/src/time/install.ts', "import { installClock } from './clock.ts'\n")
+  write('intake-server/src/time/clock.test.ts', "import { installClock } from './clock.ts'\n")
+  write('intake-server/src/time/other.test.ts', "await import('./install.ts')\n")
+  write('intake-server/src/main.ts', install)
+  write('intake-server/src/library.ts', "import { clock } from '#/time/clock.ts'\n")
+  write(
+    'intake-server/src/agents/child.ts',
+    "const { installClock, systemClock } = await import('#/time/clock.ts')\n",
+  )
+  write(
+    'intake-server/src/agents/loads.ts',
+    "export const load = () => import('../time/install.ts')\n",
+  )
+  write(
+    'intake-server/src/agents/renamed.ts',
+    "export { installClock as set } from '#/time/clock.ts'\n",
+  )
+  write('intake-server/src/setup/steps.ts', "import './install.ts'\n")
+  write(
+    'intake-server/tests/support/clocks.ts',
+    "import * as time from '../../src/time/clock.ts'\ntime.installClock\n",
+  )
+  write('intake-server/tests/support/workers/worker.ts', install)
+  write(
+    'intake-server/tests/support/reexport.ts',
+    "export { installClock } from '#/time/clock.ts'\n",
+  )
+  write('intake-server/tests/app/some.test.ts', install)
+
+  assert.deepEqual(ownershipFailures(cwd, ['src/main.ts']), [
+    'src/agents/child.ts: only src/time and tests/support/clocks.ts may name installClock',
+    'src/agents/loads.ts: only an entry point may load time/install.ts',
+    'src/agents/renamed.ts: only src/time and tests/support/clocks.ts may name installClock',
+    'src/time/other.test.ts: only an entry point may load time/install.ts',
+    'tests/app/some.test.ts: only an entry point may load time/install.ts',
+    'tests/support/reexport.ts: only src/time and tests/support/clocks.ts may name installClock',
   ])
 })
 
@@ -252,13 +302,14 @@ test('a disable comment for the clock rules needs a realTime entry that counts i
   ])
 })
 
-test('the checked-in list is not stale, every clock disable is counted and every entry point installs first', async () => {
+test('the checked-in list is not stale, every disable is counted, and only entry points install, first', async () => {
   const { readRuleFile } = await import('../eslint/clock.mjs')
   const rule = readRuleFile(ROOT)
 
   assert.deepEqual(await staleFailures(ROOT, rule.legacy, (files) => lintReads(ROOT, files)), [])
   assert.deepEqual(disableFailures(ROOT, rule.realTime), [])
   assert.deepEqual(installFailures(ROOT, rule.entryPoints), [])
+  assert.deepEqual(ownershipFailures(ROOT, rule.entryPoints), [])
   assert.deepEqual(
     rule.legacy.filter((file, index) => rule.legacy.indexOf(file) !== index),
     [],

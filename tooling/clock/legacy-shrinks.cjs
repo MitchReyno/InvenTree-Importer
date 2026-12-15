@@ -140,13 +140,19 @@ function disableFailures(root, realTime) {
 
 const INSTALL_MODULE = `${PACKAGE}/src/time/install.ts`
 
-/** The module a source's first import or re-export loads, with comments taken out first. */
-function firstLoaded(text) {
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-  const bare = /^\s*import\s+['"]([^'"]+)['"]/m.exec(code)
-  const any = /^\s*(?:import|export)\b[^'"]*?['"]([^'"]+)['"]/m.exec(code)
-  // Only a bare import counts: a binding import says the file uses something from the module.
-  return any && bare && any.index === bare.index ? bare[1] : null
+/** The module a source's first import or re-export loads, when that is a bare import. */
+function firstLoaded(file, text) {
+  const ts = require('typescript')
+  const parsed = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false)
+  const first = parsed.statements.find(
+    (statement) =>
+      ts.isImportDeclaration(statement) ||
+      (ts.isExportDeclaration(statement) && statement.moduleSpecifier),
+  )
+  // Only a bare import counts: one that binds a name is there for what it imports.
+  return first && ts.isImportDeclaration(first) && !first.importClause
+    ? first.moduleSpecifier.text
+    : null
 }
 
 /** Entry points whose first import does not install the clock, so a later import may read it first. */
@@ -158,7 +164,7 @@ function installFailures(root, entryPoints) {
       failures.push(`entry point ${file}: no such file`)
       continue
     }
-    const specifier = firstLoaded(fs.readFileSync(source, 'utf8'))
+    const specifier = firstLoaded(source, fs.readFileSync(source, 'utf8'))
     const loaded =
       specifier?.startsWith('#/') === true
         ? `${PACKAGE}/src/${specifier.slice(2)}`
@@ -210,7 +216,56 @@ function main(argv, cwd = process.cwd()) {
   return failures.length === 0 ? 0 : 1
 }
 
-module.exports = { compare, disableFailures, installFailures, main, staleFailures }
+const INSTALLERS = ['src/time/clock.ts', 'src/time/install.ts', 'src/time/clock.test.ts']
+const TEST_HELPERS = 'tests/support/clocks.ts'
+
+function sourcesUnder(directory) {
+  if (!fs.existsSync(directory)) return []
+  return fs
+    .readdirSync(directory, { recursive: true, withFileTypes: true })
+    .flatMap((entry) =>
+      entry.isFile() && /\.(?:ts|mts|cts|mjs|cjs|js)$/.test(entry.name)
+        ? [path.join(entry.parentPath, entry.name)]
+        : [],
+    )
+}
+
+/**
+ * Files that name `installClock` or the install module without being allowed to. A text search, so
+ * it covers every import form at once; a comment that names either is refused too.
+ */
+function ownershipFailures(root, entryPoints) {
+  const allowed = new Set([...INSTALLERS, ...entryPoints])
+  const failures = []
+  for (const top of ['src', 'tests']) {
+    for (const source of sourcesUnder(path.join(root, PACKAGE, top)).sort()) {
+      const file = path.relative(path.join(root, PACKAGE), source).replaceAll('\\', '/')
+      const text = fs.readFileSync(source, 'utf8')
+      const isTest = /\.test\.[cm]?ts$/.test(file)
+      // A script under tests that runs as its own process is that process's entry point.
+      const mayInstall = allowed.has(file) || (top === 'tests' && !isTest && file !== TEST_HELPERS)
+      if (text.includes('installClock') && !INSTALLERS.includes(file) && file !== TEST_HELPERS) {
+        failures.push(`${file}: only src/time and ${TEST_HELPERS} may name installClock`)
+      }
+      const namesInstall =
+        /time\/install(?:\.ts)?['"`]/.test(text) ||
+        (file.startsWith('src/time/') && /['"`]\.\/install(?:\.ts)?['"`]/.test(text))
+      if (namesInstall && !mayInstall) {
+        failures.push(`${file}: only an entry point may load time/install.ts`)
+      }
+    }
+  }
+  return failures
+}
+
+module.exports = {
+  compare,
+  disableFailures,
+  installFailures,
+  main,
+  ownershipFailures,
+  staleFailures,
+}
 
 if (require.main === module) {
   try {

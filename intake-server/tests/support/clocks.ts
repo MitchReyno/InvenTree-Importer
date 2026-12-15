@@ -155,16 +155,18 @@ export function useSystemClock() {
   install(time.systemClock)
 }
 
-const swapped = new WeakSet<object>()
+const testScopes = new WeakMap<object, Scope>()
 
 /**
  * Installs `clock` until the test ends, then puts back whichever clock was installed before the
  * test's first call. Call it again within a test to change the clock between steps.
  */
 export function useClock(t: Pick<TestContext, 'after'>, clock: Clock) {
-  if (!swapped.has(t)) {
-    swapped.add(t)
+  const live = testScopes.get(t)
+  // A scope that ended with an outer `withClock` no longer restores anything; start another.
+  if (!live || !scopes.includes(live)) {
     const scope = open()
+    testScopes.set(t, scope)
     t.after(() => close(scope))
   }
   install(clock)

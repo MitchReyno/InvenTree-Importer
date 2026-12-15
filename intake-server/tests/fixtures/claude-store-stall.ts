@@ -1,6 +1,7 @@
 // A store read whose worker never answers and whose termination never finishes. The worker holds
 // the process open while referenced, as a real one does, so the process exits only if the reader
 // unrefs it again after requesting termination.
+import '#/time/install.ts'
 import { EventEmitter } from 'node:events'
 import type { Worker } from 'node:worker_threads'
 import { claudeTokenReader } from '#/agents/shared-vm/claude-token-reader.ts'

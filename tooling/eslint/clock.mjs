@@ -160,6 +160,7 @@ export default function clockConfig(root, { imports, syntax, withoutThem }) {
           'error',
           ...(exempt.has(files[0]) ? [] : syntax),
           dynamicImport(install.replaceAll('/', '\\u002f')),
+          dynamicImport(clockModule.replaceAll('/', '\\u002f')),
         ],
       },
     }

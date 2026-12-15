@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { adminPool, migratedTemplateName, testAdminUrl } from './database.ts'
 import { STALE_ALLOCATION_POLICY, sweepStaleAllocations } from './stale-allocations.ts'
 
