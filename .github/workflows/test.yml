@@ -138,11 +138,11 @@ jobs:
       - name: Test contracts
         run: pnpm --filter @invimport/contracts test
         env:
-          TEST_JUNIT: ${{ runner.temp }}/test-reports/contracts.xml
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/contracts.json
       - name: Test contracts at depth
         run: pnpm --filter @invimport/contracts test:deep
         env:
-          TEST_JUNIT: ${{ runner.temp }}/test-reports/contracts-deep.xml
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/contracts-deep.json
       - name: Test tooling and development supervisor policies
         run: pnpm test:tooling
       - name: Install the qualified OpenSpec CLI
@@ -175,8 +175,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: >-
           node tooling/test-budgets/report.cjs
-          --junit "contracts=$RUNNER_TEMP/test-reports/contracts.xml"
-          --junit "contracts=$RUNNER_TEMP/test-reports/contracts-deep.xml"
+          --vitest "contracts=$RUNNER_TEMP/test-reports/contracts.json"
+          --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-deep.json"
           --vitest "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.json"
           --vitest "test-kit=$RUNNER_TEMP/test-reports/test-kit.json"
           --junit "test-kit=$RUNNER_TEMP/test-reports/test-kit.xml"

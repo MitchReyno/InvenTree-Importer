@@ -107,6 +107,14 @@ test('every other test script is held to once and to the owner, not to every fil
   ])
 })
 
+test('a flag that only lets an empty run pass is read, since it leaves the selection alone', () => {
+  const scripts = {
+    test: `vitest run && ${KEPT_RUN}`,
+    'test:unit': 'vitest run --project unit --passWithNoTests',
+  }
+  assert.deepEqual(problemsOf(scripts), [])
+})
+
 test('an argument that could narrow a run is refused, not read as the whole run', () => {
   const refused = (script, argument) =>
     assert.deepEqual(

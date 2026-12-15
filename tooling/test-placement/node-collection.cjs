@@ -82,7 +82,6 @@ function words(command) {
 // command is refused instead of read as running them all.
 const NODE_TEST_FLAGS = [
   /^--test$/,
-  /^--max-opt=\d+$/,
   /^--test-timeout=\d+$/,
   /^--test-reporter=\S+$/,
   /^--test-reporter-destination=\S+$/,
@@ -97,6 +96,9 @@ const NODE_TEST_CONDITIONAL_FLAGS = [
   // A shard set from the environment: CI's matrix runs every shard, which the workflow check holds.
   /^--test-shard=\$[A-Z_]+$/,
 ]
+// It changes only the exit code of a run that finds no file, not which files a run finds.
+const VITEST_FLAGS = [/^--passWithNoTests$/]
+
 const VITEST_CONDITIONAL_FLAGS = [
   /^--coverage$/,
   /^--coverage\.reportsDirectory=\S+$/,
@@ -113,7 +115,7 @@ function vitestCommand({ tokens, conditional }, projects) {
   const refused = unread(conditional, VITEST_CONDITIONAL_FLAGS)
   for (let index = 2; index < tokens.length; index++) {
     if (tokens[index] !== '--project') {
-      refused.push(tokens[index])
+      refused.push(...unread([tokens[index]], VITEST_FLAGS))
       continue
     }
     const project = tokens[++index]

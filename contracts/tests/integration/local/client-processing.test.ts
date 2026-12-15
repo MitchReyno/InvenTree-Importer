@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { processingClient, IntakeRequestError } from '../../../generated/client.ts'
@@ -128,9 +128,9 @@ test('processing rejects malformed input and private response fields without ret
   assert.equal(sends, 1)
 })
 
-test('processing surfaces validated 409 and 412 failures and bounded operation deadlines', async (context) => {
+test('processing surfaces validated 409 and 412 failures and bounded operation deadlines', async () => {
   const deadlines: number[] = []
-  context.mock.method(AbortSignal, 'timeout', (ms: number) => {
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
     deadlines.push(ms)
     return new AbortController().signal
   })

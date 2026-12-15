@@ -57,7 +57,7 @@ The built-in runner runs `after` hooks in registration order and Vitest runs `on
 
 ### Projects by kind
 
-Each package gets a `vitest.config.ts` with one project per kind it has, selected by suffix: `unit` (plain `.test.ts`), `policy`, `integration`, `functional` and `functional-serial`. All use `environment: 'node'`, `pool: 'forks'` and a 60-second test and hook timeout. `integration` runs four files at a time, `functional` two and `functional-serial` one, as today. The package scripts keep their names (`test:unit`, `test:pg` and the rest) and call `vitest run --project …`.
+Each package gets a `vitest.config.ts` with one project per kind it has, selected by suffix: `unit` (plain `.test.ts`), `policy`, `integration`, `functional` and `functional-serial`. All use `environment: 'node'`, `pool: 'forks'` and a 60-second test and hook timeout. The one exception is contracts' `deep` project, whose single comparison runs for minutes: it has a 15-minute deadline and keeps `--max-opt=1` on its worker. `integration` runs four files at a time, `functional` two and `functional-serial` one, as today. The package scripts keep their names (`test:unit`, `test:pg` and the rest) and call `vitest run --project …`.
 
 `pool: 'forks'` is chosen over worker threads because these tests change the working directory, signal handlers and process-wide state, and start children.
 

@@ -1,4 +1,4 @@
-import { test, mock } from 'node:test'
+import { test, vi } from 'vitest'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import assert from 'node:assert/strict'
 import { schemas, validate, validationIssues } from '../../../src/index.ts'
@@ -59,21 +59,20 @@ test('a contract left out of the rewrite validates apart, even with an id a shar
   assert.throws(() => validate(holder[0] as keyof typeof schemas, {}), /invalid_contract/)
   const originalCompile = Ajv2020.prototype.compile
   let sharedCompiles = 0
-  const compile = mock.method(
-    Ajv2020.prototype,
-    'compile',
-    function (this: Ajv2020, ...args: Parameters<Ajv2020['compile']>) {
-      const validator = originalCompile.apply(this, args)
-      if (JSON.stringify(args[0]).includes('urn:bench-intake:schema:')) {
-        sharedCompiles += 1
-      }
-      return validator
-    },
-  )
+  const compile = vi.spyOn(Ajv2020.prototype, 'compile').mockImplementation(function (
+    this: Ajv2020,
+    ...args: Parameters<Ajv2020['compile']>
+  ) {
+    const validator = originalCompile.apply(this, args)
+    if (JSON.stringify(args[0]).includes('urn:bench-intake:schema:')) {
+      sharedCompiles += 1
+    }
+    return validator
+  })
   try {
     validate('LargeExamplesA' as keyof typeof schemas, { preview: [0] })
   } finally {
-    compile.mock.restore()
+    compile.mockRestore()
   }
   assert.ok(sharedCompiles > 0, 'the large annotation did not stop its shared form')
   assert.deepEqual(validationIssues('LargeExamplesB' as keyof typeof schemas, { preview: [0] }), [])

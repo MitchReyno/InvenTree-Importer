@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import { agentsClient, IntakeRequestError } from '../../../generated/client.ts'
 import { validate } from '../../../src/index.ts'
 import type { AgentSettingsDto, AgentSettingsUpdateDto } from '../../../src/agents.ts'

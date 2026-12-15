@@ -1,4 +1,4 @@
-import { test, mock } from 'node:test'
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { conforms, schemas, validationIssues } from '../../../src/index.ts'
@@ -7,14 +7,13 @@ import { conforms, schemas, validationIssues } from '../../../src/index.ts'
 test('conforms rejects with the shared validator alone; only listing issues compiles the inlined one', () => {
   const original = Ajv2020.prototype.compile
   const compiled: unknown[] = []
-  const compile = mock.method(
-    Ajv2020.prototype,
-    'compile',
-    function (this: Ajv2020, ...args: Parameters<Ajv2020['compile']>) {
-      compiled.push(args[0])
-      return original.apply(this, args)
-    },
-  )
+  const compile = vi.spyOn(Ajv2020.prototype, 'compile').mockImplementation(function (
+    this: Ajv2020,
+    ...args: Parameters<Ajv2020['compile']>
+  ) {
+    compiled.push(args[0])
+    return original.apply(this, args)
+  })
   try {
     assert.equal(conforms('SessionStageProposeArgs', {}), false)
     assert.equal(conforms('SessionStageProposeArgs', { nope: 1 }), false)
@@ -25,6 +24,6 @@ test('conforms rejects with the shared validator alone; only listing issues comp
     assert.equal(compiled.length, 2)
     assert.equal(compiled[1], schemas.SessionStageProposeArgs)
   } finally {
-    compile.mock.restore()
+    compile.mockRestore()
   }
 })

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { mediaClient, IntakeRequestError } from '../../../generated/client.ts'
@@ -201,9 +201,9 @@ test('actual HTTP receives one literal binary upload and a JSON receipt', async 
   }
 })
 
-test('media uses bounded 45-second deadlines and never retries an uncertain upload', async (context) => {
+test('media uses bounded 45-second deadlines and never retries an uncertain upload', async () => {
   const deadlines: number[] = []
-  context.mock.method(AbortSignal, 'timeout', (ms: number) => {
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
     deadlines.push(ms)
     return new AbortController().signal
   })

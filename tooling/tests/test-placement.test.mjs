@@ -573,11 +573,14 @@ function runControl(file) {
     return guardRuns.get(file)
   }
   const directive = /(?:allowed-write|split-allow|quoted-allow)\.test/.test(file)
-  const pkg = directive ? join(root, 'contracts') : intake
+  // Intake refuses allowances, so a directive runs as the test kit's built-in-runner file does.
+  const pkg = directive ? join(root, 'test-kit') : intake
   const directory = fixture({ [file]: GUARD_CONTROLS[file] })
   // The package's dependencies, such as Sharp, resolve from the fixture as from the package.
   symlinkSync(join(intake, 'node_modules'), join(directory, 'node_modules'), 'dir')
-  const script = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).scripts.test
+  const script = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'))
+    .scripts.test.split(' && ')
+    .find((command) => command.includes(' --test '))
   const args = scriptRunnerArguments(script, pkg, ['--test-reporter=tap', 'tests/**/*.test.ts'])
   const env = { ...process.env }
   // A nested node:test run skips its files while it sees the parent's context.

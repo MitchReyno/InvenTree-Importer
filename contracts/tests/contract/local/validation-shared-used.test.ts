@@ -1,4 +1,4 @@
-import { test, mock } from 'node:test'
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { schemas, validate } from '../../../src/index.ts'
@@ -11,20 +11,19 @@ for (const name of ['SessionEnvelope', 'SessionStageProposeArgs'] as const) {
   test(`${name} validates through its shared form`, () => {
     const original = Ajv2020.prototype.compile
     const compiled: unknown[] = []
-    const compile = mock.method(
-      Ajv2020.prototype,
-      'compile',
-      function (this: Ajv2020, ...args: Parameters<Ajv2020['compile']>) {
-        const validator = original.apply(this, args)
-        compiled.push(args[0])
-        return validator
-      },
-    )
+    const compile = vi.spyOn(Ajv2020.prototype, 'compile').mockImplementation(function (
+      this: Ajv2020,
+      ...args: Parameters<Ajv2020['compile']>
+    ) {
+      const validator = original.apply(this, args)
+      compiled.push(args[0])
+      return validator
+    })
     try {
       // `validate` runs only the validator production chose, accepted value or not.
       assert.throws(() => validate(name, null), /invalid_contract/)
     } finally {
-      compile.mock.restore()
+      compile.mockRestore()
     }
     assert.ok(!compiled.includes(schemas[name]), 'compiled the original schema')
     assert.ok(
