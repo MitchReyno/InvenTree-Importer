@@ -1,0 +1,147 @@
+# Design assessment
+
+## Context and grounding
+
+The proposal gives the counts and the trial. The trial branch holds the codemod (`tooling/vitest-trial/to_vitest.py`) and three trial configurations; nothing from it merges as it is.
+
+Runner features the four packages use, counted on `8270c6df7`: 518 files import `node:assert`; none use `expect`; 26 files call `mock.method` and 10 use `mock.timers` (about 94 call sites); about 58 take the test context; 27 set `concurrency`; 88 pass per-test options such as `timeout` or `skip`; 24 sites use subtests.
+
+## Goals and constraints
+
+- Each test keeps its file, its name and its outcome. A test's full name under Vitest is its `describe` chain and its own name, which is what the built-in runner reports too.
+- The kinds stay as BI-060 and BI-061 define them, selected by file suffix.
+- A unit or policy test is still stopped by the placement guard from starting a process, reaching a service or writing outside temporary storage.
+- No test relies on another test's mocks or timers.
+- The intake server's full PostgreSQL and process tiers are never run locally.
+
+## Decisions and alternatives
+
+### Assertions stay
+
+`node:assert` works unchanged under Vitest and its failures print with a diff. Rewriting 518 files to `expect` would be a second, larger change with no effect on what is tested. Rejected for this change.
+
+### The conversion table
+
+| Built-in runner | Vitest |
+| --- | --- |
+| `import { describe, test, it } from 'node:test'`, or the default `test` | Named imports from `vitest` |
+| `before`, `after` in a `describe` | `beforeAll`, `afterAll` |
+| `t.after(fn)` | `t.onTestFinished(fn)` |
+| `t.mock.method(obj, name, impl)`, `mock.method` | `vi.spyOn(obj, name).mockImplementation(impl)` |
+| `mock.method(obj, name, impl, { times: 1 })` | `vi.spyOn(obj, name).mockImplementationOnce(impl)` |
+| `spy.mock.restore()` | `spy.mockRestore()` |
+| `t.mock.timers.enable({ apis, now })` | `vi.useFakeTimers({ toFake, now })` |
+| `timers.tick(ms)`, `timers.setTime(ms)` | `vi.advanceTimersByTime(ms)`, `vi.setSystemTime(ms)` |
+| `test(name, { timeout }, fn)`, `describe(name, { timeout }, fn)` | The same options argument; task 1.8 proves a suite's timeout still bounds its cases together, with two short cases that exceed it only in sum |
+| `{ skip: 'reason' }` | `{ skip: true }`, with the reason as a comment on the line, since Vitest's option is a boolean |
+| `timers.reset()` | `vi.useRealTimers()` |
+| `spy.mock.calls[i].arguments`, `spy.mock.callCount()` | `spy.mock.calls[i]`, `spy.mock.calls.length` |
+| `{ concurrency }` on a suite | The shared runner refuses concurrent cases, so the option is removed; a file whose time depends on it is recorded with its timing in its PR |
+| `await t.test(name, fn)` | A `describe` with one `test` per case, shared setup moved to `beforeAll`; by hand |
+
+A codemod applies every row but the last two. Typecheck catches a mock or context API the table misses. It is kept under `tooling/` while the change is open and deleted by the last conversion PR. Each PR lists the files it edited by hand.
+
+### Mocks and timers are undone after every test
+
+The built-in runner undoes `t.mock` when its test ends. The Node packages get the same guarantee from the runner the frontend already uses (`frontend/scripts/vitest-runner.mjs`), which restores spies, stubbed globals and environment after each test's own teardown and refuses concurrent cases. It moves to `tooling/test-placement/` so both sides load one copy. A shared setup file also returns to real timers after each test.
+
+Rejected: `restoreMocks: true` alone. It restores before the next test rather than after this one's teardown, and does nothing for timers.
+
+### One context adapter for helpers
+
+`ownedResources` and the support helpers accept the small shape they use, `{ after(fn) }`, which is what `test-kit` already declares. A new `testCleanup(t)` in `test-kit` returns that shape from either runner's context: it calls `t.onTestFinished` when present and `t.after` otherwise. Support modules import nothing from `vitest`, so the nine VM-mounted tests can keep loading them under the built-in runner.
+
+The built-in runner runs `after` hooks in registration order and Vitest runs `onTestFinished` hooks in reverse. `ownedResources` registers one hook and releases in reverse itself, so its order does not change. Task 1 searches for tests that register several cleanup hooks and depend on their order, and writes a characterisation test of the order the shared runner gives: a test's `onTestFinished` hooks, then the return to real timers, then a suite's `afterAll`.
+
+`test-kit`'s own tests of `ownedResources` use subtests to show cleanup runs when a real test ends. Under Vitest they become a pair of consecutive cases, the first acquiring and the second asserting what the first's end released, so the real test boundary is still what is tested. The existing `node:test` file stays as well, in the allowed list, because the nine mounted tests use the helper under that runner.
+
+### Projects by kind
+
+Each package gets a `vitest.config.ts` with one project per kind it has, selected by suffix: `unit` (plain `.test.ts`), `policy`, `integration`, `functional` and `functional-serial`. All use `environment: 'node'`, `pool: 'forks'` and a 60-second test and hook timeout. `integration` runs four files at a time, `functional` two and `functional-serial` one, as today. The package scripts keep their names (`test:unit`, `test:pg` and the rest) and call `vitest run --project …`.
+
+`pool: 'forks'` is chosen over worker threads because these tests change the working directory, signal handlers and process-wide state, and start children.
+
+The database sweep in `tests/support/global-setup.ts` becomes the `integration` and `functional` projects' `globalSetup`, and stays out of `functional-serial`.
+
+### The placement guard and the one-suite rule
+
+`vitest-guard.mjs` takes the package's policy as the built-in guard does, so intake files get `intake-guard.mjs`'s allowances. The collection check and the static placement checker, which read globs out of the package scripts today, move to reading the Vitest projects in the first PR that changes a script, which is PR-A. The trial showed the wiring loads; it applied the wrong policy. The intake guard covers every kind, including its rule that a functional file running a case starts a process or worker, so it loads in all five intake projects, not only `unit` and `policy`. The intake policy also wraps `process.execve`, and that wrapper is installed today only on the built-in runner's startup path, which excludes Vitest. The shared intake guard setup installs it under both runners, and a Vitest fixture with an inert original shows the call is refused and that catching the error still fails the file. That rule's verdict is given today from a `node:test` hook that counts cases and from the process's exit path, neither of which Vitest runs. The shared runner counts the file's completed cases that did not skip and asks the policy for its verdict before the file is deactivated. Three fixture files run through the real `functional` project prove it: a passing case that starts nothing fails, one that starts a process passes, and a file whose cases all skip passes.
+
+The one-outer-`describe` rule is enforced today by an ESLint rule and by `suite-reporter.mjs` at run time. The ESLint rule covers both runners' imports while the change is open and the kept `node:test` files afterwards. The run-time check moves into the shared runner: a case whose suite is the file fails.
+
+### The nine VM-mounted tests stay
+
+The files `tests/placement.json` marks `vm-mounted` run inside app images, which have no dev dependencies. They stay on `node:test`, in a project-free script (`test:process:mounted`). `test:process:serial` itself runs the mounted script after the serial files and joins its case list and JUnit to its own, so the workflow's serial job keeps its one step and its one report. That matters for replays: `pnpm tier:reports` can dispatch the current workflow against an older commit, whose `test:process:serial` has no mounted step and whose parallel shards still own those nine files. The Functional rollup, the baseline verifier and the tier report fetcher therefore still see four parallel reports and one serial report, and the merge's test shows each mounted case appears in the serial report exactly once. PR-E's gate replays a commit from before the conversion and the converted head through the baseline workflow and checks that each of the nine files appears exactly once in both. The collection check lists the nine files, with `test-kit`'s kept `ownedResources` file, as the only `node:test` files allowed in the four packages. The smoke scripts keep calling the built-in runner.
+
+Alternative: install Vitest in app images. Rejected here because it grows every image for nine files; recorded as open for Mitch.
+
+### Every file has one owner at every entry point
+
+Each test file is run by exactly one leaf script, and each aggregate script and CI job reaches each of its files exactly once. The collection check enforces this for the four packages from PR-A on: it expands every package script, aggregate included, and every CI entry point into the files it runs and under which runner, and fails a file run twice, by neither runner, or by the wrong one. It runs the aggregates against stub runners, so a script that calls another twice is caught.
+
+Two consequences are fixed here rather than left to the check. `test:process` stays parallel then serial, and `test:process:serial` is the only caller of the mounted script. The `node:test` file kept in `test-kit` for `ownedResources` is run by `test-kit`'s `test` script through the built-in runner, beside the Vitest projects, and PR-A's evidence shows its cases in that package's case list.
+
+### One launcher for named files
+
+Two review rounds each found callers that start the runner on named files outside the package scripts: `pnpm db:intake test:files`, `run-media-pg.cjs`, `deep.yml`, and the host-decoder contention check (`intake-server/tests/qualification/host-decoder-contention.ts`) that runs one named case in each of two checkouts and reads the built-in runner's `pass 1` line. While the change is open a selection can mix files owned by different runners, and afterwards the nine mounted files still differ from the rest. Fixing each caller alone leaves the next one to be found, so the rule is built once.
+
+`intake-server/scripts/run-test-files.cjs` takes file paths, an optional case-name filter and options for concurrency and the database sweep. It reads which runner owns each file from the same list the collection check uses, runs each group with its runner (serial files last and one at a time), and prints one result line per file in a form of its own, so no caller parses a runner's output. Every caller above goes through it.
+
+A run with a case-name filter is a different thing from a file's full run. The functional rule, that a file running a case starts a process or worker, is a verdict on the whole file; one selected case may rightly start nothing, as the media helper's `empty media handles reject rollback` selection does. So the launcher's filtered mode keeps the guard's capability checks, drops the whole-file verdict, and fails if the filter selected no case. The kind scripts and CI always run whole files and keep the verdict.
+
+The contention check pairs two checkouts, and one may predate the launcher. The launcher run from the newer checkout drives both: for a checkout with no launcher of its own it uses the built-in runner's command and reads its result itself, which is the only place that output is parsed. PR-A qualifies one pairing against a commit from before the launcher. `run-media-pg.cjs` passes the no-sweep option, as its contract requires. In the contention check a built-in-runner checkout and a Vitest one can be paired.
+
+A policy test fails any workflow, package script or script under `tooling/`, `.github/`, `intake-server/scripts/` or `intake-server/tests/qualification/` that starts a runner on the four packages' files, whether written as a command line (`tsx --test`, `node --test`, `vitest run`) or as an argument list containing `--test` or `vitest`. The launcher, the package scripts' own kind commands and the two VM smoke scripts are the listed exceptions; the workflow step that runs `tooling`'s own tests is outside its scope. A new caller therefore fails CI until it uses the launcher.
+
+### CI, reports and budgets
+
+- **Shards.** `INTAKE_TEST_SHARD=<i>/<n>` passes `--shard=<i>/<n>`. Vitest splits files differently from the built-in runner, so the shard a file lands in changes once.
+- **Case lists.** The inventory reporter becomes a Vitest reporter writing the same JSON lines: file, full name, outcome. `shard_report.py`, `tier_reports.py` and the tier comparison read that file and need no change in shape.
+- **JUnit.** Vitest's JUnit names suites by file. The shard report reads suite and case names for its summary; it is changed to take the file from the suite name and the case from the `>`-joined name, with its tests updated.
+- **Speed budgets.** `tooling/test-budgets/report.cjs` reads one Vitest report today and labels it `frontend`. PR-A extends it to take several Vitest reports, each labelled with its package, beside the `--junit` inputs, because one CI job will hold both kinds while the change is open. Each conversion PR moves its own package's workflow step and report input. Fixtures show that an over-budget file fails under its own package's gate and that a successful run with no report for a listed package fails. A package that keeps a `node:test` file supplies both reports, and the budget step reconciles the files in its inputs against the collection check's list for that package, so a file that ran but has no row fails; a fixture has the Vitest report present and the kept file's row absent. The shard summaries, which send every XML file through the `node:test` reader, are moved in the PR that converts their tier. Budgets are re-based from the first CI runs, since a Vitest file time is measured differently.
+- **Other callers of the runner.** They go through the launcher above, added in PR-A while every intake file is still owned by the built-in runner, so the move changes no behaviour. The deep workflow's path filter lets a PR pass normal CI without running it, so PR-D and PR-E each dispatch it on their head as a gate, keeping the targeted selection and the deep timeouts. A green dispatch is not enough, because the deep summary accepts an empty log: each PR that converts a seeded harness compares the executed harnesses, profiles and tuple digests with the base's.
+- **Checks that quote the old flags.** The coverage tooling test, the intake runner, placement and test-script tests under `tooling/tests/`, and `test_shard_rollups.py` and `test_ci_paths.py` under `.github/scripts/` assert literal `node:test` flags. Each is updated in the first PR that changes the script it reads.
+- **Coverage.** The four packages use `@vitest/coverage-v8` 5.0.5, already the frontend's pinned provider, through `tooling/test-coverage/run.cjs`. Each conversion PR runs `pnpm coverage <suite>` for its package and compares the covered-file list with the base's.
+
+### Proving nothing was lost
+
+Before a package or tier switches, its PR records the case list from a complete run of the built-in runner on its base, under the same run profile. After conversion the Vitest list must equal it as a multiset of file, name path and outcome, skips included, keeping the inventory's existing fields. For intake integration and functional tiers the lists come from CI through `pnpm tier:reports`.
+
+Subtests are the one place the lists differ, and they are not waved through. The built-in runner lists a parent case as well as its subtests, and a parent can do work of its own: the continuation-groups parent checks in `finally` how many seeded cases started. Each of the 11 subtest files gets a reviewed mapping in its PR: every old parent and subtest name, the new case that carries it, and where each assertion, cleanup and seeded-count check of the parent went. The comparator applies that mapping and is itself tested by deleting and by duplicating a mapped case.
+
+Each PR also mutates one converted mock and one converted fake-timer test to show the test still fails when its subject is wrong.
+
+## State, authority and failure behavior
+
+Nothing persisted changes.
+
+## Verification strategy
+
+| Claim | Evidence |
+| --- | --- |
+| No test lost or renamed | The case-list comparison above, per PR, with the comparator's own delete and duplicate tests |
+| The functional rule still holds | The three fixture files through the `functional` project |
+| Budgets still gate each package | The over-budget and missing-report fixtures |
+| One owner per file at every entry point | The collection check over every script and CI entry point, with its own fixtures for a file run twice, by neither runner and by the wrong one |
+| Named-file callers route by owner | The launcher's tests: a mixed selection runs each file once under its owner, serial files last, with and without the sweep; a filtered case that starts no process passes and a filter matching nothing fails; a checkout without a launcher is driven by the built-in runner; the policy test fails a fixture script that calls a runner directly |
+| Deep workflow still runs its files | A dispatched run on the head of PR-D and PR-E |
+| Older commits still replay | PR-E's two baseline replays |
+| Coverage still collected | `pnpm coverage <suite>` per package, covered-file list compared with the base |
+| Mocks and timers do not leak | A test of the shared runner in the Node packages: a spy and fake timers set in one test are gone in the next |
+| The guard still stops a unit test | The guard's own tests run against a Vitest-run fixture file in each package |
+| The one-suite rule holds | A fixture with a top-level case fails the run |
+| Shards cover every file once | The union of the shards' case lists equals the unsharded list |
+| Speed | Each tier's CI time before and after, in the PR body; a slower tier is a recorded finding, not a blocker |
+| Mounted tests unaffected | The nine files run under the built-in runner in CI, each once in the serial report, and the smoke scripts are unchanged |
+
+## Migration, rollout and recovery
+
+One package or tier per PR, each revertible. While the change is open the intake server runs both runners: converted kinds under Vitest and the rest under the built-in runner, selected by suffix, so no file runs twice or not at all. The collection check enforces that.
+
+## Risks and open decisions
+
+- **Other changes in the same files.** BI-052, BI-055 and BI-063 edit or move these tests. Prerequisites in `tasks.md` order the work; each conversion PR is announced to those sessions.
+- **CI speed differs from the trial.** Task 1 measures a real CI run before the integration and functional tiers move. If a tier is much slower, it stays on the built-in runner and the plan says so.
+- **Hook order.** Covered above; a test found to depend on registration order is rewritten in its PR.
+- **Timing-sensitive tests.** Fork startup and transform time differ. A test that becomes flaky is fixed or recorded as a known issue, per the speed rule.
+- **Open for Mitch, not blocking:** whether app images should carry Vitest so the nine mounted tests can move.
