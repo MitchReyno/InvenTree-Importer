@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
@@ -10,18 +10,17 @@ import { interruptProcessing } from '#/processing/runner.service.ts'
 import { processingMediaFixture } from '#test/support/processing-media.ts'
 import { deliverCommand } from '#/workers/delivery.service.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('processing-worker', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
-  before(async () => {
+  beforeAll(async () => {
     hostDecoder = await installHostDecoder()
   })
 
-  after(async () => {
+  afterAll(async () => {
     await hostDecoder.restore()
   })
 

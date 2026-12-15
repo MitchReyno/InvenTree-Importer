@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
@@ -8,13 +8,13 @@ import { processMediaCommand } from '#/media/worker.service.ts'
 import { database } from '#/db/database.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { standInDispatcher } from '#test/support/stand-in-dispatcher.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('media-busy-decoder', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  const skip = image ? false : 'Explicit decoder image needed for PG/decoder boundary'
+  // 'Explicit decoder image needed for PG/decoder boundary'
+  const skip = !image
   /** A well-formed image reference for cases that never reach a decoder. */
   const unusedImage = `sha256:${'0'.repeat(64)}`
 

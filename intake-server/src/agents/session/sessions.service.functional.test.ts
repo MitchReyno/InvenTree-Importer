@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises'
@@ -24,7 +24,6 @@ import { runClaudeSession } from '#/agents/session/session-adapters.ts'
 import { TurnEnding } from '#/agents/session/turn-error.ts'
 import { agentEnvironment } from '#/agents/environment.ts'
 import { holdItemWrite, loggedBlocking } from '#test/support/held-write.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

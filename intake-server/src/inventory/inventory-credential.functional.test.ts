@@ -1,6 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -52,7 +53,6 @@ import { configureReadTarget } from '#/inventory/read-target.ts'
 import { inventoryTransport, withoutEcho } from '#/inventory/transport.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -74,9 +74,9 @@ describe('inventory-credential', () => {
     targetContextId: '00000000-0000-4000-8000-000000000003',
   }
 
-  async function secretsDir(t: TestContext) {
+  async function secretsDir(t: TestHooks) {
     const parent = await mkdtemp(join(tmpdir(), 'intake-secrets-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     return join(parent, 'secrets')
   }
 
@@ -175,7 +175,7 @@ describe('inventory-credential', () => {
     const directory = await secretsDir(t)
     await saveCredential(directory, 'first-token', TARGET)
     const old = await open(join(directory, CREDENTIAL_FILE), 'r')
-    t.after(() => old.close())
+    testCleanup(t).after(() => old.close())
 
     await saveCredential(directory, PLANTED, TARGET)
 
@@ -227,7 +227,9 @@ describe('inventory-credential', () => {
 
   test(
     'an access list granting another user is refused, though the mode bits say owner-only',
-    { skip: process.platform !== 'darwin' && 'only macOS hides access lists from the mode bits' },
+    {
+      skip: process.platform !== 'darwin' /* 'only macOS hides access lists from the mode bits' */,
+    },
     async (t) => {
       const directory = await secretsDir(t)
       await saveCredential(directory, PLANTED, TARGET)
@@ -343,7 +345,7 @@ describe('inventory-credential', () => {
 
   test('a secrets directory under an ancestor others can write to is refused', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-ancestors-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     const shared = join(parent, 'shared')
     await mkdir(shared)
     await chmod(shared, 0o777)
@@ -361,7 +363,7 @@ describe('inventory-credential', () => {
 
   test('a link is followed once, at opening, so swapping it later redirects nothing', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-ancestors-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     const safe = join(parent, 'safe')
     const other = join(parent, 'other')
     const own = join(parent, 'own')
@@ -424,7 +426,9 @@ describe('inventory-credential', () => {
 
   test(
     'an ancestor with a deny-only access list is fine; one that grants access is refused',
-    { skip: process.platform !== 'darwin' && 'only macOS hides access lists from the mode bits' },
+    {
+      skip: process.platform !== 'darwin' /* 'only macOS hides access lists from the mode bits' */,
+    },
     async () => {
       // Home folders carry `group:everyone deny delete`; the launcher's default lives under one.
       await requireStableAncestors(
@@ -484,7 +488,7 @@ describe('inventory-credential', () => {
 
   test('a directory slipped in above the store by someone else is caught when the store is made', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-ancestors-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     // As if created between the startup check and the store's own mkdir.
     const slipped = join(parent, 'slipped')
     await mkdir(slipped)
@@ -499,7 +503,7 @@ describe('inventory-credential', () => {
 
   test('missing ancestors are created owner-only, one at a time', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-ancestors-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     const directory = join(await realpath(parent), 'a', 'b', 'secrets')
 
     const release = await claimStore(directory)
@@ -512,7 +516,7 @@ describe('inventory-credential', () => {
 
   test('a link already planted at the configured path is checked before it is followed', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-planted-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     const elsewhere = join(parent, 'elsewhere')
     await mkdir(elsewhere, { mode: 0o700 })
     const shared = join(parent, 'shared')
@@ -533,7 +537,7 @@ describe('inventory-credential', () => {
 
   test('a trusted link that leads through a link planted where others write is refused', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-planted-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     const elsewhere = join(parent, 'elsewhere')
     await mkdir(elsewhere, { mode: 0o700 })
     const shared = join(parent, 'shared')
@@ -551,7 +555,7 @@ describe('inventory-credential', () => {
 
   test('missing components are made by the walk, owner-only, each checked', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-planted-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
 
     const opened = await openSecretsDir(join(parent, 'a', 'b', 'secrets'))
 
@@ -563,7 +567,7 @@ describe('inventory-credential', () => {
 
   test('the server refuses to start through a planted link to another store', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-planted-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     const elsewhere = join(parent, 'elsewhere')
     await saveCredential(elsewhere, PLANTED, TARGET)
     const shared = join(parent, 'shared')
@@ -597,13 +601,13 @@ describe('inventory-credential', () => {
   test(
     'a secrets directory under the published app through another spelling of the same directory is refused',
     {
-      skip:
-        !existsSync('/System/Volumes/Data/private') &&
-        'needs the macOS data-volume alias, which names the same directories twice',
+      skip: !existsSync(
+        '/System/Volumes/Data/private',
+      ) /* 'needs the macOS data-volume alias, which names the same directories twice' */,
     },
     async (t) => {
       const parent = await realpath(await mkdtemp(join(tmpdir(), 'intake-alias-')))
-      t.after(() => rm(parent, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
       const dist = join(parent, 'dist')
       await mkdir(dist)
       const aliased = join('/System/Volumes/Data', dist, 'secrets')
@@ -621,7 +625,7 @@ describe('inventory-credential', () => {
 
   test('a link whose target climbs with .. is refused rather than guessed', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-climb-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     const own = join(parent, 'own')
     await mkdir(join(own, 'inner'), { recursive: true, mode: 0o700 })
     await symlink('inner/../inner', join(own, 'secrets'))
@@ -1215,7 +1219,7 @@ describe('inventory-credential', () => {
     })
     inventory.listen(0, '127.0.0.1')
     await once(inventory, 'listening')
-    t.after(() => inventory.close())
+    testCleanup(t).after(() => inventory.close())
     const address = inventory.address() as { port: number }
     const readOrigin = `http://127.0.0.1:${address.port}`
     const restarted = devConfig({

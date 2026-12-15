@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import WebSocket from 'ws'
@@ -10,7 +10,6 @@ import {
   LIVE_PROJECTION_APPLICATION,
   PROJECTION_DEADLINE_MS,
 } from '#/live/projection-gate.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

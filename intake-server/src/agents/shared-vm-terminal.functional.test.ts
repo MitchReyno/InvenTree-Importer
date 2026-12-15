@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -14,7 +15,6 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { protocol } from '#/agents/shared-vm/frames.ts'
 import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -84,7 +84,7 @@ describe('shared-vm-terminal', () => {
       const legacy = await peer(false)
       first.socket.destroy()
       const dropped = await (await peer()).greeted
-      t.after(() => legacy.lane.destroy())
+      testCleanup(t).after(() => legacy.lane.destroy())
       // The journal is durable but the first probe disconnects before delivering its answer.
       assert.deepEqual(await dropped.frames.read(), { inspectTerminal: command })
       const replacement = await peer()

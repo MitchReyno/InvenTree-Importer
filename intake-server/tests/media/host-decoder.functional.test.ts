@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import sharp from 'sharp'
 import { mediaService } from '#/media/media.service.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -12,7 +12,6 @@ import {
   installHostDecoder,
   type DecoderLaunch,
 } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

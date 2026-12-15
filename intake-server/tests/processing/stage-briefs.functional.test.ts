@@ -1,6 +1,6 @@
 import { failOnWarnings } from '#test/support/logs.ts'
+import { test, describe } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -16,7 +16,6 @@ import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

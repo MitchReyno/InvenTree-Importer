@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -10,7 +11,6 @@ import { startLogCapture } from '#test/support/logs.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { environmentSecrets } from '#/redaction/secrets.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -29,7 +29,7 @@ describe('web-process-logging', () => {
   }
 
   /** The real web entry point, with stdout and stderr kept apart, reaped however the test ends. */
-  function web(t: TestContext, env: Record<string, string>) {
+  function web(t: TestHooks, env: Record<string, string>) {
     const child = spawn(process.execPath, ['--import', 'tsx', MAIN], {
       env: {
         PATH: process.env.PATH,
@@ -39,7 +39,7 @@ describe('web-process-logging', () => {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       if (child.exitCode === null && child.signalCode === null) {
         const exited = once(child, 'exit')
         child.kill('SIGKILL')
@@ -81,7 +81,7 @@ describe('web-process-logging', () => {
   )
 
   /** Starts the web process at `level`, stops it with SIGTERM, and returns what it wrote. */
-  async function drained(t: TestContext, level: string | undefined) {
+  async function drained(t: TestHooks, level: string | undefined) {
     const port = await freePort()
     const { child, output } = web(t, {
       ...(level === undefined ? {} : { INTAKE_LOG_LEVEL: level }),

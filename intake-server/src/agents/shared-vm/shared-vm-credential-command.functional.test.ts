@@ -1,7 +1,8 @@
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import type { KeyCommand, GuestCommandAnswer } from './credentials/credential-command.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe, vi } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -28,7 +29,6 @@ import {
   serveCredentialCommands,
   type CommandRunner,
 } from './credentials/credential-command.ts'
-import { describe } from 'node:test'
 import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
@@ -44,26 +44,26 @@ describe('shared-vm-credential-command', () => {
     userCode: 'ABCD-1234',
   }
 
-  async function scratch(t: TestContext, prefix: string) {
+  async function scratch(t: TestHooks, prefix: string) {
     const root = await mkdtemp(join(tmpdir(), prefix))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     return root
   }
 
   /** A paired coordinator bridge, as the session worker runs it. */
-  async function coordinator(t: TestContext, root: string) {
+  async function coordinator(t: TestHooks, root: string) {
     await pairedCertificates(root)
     const port = await freePort()
     const log = captureLogs(t)
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       protectedHosts: [],
     })
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     return { bridge, port, log }
   }
 
   /** The relay's byte pump: the command socket's bytes to `port` and back. */
-  async function relay(t: TestContext, socketPath: string, port: number) {
+  async function relay(t: TestHooks, socketPath: string, port: number) {
     const guest = connectNet(socketPath)
     await once(guest, 'connect')
     const host = connectNet(port, '127.0.0.1')
@@ -77,7 +77,7 @@ describe('shared-vm-credential-command', () => {
         host.destroy()
       })
     }
-    t.after(() => {
+    testCleanup(t).after(() => {
       guest.destroy()
       host.destroy()
     })
@@ -86,7 +86,7 @@ describe('shared-vm-credential-command', () => {
 
   /** A credential process's command endpoint, in its own private socket directory. */
   async function commandService(
-    t: TestContext,
+    t: TestHooks,
     root: string,
     provider: 'claude' | 'codex',
     run: CommandRunner,
@@ -99,12 +99,12 @@ describe('shared-vm-credential-command', () => {
       socketPath,
       run,
     })
-    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+    testCleanup(t).after(() => new Promise<void>((resolve) => server.close(() => resolve())))
     return socketPath
   }
 
   /** Claude's token versions, with a keeper that holds nothing and a check that accepts. */
-  async function claudeStore(t: TestContext, root: string) {
+  async function claudeStore(t: TestHooks, root: string) {
     const directory = join(root, 'claude-versions', 'token')
     const versions = new VersionStore(directory)
     const log = captureLogs(t)
@@ -135,9 +135,9 @@ describe('shared-vm-credential-command', () => {
   }
 
   /** A turn relay's lane offer, as it waits between turns (`relay.mjs`, `LANE_OFFER`). */
-  async function laneOffer(t: TestContext, port: number, provider: 'claude' | 'codex') {
+  async function laneOffer(t: TestHooks, port: number, provider: 'claude' | 'codex') {
     const socket = connectNet(port, '127.0.0.1')
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
     await once(socket, 'connect')
     socket.write(`bench-lane/2 ${provider} subscription plain\n`)
@@ -146,7 +146,7 @@ describe('shared-vm-credential-command', () => {
 
   /** A command connection greeting with `ready`; it drops the first command it is sent. */
   async function commandPeer(
-    t: TestContext,
+    t: TestHooks,
     root: string,
     port: number,
     ready: string,
@@ -158,7 +158,7 @@ describe('shared-vm-credential-command', () => {
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
@@ -292,12 +292,12 @@ describe('shared-vm-credential-command', () => {
       output += String(chunk)
       return true
     }
-    t.mock.method(process.stdout, 'write', capture)
-    t.mock.method(process.stderr, 'write', capture)
+    vi.spyOn(process.stdout, 'write').mockImplementation(capture)
+    vi.spyOn(process.stderr, 'write').mockImplementation(capture)
 
     // A store that can't be written: the remove fails before the default moves.
     await chmod(directory, 0o500)
-    t.after(() => chmod(directory, 0o700).catch(() => undefined))
+    testCleanup(t).after(() => chmod(directory, 0o700).catch(() => undefined))
     const failed = await bridge.credentialCommand(
       { provider: 'claude', action: 'remove', revision },
       2000,
@@ -356,7 +356,7 @@ describe('shared-vm-credential-command', () => {
       impostor.on('tlsClientError', () => {})
       impostor.listen(0, '127.0.0.1')
       await once(impostor, 'listening')
-      t.after(() => impostor.close())
+      testCleanup(t).after(() => impostor.close())
       const address = impostor.address()
       assert.ok(address && typeof address === 'object')
       const relayed = await relay(t, socketPath, address.port)
@@ -371,7 +371,7 @@ describe('shared-vm-credential-command', () => {
     const { port, log } = await coordinator(t, root)
     async function outdatedOffer() {
       const socket = connectNet(port, '127.0.0.1')
-      t.after(() => socket.destroy())
+      testCleanup(t).after(() => socket.destroy())
       socket.write('bench-lane/1 claude plain\n')
       await once(socket, 'close')
     }
@@ -596,7 +596,7 @@ describe('shared-vm-credential-command', () => {
       assert.equal((await account.action('start'))?.state, 'pending')
       const realNow = Date.now
       // Past the 15 minute expiry, before the cleanup timer runs.
-      t.mock.method(Date, 'now', () => realNow() + 16 * 60_000)
+      vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 16 * 60_000)
 
       const answer = await bridge.credentialCommand({ provider: 'codex', action }, 5000)
       assert.deepEqual(answer, { provider: 'codex', outcome: 'expired' })
@@ -605,11 +605,11 @@ describe('shared-vm-credential-command', () => {
     })
   }
 
-  test('a version command accepts only a reply naming the requested version', async (t) => {
+  describe('a version command accepts only a reply naming the requested version', () => {
     for (const provider of ['claude', 'codex'] as const) {
       for (const action of ['recheck', 'status', 'delete'] as const) {
         for (const matching of [false, true]) {
-          await t.test(provider + ' ' + action + ' matching=' + matching, async (t) => {
+          test(provider + ' ' + action + ' matching=' + matching, async (t) => {
             const root = await scratch(t, 'cmd-version-')
             const { bridge, port } = await coordinator(t, root)
             const version_id = '1'.repeat(32)
@@ -645,7 +645,7 @@ describe('shared-vm-credential-command', () => {
     }
   })
 
-  test('key commands reject replies for another kind or operation and retain service failures', async (t) => {
+  describe('key commands reject replies for another kind or operation and retain service failures', () => {
     for (const provider of ['claude', 'codex'] as const) {
       const version_id = '1'.repeat(32)
       const base = { provider, kind: 'key' as const }
@@ -664,7 +664,7 @@ describe('shared-vm-credential-command', () => {
       ]
       for (const command of commands) {
         for (const variant of ['kind', 'operation', 'busy', 'unavailable'] as const) {
-          await t.test(provider + ' ' + command.action + ' ' + variant, async (t) => {
+          test(provider + ' ' + command.action + ' ' + variant, async (t) => {
             const root = await scratch(t, 'cmd-operation-')
             const { bridge, port } = await coordinator(t, root)
             const answer: GuestCommandAnswer =
@@ -709,7 +709,7 @@ describe('shared-vm-credential-command', () => {
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     socket.on('error', () => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)

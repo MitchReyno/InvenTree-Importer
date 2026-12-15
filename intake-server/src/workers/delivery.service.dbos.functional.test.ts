@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -10,7 +10,6 @@ import { canonical } from '@invimport/contracts/json'
 import { until } from '@invimport/test-kit/io'
 import { sha256 } from '#/db/authority.ts'
 import { deliverCommand } from '#/workers/delivery.service.ts'
-import { describe } from 'node:test'
 
 describe('dbos', () => {
   async function stop(child: ChildProcess, signal: NodeJS.Signals) {

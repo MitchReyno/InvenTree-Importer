@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { describe, test } from 'node:test'
+import { describe, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
@@ -18,7 +18,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { deferred } from '@invimport/test-kit'
+import { deferred, testCleanup } from '@invimport/test-kit'
 import { MAX_VERSIONS_PER_KIND, VersionStore } from './credential-versions.ts'
 import { credentialCommand, guestCommandAnswer } from './credential-command.ts'
 import { keyRunner, keyCatalogReader, sweepIncompleteKeys } from './api-key.ts'
@@ -28,7 +28,7 @@ useSystemClock()
 describe('shared-vm-api-key', () => {
   test('a failed final publication sync cannot leave an unacknowledged key', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'key-publish-'))
-    t.after(() => rm(directory, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(directory, { recursive: true, force: true }))
     const store = new VersionStore(directory)
     await store.list()
     const handle = await open(directory, 'r')
@@ -37,7 +37,7 @@ describe('shared-vm-api-key', () => {
     const root = await stat(directory)
     const sync = prototype.sync
     let failedId: string | undefined
-    t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+    vi.spyOn(prototype, 'sync').mockImplementation(async function (this: FileHandle) {
       if (!failedId && (await this.stat()).ino === root.ino) {
         const record = (await readdir(directory)).find((name) => /^[a-f0-9]{32}\.json$/.test(name))
         if (record) {
@@ -77,7 +77,7 @@ describe('shared-vm-api-key', () => {
 
   test('pruning failure preserves the committed provider refusal', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'key-prune-'))
-    t.after(() => rm(directory, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(directory, { recursive: true, force: true }))
     const store = new VersionStore(directory)
     let refused = false
     const run = keyRunner(
@@ -97,10 +97,12 @@ describe('shared-vm-api-key', () => {
     assert.equal(held.outcome, 'held')
     refused = true
     const original = fs.rm
-    const mock = t.mock.method(fs, 'rm', async (...args: Parameters<typeof fs.rm>) => {
-      if (String(args[0]).includes('.accepted.')) throw new Error('prune failed')
-      return original(...args)
-    })
+    const mock = vi
+      .spyOn(fs, 'rm')
+      .mockImplementation(async (...args: Parameters<typeof fs.rm>) => {
+        if (String(args[0]).includes('.accepted.')) throw new Error('prune failed')
+        return original(...args)
+      })
     syncBuiltinESMExports()
     try {
       const result = await run({ ...base, action: 'recheck', version_id: held.version_id })
@@ -110,14 +112,14 @@ describe('shared-vm-api-key', () => {
         result,
       )
     } finally {
-      mock.mock.restore()
+      mock.mockRestore()
       syncBuiltinESMExports()
     }
   })
 
   test('a failed result sync cannot replace a refusal with acceptance', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'key-result-'))
-    t.after(() => rm(directory, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(directory, { recursive: true, force: true }))
     const store = new VersionStore(directory)
     const base = { provider: 'claude', kind: 'key' } as const
     let refuse = false
@@ -148,7 +150,7 @@ describe('shared-vm-api-key', () => {
     const renamed = deferred<void>()
     const resume = deferred<void>()
     let pause = false
-    t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+    vi.spyOn(prototype, 'sync').mockImplementation(async function (this: FileHandle) {
       if (
         fail &&
         (await this.stat()).ino === parent.ino &&
@@ -188,7 +190,7 @@ describe('shared-vm-api-key', () => {
 
   test('Claude checks count provider models independently of catalogue storage', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'guest-count-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const store = new VersionStore(join(root, 'key'))
     const data = Array.from({ length: 201 }, (_, i) => ({
       id: 'model-' + i,
@@ -220,7 +222,7 @@ describe('shared-vm-api-key', () => {
 
   test('a deeply nested Claude response replaces a previous successful check with unavailable', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'key-depth-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const store = new VersionStore(join(root, 'key'))
     const base = { provider: 'claude', kind: 'key' } as const
     let body = '{"data":[{"id":"model-one","display_name":"One"}]}'
@@ -253,7 +255,7 @@ describe('shared-vm-api-key', () => {
 
   test('only usable keys occupy list slots, including at the version limit', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'key-limit-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const store = new VersionStore(root)
     const base = { provider: 'codex', kind: 'key' } as const
     const run = keyRunner(
@@ -296,7 +298,7 @@ describe('shared-vm-api-key', () => {
 
   test('a key delete only retires its own version and can finish an interrupted release', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'guest-delete-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const other = new VersionStore(join(root, 'token'))
     const foreign = await other.createSecret({
       secret: 'token-fixture',
@@ -345,7 +347,7 @@ describe('shared-vm-api-key', () => {
     const parent = await stat(directory)
     const sync = prototype.sync
     let failSync = true
-    t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+    vi.spyOn(prototype, 'sync').mockImplementation(async function (this: FileHandle) {
       if (failSync && (await this.stat()).ino === parent.ino) {
         failSync = false
         const entries = await readdir(directory)
@@ -390,7 +392,7 @@ describe('shared-vm-api-key', () => {
       provider + ' preserves a check on paired cancellation and records a provider timeout',
       async (t) => {
         const root = await mkdtemp(join(tmpdir(), 'cancel-key-'))
-        t.after(() => rm(root, { recursive: true, force: true }))
+        testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
         const store = new VersionStore(join(root, 'key'))
         const base = { provider, kind: 'key' } as const
         const run = keyRunner(
@@ -428,7 +430,7 @@ describe('shared-vm-api-key', () => {
 
     test(provider + ' checks, lists and rechecks only the named version', async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'guest-key-'))
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       const store = new VersionStore(join(root, 'key'))
       const keys: string[] = []
       let status = 401
@@ -443,7 +445,7 @@ describe('shared-vm-api-key', () => {
       })
       server.listen(0, '127.0.0.1')
       await once(server, 'listening')
-      t.after(() => {
+      testCleanup(t).after(() => {
         server.close()
       })
       const address = server.address()
@@ -601,8 +603,8 @@ describe('shared-vm-api-key', () => {
       status = 403
       // A restarted reader after clock rollback must still supersede the prior success.
       const earlier = 0
-      t.mock.method(Date, 'now', () => earlier)
-      t.mock.method(performance, 'now', () => 0)
+      vi.spyOn(Date, 'now').mockImplementation(() => earlier)
+      vi.spyOn(performance, 'now').mockImplementation(() => 0)
       const restarted = keyRunner(provider, new VersionStore(join(root, 'key')), keeper, fetcher)
       const result = await restarted({
         provider,
@@ -613,7 +615,7 @@ describe('shared-vm-api-key', () => {
       assert.ok(result.outcome === 'checked')
       assert.equal(result.result, 'refused')
       assert.equal(result.checked_at, new Date(earlier).toISOString())
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       assert.equal(keys.at(-1), provider === 'claude' ? key : 'Bearer ' + key)
       const current = await command({ action: 'status', version_id: fresh.version_id })
       assert.ok(current.outcome === 'checked')
@@ -656,7 +658,7 @@ describe('shared-vm-api-key', () => {
         return Math.floor((state / 2 ** 32) * n)
       }
       const root = await mkdtemp(join(tmpdir(), 'key-order-'))
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       const keeper = { retire: async () => 'retired' as const, release: async () => {} }
       const base = { provider: 'codex', kind: 'key' } as const
       const ok = () => Response.json({ data: [{ id: 'model-one' }] })

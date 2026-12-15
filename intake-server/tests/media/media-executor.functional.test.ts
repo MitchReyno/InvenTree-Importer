@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -15,18 +15,17 @@ import { editMedia } from '#/media/edit.service.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('media-executor', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
-  before(async () => {
+  beforeAll(async () => {
     hostDecoder = await installHostDecoder()
   })
 
-  after(async () => {
+  afterAll(async () => {
     await hostDecoder.restore()
   })
 

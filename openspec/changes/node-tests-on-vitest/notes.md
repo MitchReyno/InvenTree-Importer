@@ -3,7 +3,8 @@
 ## Open items
 
 - [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
-- [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run; the functional tier is not converted yet.
+- [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run, before the functional tier was converted.
+- [#957](https://github.com/MitchReyno/InvenTree-Importer/issues/957) (Low, Testing): the report join accepts a cut mounted JUnit report whose closing tag appears inside a comment. Found by PR-E's review round 3.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
 - The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
 
@@ -493,6 +494,94 @@ Impact check of the fixes: `predates_collection_list` and `inventory_files` are 
 - The sweep probe's stand-in package gained an empty `quiet-logs.ts`, since the project now loads one.
 
 The tier is 123 files. On the merged tree: typecheck, format, every lint, Python 146, tooling 53 of 53, the collection check (275 intake files on Vitest, 118 on the built-in runner), the fast suite (1,471 intake cases), and those five files with a logging functional file through the launcher: 98 integration cases and 5 functional, all passing. No review round has read the merge.
+
+### PR-E: intake functional
+
+2026-12-16T05:42:39+11:00, PR-E, task 5. Base `3c1f73726`, whose tier reports `pnpm tier:reports` took from `main`'s own run (49609483605): 1,245 cases in 118 functional files, 19 of them skipped.
+
+The codemod converted 109 files: 105 functional and the 4 serial ones. The nine `vm-mounted` files are unchanged. By hand afterwards:
+
+- **Subtests, in six files.** Five parents only looped over a fixed table. Each is now a `describe` with the parent's name, and its subtests are cases with their own names: two in `shared-vm-credential-command` (52 cases), one in `shared-vm-lanes` (12), one in `shared-vm-policy` (2) and one in `child.lifecycle` (5). The lanes parent imported the keeper's container specs once; each case imports them. The policy parent's 60-second deadline is on each case. Three parents did work their subtests shared (a paired bridge, a held key, a retained manifest), so each subtest is a `testStep` of the case: four in `credential-process` (5 rows), two in `shared-vm/model-catalog` (5) and one in `shared-vm-policy` (4). The mapping has 19 entries: the five parents, and the 14 step rows.
+- **Conditional skips.** The built-in runner takes `skip: 'reason'`; Vitest takes a boolean. Fourteen options and five skip variables in twelve files keep their condition, with the reason in a comment beside it.
+- **Mocks and diagnostics.** `t.mock.reset()` in `child-differential` and `child.lifecycle` (nine places) became `vi.restoreAllMocks()` with `vi.useRealTimers()`. Three `t.diagnostic` lines write the same text to standard output. `stale-slots` reads a spy's first result from `mock.results`.
+- **Types.** Helpers that took the built-in runner's context take `TestHooks`. Test callbacks and four helpers lost a context parameter nothing else read.
+
+Departures from the plan:
+
+- **`testStep` is new in `test-kit`.** It is a named `cleanupScope` given the test's context: the error of a failed step names the step and carries the assertion as its cause. Three parents need it, at seven places, so it is one helper with its own two tests. A case stops at its first failed step, where the built-in runner ran the later subtests too.
+- **The shard job joins the mounted report, not `test:process:serial`.** The plan had the script run the mounted files and then join the two reports. A script is `a && b && c`, so a failed mounted run would skip the join and leave its failed cases out of the report. `test:process:mounted` writes its case list and JUnit beside the job's own, with `.mounted` added to each name, and a step of the shard job that runs whatever the tests did joins them with `tooling/test-placement/merge-reports.cjs` before the upload. The step is skipped on a measured commit from before the tool. `design.md` says so.
+- **The static placement check gives the nine files to `test:process:serial`.** The plan added `test:process:mounted` to the check's owner list. That list is the scripts a workflow names, and no workflow names the mounted script. The check now follows `pnpm run` from an owning script into the script it calls, takes the kept files out of the Vitest globs, and expects the serial script for them. Its fixture shows a mounted file owned once, by no script when the call is removed or the file is left out, and by two when a second script names it.
+- **The baseline verifier reads the runner from the tier scripts.** It asked whether the measured `package.json` named `INTAKE_TEST_INVENTORY`. The mounted script still does, so nothing changes today, but a commit whose tier scripts all run Vitest now counts as writing the case list whether or not any script names the variable.
+
+The functional rule under Vitest: the shared runner counts a file's cases that ran to a pass or a failure and hands the count to the intake policy, which fails a functional file that ran a case and started no process or worker. A file asked for a verdict with no count still fails, so the rule cannot pass unchecked. Fixtures run through the real `functional` and `functional-serial` projects: a case starting nothing fails its file while the case itself passes; one starting a process passes; a file whose cases skip, by `test.skip`, by option or as they run, passes; a failing case does not hide the verdict; and a name filter lifts it.
+
+Local runs, on the working tree before the commit, against `bench-intake-test-pg`: 32 files through the launcher in one selection (every hand-converted file, the four serial files and two mounted ones). 31 passed. `dev-environment.functional.serial.test.ts` failed one case once, its dev API child exiting 1 on `SIGTERM`; the child runs with an environment of its own, and the file passed 3 of 3 alone, twice. `decoder-runner.resources` skipped its four cases because the probe image does not build on this machine. The four files whose parents became `describe` groups then ran again: 36, 68, 48 and 26 cases, which is the base's count less the dropped rows.
+
+**The merge of `main`.** `main` gained #953 (media and processing log through Pino) after the first commit. It conflicted in `decoder-admission.functional.test.ts` and `lot-groups.functional.test.ts`, where it swapped `recordingLog` for `capturedLog(t)`. Each took `main`'s file and the codemod ran on it again; the result differs from the first conversion only by `main`'s own lines. Two more functional files merged cleanly. All four pass through the launcher (10, 20, 45 and 4 cases), and the format check, lint, typecheck, tooling suite, Python tests, collection check and fast suite were run again on the merge.
+
+**Adversarial pass before round 1 (PR-E).** Made on the working tree before the first commit. What was tried, and what it found:
+
+- **The verdict's count.** A case counts when it ends in a pass or a failure. Tried: every case skipped three ways, a `todo`, a case failing before it starts anything, cases a `beforeAll` failure never ran, three files in one run, and a name filter. A skipped or unrun case is not counted; a failing one is, and its file has failed already. The policy is made per file, so one file's process cannot cover the next. Nothing to fix.
+- **Children of a functional test.** Vitest sets `NODE_ENV` and `VITEST` in the worker, and a child that inherits the environment sees them. Searched `intake-server/src` for both names outside tests: no reader. `execArgv` is not inherited by `spawn`, so no child loads the guard.
+- **The mounted files' report.** The rollup takes the tier's files from the collection list by suffix, so the nine are functional files and must be in exactly one shard's case list. They are in the serial shard's once the join runs, and the rollup fails if it did not. A file whose cases all skip is still listed, as the base's lists show. The join removes the `.mounted` file, so a second call adds nothing; with no report of the job's own it becomes the report. The join adds the mounted suites' counts to the counts on the Vitest report's root.
+- **A failed serial file.** `test:process:serial` stops at the first command that fails, so the mounted files do not run and the rollup names them as missing, beside the failure. They ran regardless when the parallel shards owned them. Left as it is: the job has failed either way, and the script parser reads no other way to chain commands.
+- **Who else starts these files.** Searched the workflows, `intake-server/scripts`, `tooling/dev`, `tooling/deployment` and `tests/qualification` for a direct `--test` call. The launcher's two steps, and the smoke scripts, which name only mounted files.
+- **The static check following `pnpm run`.** A package whose aggregate calls its other owners would gain their files under two names. The repository's own check passes, and the fixture shows a file named in two scripts is reported. Found: the kept-file rule first applied to every package and sent `test-kit`'s kept file to a script it does not have; it is now intake's alone.
+- **The no-sweep assignment.** Read only as the first word and only with the value `1`; any other assignment stops the check, and the same word later in the command is an argument it refuses.
+- **Sharding.** Vitest splits files by its own order, not by duration, so a functional shard may run longer than the built-in runner's did. CI's timing will show it; the job limit is 20 minutes.
+
+2026-12-16T07:24:52+11:00, PR-E, task 5.4. The case lists from CI, base against head. The base is `main` at `d77690e4b`, from its own CI run (49628737202); the head is `ecaf16c5d`, from a baseline run on this branch's workflow (49635721874).
+
+- **Functional.** Equal with the 19 reviewed mapping entries: the base's 1,248 cases in 118 files are the head's 1,229, the difference being the 5 looping parents that became `describe` groups and the 14 subtests that became steps. 19 cases skip on both sides. Every file is in exactly one shard. The nine mounted files were spread over the four parallel shards on the base and are all in the serial job on the head, joined to its report.
+- **Integration.** The same 1,134 cases in 123 files. One outcome differs: `provider-status.service.integration.test.ts` failed its deadline case in shard 3, which is [#659](https://github.com/MitchReyno/InvenTree-Importer/issues/659). This PR does not touch that file.
+- **Timing**, job wall time in seconds. Parallel shards 1 to 4: 571, 389, 667, 576 on the base and 387, 446, 620, 337 on the head. Serial: 248 on the base and 278 on the head, now with the nine mounted files, against a 20-minute limit.
+
+2026-12-16T07:24:52+11:00, PR-E, task 5.5.
+
+- **Deep** on `ecaf16c5d` (run 49635705190): all ten jobs passed, the two functional ones through the launcher on Vitest.
+- **Contention check**, this checkout at `ecaf16c5d` against a checkout of `9f6d56d63`. `inbox.functional.test.ts` ran on Vitest here and `media-executor.functional.test.ts` on the built-in runner there; each case arrived on its own socket and the check exited 0.
+- **Replay** of `3c1f73726`, from before the conversion, through this branch's baseline workflow (run 49627145789): passed, with 1,245 cases in 118 files, the same list its own run on `main` gave, and each of the nine files in exactly one shard. The head's replay is the run under task 5.4.
+
+**Round 1 (PR-E, commit `897115c47`).** 2026-12-16T06:19:01+11:00. gpt-6.2-sol, read-only. One blocking finding, two not.
+
+1. Blocking, fixed. A `testStep` whose test times out never returns, so `cleanupScope` never ran the step's cleanup; the built-in runner ran a cancelled subtest's. Reached when a step stalls past its case's deadline, as the malformed-opening case in `shared-vm-policy` would with its listener and two sockets. `cleanupScope` now takes the test's context and registers the step's cleanup with the runner as well. The cleanup takes its hooks as it starts, so it runs once whichever end comes first. Under Vitest the hook goes straight to `onTestFinished`, which runs last-registered first, so it runs before what the test registered earlier, as a subtest's cleanup ran before its parent's. `testStep` takes the context first: `testStep(t, name, work)`.
+2. Not blocking, fixed. The Functional speed report read each shard's JUnit only, and Vitest's JUnit has no `file` attribute, so the 109 converted files would have had no timing. The step now passes each shard's Vitest report and its JUnit. On the base's four integration shards the report is byte-identical with and without the JUnit beside the Vitest report, so nothing is counted twice.
+3. Not blocking, fixed. A mounted JUnit report cut short lost its cases in the join, which then deleted it. The join now fails and leaves that file as it was written, to be uploaded.
+
+Impact check of the fixes, before round 2:
+
+- **Readers.** Search: `grep -rn "cleanupScope(\|testStep(" --include=*.ts` over the four packages. Ten matches. The seven `testStep` calls (four in `credential-process`, two in `shared-vm/model-catalog`, one in `shared-vm-policy`) now pass their test's context. `everyStop` in `shared-vm-credential-intent.test.ts` is the same case, a step owning a guest directory, so it takes its test's context and its eight callers pass it. The nested stretch in `tests/app/clocks.test.ts` does not: it holds no resource outside memory, and the file checks the exact order cleanup runs in. The tenth is `testStep`'s own call.
+- **Order.** A step's hook is registered when the step starts. At a normal end it finds no hooks left. At a timeout it runs before the test's earlier `testCleanup` hooks.
+- **State.** The hook list is emptied by whichever end runs first; a hook that throws still stops the rest, as before.
+- **The join.** The case list joins before the JUnit is read, so a cut JUnit leaves the case list joined and the JUnit pair untouched; the step fails the job.
+- **The speed step.** A shard with no JUnit is passed over, as the old glob did. A commit from before Vitest has JUnit alone.
+
+**Adversarial pass before round 2 (PR-E).** Tried: a step that never returns, under a Vitest-shaped context and a built-in-shaped one, and on the real runner in a case that times out; a step whose cleanup already ran; a context with neither registration (refused); the fix removed (three tests fail; restored from a copy and compared); a cut and an empty mounted JUnit; the speed report fed both reports of real shards. Found: the speed step named each shard's JUnit whether or not it existed, where the old glob skipped a shard without one; it now checks. Nothing else.
+
+**The second merge of `main` (PR-E).** 2026-12-16T06:47:16+11:00. `main` gained `d77690e4b` (log-through-pino PR-D), which changed twelve functional files. Nine conflicted, each in its import lines, and one also in a helper's context type; the resolutions keep `main`'s imports with the Vitest ones. Each of the twelve was compared with the codemod applied to `main`'s copy: the only differences are this PR's hand conversions (the `TestHooks` type, the steps, the two `describe` groups, one mock's parameter types). All twelve pass through the launcher.
+
+**Round 2 (PR-E, commit `42d6a9411`).** 2026-12-16T06:33:16+11:00. gpt-6.2-sol, read-only. One blocking finding, one not.
+
+1. Blocking, fixed. Round 1's fix still lost cleanup in two orders: a step that registers a hook after its test has ended (the hook stayed queued for ever), and a test that ends while the step's own cleanup is part-way through (the end returned at once, before the rest had run).
+2. Not blocking, fixed. With no JUnit of the job's own, the join copied a mounted report cut short without reading it, then deleted it. It is now read as a whole document before either path.
+
+Rounds 1 and 2 found the same class: the order of a step's events against its test's end. So the scope's rule is written down and tested as a rule, not one order at a time. **Once a scope has ended, by its step settling or its test ending, every hook registered with it runs exactly once, one at a time, in the order registered, and neither end is answered during a run.** `cleanupScope` keeps one run that both ends share; a hook that arrives during a run joins it, and one that arrives after starts another. `test-kit/cleanup-scope` in `CI_COUNTS` (300) generates sequences of registering quick and slow hooks, a slow hook finishing, the test ending and the step returning or throwing, and checks the rule. Against round 1's implementation it fails in the first 12 sequences, shrunk to a slow hook then a throw; so do the two hand-written orders.
+
+Impact check of the fixes, before round 3:
+
+- **Readers.** The same ten call sites as round 1; none depends on cleanup starting in the same turn the work returns, which now takes one turn more. `tests/app/clocks.test.ts` checks cleanup order through a scope and passes.
+- **Siblings.** `testCleanup` hands hooks straight to the runner, which owns their order and its own end; it has no list of its own to lose.
+- **State.** The hook list, `ended` and the run in progress. The run is cleared in the turn the list empties, so no hook can arrive between the last hook and the clearing. A hook that fails still empties the list. A hook that arrives after the end and fails is an unhandled rejection, which either runner reports.
+- **The join.** `mergeJunit` reads the mounted report before it looks at the job's own, so both paths refuse a cut one.
+
+**Adversarial pass before round 3 (PR-E).** Tried: 3,000 generated sequences under the deep profile; the two orders from the finding; a hook that registers another during a run; both ends waiting on a run whose hook fails; the round-1 implementation under the new tests (three fail; restored from a copy and compared); a cut mounted JUnit with and without the job's own. Found: an earlier draft cleared the run a turn after the list emptied, which left a gap a late hook could fall into; cleared in the same turn now. The generator registers no failing hooks; the scenario tests cover a failing hook.
+
+**Round 3 (PR-E, commit `77c5de1cd`).** 2026-12-16T06:56:35+11:00. gpt-6.2-sol, read-only. No blocking finding; the loop stops here. Two that do not block:
+
+1. Fixed after the round. An end could be answered while a late hook ran: a hook that arrived in the turn after a run cleared itself started a second run, which the end, already waiting on the first, did not see. No caller reaches it. Each end now waits until no run is left. A regression registers the late hook at each of eight microtask depths; it fails on the round-2 code at depth 1.
+2. Left open as [#957](https://github.com/MitchReyno/InvenTree-Importer/issues/957), Low. The join finds the mounted report's closing tag as text, so a cut report with that text inside a comment passes for whole. The rollup still refuses the result.
+
+The fix to 1 was made after the last round and is not read by one. Checked by the new regression, the sequence test under the deep profile (3,000 sequences) and the suites listed in the PR.
 
 ## Plan review
 

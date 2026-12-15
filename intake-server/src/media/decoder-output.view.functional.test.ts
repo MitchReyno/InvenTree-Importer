@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +11,6 @@ import {
   type MediaViewRecipeDto,
 } from '@invimport/contracts/media'
 import { parseViewOutput } from '#/media/decoder-output.ts'
-import { describe } from 'node:test'
 
 describe('decoder-output', () => {
   const DECODER_MAIN = fileURLToPath(

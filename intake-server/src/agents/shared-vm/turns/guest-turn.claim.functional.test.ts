@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -12,14 +13,13 @@ import { GUEST_LANE } from '#test/support/vm-hops.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from './guest-turn.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('shared-vm-guest-claim', () => {
   test('the guest reports its claim once the first packet has arrived, not before', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'guest-claim-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     await mkdir(join(root, 'sessions'))
     const accepted: TLSSocket[] = []
@@ -30,14 +30,14 @@ describe('shared-vm-guest-claim', () => {
     server.on('secureConnection', (socket) => accepted.push(socket))
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
-    t.after(() => server.close())
+    testCleanup(t).after(() => server.close())
     const socket = connect({
       ...(await pairing(join(root, 'bench-guest'))),
       port: (server.address() as AddressInfo).port,
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const claims: number[] = []
     const serving = serveGuestTurn(socket, {

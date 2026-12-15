@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { utimes } from 'node:fs/promises'
@@ -14,7 +14,6 @@ import type { BlobStore } from './blobs/blob-store.service.ts'
 import { database } from '#/db/database.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { mediaWorld, type MediaRoleRequest } from '#test/support/media-world.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -29,7 +28,7 @@ describe('media-renditions', () => {
 
   test(
     'a decode commits renditions with its page, immutably, readable by every preview reader',
-    { skip: image ? false : 'Explicit decoder image needed for PG/decoder boundary' },
+    { skip: !image /* 'Explicit decoder image needed for PG/decoder boundary' */ },
     async () => {
       const world = await mediaWorld({
         directoryPrefix: 'intake-renditions-pg-',
@@ -158,7 +157,7 @@ describe('media-renditions', () => {
 
   test(
     'the preview route serves each size privately, revalidates by digest and falls back to the page',
-    { skip: image ? false : 'Explicit decoder image needed for PG/decoder boundary' },
+    { skip: !image /* 'Explicit decoder image needed for PG/decoder boundary' */ },
     async () => {
       const { createServer } = await import('#/api/server.ts')
       const { registerCapture } = await import('#/capture/routes.ts')
@@ -295,7 +294,7 @@ describe('media-renditions', () => {
 
   test(
     'a failure part-way through rendition publication commits no page, rendition or result',
-    { skip: image ? false : 'Explicit decoder image needed for PG/decoder boundary' },
+    { skip: !image /* 'Explicit decoder image needed for PG/decoder boundary' */ },
     async () => {
       const world = await mediaWorld({
         directoryPrefix: 'intake-renditions-rollback-',
@@ -365,7 +364,7 @@ describe('media-renditions', () => {
 
   test(
     'observation crops are served per size, revalidated, and refused under a stale region revision',
-    { skip: image ? false : 'Explicit decoder image needed for PG/decoder boundary' },
+    { skip: !image /* 'Explicit decoder image needed for PG/decoder boundary' */ },
     async () => {
       const { createServer } = await import('#/api/server.ts')
       const { registerCapture } = await import('#/capture/routes.ts')

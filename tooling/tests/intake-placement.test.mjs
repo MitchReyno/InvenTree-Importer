@@ -207,17 +207,19 @@ test('functional counts real starts, including a nonzero exit, but not a missing
     'functional file started no process',
   )
 })
-test('global setup and functional files can spawn', (t) => {
+test('a functional file can spawn through the mounted script, which sweeps nothing', (t) => {
   const result = run(t, functional, spawn, {
-    script: 'test:process:parallel',
+    script: 'test:process:mounted',
   })
   passes(result)
-  assert.match(result.output, /setup ran/)
+  assert.doesNotMatch(result.output, /setup ran/)
 })
 
 test('each intake selector guards its cases and hooks at 60 seconds', () => {
   const selectors = Object.values(scripts).filter((s) => s.startsWith('tsx --test '))
-  assert.equal(selectors.length, 2)
+  // Only the files that also run inside app images are still on the built-in runner.
+  assert.equal(selectors.length, 1)
+  assert.equal(selectors[0], scripts['test:process:mounted'])
   for (const script of selectors) {
     assert.match(script, /--test-timeout=60000 /)
     assert.ok(script.includes('--test-reporter=../tooling/test-placement/suite-reporter.mjs '))
@@ -226,13 +228,17 @@ test('each intake selector guards its cases and hooks at 60 seconds', () => {
 
   // The other scripts run Vitest projects, which carry the same deadline, guard and one-suite
   // rule.
-  for (const name of ['test', 'test:unit', 'test:policy', 'test:pg']) {
+  for (const name of ['test', 'test:unit', 'test:policy', 'test:pg', 'test:process:parallel']) {
     assert.match(scripts[name], /^vitest run --project /)
   }
+  assert.match(
+    scripts['test:process:serial'],
+    /^INTAKE_TEST_NO_SWEEP=1 vitest run --project functional-serial --no-file-parallelism && /,
+  )
   const projects = vitestProjects('intake-server').map((project) => project.test)
   assert.deepEqual(
     projects.map((project) => project.name),
-    ['unit', 'policy', 'integration'],
+    ['unit', 'policy', 'integration', 'functional', 'functional-serial'],
   )
   for (const project of projects) {
     assert.equal(project.testTimeout, 60_000)
@@ -246,10 +252,10 @@ test('each intake selector guards its cases and hooks at 60 seconds', () => {
   }
 })
 for (const hook of [true, false]) {
-  test('parallel deadline applies to ' + (hook ? 'before' : 'case'), (t) => {
+  test("the mounted script's deadline applies to " + (hook ? 'before' : 'case'), (t) => {
     const wait = 'new Promise(resolve=>setTimeout(resolve,600))'
     const result = run(t, functional, hook ? '' : 'await ' + wait, {
-      script: 'test:process:parallel',
+      script: 'test:process:mounted',
       extra: hook ? 'before(()=>' + wait + ')' : '',
     })
     assert.notEqual(result.status, 0, result.output)
@@ -344,6 +350,60 @@ test('wrong collector and missing collector are reported', (t) => {
   assert.deepEqual(checkTree(t, { [unit]: '' }, { 'test:pg': namedScripts.test }).findings, [
     ['wrong-tier-script', unit],
   ])
+})
+test('a mounted file is owned once, by the serial script that calls the mounted one', async (t) => {
+  const { collectors, collectedPatterns } = await import('../test-placement/check.cjs')
+  const [mounted, other] = nodeProjects.keptOnNodeTest('intake-server')
+  const converted = 'tests/agents/converted.functional.test.ts'
+  const serial = 'src/a/x.functional.serial.test.ts'
+  const files = {
+    [mounted]: "import cp from 'node:child_process'",
+    [converted]: "import cp from 'node:child_process'",
+    [serial]: "import cp from 'node:child_process'",
+    'tests/placement.json': JSON.stringify([
+      { file: mounted, reason: 'vm-mounted', why: 'runs in the guest' },
+      { file: converted, reason: 'cross-area', areas: ['a', '.'], why: 'spans areas' },
+    ]),
+  }
+  const real = {
+    'test:process:parallel': scripts['test:process:parallel'],
+    'test:process:serial': scripts['test:process:serial'],
+    'test:process:mounted': scripts['test:process:mounted'],
+  }
+  const { directory, findings } = checkTree(t, files, real)
+  const patterns = collectedPatterns(directory, 'intake-server')
+  assert.deepEqual(collectors(patterns, mounted), ['test:process:serial'])
+  assert.deepEqual(collectors(patterns, converted), ['test:process:parallel'])
+  assert.deepEqual(collectors(patterns, serial), ['test:process:serial'])
+  assert.deepEqual(
+    findings.filter(([rule]) => rule === 'wrong-tier-script' || rule === 'uncollected-test'),
+    [],
+  )
+
+  // Without the call, nothing runs the mounted file; named in the parallel script too, two do.
+  const uncalled = { ...real, 'test:process:serial': 'vitest run --project functional-serial' }
+  assert.deepEqual(
+    checkTree(t, files, uncalled).findings.filter(([, file]) => file === mounted),
+    [['uncollected-test', mounted]],
+  )
+  const twice = {
+    ...real,
+    'test:process:parallel': real['test:process:parallel'] + ' && node --test ' + mounted,
+  }
+  assert.deepEqual(
+    checkTree(t, files, twice).findings.filter(([, file]) => file === mounted),
+    [['wrong-tier-script', mounted]],
+  )
+  // A kept file the mounted script leaves out is run by nothing.
+  assert.deepEqual(collectors(patterns, other), ['test:process:serial'])
+  const dropped = {
+    ...real,
+    'test:process:mounted': real['test:process:mounted'].replace(' ' + mounted, ''),
+  }
+  assert.deepEqual(
+    checkTree(t, files, dropped).findings.filter(([, file]) => file === mounted),
+    [['uncollected-test', mounted]],
+  )
 })
 for (const root of ['src', 'tests']) {
   for (const alias of [false, true]) {

@@ -1,9 +1,9 @@
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { describe } from 'node:test'
 import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turns/turn-claimed.ts'
 
 describe('log-writing', () => {
@@ -21,13 +21,13 @@ describe('log-writing', () => {
    * Runs the child; with `pauseMs`, stderr is not read until that long after it starts. The child
    * is killed and reaped when the test ends, and an exit past the deadline fails the test.
    */
-  async function run(t: TestContext, mode: string, pauseMs = 0) {
+  async function run(t: TestHooks, mode: string, pauseMs = 0) {
     const child = spawn(process.execPath, ['--import', 'tsx', CHILD, mode, String(LARGE_RECORDS)], {
       cwd: ROOT,
       env: { PATH: process.env.PATH },
       stdio: ['ignore', 'ignore', 'pipe'],
     })
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       if (child.exitCode === null && child.signalCode === null) {
         const gone = new Promise((resolve) => child.once('exit', resolve))
         child.kill('SIGKILL')

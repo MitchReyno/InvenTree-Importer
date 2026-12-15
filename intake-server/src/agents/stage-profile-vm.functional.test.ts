@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage } from 'node:http'
@@ -28,7 +29,6 @@ import { executeSessionCommand } from '#/agents/session/session-execution.servic
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from './shared-vm/turns/guest-turn.ts'
-import { describe } from 'node:test'
 import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
@@ -38,12 +38,12 @@ describe('stage-profile-vm', () => {
 
   /** A `/4` Examine lead sealed by normal queueing under the stage input switch. */
   async function stageLead(
-    t: TestContext,
+    t: TestHooks,
     web: boolean,
     store?: (fixture: Fixture) => Promise<BlobStore>,
   ) {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     fixture.config.syntheticRoute = 'local'
     const settings = await fixture.http('/agent-settings')
     await saveAgentSettings(
@@ -107,9 +107,9 @@ describe('stage-profile-vm', () => {
   }
 
   /** Runs the lead's turn through a real coordinator and the real isolated guest handler. */
-  async function pairedStageTurn(t: TestContext, options: PairedOptions) {
+  async function pairedStageTurn(t: TestHooks, options: PairedOptions) {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-stage-vm-')))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const sessionsRoot = join(root, 'guest-sessions')
     await mkdir(join(root, 'reap'))
@@ -133,7 +133,7 @@ describe('stage-profile-vm', () => {
         evidenceImage: 'original',
         statusIntervalMs: 0,
       })
-      t.after(() => server.close())
+      testCleanup(t).after(() => server.close())
       const forwarder = createServer(async (req: IncomingMessage, res) => {
         const chunks: Buffer[] = []
         for await (const chunk of req) chunks.push(chunk as Buffer)
@@ -161,7 +161,7 @@ describe('stage-profile-vm', () => {
       })
       forwarder.listen(0, '127.0.0.1')
       await once(forwarder, 'listening')
-      t.after(() => forwarder.close())
+      testCleanup(t).after(() => forwarder.close())
       toolUrl = 'http://127.0.0.1:' + (forwarder.address() as AddressInfo).port + '/mcp'
     }
     const port = await freePort()
@@ -170,7 +170,7 @@ describe('stage-profile-vm', () => {
       protectedHosts,
       ...(options.releaseHoldMs !== undefined ? { releaseHoldMs: options.releaseHoldMs } : {}),
     })
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     const commits: Promise<void>[] = []
     const session = runSessionTurn(
       {
@@ -201,7 +201,7 @@ describe('stage-profile-vm', () => {
     )
     // The guest its lane started for this turn.
     const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     const policyPath = join(root, 'policy', 'policy.json')
     const seen: { policy: unknown; instructions: string; tools: readonly string[] }[] = []
     await serveGuestTurn(socket, {
@@ -462,7 +462,7 @@ describe('stage-profile-vm', () => {
    * lot after the runner's own pre-send check, while the coordinator waits for a peer.
    */
   /** A batch formed under `/4` by normal queueing, its successors sealing a VM subscription. */
-  function vmStageBatch(t: TestContext) {
+  function vmStageBatch(t: TestHooks) {
     return formedBatch(t, {
       stageInputs: true,
       profileId: 'shared-vm-agent/4',
@@ -508,9 +508,9 @@ describe('stage-profile-vm', () => {
     assert.equal(ran, 1)
   })
 
-  async function researchTurnOnVm(t: TestContext, hold: boolean | 'locked') {
+  async function researchTurnOnVm(t: TestHooks, hold: boolean | 'locked') {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-stage-hold-')))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     await mkdir(join(root, 'reap'))
     await mkdir(join(root, 'policy'))
@@ -522,7 +522,7 @@ describe('stage-profile-vm', () => {
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       protectedHosts,
     })
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     let waiting!: () => void
     const peerWait = new Promise<void>((resolve) => (waiting = resolve))
     const session = runSessionTurn(
@@ -563,7 +563,7 @@ describe('stage-profile-vm', () => {
     }
     // The guest its lane started for this turn.
     const { socket, binding: lane } = await laneGuest(t, { port, root }, 'claude', 'tools')
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     let sent = 0
     const guest = serveGuestTurn(socket, {
       lane,

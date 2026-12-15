@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
@@ -10,18 +10,17 @@ import { executeProcessingCommand } from '#/processing/delivery.service.ts'
 import { syntheticDevelopmentRunner } from '#/dev/synthetic-runner.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('processing-suggestions', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
-  before(async () => {
+  beforeAll(async () => {
     hostDecoder = await installHostDecoder()
   })
 
-  after(async () => {
+  afterAll(async () => {
     await hostDecoder.restore()
   })
 

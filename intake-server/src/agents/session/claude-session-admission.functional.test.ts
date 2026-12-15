@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -9,7 +9,6 @@ import {
   admitClaudeSession,
   ClaudeEndedBeforeAdmission,
 } from '#/agents/session/claude-session-admission.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

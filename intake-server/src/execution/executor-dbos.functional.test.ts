@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { fork, execFile, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -25,7 +25,6 @@ import { WriterConnection } from '#/execution/ownership.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { deliverStockCommand } from '#/execution/delivery.service.ts'
 import { verifyKnownStock } from '#/execution/verification.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

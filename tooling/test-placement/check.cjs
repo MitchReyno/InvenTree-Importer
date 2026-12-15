@@ -14,7 +14,7 @@ const { headerAllowances } = require('./allow.cjs')
 const { COVERAGE } = require('./coverage.cjs')
 const { subjectPlacement } = require('./intake-rules.cjs')
 const { isVitestRun, vitestCommand, words } = require('./node-collection.cjs')
-const { PROJECTS } = require('./node-projects.cjs')
+const { PROJECTS, keptOnNodeTest } = require('./node-projects.cjs')
 
 const ROOT = resolve(__dirname, '../..')
 
@@ -574,8 +574,8 @@ const INTAKE_CI_SCRIPTS = [
 
 /**
  * The globs of the Vitest projects a script runs: those it names with `--project`, or every
- * project of the package. A file kept on the built-in runner is inside them and is run by the
- * script's own built-in-runner command, which the collection check holds to one runner.
+ * project of the package. A file kept on the built-in runner is inside them and no project runs
+ * it, so `collectors` leaves it to the script that names it.
  */
 function vitestGlobs(script, packageName) {
   const projects = PROJECTS[packageName] ?? []
@@ -607,31 +607,48 @@ function collectedPatterns(directory, packageName) {
     return null
   }
   const scripts = JSON.parse(readFileSync(manifest, 'utf8')).scripts ?? {}
+  const kept = keptOnNodeTest(packageName)
   const patterns = new Map()
-  for (const [name, script] of Object.entries(scripts)) {
+  const add = (name, pattern) => patterns.set(name, [...(patterns.get(name) ?? []), pattern])
+  for (const [name, own] of Object.entries(scripts)) {
     if (!owners.includes(name)) {
       continue
     }
+    const script = withCalledScripts(own, scripts)
     for (const glob of vitestGlobs(script, packageName)) {
-      patterns.set(name, [...(patterns.get(name) ?? []), glob])
+      add(name, { glob, kept })
     }
     for (const token of script.split(/\s+/)) {
       const quoted = /^['"]/.test(token)
       const path = token.replace(/^['"]|['"]$/g, '')
       if ((path.startsWith('tests/') || path.startsWith('src/')) && TEST_LIKE.test(path)) {
         // Unquoted, the shell expands it first, and its `**` matches one level, like `*`.
-        const glob = quoted ? path : path.replaceAll('**', '*')
-        patterns.set(name, [...(patterns.get(name) ?? []), glob])
+        add(name, { glob: quoted ? path : path.replaceAll('**', '*'), kept: [] })
       }
     }
   }
   return patterns
 }
 
+/** A script with each `pnpm run <name>` it makes replaced by that script, so its files count. */
+function withCalledScripts(script, scripts, seen = []) {
+  return script
+    .split('&&')
+    .map((command) => {
+      const called = /^\s*pnpm run (\S+)\s*$/.exec(command)?.[1]
+      return called && typeof scripts[called] === 'string' && !seen.includes(called)
+        ? withCalledScripts(scripts[called], scripts, [...seen, called])
+        : command
+    })
+    .join(' && ')
+}
+
 /** The CI scripts whose globs select a package-relative path. */
 function collectors(patterns, path) {
   return [...patterns]
-    .filter(([, globs]) => globs.some((glob) => matchesGlob(path, glob)))
+    .filter(([, globs]) =>
+      globs.some(({ glob, kept }) => matchesGlob(path, glob) && !kept.includes(path)),
+    )
     .map(([name]) => name)
 }
 
@@ -713,12 +730,15 @@ function checkPackage(pkg, capabilitiesOf, report) {
     }
     // A placed file runs in its tier's CI job and no other.
     const runBy = patterns ? collectors(patterns, relativeFile) : []
+    // An intake file kept on the built-in runner is run by the script the serial job calls.
     const collector =
-      named && tier === 'local'
-        ? 'test:' + first
-        : !named && DEEP_TEST.test(relativeFile)
-          ? 'test:deep'
-          : TIER_SCRIPTS[tier]
+      named && keptOnNodeTest(pkg.name).includes(relativeFile)
+        ? TIER_SCRIPTS.serial
+        : named && tier === 'local'
+          ? 'test:' + first
+          : !named && DEEP_TEST.test(relativeFile)
+            ? 'test:deep'
+            : TIER_SCRIPTS[tier]
     if (runBy.length > 0 && !(runBy.length === 1 && runBy[0] === collector)) {
       report.add('wrong-tier-script', relativeFile)
     }

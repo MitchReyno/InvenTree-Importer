@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { utimes } from 'node:fs/promises'
@@ -26,7 +26,6 @@ import { database } from '#/db/database.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { decodeQueuedMedia, expectNoQueuedMedia } from '#test/support/media-decode.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -216,9 +215,8 @@ describe('media', () => {
   test(
     'restricted decoder publishes actual bytes but cannot edit drafts or choose effects',
     {
-      skip: process.env.INTAKE_MEDIA_DECODER_IMAGE
-        ? false
-        : 'Explicit decoder image needed for PG/decoder boundary',
+      skip: !process.env
+        .INTAKE_MEDIA_DECODER_IMAGE /* 'Explicit decoder image needed for PG/decoder boundary' */,
     },
     async () => {
       const world = await mediaWorld({
@@ -413,9 +411,8 @@ describe('media', () => {
   test(
     'opaque input handle locks digests before processing and rejects ownership, scope and transaction changes',
     {
-      skip: process.env.INTAKE_MEDIA_DECODER_IMAGE
-        ? false
-        : 'Explicit decoder image needed for ready retained input fixture',
+      skip: !process.env
+        .INTAKE_MEDIA_DECODER_IMAGE /* 'Explicit decoder image needed for ready retained input fixture' */,
     },
     async () => {
       const world = await mediaWorld({ directoryPrefix: 'intake-media-handle-' })
@@ -820,7 +817,7 @@ describe('media', () => {
 
   test(
     'derivation admission reserves queued capacity and publishes at most the schema version limit',
-    { skip: process.env.INTAKE_MEDIA_DECODER_IMAGE ? false : 'Explicit decoder image required' },
+    { skip: !process.env.INTAKE_MEDIA_DECODER_IMAGE /* 'Explicit decoder image required' */ },
     async () => {
       const world = await mediaWorld({ directoryPrefix: 'intake-media-capacity-' })
       const { db, store, binding, identity } = world

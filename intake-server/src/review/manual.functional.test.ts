@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import assert from 'node:assert/strict'
@@ -10,7 +10,6 @@ import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

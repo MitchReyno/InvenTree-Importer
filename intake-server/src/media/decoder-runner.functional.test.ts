@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
 import type { DecodeInput } from '@invimport/media-decoder/protocol'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -27,7 +26,7 @@ describe('decoder-runner', () => {
     return test(
       name,
       {
-        skip: image ? false : 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image',
+        skip: !image /* 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image' */,
       },
       run,
     )

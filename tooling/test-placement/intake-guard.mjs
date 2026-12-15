@@ -168,10 +168,9 @@ export function intakePolicy(file) {
   // The named-file launcher sets this for a run with a name filter: one selected case may rightly
   // start nothing, so only whole-file runs get the functional verdict. Read before the file loads.
   const filtered = process.env.INTAKE_TEST_CASE_FILTER === '1'
-  // Only the built-in runner has a case counter, so under Vitest a functional file fails rather
-  // than pass with its rule unchecked.
-  const uncounted = functional && Boolean(process.env.VITEST)
-  if (functional && !uncounted) {
+  // Under Vitest the shared runner counts the cases and hands the count to `finish`.
+  const underVitest = Boolean(process.env.VITEST)
+  if (functional && !underVitest) {
     countCases(record)
   }
   const network = observeNetwork()
@@ -237,14 +236,16 @@ export function intakePolicy(file) {
       }
       return writeTargets(call, args, receiver).every(owned)
     },
-    finish() {
-      if (uncounted) {
-        return 'test_placement_guard: functional files are not checked under Vitest: ' + relative
+    /** `ran` is the file's cases that ran and did not skip, where the runner counts them. */
+    finish(ran) {
+      // A verdict asked for with no count would pass the file unchecked.
+      if (functional && underVitest && ran === undefined) {
+        return 'test_placement_guard: functional file was not counted under Vitest: ' + relative
       }
       if (filtered) {
         return
       }
-      if (functional && record.ran > 0 && !record.launched) {
+      if (functional && (ran ?? record.ran) > 0 && !record.launched) {
         return 'test_placement_guard: functional file started no process in ' + relative
       }
     },

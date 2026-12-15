@@ -1,6 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -20,13 +20,13 @@ import {
 import { readImagesReview } from '#/processing/images-review.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('image-tools.dispatcher', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  const skip = image ? false : 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image'
+  // 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image'
+  const skip = !image
   const DAY_MS = 24 * 60 * 60 * 1000
 
   /** The deployed dispatcher protocol against the pinned decoder, on a private test socket. */

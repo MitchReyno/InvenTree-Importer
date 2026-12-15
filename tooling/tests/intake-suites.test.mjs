@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { ESLint } from 'eslint'
+
+const { keptOnNodeTest } = createRequire(import.meta.url)('../test-placement/node-projects.cjs')
 
 const root = resolve(import.meta.dirname, '../..')
 // A functional file must start a process, so each probe does.
@@ -21,12 +24,12 @@ for (const [label, source] of Object.entries({
   helper: imports + "import {register} from './helper.ts';register()",
   wrapped: imports + wrapped,
 })) {
-  // The serial functional script is still on the built-in runner, which is the suite reporter's.
+  // The mounted script is the one still on the built-in runner, which is the suite reporter's.
   test('suite reporter checks ' + label + ' through a real intake script', (t) => {
     const base = mkdtempSync(join(tmpdir(), 'intake-suites-'))
     t.after(() => rmSync(base, { recursive: true, force: true }))
     const cwd = join(base, 'intake-server')
-    mkdirSync(join(cwd, 'src'), { recursive: true })
+    mkdirSync(join(cwd, 'tests/agents'), { recursive: true })
     mkdirSync(join(cwd, 'tests/support'), { recursive: true })
     writeFileSync(join(cwd, 'tests/support/global-setup.ts'), '')
     // The script preloads this file; the stand-in package has no logger to quieten.
@@ -34,8 +37,16 @@ for (const [label, source] of Object.entries({
     symlinkSync(join(root, 'tooling'), join(base, 'tooling'), 'dir')
     symlinkSync(join(root, 'intake-server/node_modules'), join(cwd, 'node_modules'), 'dir')
     writeFileSync(join(cwd, 'package.json'), '{"type":"module"}')
-    writeFileSync(join(cwd, 'src/probe.functional.serial.test.ts'), source)
-    writeFileSync(join(cwd, 'src/helper.ts'), imports + 'export function register(){' + bare + '}')
+    // The script names its files, so each must exist: one holds the probe, the rest pass.
+    const [probe, ...others] = keptOnNodeTest('intake-server')
+    writeFileSync(join(cwd, probe), source)
+    for (const other of others) {
+      writeFileSync(join(cwd, other), imports + wrapped)
+    }
+    writeFileSync(
+      join(cwd, 'tests/agents/helper.ts'),
+      imports + 'export function register(){' + bare + '}',
+    )
     const env = {
       ...process.env,
       PATH: join(cwd, 'node_modules/.bin') + ':' + process.env.PATH,
@@ -43,7 +54,7 @@ for (const [label, source] of Object.entries({
       INTAKE_TEST_INVENTORY: join(base, 'inventory.jsonl'),
     }
     delete env.NODE_TEST_CONTEXT
-    const result = spawnSync('sh', ['-c', scripts['test:process:serial']], {
+    const result = spawnSync('sh', ['-c', scripts['test:process:mounted']], {
       cwd,
       env,
       encoding: 'utf8',
@@ -52,13 +63,13 @@ for (const [label, source] of Object.entries({
     assert.ifError(result.error)
     assert.equal(result.status, label === 'wrapped' ? 0 : 1, result.stdout + result.stderr)
     if (label !== 'wrapped') {
-      assert.match(result.stderr, /probe\.functional\.serial\.test\.ts|helper\.ts/)
+      assert.match(result.stderr, /session-worker\.functional\.test\.ts|helper\.ts/)
     }
     if (label !== 'wrapped') {
       assert.match(result.stderr, /outside/)
     }
-    assert.match(readFileSync(env.INTAKE_TEST_JUNIT, 'utf8'), /testcase/)
-    assert.match(readFileSync(env.INTAKE_TEST_INVENTORY, 'utf8'), /inside|outside/)
+    assert.match(readFileSync(env.INTAKE_TEST_JUNIT + '.mounted', 'utf8'), /testcase/)
+    assert.match(readFileSync(env.INTAKE_TEST_INVENTORY + '.mounted', 'utf8'), /inside|outside/)
   })
 }
 
