@@ -62,13 +62,13 @@ The placement check reads test scripts. It drops `${VAR:+…}` clauses and ignor
 4. Reads each `lcov.info`, sums lines, functions and branches found and hit, and prints one table: a row per suite and a total.
 5. With `--summary-file <path>`, appends the same table as Markdown. CI passes `$GITHUB_STEP_SUMMARY`.
 
-It parses only lcov's `SF`, `LF`, `LH`, `FNF`, `FNH`, `BRF` and `BRH` lines. It does not merge reports: each suite's paths are relative to its own package, and Coveralls merges uploads on its side.
+It parses only lcov's `LF`, `LH`, `FNF`, `FNH`, `BRF` and `BRH` lines and its `end_of_record` markers, and adds a record's counts to the totals only when the record is complete. It does not merge reports: each suite's paths are relative to its own package, and Coveralls merges uploads on its side.
 
 The pure parts (argument parsing, the lcov totals, the table) are separate functions with unit tests in `tooling/tests/coverage.test.cjs`. The file is `.cjs`, as the guidelines require for standalone tools.
 
 ### Coveralls gets one upload per suite and one closing call
 
-`coverage.yml` is a reusable workflow called from `ci.yml` with the `frontend`, `intake` and `draft` inputs the other workflows take.
+`coverage.yml` is a reusable workflow with the `frontend`, `intake` and `draft` inputs the other workflows take. `ci.yml` calls it for pull requests, with the groups the changed paths select. `coverage-main.yml` calls it for every push to `main` with both groups selected, in a concurrency group that does not cancel a run in progress. `ci.yml` cannot give `main` its builds: a later push cancels its run, and a push's changed paths can select no group. Coveralls needs a build on `main` to compare a pull request with.
 
 | Job | Runs when | Suites | Flags uploaded |
 | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ The pure parts (argument parsing, the lcov totals, the table) are separate funct
 | Intake packages | `intake` and not a draft | `contracts`, `test-kit`, `media-decoder`, `intake-server` | `contracts`, `test-kit`, `media-decoder`, `intake-server-unit` |
 | Report | either job above was selected, whatever its result | – | closes the build |
 
-- Each upload step uses `coverallsapp/github-action@v2` with `parallel: true`, a unique `flag-name`, the suite's `lcov.info`, `base-path` set to the package directory, and `fail-on-error: false`.
+- Each upload step uses `coverallsapp/github-action@v2` with `parallel: true`, a unique `flag-name`, the suite's `lcov.info`, `base-path` set to the package directory, and `fail-on-error: false`. Every Coveralls step is also `continue-on-error`, because the action can fail while it installs its reporter, before `fail-on-error` applies.
 - The Report job sends `parallel-finished: true` with `carryforward` listing every flag, so a suite the run skipped keeps its last figures.
 - Each job appends the runner's table to its summary and keeps `coverage/` as an artifact for 14 days. The frontend's artifact includes the HTML report.
 - The jobs need no new permission: the action uses the workflow's default token to name the repository. Coveralls posts the comment and the status itself.

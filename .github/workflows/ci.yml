@@ -86,9 +86,11 @@ jobs:
       draft: ${{ github.event.pull_request.draft == true }}
 
   # Not a required check: it measures coverage and reports it to Coveralls.
+  # Pull requests only: coverage-main.yml measures every push to main.
   coverage:
     name: Coverage
     needs: changes
+    if: ${{ github.event_name == 'pull_request' }}
     uses: ./.github/workflows/coverage.yml
     with:
       frontend: ${{ needs.changes.outputs.frontend == 'true' }}
