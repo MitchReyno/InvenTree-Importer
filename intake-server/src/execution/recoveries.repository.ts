@@ -21,7 +21,7 @@ export function selectCancels(client: Pool | PoolClient, runId: string) {
 export function selectCancelVersion(client: PoolClient, runId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ version: sql<string>`coalesce(max(${executorCancels.id}),0)::text` })
+      .select({ version: sql<string | null>`max(${executorCancels.id})::text` })
       .from(executorCancels)
       .where(eq(executorCancels.runId, runId)),
   )

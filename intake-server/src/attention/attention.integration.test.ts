@@ -15,8 +15,8 @@ import { leadSession, legacySessionQuestion, lotSession } from '#test/support/se
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { describe } from 'node:test'
 
 describe('attention', () => {

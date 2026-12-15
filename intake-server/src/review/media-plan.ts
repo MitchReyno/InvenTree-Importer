@@ -1,8 +1,8 @@
 import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { canonicalMedia } from '#/media/encoding.ts'
-import type { MediaInputVersion, MediaInputs } from '#/media/inputs.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
+import type { MediaInputVersion, MediaInputs } from '#/media/inputs.service.ts'
 import { CAPABILITY, EXECUTOR_BUILD } from '#/execution/plan.ts'
 import {
   MEDIA_CAPABILITY,
@@ -12,7 +12,7 @@ import {
   type AttachmentOperation,
 } from '#/execution/media-plan.ts'
 import type { ManualMaterial } from './model.ts'
-import { stockPlan, type DeploymentBinding } from './authority.ts'
+import { stockPlan, type DeploymentBinding } from './authority.service.ts'
 
 export function evidenceVersion(
   version: MediaInputVersion,

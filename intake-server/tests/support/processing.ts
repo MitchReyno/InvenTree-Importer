@@ -1,6 +1,6 @@
 import type { EventLog } from '#/events/log.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
 import { access } from 'node:fs/promises'
@@ -8,8 +8,8 @@ import { join } from 'node:path'
 import { HISTORY_HEADER, schemas } from '@invimport/contracts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { grantMedia } from '#/media/grants.ts'
-import type { BlobStore } from '#/media/blob-store.ts'
-import { manualRepository } from '#/review/repository.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
+import { manualService } from '#/review/manual.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
@@ -18,7 +18,7 @@ import { registerCapture } from '#/capture/routes.ts'
 import { matchCaptureHooks } from '#/processing/match/commands.ts'
 import { registerMatchSweep } from '#/processing/match/sweep.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import { lockCaptureForEdit } from '#/capture/repository.ts'
+import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { registerAgents } from '#/agents/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
@@ -215,7 +215,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
         registerMediaRoutes(app, api.pool, config, web.mediaStore)
       }
       if (web.readOnlyInventoryActivity) {
-        const inventory = manualRepository(db.pool, config)
+        const inventory = manualService(db.pool, config)
         app.get('/api/v1/activity', { schema: { response: { 200: schemas.ManualActivity } } }, () =>
           inventory.activity(),
         )

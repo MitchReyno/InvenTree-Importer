@@ -1,6 +1,6 @@
 // Wires a credential process's versions into its model catalogue endpoint (`model-catalog.ts`).
 import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
-import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
+import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import type { CodexAccount } from './codex-login.ts'
 import type { VersionStore } from './credential-versions.ts'
 import { pairing } from './pair.ts'
@@ -29,8 +29,12 @@ export function claudeCatalogReader(
       if (!token) {
         throw new CatalogReadError('signed_out')
       }
+      // TODO(#869): subscription catalogue metadata can reflect the request token to the coordinator.
       const pages = await anthropicModelPages({ oauthToken: token }, fetcher, signal)
-      return { versionId, source: 'api', cliVersion: null, raw: pages.map(trimModelsPage) }
+      const raw = pages.map(trimModelsPage)
+      // Validate in the guest: a malformed field must not cross the paired boundary.
+      claudeApiModels(raw)
+      return { versionId, source: 'api', cliVersion: null, raw }
     },
   }
 }
@@ -43,11 +47,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * A models page cut down to what the normaliser reads, so the answer fits the catalogue frame.
  * Anything not shaped as a page or an entry is passed on as it is, for the normaliser to refuse.
  */
-function trimModelsPage(page: unknown): unknown {
+export function trimModelsPage(page: unknown): unknown {
   if (!isRecord(page) || !Array.isArray(page.data)) {
     return page
   }
-  return { data: page.data.map(trimModel), has_more: page.has_more, last_id: page.last_id }
+  return { data: page.data.map(trimModel) }
 }
 
 function trimModel(entry: unknown): unknown {
@@ -56,9 +60,29 @@ function trimModel(entry: unknown): unknown {
   }
   const trimmed: Record<string, unknown> = { id: entry.id, display_name: entry.display_name }
   if (isRecord(entry.capabilities)) {
-    trimmed.capabilities = { effort: entry.capabilities.effort }
+    trimmed.capabilities = { effort: trimEffort(entry.capabilities.effort) }
+  } else if (entry.capabilities !== undefined) {
+    trimmed.capabilities = entry.capabilities
   }
   return trimmed
+}
+
+/** Match claudeApiEfforts: only supported level names survive; malformed levels still fail. */
+function trimEffort(value: unknown): unknown {
+  if (!isRecord(value)) {
+    return value
+  }
+  if (value.supported !== true) {
+    return { supported: false }
+  }
+  return Object.fromEntries([
+    ['supported', true],
+    ...Object.entries(value)
+      .filter(
+        ([name, level]) => name !== 'supported' && (!isRecord(level) || level.supported === true),
+      )
+      .map(([name, level]) => [name, isRecord(level) ? { supported: true } : level]),
+  ])
 }
 
 /** Codex's list from app-server `model/list`, read with the named sign-in version. */

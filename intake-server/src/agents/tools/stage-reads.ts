@@ -8,21 +8,16 @@ import type {
 import { VOCABULARY_PAGE_MAX_ENTRIES } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { observationsInTransaction } from '#/capture/repository.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { stageGuides } from '#/processing/stage-policy.ts'
+import { observationsInTransaction } from '#/capture/capture.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { stageGuides } from '#/processing/stage-policy.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 import { ToolRefusal } from './refusal.ts'
+import { readStageGuide } from '#/processing/reads.service.ts'
+import { GuideRow } from '#/processing/model.ts'
 
 /** Vocabulary entries per page; a batch holds at most 100 read observations, so most fit one. */
 export const VOCABULARY_PAGE_SIZE = VOCABULARY_PAGE_MAX_ENTRIES
-
-interface GuideRow {
-  section: string
-  title: string
-  text_bytes: Buffer
-  text_digest: Buffer
-}
 
 function hex(value: string) {
   return sha256(Buffer.from(value, 'utf8')).toString('hex')
@@ -43,11 +38,7 @@ function guideDigest(rows: readonly GuideRow[]) {
  * the digest its profile was sealed with, so no section can be added, dropped or reordered later.
  */
 async function stageGuide(client: PoolClient, manifest: ProcessingInputV7Dto) {
-  const rows = await client.query<GuideRow>(
-    `SELECT section,title,text_bytes,text_digest FROM public.processing_stage_guide
-     WHERE profile_id=$1 AND stage=$2 ORDER BY position`,
-    [manifest.profile_id, manifest.stage],
-  )
+  const rows = await readStageGuide(client, manifest.profile_id, manifest.stage)
   // A `/7` input is never sealed for Inventory; its type is wider than its schema.
   const stage = manifest.stage === 'inventory' ? undefined : manifest.stage
   const sealed = stage && stageGuides[manifest.profile_id]?.[stage]

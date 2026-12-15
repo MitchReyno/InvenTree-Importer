@@ -1,3 +1,4 @@
+import { figureSourceVersion, type FigureSourceRow } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type {
   MediaViewRecipeDto,
@@ -7,7 +8,6 @@ import type {
   ValidationIssue,
 } from '@invimport/contracts'
 import { VIEW_MARK_UNITS } from '@invimport/contracts/media'
-import { versionRemovedSql } from '#/media/removal.ts'
 
 /** Why a figure can't be shown, naming the figure and field; the agent corrects it. */
 export interface FigureRefusal {
@@ -27,15 +27,6 @@ export interface FigureDelivery {
   delivered: (source: ProcessingMediaSourceDto) => boolean
   /** The pages of a version this session was given. */
   pages: (versionId: string) => ReadonlySet<number>
-}
-
-interface FigureSourceRow {
-  id: string
-  evidence_id: string
-  sha256: string
-  removed: boolean
-  preview_width: number | null
-  preview_height: number | null
 }
 
 function refusal(
@@ -77,14 +68,11 @@ async function figureSource(
   batchId: string,
   figure: QuestionFigureDto,
 ): Promise<FigureSourceRow | undefined> {
-  const rows = await client.query<FigureSourceRow>(
-    `SELECT v.id, v.evidence_id, encode(v.blob_digest,'hex') AS sha256,
-       ${versionRemovedSql('v')} AS removed,
-       p.width AS preview_width, p.height AS preview_height
-     FROM public.media_version v
-     LEFT JOIN public.media_preview p ON p.version_id=v.id AND p.page=$3
-     WHERE v.batch_id=$1 AND v.id=$2`,
-    [batchId, figure.source.version_id, figure.source.page],
+  const rows = await figureSourceVersion(
+    client,
+    batchId,
+    figure.source.version_id,
+    figure.source.page,
   )
   return rows.rows[0]
 }

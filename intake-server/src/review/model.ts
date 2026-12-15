@@ -12,13 +12,13 @@ import {
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import type { MediaInputs, MediaInputVersion } from '#/media/inputs.ts'
+import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import {
   EMPTY_REVIEW_CONTEXT,
   type CaptureReviewContext,
   type IssueDispositionRecord,
-} from '#/capture/review-context.ts'
+} from '#/capture/review-context.service.ts'
 
 export interface SubjectDependency {
   subjectId: string
@@ -723,4 +723,13 @@ export function materialize(
 /** Warnings without a current dismissal; they block marking the scope reviewed. */
 export function unresolvedWarnings(material: ManualMaterial): ReviewWarning[] {
   return material.warnings.filter((warning) => warning.disposition === null)
+}
+
+/** One Match list read's retained receipt, as its validation's read digest covers it. */
+export interface MatchReadReceipt {
+  id: string
+  sequence: number
+  intent: string
+  outcome: string
+  result: string
 }

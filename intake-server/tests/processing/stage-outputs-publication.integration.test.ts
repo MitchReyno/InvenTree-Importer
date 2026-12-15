@@ -6,16 +6,16 @@ import { projectRecords, type SealedMatchDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import { lockBlob } from '#/media/blob-store.ts'
+import { lockBlob } from '#/media/blob-locks.service.ts'
 import { currentBinding } from '#/processing/match/state.ts'
 import type { PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -784,18 +784,22 @@ describe('stage-outputs-publication', () => {
     const running7 = await running(fixture, crystalResearch.attemptId)
     const split = async (lotId: string) => {
       const current = await snapshotOf(fixture, batchId)
-      await operatorRepository(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
-        expected_revision: current.revision,
-        preview: false,
-        change: {
-          kind: 'split_lot',
-          lot_id: lotId,
-          children: [
-            { label: `${lotId} A`, quantity: '1' },
-            { label: `${lotId} B`, quantity: '1' },
-          ],
+      await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+        batchId,
+        randomUUID(),
+        {
+          expected_revision: current.revision,
+          preview: false,
+          change: {
+            kind: 'split_lot',
+            lot_id: lotId,
+            children: [
+              { label: `${lotId} A`, quantity: '1' },
+              { label: `${lotId} B`, quantity: '1' },
+            ],
+          },
         },
-      })
+      )
     }
     await split(led.id)
     await split(crystal.id)

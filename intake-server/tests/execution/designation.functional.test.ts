@@ -35,7 +35,7 @@ import {
 import { designationRefusalLine } from '#/operations/designate-input.ts'
 import { applyTarget } from '#/operations/apply-target.service.ts'
 import { grantManual } from '#/review/grants.ts'
-import { executeManualDispatch, type ManualRunnerConfig } from '#/review/runner.ts'
+import { executeManualDispatch, type ManualRunnerConfig } from '#/review/runner.service.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { describe } from 'node:test'
 

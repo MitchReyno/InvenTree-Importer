@@ -31,8 +31,7 @@ export const CATALOG_FRAME_BYTES = 64 * 1024
  */
 export const CATALOG_CLEANUP_MS = 2_500
 const MAX_CATALOG_CONNECTIONS = 2
-/** The only method a guest list is read for until API keys move into the guest. */
-type CatalogMethod = 'subscription'
+export type CatalogMethod = 'subscription' | 'api_key'
 type CatalogSource = 'api' | 'cli'
 
 /**
@@ -51,7 +50,7 @@ export interface GuestCatalogReader {
    * Reads with the named version, which a read never changes; `signed_out` when it doesn't exist.
    * Must stop its process and reap it when `signal` aborts; throws `CatalogReadError`.
    */
-  read(signal: AbortSignal, versionId: string): Promise<GuestCatalogRead>
+  read(signal: AbortSignal, versionId: string, method?: CatalogMethod): Promise<GuestCatalogRead>
 }
 
 export type GuestCatalogAnswer =
@@ -115,7 +114,7 @@ function catalogRequest(request: Record<string, unknown>): CatalogRequest {
   if (
     hasExactly(request, ['catalog', 'within_ms', 'method', 'version_id']) &&
     request.catalog === 'read' &&
-    request.method === 'subscription' &&
+    (request.method === 'subscription' || request.method === 'api_key') &&
     typeof versionId === 'string' &&
     VERSION_ID_PATTERN.test(versionId) &&
     typeof withinMs === 'number' &&
@@ -237,7 +236,7 @@ async function readWithin(
   const deadline = AbortSignal.timeout(withinMs - CATALOG_CLEANUP_MS)
   const signal = AbortSignal.any([closed, deadline])
   try {
-    const read = await reader.read(signal, request.versionId)
+    const read = await reader.read(signal, request.versionId, request.method)
     reads.succeeded()
     return { read }
   } catch (error) {

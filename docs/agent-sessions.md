@@ -10,7 +10,7 @@ Paths are relative to the repository root. Line references are to `9db1921e` and
 
 | Term | Meaning |
 | --- | --- |
-| Stage | One of `examine`, `research`, `images`, `inventory` (`contracts/src/agents.ts` `AGENT_SETTINGS_STAGES`). Examine is batch-level; the others are per lot (`LOT_STAGES`, `intake-server/src/processing/session-attempts.ts:26`). |
+| Stage | One of `examine`, `research`, `images`, `inventory` (`contracts/src/agents.ts` `AGENT_SETTINGS_STAGES`). Examine is batch-level; the others are per lot (`LOT_STAGES`, `intake-server/src/processing/session-attempts.service.ts`). |
 | Job | One stage for one subject (`processing_job`): the batch for Examine, a lot for the others. A job's session lineage id is the job id. |
 | Attempt | One run of a job against one sealed input (`processing_attempt`). A job's current attempt is `current_attempt_id`. |
 | Session | The provider conversation for an attempt (`agent_session`), resumable across turns. |
@@ -52,13 +52,13 @@ flowchart TD
 
 The rules behind the diagram:
 
-- **Examine starts from evidence.** The Examine trigger sends each new ready original, after a 20 s quiet period, to the lead session as an `evidence` item, or creates the lead job (`intake-server/src/processing/examine-trigger.ts:25,40-110,155-207`). Media for Examine is originals only (`intake-server/src/media/inputs.ts:199-215`).
-- **A stable identity starts Research and Images.** A lead proposal that names `identity` in `relies_on.fields` and cites `{kind: 'observation_set', lot_id, version}` at the lot's current version is stable. `onLeadIdentity` queues Research and Images pinned to it (`intake-server/src/processing/stable-identity.ts:28-38,65-161`).
+- **Examine starts from evidence.** The Examine trigger sends each new ready original, after a 20 s quiet period, to the lead session as an `evidence` item, or creates the lead job (`triggerExamine` in `intake-server/src/processing/examine-trigger.service.ts`). Media for Examine is originals only (`intake-server/src/media/inputs.service.ts:199-215`).
+- **A stable identity starts Research and Images.** A lead proposal that names `identity` in `relies_on.fields` and cites `{kind: 'observation_set', lot_id, version}` at the lot's current version is stable. `onLeadIdentity` queues Research and Images pinned to it (`intake-server/src/processing/stable-identity.service.ts`).
   - A successor that is queued but has never run, or that is `superseded`, `cancelled` or `failed`, gets a new attempt, subject to provider availability.
-  - Any other successor gets a `revision` inbox item instead (`stable-identity.ts:25,115-138`).
+  - Any other successor gets a `revision` inbox item instead (`onLeadIdentity` in `stable-identity.service.ts`).
   - An identity citing an older version is stale at once (`lot_regrouped`).
-- **Inventory is never queued by the pipeline.** Only operator Start (`intake-server/src/processing/commands.ts:38,79-107`) and session replacement queue it. Its claim waits for `successorsCurrent`: a non-stale proposal on the current attempt of both Research and Images (`stable-identity.ts:186-196`; `session-runner.ts:535-542`).
-- **Operator Start can bypass the lead.** Start queues Research and Images with no pinned identity (`commands.ts:99-107`). With a session profile it sends all stages at once, and the whole request fails with 409 `inventory_waiting` if Research and Images aren't current (`frontend/src/components/processing/ProcessingWorkspace.tsx:395-401`).
+- **Inventory is never queued by the pipeline.** Only operator Start (`startProcessing` in `intake-server/src/processing/jobs.service.ts`) and session replacement queue it. Its claim waits for `successorsCurrent`: a non-stale proposal on the current attempt of both Research and Images (`stable-identity.service.ts`; `session-runner.ts:535-542`).
+- **Operator Start can bypass the lead.** Start queues Research and Images with no pinned identity (`startProcessing` in `jobs.service.ts`). With a session profile it sends all stages at once, and the whole request fails with 409 `inventory_waiting` if Research and Images aren't current (`frontend/src/components/processing/ProcessingWorkspace.tsx:395-401`).
 - **At claim** (`session-runner.ts:462-542`):
   - a paused batch's sessions stay queued;
   - a stale pinned identity cancels a session that hasn't run a turn yet (`turnCount === 0`, `session-runner.ts:524-533`); once it has run, a revised identity reaches it as an inbox item instead;
@@ -92,7 +92,7 @@ The rules behind the diagram:
 ### Examine (batch lead)
 
 - **Input:** the opening above with a null subject. The manifest's notes include automation-intent, group and evidence notes, recast as `producer: 'human'` (`intake-server/src/processing/session-input.ts:94-153`); the opening leaves out the automation-intent note. `pinned_proposal_ids` is empty.
-- **`read_batch`** returns `LeadBatchView` (`contracts/src/evidence-observations.ts:102-140`; `intake-server/src/capture/evidence-observations.ts:1151-1255`):
+- **`read_batch`** returns `LeadBatchView` (`contracts/src/evidence-observations.ts:102-140`; `leadBatchView` in `intake-server/src/capture/evidence-observations.service.ts`):
   - the revision;
   - lots with origin, `operator_edited`, `reexamine`, `estimated_quantity`, `observation_set_version`, and member and suggested observation ids;
   - Parts (id and label);
@@ -108,8 +108,8 @@ The rules behind the diagram:
 
   | Tool | Writes | Triggers |
   | --- | --- | --- |
-  | `record_observation` | `capture_evidence_observation` and a `capture_revision`. An operator-edited row gets a `suggested` successor instead (`evidence-observations.ts:410-461`). | Outbox `observation`. Stops the trigger re-sending that version. |
-  | `propose_lot` | `capture_lot` (origin `agent`), memberships, an optional draft `capture_part`, `estimated_quantity` and its basis. On an operator-edited lot it writes only suggested memberships and silently drops label, Part and estimate (`:542-554`). | `bumpObservationSet`: supersedes Research and Images successors whose attempt and session are both `queued`, with no turn-count check, so a previously run session queued for a resume is superseded too (unlike stable-identity publication, which checks `turnCount === 0n`, `stable-identity.ts:115-119`), marks relying identities stale, sends observation notices to lot sessions (`intake-server/src/processing/regroup.ts:13-67`). Outbox `lot`. |
+  | `record_observation` | `capture_evidence_observation` and a `capture_revision`. An operator-edited row gets a `suggested` successor instead (`recordObservation` in `capture/evidence-observations.service.ts`). | Outbox `observation`. Stops the trigger re-sending that version. |
+  | `propose_lot` | `capture_lot` (origin `agent`), memberships, an optional draft `capture_part`, `estimated_quantity` and its basis. On an operator-edited lot it writes only suggested memberships and silently drops label, Part and estimate (`proposeLot`). | `bumpObservationSet`: supersedes Research and Images successors whose attempt and session are both `queued`, with no turn-count check, so a previously run session queued for a resume is superseded too (unlike stable-identity publication, which checks `turnCount === 0n` in `onLeadIdentity`, `stable-identity.service.ts`), marks relying identities stale, sends observation notices to lot sessions (`lotRegrouped` in `intake-server/src/processing/regroup.service.ts`). Outbox `lot`. |
   | `regroup` | Moves memberships, with the same rules as `propose_lot`. | Same as `propose_lot`. Outbox `regroup`. |
   | `propose` | `processing_message` and `processing_proposal` with `relies_on`. | `onLeadIdentity` when it is a stable identity. Outbox `proposal`. |
   | `ask` | `processing_question` (open) and `processing_message`. | Settles the session as `waiting_input` when no work remains. Outbox `question`. |
@@ -134,7 +134,7 @@ The rules behind the diagram:
 
 ### Images (per lot)
 
-- **Queued:** exactly as Research (`SUCCESSOR_STAGES`, `intake-server/src/processing/supersede.ts:7`).
+- **Queued:** exactly as Research (`SUCCESSOR_STAGES`, `intake-server/src/processing/supersede.service.ts`).
 - **Input:** the same as Research.
 - **Output:** a V5 proposal with no image content. No session tool creates or selects media.
   - `fetch_evidence` crops go to a private cache and "are never evidence versions" (`intake-server/src/media/region-crops.ts:12-16`).
@@ -144,10 +144,10 @@ The rules behind the diagram:
 
 ### Inventory (per lot)
 
-- **Queued:** only by Start or replacement, after its gate passes. `onLeadIdentity` loops over Research and Images only (`stable-identity.ts:95`).
+- **Queued:** only by Start or replacement, after its gate passes. `onLeadIdentity` loops over Research and Images only (`stable-identity.service.ts`).
 - **Input:** the same as Research, with `pinned_proposal_ids: []`.
   - It can't read Research or Images proposals, or cite them (`handlers.ts:747`).
-  - It gets none of the lot's observation or identity notices (`intake-server/src/processing/currentness.ts:61-72`). Evidence removal still notifies the owner of any proposal citing the removed evidence, Inventory included (`currentness.ts:363-409`).
+  - It gets none of the lot's observation or identity notices (`lotSessions` in `intake-server/src/processing/currentness.service.ts`). Evidence removal still notifies the owner of any proposal citing the removed evidence, Inventory included (`evidenceRemoved`).
   - It has no inventory read; the profile forbids inventory access.
 - **Output:** a V5 proposal. Matches, duplicates and locations have no contract.
 - **Consumers:** none specific. Processing › Inventory shows record projections, and its "In InvenTree" column is always "Not known" (`frontend/src/components/processing/ProcessingInventory.tsx:140-153`).
@@ -162,7 +162,7 @@ The rules behind the diagram:
   - they add a "company proposed new" record that says creating one is not supported yet (`:750-777`).
 - **Nothing applies a catalogue to a Part spec.** `applicableCatalogueSpec` (`intake-server/src/processing/catalogue.ts:20`) has no production caller. Lead-created Parts are bare rows.
 - **Quantity and tags from current proposals are ignored.** The suggestions UI acts only on `bench-intake-proposal/4` (`frontend/src/components/operator/ProcessingSuggestions.tsx:44`). Stock quantity comes from the lead's `propose_lot` estimate, projected for the operator to confirm (`records-projection.ts:890-920`).
-- **Approval never reads proposals** (`intake-server/src/review/approve-preparation.ts`).
+- **Approval never reads proposals** (`intake-server/src/review/approve-preparation.service.ts`).
   - `create_part` sends name, description, category and tags, with no image (`intake-server/src/execution/effects/effects-body.service.ts:68-76`).
   - A Part attachment comes only from an operator-selected media version (`effects-plan.ts:494-572`).
 
@@ -170,21 +170,21 @@ The rules behind the diagram:
 
 | Event | Who is told | Channel | Staleness | Wakes |
 | --- | --- | --- | --- | --- |
-| New ready original | Examine lead | `evidence` inbox, after a 20 s quiet period (`examine-trigger.ts:40-110,155-171`) | None | Lead resumed or created |
-| Evidence removed | Lead (batch notice); the lot's Research and Images (keyed by removal revision); the owner of any proposal citing it, Inventory included | `revision` (`currentness.ts:392-409`) | Proposals citing the version, an observation on it or its notes: `evidence_removed`, transitively | Yes |
-| Evidence restored | Lead | `evidence` (`currentness.ts:418-439`) | None | Yes |
-| Observation added to or removed from a lot | The lot's Research and Images | `evidence` / `revision` (`currentness.ts:169-216`) | Proposals citing a removed observation | Yes |
-| Operator corrects an observation, or marks it the same item as another | Nobody | Sets `operator_edited` and the lot's `reexamine` (`evidence-observations.ts:812-873,945-992`) | None | No; the lead sees it only on its next `read_batch` |
-| Operator moves, splits or merges | Research and Images through observation notices; lead only if one of its identities went stale (`currentness.ts:286-313`) | `revision` | Relying identities: `lot_regrouped` | Partly |
-| Operator corrects a lot's identity or quantity | Sessions relying on the field, matched by subject | `revision` from `fieldsSuperseded` (`intake-server/src/capture/repository.ts:1388-1406`) | Relying proposals | Yes |
-| Examine publishes another stable identity | The lot's Research and Images that have run and aren't superseded, cancelled or failed | `revision` with "The lot's identity was revised: ‹summary›" (`stable-identity.ts:115-135`) | None for the earlier identity; a new identity citing an older observation set is stale at once (`lot_regrouped`). Regrouping, not publication, makes relying proposals stale (`regroup.ts:13-67`). | Yes; unstarted, superseded, cancelled and failed successors get a new attempt instead |
-| Answer to a session question | The asker, plus sessions relying on the fields | `answer` (asker) and `revision` (others) (`intake-server/src/processing/session-answers.ts:134-155`) | Relying proposals | Yes |
+| New ready original | Examine lead | `evidence` inbox, after a 20 s quiet period (`triggerExamine` in `examine-trigger.service.ts`) | None | Lead resumed or created |
+| Evidence removed | Lead (batch notice); the lot's Research and Images (keyed by removal revision); the owner of any proposal citing it, Inventory included | `revision` (`evidenceRemoved` in `currentness.service.ts`) | Proposals citing the version, an observation on it or its notes: `evidence_removed`, transitively | Yes |
+| Evidence restored | Lead | `evidence` (`evidenceRestored` in `currentness.service.ts`) | None | Yes |
+| Observation added to or removed from a lot | The lot's Research and Images | `evidence` / `revision` (`observationAdded` and `observationRemoved` in `currentness.service.ts`) | Proposals citing a removed observation | Yes |
+| Operator corrects an observation, or marks it the same item as another | Nobody | Sets `operator_edited` and the lot's `reexamine` (`applyObservationEdit` in `capture/evidence-observations.service.ts`) | None | No; the lead sees it only on its next `read_batch` |
+| Operator moves, splits or merges | Research and Images through observation notices; lead only if one of its identities went stale (`lotRegroupedNotices` in `currentness.service.ts`) | `revision` | Relying identities: `lot_regrouped` | Partly |
+| Operator corrects a lot's identity or quantity | Sessions relying on the field, matched by subject | `revision` from `fieldsSuperseded` (`tellChangedLots` in `intake-server/src/capture/capture.service.ts`) | Relying proposals | Yes |
+| Examine publishes another stable identity | The lot's Research and Images that have run and aren't superseded, cancelled or failed | `revision` with "The lot's identity was revised: ‹summary›" (`onLeadIdentity` in `stable-identity.service.ts`) | None for the earlier identity; a new identity citing an older observation set is stale at once (`lot_regrouped`). Regrouping, not publication, makes relying proposals stale (`lotRegrouped` in `regroup.service.ts`). | Yes; unstarted, superseded, cancelled and failed successors get a new attempt instead |
+| Answer to a session question | The asker, plus sessions relying on the fields | `answer` (asker) and `revision` (others) (`answerSessionQuestion` in `intake-server/src/processing/session-answers.service.ts`) | Relying proposals | Yes |
 | Chat message | That session | `chat` (`intake-server/src/processing/routes.ts:128-146`) | None | Yes |
 | Batch or group instruction | Each job's current session in the batch, except cancelling, cancelled and failed sessions (`intake-server/src/agents/instructions.ts:13-16,54-71`) | `instruction` (`intake-server/src/agents/instructions.ts:16-25,141-159`) | None | Yes |
 | Pause or Resume | Sessions of the batch | Claim gate (`intake-server/src/agents/pause.ts`; `session-runner.ts:462-470`) | None | Resume releases queued claims |
-| Start fresh (replace session) | A new attempt | `session-replacement.ts` | Old attempt's proposals superseded | New session |
+| Start fresh (replace session) | A new attempt | `session-replacement.service.ts` | Old attempt's proposals superseded | New session |
 
-`onLeadIdentity`'s identity notices never reach Inventory, and `ProcessingField` has no `inventory` field (`contracts/src/processing.ts:327`). A superseded field can still reach an Inventory proposal that relies on it, because `fieldsSuperseded` selects owners by subject and field, not stage (`currentness.ts:96-110`).
+`onLeadIdentity`'s identity notices never reach Inventory, and `ProcessingField` has no `inventory` field (`contracts/src/processing.ts:327`). A superseded field can still reach an Inventory proposal that relies on it, because `fieldsSuperseded` selects owners by subject and field, not stage (`currentness.service.ts`).
 
 ## 1.6 State mapping
 
@@ -210,7 +210,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `queued` | `queued` | No |
 | `running`, `cancelling` | `running` | Yes |
-| `running` (cancellation pending reap) | `cancelled`, committed before the reap (`processing/commands.ts:156`, `session-runner.ts:707`) | Yes, until the reap is confirmed |
+| `running` (cancellation pending reap) | `cancelled`, committed before the reap (`cancelProcessing` in `processing/jobs.service.ts`, `session-runner.ts:707`) | Yes, until the reap is confirmed |
 | `waiting_input` | `waiting_for_user` | No |
 | `finished` | `ready` | No |
 | `cancelled` | `cancelled` | No |
@@ -243,13 +243,13 @@ A full lane leaves a claimed session `queued` (`session-runner.ts:543-545`); the
 
 | Kind | Senders | Receivers |
 | --- | --- | --- |
-| `answer` | `session-answers.ts:134` | The asking session |
+| `answer` | `answerSessionQuestion` in `session-answers.service.ts` | The asking session |
 | `chat` | `processing/routes.ts:137` | One session |
-| `evidence` | `examine-trigger.ts:157`, `currentness.ts` (observation added, evidence restored) | Lead; the lot's Research and Images |
+| `evidence` | `triggerExamine` in `examine-trigger.service.ts`, `currentness.service.ts` (observation added, evidence restored) | Lead; the lot's Research and Images |
 | `instruction` | `agents/instructions.ts:114` | Each job's current session, except cancelling, cancelled and failed ones |
-| `revision` | `currentness.ts:31` (superseded fields, regroups, removals), `stable-identity.ts:120` | Relying sessions; the lot's Research and Images |
+| `revision` | `notifyRevision` in `currentness.service.ts` (superseded fields, regroups, removals), `onLeadIdentity` in `stable-identity.service.ts` | Relying sessions; the lot's Research and Images |
 
-`propose` and `ask` publish a `processing_changed` event for the batch, which the frontend uses to re-read. Examine's Capture writes, `record_observation`, `propose_lot` and `regroup`, publish `capture_changed` through the Capture transaction and append their session outbox items (`handlers.ts:882-942,1055,1120`, `capture/repository.ts:1111-1145`). `status` and `reply` publish `session_changed` instead (`handlers.ts:958,989`), and a chat item publishes `session_inbox_changed` (`agents/tools/inbox.ts:167-169`).
+`propose` and `ask` publish a `processing_changed` event for the batch, which the frontend uses to re-read. Examine's Capture writes, `record_observation`, `propose_lot` and `regroup`, publish `capture_changed` through the Capture transaction and append their session outbox items (`handlers.ts:882-942,1055,1120`, `finish` in `lockCaptureForAgentWrite`, `capture/capture.service.ts`). `status` and `reply` publish `session_changed` instead (`handlers.ts:958,989`), and a chat item publishes `session_inbox_changed` (`agents/tools/inbox.ts:167-169`).
 
 ## 1.8 Profiles and the VM
 
@@ -377,7 +377,7 @@ The server refuses a proposal whose kind doesn't match the session's stage or mo
 
 **What it searches**
 
-- InvenTree Parts (name, IPN, keywords), manufacturer Parts (MPN), supplier Parts (SKU) and a candidate Part's stock by batch code, plus stock by its `nsn:` tag in the importer's canonical form, `nsn:5961-01-123-4567` (`backend/src/invimport/stockfile.py:146-149,536`), resolving the stock's Part. The import reference is checked separately against this app's retained approvals, not searched remotely. Searches are read-only, using the app's read token. Today the target transport allows only fixed semantic reads and two list reads (`intake-server/src/inventory/transport.ts:44`), so the change adds bounded Match list reads with named filters only: Part search, manufacturer and supplier Parts, stock, and a Part's parameters and attachments. The pinned InvenTree 1.5.0 stock list has no barcode filter, so the generated import reference (`bi1:<source>:<contribution>`, `intake-server/src/execution/plan.ts:56-60`) is looked up in this app's retained approvals of that original contribution (`intake-server/src/execution/operations.repository.ts:70-89` finds them by contribution key whatever the stock outcome), which decide the hit; a stock read by PK only reports the status of any known output, so approved but uncreated, uncertain and deleted stock are hits too. A hit is an original-contribution hit: approval already refuses that contribution (`intake-server/src/review/authority.ts:120-133`, returned by `intake-server/src/review/approve-preparation.ts:141-154`), so its question offers only already imported, plus inspecting the earlier run when the operator may read it (otherwise it says only that the contribution was already approved), and no stage runs for the lot. The category's key parameters come from a `list_category_parameters` read by category PK, so a mapped parameter with no value row on the Part still shows as missing. InvenTree 1.5.0 returns ancestor mappings by default and doesn't filter when the category lookup fails, so Match keeps only mappings of the Part's category and its ancestors, and reports the parameters unavailable when the category can't be read.
+- InvenTree Parts (name, IPN, keywords), manufacturer Parts (MPN), supplier Parts (SKU) and a candidate Part's stock by batch code, plus stock by its `nsn:` tag in the importer's canonical form, `nsn:5961-01-123-4567` (`backend/src/invimport/stockfile.py:146-149,536`), resolving the stock's Part. The import reference is checked separately against this app's retained approvals, not searched remotely. Searches are read-only, using the app's read token. Today the target transport allows only fixed semantic reads and two list reads (`intake-server/src/inventory/transport.ts:44`), so the change adds bounded Match list reads with named filters only: Part search, manufacturer and supplier Parts, stock, and a Part's parameters and attachments. The pinned InvenTree 1.5.0 stock list has no barcode filter, so the generated import reference (`bi1:<source>:<contribution>`, `intake-server/src/execution/plan.ts:56-60`) is looked up in this app's retained approvals of that original contribution (`intake-server/src/execution/operations.repository.ts:70-89` finds them by contribution key whatever the stock outcome), which decide the hit; a stock read by PK only reports the status of any known output, so approved but uncreated, uncertain and deleted stock are hits too. A hit is an original-contribution hit: approval already refuses that contribution (`intake-server/src/review/authority.service.ts:118-131`, returned by `intake-server/src/review/approve-preparation.service.ts:135-148`), so its question offers only already imported, plus inspecting the earlier run when the operator may read it (otherwise it says only that the contribution was already approved), and no stage runs for the lot. The category's key parameters come from a `list_category_parameters` read by category PK, so a mapped parameter with no value row on the Part still shows as missing. InvenTree 1.5.0 returns ancestor mappings by default and doesn't filter when the category lookup fails, so Match keeps only mappings of the Part's category and its ancestors, and reports the parameters unavailable when the category can't be read.
 - This app's other unapproved lots with the same keys, to detect a competing lot before two batches both create one Part. This is detection, not a uniqueness guarantee across batches.
 
 **What it records**
@@ -440,7 +440,7 @@ flowchart TD
    | Already imported | skipped; lot left out | skipped |
 
 5. **Late matches.** If Research in full mode finds an alias or cross-reference that makes the lot searchable in a new way, it publishes it as a match note. Match searches again. A new candidate pauses Research for that lot and asks the question, as in pass 2; the session's other lots continue.
-6. **Pass 3, before approval.** Before Changes › Ready, Match searches again, as preparation target reads, with each selected `/7` lot's final identifiers and import references. It compares against the lot's settled Match outcome, a clear verdict after a clean search or an operator decision, and looks for a candidate Part the outcome didn't cover, whether created or newly matching since, an approval of the lot's original contribution in this app's retained history, stock on the target Part with its batch code that the outcome didn't already cover, and a final identity that no longer matches that outcome. Each finding is a blocking item in Review. A target change after these reads and before approval isn't detected until a new preparation runs. Approval's own idempotency covers only the preparation command and its retained plan and review bindings (`intake-server/src/review/approve-preparation.ts:64-75`); it doesn't make the barcode or import reference unique in InvenTree. So a preparation records each lot's pass-3 search generation, and approval refuses it when a newer search has been requested, settled or not, or the validation read failed.
+6. **Pass 3, before approval.** Before Changes › Ready, Match searches again, as preparation target reads, with each selected `/7` lot's final identifiers and import references. It compares against the lot's settled Match outcome, a clear verdict after a clean search or an operator decision, and looks for a candidate Part the outcome didn't cover, whether created or newly matching since, an approval of the lot's original contribution in this app's retained history, stock on the target Part with its batch code that the outcome didn't already cover, and a final identity that no longer matches that outcome. Each finding is a blocking item in Review. A target change after these reads and before approval isn't detected until a new preparation runs. Approval's own idempotency covers only the preparation command and its retained plan and review bindings (`intake-server/src/review/approve-preparation.service.ts:73-84`); it doesn't make the barcode or import reference unique in InvenTree. So a preparation records each lot's pass-3 search generation, and approval refuses it when a newer search has been requested, settled or not, or the validation read failed.
 
 ### One identity, refined by more than one stage
 
@@ -458,7 +458,7 @@ A lot has one current **identity**, built in layers. Examine publishes the base 
 
 **What changes when an amendment lands**
 
-- **The lot's key details:** when the lot is agent-made and the operator hasn't edited it, its proposed label is updated, whether or not its draft Part is shared; its draft Part's values are proposed for the operator to confirm when no other lot shares that Part, for example "Reel TK-1N4148" becomes "1N4148W-7-F diodes (TK-1N4148)". On an edited lot they become suggestions the operator accepts in Review. Today's edited-lot suggestions cover observation membership only (`capture/evidence-observations.ts:541-555`), so task 4 adds label and draft Part suggestions.
+- **The lot's key details:** when the lot is agent-made and the operator hasn't edited it, its proposed label is updated, whether or not its draft Part is shared; its draft Part's values are proposed for the operator to confirm when no other lot shares that Part, for example "Reel TK-1N4148" becomes "1N4148W-7-F diodes (TK-1N4148)". On an edited lot they become suggestions the operator accepts in Review. Today's edited-lot suggestions cover observation membership only (`proposeLot` in `capture/evidence-observations.service.ts`), so task 4 adds label and draft Part suggestions.
 - **Pins:** successors pin to the merged identity's revision, not to Examine's proposal alone. Images and a later Research session start from the refined identity.
 - **Match:** Match searches with the merged keys: pass 2, or a late match.
 - **Examine:** Examine receives a `revision/2` naming the added and refined fields. Its later identity proposals build on them instead of reverting them.
@@ -560,7 +560,7 @@ Research and Images sessions each serve several lots. Mitch decided this on 2026
 - **Slots.** A session holds one slot, whatever its lot count.
 - **UI.** Session rows and pages show the lots they serve ("Research · 3 lots: …"); each lot's status still comes from its lot job. BI-019's session rows and drawer assume one subject per session; BI-022's PRs adapt those surfaces after BI-019 PR-G's session-level read, and #243 isn't changed.
 
-**App-owned questions.** Today every question belongs to an agent attempt: `processing_question` requires a job, attempt, input and message (`intake-server/migrations/0006_processing.sql:81-100`), its answer requires a continuation attempt, and the read joins all of them (`intake-server/src/processing/read.ts:248-262`). The match question exists before any Research or Images job, so it gets its own store: `processing_match_question` and its answer, pinned to the lot's match revision and the candidate set it quotes, with an answer route that records the decision. Needs you reads both stores. An answer to a question that a later search made stale is refused, and the new question is shown. The Processing tab's fourth step becomes **Match**, showing matched, waiting-for-you and new counts. The activity popover's fourth row in BI-019 is built on step counts, so it carries over.
+**App-owned questions.** Today every question belongs to an agent attempt: `processing_question` requires a job, attempt, input and message (`intake-server/migrations/0006_processing.sql:81-100`), its answer requires a continuation attempt, and the read joins all of them (`questionsByJob` in `intake-server/src/processing/read.service.ts`). The match question exists before any Research or Images job, so it gets its own store: `processing_match_question` and its answer, pinned to the lot's match revision and the candidate set it quotes, with an answer route that records the decision. Needs you reads both stores. An answer to a question that a later search made stale is refused, and the new question is shown. The Processing tab's fourth step becomes **Match**, showing matched, waiting-for-you and new counts. The activity popover's fourth row in BI-019 is built on step counts, so it carries over.
 
 ## 2.6 MCP tools ported from the skills
 

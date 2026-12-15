@@ -14,9 +14,9 @@ import { sentCreateBody } from '#/execution/effects/effects-sent-body.service.ts
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { effectStepKey } from '#/execution/effects/effects-step.ts'
 import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.service.ts'
-import { executeManualDispatch } from '#/review/runner.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { editMedia } from '#/media/edit.ts'
+import { executeManualDispatch } from '#/review/runner.service.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
@@ -527,7 +527,7 @@ describe('supported-effects', () => {
     image: string,
   ) {
     assert.ok(fixture.store)
-    const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store)
+    const repository = mediaService(fixture.api.pool, fixture.config, fixture.store)
     const uploaded = await repository.upload(batchId, randomUUID(), '1', 'datasheet.png', png)
     await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
     const snapshot = await repository.snapshot(batchId)
@@ -635,7 +635,7 @@ describe('supported-effects', () => {
           },
         })
         await edit({ kind: 'lot', id: capture.b.id, part_subject_id: alias.id })
-        const media = mediaRepository(fixture.api.pool, fixture.config, fixture.store!)
+        const media = mediaService(fixture.api.pool, fixture.config, fixture.store!)
         await editMedia(fixture.api.pool, fixture.config, batch.id, randomUUID(), {
           expected_revision: (await media.snapshot(batch.id)).revision,
           change: {

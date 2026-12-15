@@ -3,15 +3,15 @@ import { discardLog, type EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
-import type { BlobStore } from './blob-store.ts'
+import type { BlobStore } from './blob-store.service.ts'
 import { renderViewIsolated } from './decoder-runner.ts'
+import { FIGURE_RENDER_CHANNEL } from './figure-renders.repository.ts'
 import {
-  FIGURE_RENDER_CHANNEL,
   figureRenderRuns,
   renderFigureStep,
   sweepFigureRenders,
   type RenderView,
-} from './figure-renders.ts'
+} from './figure-renders.service.ts'
 
 /** The consumer polls this often when no notification arrives. */
 export const RENDER_POLL_MS = 1_000

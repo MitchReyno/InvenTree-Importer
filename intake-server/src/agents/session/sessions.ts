@@ -17,12 +17,12 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { commands } from '#/db/schema.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { processingAttempts } from '#/processing/schema.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { captureBatches } from '#/capture/schema.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail, mediaProfileId } from '#/processing/model.ts'
 import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
 import { runsOn, sealedWeb } from '#/agents/tools/history.ts'
 import { latestSessionFailures } from '#/agents/failures.ts'
@@ -31,82 +31,15 @@ import { isSessionProfile } from '#/processing/session-policy.ts'
 import { pausedAmong, pausedBatchIds } from '#/agents/pause.ts'
 import { heldGroupLots, readSessionLots } from './session-lots.ts'
 import { readContinuations, viewKey } from './continuation.ts'
-
-const SESSION_PAGE_SIZE = 50
-const BATCH_SUMMARY_LIMIT = 1000
-const ENDED_STATES: readonly ProcessingStateDto[] = [
-  'ready',
-  'failed',
-  'cancelled',
-  'superseded',
-  'interrupted',
-]
-
-/** Whether the configured profile runs agent sessions at all. */
-export function sessionsSupported(config: Pick<ProcessingConfig, 'profileId'>) {
-  return isSessionProfile(config.profileId ?? mediaProfileId)
-}
-
-interface SessionCursor {
-  queuedAt: string
-  attemptId: string
-}
-
-const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-
-export function encodeSessionCursor(cursor: SessionCursor) {
-  return Buffer.from(JSON.stringify([cursor.queuedAt, cursor.attemptId]), 'utf8').toString(
-    'base64url',
-  )
-}
-
-/** Refuses anything this list did not issue, rather than guessing a position from it. */
-export function decodeSessionCursor(value: string): SessionCursor {
-  let fields: unknown
-  try {
-    fields = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'))
-  } catch {
-    return fail('invalid_session_cursor', 400)
-  }
-  if (!Array.isArray(fields) || fields.length !== 2) {
-    return fail('invalid_session_cursor', 400)
-  }
-  const [queuedAt, attemptId] = fields as unknown[]
-  const validTime =
-    typeof queuedAt === 'string' &&
-    ISO_MILLISECONDS.test(queuedAt) &&
-    // PostgreSQL has no year 0.
-    !queuedAt.startsWith('0000-') &&
-    !Number.isNaN(Date.parse(queuedAt)) &&
-    new Date(queuedAt).toISOString() === queuedAt
-  const validAttempt = typeof attemptId === 'string' && UUID.test(attemptId)
-  if (!validTime || !validAttempt) {
-    return fail('invalid_session_cursor', 400)
-  }
-  return { queuedAt, attemptId }
-}
-
-/** The browser's local day, as two instants; Done today needs both, in order. */
-function dayBounds(query: AgentSessionQueryDto) {
-  const given = [query.day_start, query.day_end].filter((bound) => bound !== undefined)
-  if (given.length === 0) {
-    return null
-  }
-  const start = Date.parse(query.day_start ?? '')
-  const end = Date.parse(query.day_end ?? '')
-  if (given.length !== 2 || Number.isNaN(start) || Number.isNaN(end) || start >= end) {
-    return fail('invalid_session_query', 400)
-  }
-  return { start: new Date(start), end: new Date(end) }
-}
+import { batchTitles, subjectDisplay } from '#/capture/reads.service.ts'
+import { batchSessionSummaries } from '#/processing/reads.service.ts'
 
 /**
  * One row per job in the caller's account, its newest session attempt first, with each chip's
  * rule as a column. Parameters: $1–$3 the account, $4 the batch or null, $5–$6 the day bounds or
  * null, $7 the filter, $8 the ended states, $9 the held lot jobs. Done today ends by the attempt's latest transition, never `finished_at`.
  */
-const CLASSIFIED_SESSIONS = `
+export const CLASSIFIED_SESSIONS = `
   WITH accounted AS (
     SELECT a.id AS attempt_id, a.job_id, a.batch_id, a.number, a.state, a.profile_id, a.input_id,
            s.queued_at, s.session_state
@@ -187,6 +120,75 @@ const CLASSIFIED_SESSIONS = `
            END AS matches
       FROM classified
   )`
+
+const SESSION_PAGE_SIZE = 50
+const BATCH_SUMMARY_LIMIT = 1000
+const ENDED_STATES: readonly ProcessingStateDto[] = [
+  'ready',
+  'failed',
+  'cancelled',
+  'superseded',
+  'interrupted',
+]
+
+/** Whether the configured profile runs agent sessions at all. */
+export function sessionsSupported(config: Pick<ProcessingConfig, 'profileId'>) {
+  return isSessionProfile(config.profileId ?? mediaProfileId)
+}
+
+interface SessionCursor {
+  queuedAt: string
+  attemptId: string
+}
+
+const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+export function encodeSessionCursor(cursor: SessionCursor) {
+  return Buffer.from(JSON.stringify([cursor.queuedAt, cursor.attemptId]), 'utf8').toString(
+    'base64url',
+  )
+}
+
+/** Refuses anything this list did not issue, rather than guessing a position from it. */
+export function decodeSessionCursor(value: string): SessionCursor {
+  let fields: unknown
+  try {
+    fields = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'))
+  } catch {
+    return fail('invalid_session_cursor', 400)
+  }
+  if (!Array.isArray(fields) || fields.length !== 2) {
+    return fail('invalid_session_cursor', 400)
+  }
+  const [queuedAt, attemptId] = fields as unknown[]
+  const validTime =
+    typeof queuedAt === 'string' &&
+    ISO_MILLISECONDS.test(queuedAt) &&
+    // PostgreSQL has no year 0.
+    !queuedAt.startsWith('0000-') &&
+    !Number.isNaN(Date.parse(queuedAt)) &&
+    new Date(queuedAt).toISOString() === queuedAt
+  const validAttempt = typeof attemptId === 'string' && UUID.test(attemptId)
+  if (!validTime || !validAttempt) {
+    return fail('invalid_session_cursor', 400)
+  }
+  return { queuedAt, attemptId }
+}
+
+/** The browser's local day, as two instants; Done today needs both, in order. */
+function dayBounds(query: AgentSessionQueryDto) {
+  const given = [query.day_start, query.day_end].filter((bound) => bound !== undefined)
+  if (given.length === 0) {
+    return null
+  }
+  const start = Date.parse(query.day_start ?? '')
+  const end = Date.parse(query.day_end ?? '')
+  if (given.length !== 2 || Number.isNaN(start) || Number.isNaN(end) || start >= end) {
+    return fail('invalid_session_query', 400)
+  }
+  return { start: new Date(start), end: new Date(end) }
+}
 
 interface ListScope {
   config: ProcessingConfig
@@ -308,29 +310,7 @@ async function countSessions(client: PoolClient, scope: ListScope) {
 
 /** Every batch in scope, newest activity first; archived ones only under All. */
 async function batchSummaries(client: PoolClient, scope: ListScope) {
-  const rows = await client.query<{
-    batch_id: string
-    archived: boolean
-    sessions: string
-    matching: string
-    first_started_at: Date | null
-  }>(
-    `${CLASSIFIED_SESSIONS}
-     SELECT g.batch_id, g.archived, g.sessions::text, g.matching::text,
-            (SELECT min(t.created_at) FROM public.processing_transition t
-               JOIN accounted started ON started.attempt_id=t.attempt_id
-              WHERE started.batch_id=g.batch_id AND t.state='running') AS first_started_at
-       FROM (
-         SELECT batch_id, archived, count(*) AS sessions,
-                count(*) FILTER (WHERE matches) AS matching, max(queued_at) AS newest
-           FROM matched
-          WHERE $7::text='all' OR NOT archived
-          GROUP BY batch_id, archived
-       ) g
-      ORDER BY g.newest DESC, g.batch_id DESC
-      LIMIT $10`,
-    [...scopeParameters(scope), BATCH_SUMMARY_LIMIT + 1],
-  )
+  const rows = await batchSessionSummaries(client, scopeParameters(scope), BATCH_SUMMARY_LIMIT + 1)
   const batches = rows.rows.slice(0, BATCH_SUMMARY_LIMIT).map((row) => ({
     batch_id: row.batch_id,
     archived: row.archived,
@@ -463,15 +443,7 @@ async function resolveSessionDisplayData(
   const titles = new Map<string, string>()
   const subjects = new Map<string, { label: string; liveLot: boolean }>()
   if (batchIds.length > 0) {
-    const titleRows = await client.query<{ id: string; title: string }>(
-      `SELECT id, title
-         FROM public.capture_batch
-        WHERE actor_id = $1
-          AND target_id = $2
-          AND target_context_id = $3
-          AND id = ANY($4::uuid[])`,
-      [binding.actorId, binding.targetId, binding.targetContextId, batchIds],
-    )
+    const titleRows = await batchTitles(client, binding, batchIds)
     for (const row of titleRows.rows) {
       titles.set(row.id, row.title)
     }
@@ -483,29 +455,7 @@ async function resolveSessionDisplayData(
     ...new Set(references.flatMap((row) => (row.subject_id === null ? [] : [row.subject_id]))),
   ]
   if (subjectIds.length > 0) {
-    const subjectRows = await client.query<{
-      batch_id: string
-      id: string
-      label: string
-      live_lot: boolean
-    }>(
-      `SELECT s.batch_id,
-              s.id,
-              s.label,
-              (s.kind = 'lot' AND r.lot_id IS NULL) AS live_lot
-         FROM public.capture_subject s
-         JOIN public.capture_batch b
-           ON b.id = s.batch_id
-         LEFT JOIN public.capture_lot_retirement r
-           ON r.batch_id = s.batch_id
-          AND r.lot_id = s.id
-        WHERE b.actor_id = $1
-          AND b.target_id = $2
-          AND b.target_context_id = $3
-          AND s.batch_id = ANY($4::uuid[])
-          AND s.id = ANY($5::uuid[])`,
-      [binding.actorId, binding.targetId, binding.targetContextId, subjectBatchIds, subjectIds],
-    )
+    const subjectRows = await subjectDisplay(client, binding, subjectBatchIds, subjectIds)
     for (const row of subjectRows.rows) {
       subjects.set(`${row.batch_id}:${row.id}`, { label: row.label, liveLot: row.live_lot })
     }

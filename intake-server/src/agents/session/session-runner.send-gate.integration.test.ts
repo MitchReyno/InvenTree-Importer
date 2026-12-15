@@ -7,15 +7,15 @@ import { join } from 'node:path'
 import type { PoolClient } from 'pg'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { runSessionTurn, type SessionDriverContext } from '#/agents/session/session-runner.ts'
-import { cancelProcessing } from '#/processing/commands.ts'
-import { editMedia } from '#/media/edit.ts'
+import { cancelProcessing } from '#/processing/jobs.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { transaction } from '#/db/database.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 
@@ -382,7 +382,7 @@ describe('send-gate-sequence', () => {
         'synthetic-session/1': async (_turn: unknown, context: SessionDriverContext) => {
           await context.recordChild!({ kind: 'vm', command: '{}' })
           // The operator archives the batch while the lead waits for a VM peer.
-          const repository = captureRepository(fixture.api.pool, fixture.config)
+          const repository = captureService(fixture.api.pool, fixture.config)
           const current = await repository.read(batchId)
           await repository.edit(batchId, randomUUID(), {
             expected_revision: current.revision,

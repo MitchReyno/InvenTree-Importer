@@ -672,10 +672,20 @@ Fifteen intake-server files read `process.env` although they are neither `config
 
 #### BI-055 — Inject the clock
 
-Thirty-seven intake-server files, 21 of them in `agents`, read the time directly with `Date.now()` or `new Date()` (92 calls), while at least 13 already take an injected `now` or clock. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. The goal is for services and domain code to take a clock, with only entry points creating the real one, and for an ESLint rule with a shrinking legacy list to flag direct calls elsewhere. Code that must measure real elapsed time, such as deadlines, keeps a documented exception. The Match sweep's scheduler and drift memory already take a `Clock` from `intake-server/src/time/clock.ts`, added by `isolate-match-sweep`; this change adopts or reshapes it.
+Fifty-three intake-server files, 27 of them in `agents`, read the time directly with `Date.now()`, `new Date()` or `performance.now()` (153 calls), and 19 already take time as an argument in four different shapes, nearly all falling back to the real clock inside the library. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. Services and domain code take one `Clock` with no default, only entry points pass the real one, and an ESLint rule with a legacy list that can only shrink refuses direct reads elsewhere. Every read keeps the clock it uses today, so no behaviour changes; the raw-output slicer, which must measure real work, keeps a documented exception. The change extends the `Clock` in `intake-server/src/time/clock.ts` that `isolate-match-sweep` added.
 
 - Change: `inject-the-clock`
-- Status: Proposed
-- Size: Unknown — 37 files and 92 calls on 2026-12-11.
-- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, and with [BI-052](../openspec/changes/intake-services-and-repositories/), whose services would take the clock.
+- Status: Planned — plan in review. Mitch narrowed it to the reads on 2026-12-14; requiring the clock with no default and covering `performance.now()` are open to him before PR-B.
+- Size: L — 54 source files, their callers and 25 entry points on 2026-12-14, in six delivery PRs (rule and list, four conversions by area, list removal) and a final archive PR; no product change.
+- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, with [BI-052](../openspec/changes/intake-services-and-repositories/), whose owner PRs move some of the same files and whose services take the clock, and with BI-054 (`read-config-at-the-edges`), which names the same entry points.
 - OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)
+
+#### BI-062 — Monotonic deadlines and timers on the clock
+
+Fifty-five intake-server deadlines are measured on the wall clock, so a clock step can stretch or cut a wait; #481 is one of them. BI-055 injects every time read but leaves each on the clock it uses, and leaves timers on the real timer functions, so a manual clock controls readings and not when timers fire. This item moves deadlines to the monotonic reading and the timers that enforce them onto the injected clock, one budget at a time. Its README lists what BI-055's plan review found about the sites: readings with two consumers, wall expiries that are also gates, values that outlive the process, integer-only interfaces and timer reference behaviour.
+
+- Change: `monotonic-deadlines-and-clock-timers`
+- Status: Proposed — deferred from BI-055's plan review by Mitch on 2026-12-14; planned in full when picked up.
+- Size: Unknown — 55 wall-clock deadline reads and about twenty files with a timer set from a deadline on 2026-12-14.
+- Prerequisites: [BI-055](../openspec/changes/inject-the-clock/), not yet satisfied.
+- OpenSpec: [monotonic-deadlines-and-clock-timers](../openspec/changes/monotonic-deadlines-and-clock-timers/)

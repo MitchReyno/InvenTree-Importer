@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, InboxListDto } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
 import { seedAuthority } from '#test/support/database.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
 
@@ -55,13 +55,13 @@ describe('inbox', () => {
       assert.equal((await fixture.http('/inbox?offset=-1')).status, 400)
       assert.equal((await fixture.http('/inbox?unexpected=x')).status, 400)
       const foreign = await seedAuthority(fixture.db.pool)
-      await captureRepository(fixture.db.pool, {
+      await captureService(fixture.db.pool, {
         actorId: foreign.actor,
         targetId: foreign.target,
         targetContextId: foreign.context,
       }).create(randomUUID(), { title: 'Foreign private', note: '' })
       assert.equal(list((await fixture.http('/inbox?q=Foreign')).value).batches.length, 0)
-      const sameActorForeignTarget = await captureRepository(fixture.db.pool, {
+      const sameActorForeignTarget = await captureService(fixture.db.pool, {
         actorId: fixture.identity.actor,
         targetId: foreign.target,
         targetContextId: foreign.context,
@@ -143,13 +143,13 @@ describe('inbox', () => {
   test('inbox publishes only a ready retained original preview and never sends an inventory request', async () => {
     const fixture = await manualFixture({ media: true })
     try {
-      const { mediaRepository } = await import('#/media/repository.ts')
+      const { mediaService } = await import('#/media/media.service.ts')
       const { decodeQueuedMedia } = await import('#test/support/media-decode.ts')
       const sharp = (await import('sharp')).default
       const seeded = await fixture.seedCapture()
       assert.ok(fixture.store)
       const requestsBefore = await fixture.fake.records()
-      const repository = mediaRepository(fixture.db.pool, fixture.config, fixture.store)
+      const repository = mediaService(fixture.db.pool, fixture.config, fixture.store)
       const png = await sharp({
         create: { width: 3, height: 2, channels: 3, background: '#e8b6c9' },
       })
@@ -180,7 +180,8 @@ describe('inbox', () => {
 
   test('inbox question and active-job totals match Processing currentness after human dependency edits', async () => {
     const { processingFixture } = await import('#test/support/processing.ts')
-    const { claimProcessingCommand, acceptEnvelope } = await import('#/processing/runner.ts')
+    const { claimProcessingCommand, acceptEnvelope } =
+      await import('#/processing/runner.service.ts')
     const { inboxProjection } = await import('#/inbox/projection.ts')
     const { strictJson } = await import('@invimport/contracts/json')
     const fixture = await processingFixture()

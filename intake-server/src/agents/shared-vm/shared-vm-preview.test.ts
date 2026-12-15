@@ -11,6 +11,65 @@ import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-preview', () => {
+  test('a duplicate argument cannot hide a reflected guest key from the proxy', async (t) => {
+    let forwarded = false
+    const proxy = await startMcpProxy(
+      async () => {
+        forwarded = true
+        return { status: 200, body: '{}' }
+      },
+      true,
+      'file',
+      'fixture-key',
+    )
+    t.after(() => proxy.close())
+    const response = await fetch(proxy.toolUrl, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + proxy.capability },
+      body: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status","arguments":{"text":"\\u0066ixture-key","text":"ok"}}}',
+    })
+    assert.equal(forwarded, false)
+    assert.equal(response.status, 403)
+    const ordinary = await fetch(proxy.toolUrl, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + proxy.capability },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'status', arguments: { text: 'Checking LTE bearer support' } },
+      }),
+    })
+    assert.equal(ordinary.status, 200)
+    assert.equal(forwarded, true)
+  })
+
+  test('nested escapes in tool arguments are checked before forwarding', async (t) => {
+    let forwarded = false
+    const proxy = await startMcpProxy(
+      async () => {
+        forwarded = true
+        return { status: 200, body: '{}' }
+      },
+      true,
+      'file',
+      'fixture-key',
+    )
+    t.after(() => proxy.close())
+    const response = await fetch(proxy.toolUrl, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + proxy.capability },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'status', arguments: { text: '\\u0066ixture-key' } },
+      }),
+    })
+    assert.equal(forwarded, false)
+    assert.equal(response.status, 403)
+  })
+
   /** A trusted `ask` preview reply with the given images, listed as the tool server lists them. */
   function previewReply(
     id: number,

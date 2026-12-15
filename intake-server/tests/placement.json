@@ -234,7 +234,7 @@
     "file": "tests/capture/capture-locations.integration.test.ts",
     "reason": "cross-area",
     "areas": ["capture", "review"],
-    "why": "the first case asserts captureRepository Part and group location edits; the other two assert the locations and issues materializeWithMedia resolves per lot after capture and media edits. They share a 130-line setup, so no split"
+    "why": "the first case asserts captureService Part and group location edits; the other two assert the locations and issues materializeWithMedia resolves per lot after capture and media edits. They share a 130-line setup, so no split"
   },
   {
     "file": "tests/capture/capture-process.functional.test.ts",
@@ -360,13 +360,13 @@
     "file": "tests/media/host-decoder.functional.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/support/host-decoder.ts",
-    "why": "both cases install the test host decoder (installHostDecoder, hostLauncher) and assert a decode through it is stored ready under HOST_TEST_DECODER_IMAGE, or interrupted when its program fails; mediaRepository only uploads and reads back"
+    "why": "both cases install the test host decoder (installHostDecoder, hostLauncher) and assert a decode through it is stored ready under HOST_TEST_DECODER_IMAGE, or interrupted when its program fails; mediaService only uploads and reads back"
   },
   {
     "file": "tests/media/media-executor.functional.test.ts",
     "reason": "cross-area",
     "areas": ["review", "execution"],
-    "why": "both cases prepare and approve a media attachment over HTTP, run executeManualDispatch and recovery, and assert the run's attachment certainty, the verification rows and the fake's requests. Doubt: the attachment effects asserted are execution's but are reached only through review's runner; rule 1 beside src/review/runner.ts is the alternative"
+    "why": "both cases prepare and approve a media attachment over HTTP, run executeManualDispatch and recovery, and assert the run's attachment certainty, the verification rows and the fake's requests. Doubt: the attachment effects asserted are execution's but are reached only through review's runner; rule 1 beside src/review/runner.service.ts is the alternative"
   },
   {
     "file": "tests/media/media-removal-processing.integration.test.ts",
@@ -444,7 +444,7 @@
     "file": "tests/processing/processing.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "capture"],
-    "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish\u2026') calls only lockCaptureForEdit and captureRepository().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/repository.ts"
+    "why": "two cases assert claimProcessingCommand, acceptEnvelope, answerQuestion and the processing routes; the third ('capture lock/apply/publish\u2026') calls only lockCaptureForEdit and captureService().edit and asserts their refusals and rollback. Not split because the first two cases each have several subjects; the third could move beside capture/capture.service.ts"
   },
   {
     "file": "tests/processing/stage-briefs.integration.test.ts",

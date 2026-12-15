@@ -1092,7 +1092,7 @@ test('after Start fresh, reopening the replaced session shows it as history with
   await waitFor(() => expect(processing.replaceSession).toHaveBeenCalledTimes(1))
   expect(processing.replaceSession.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt })
 
-  // Start fresh supersedes the old attempt and moves the job on (`session-replacement.ts`); the
+  // Start fresh supersedes the old attempt and moves the job on (`session-replacement.service.ts`); the
   // idle sweep leaves the old session interrupted, and the read projects its advice.
   const after = structuredClone(before)
   Object.assign(after.jobs[0], {

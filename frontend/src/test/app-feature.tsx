@@ -243,7 +243,7 @@ export function manualWorkspace(read: CaptureSnapshotDto = fixture): ManualWorks
 /**
  * The issues materialization gives a lot (`materialize` in `review/model.ts`): only an unchosen
  * Part, as the fake's batches set nothing else that raises one. The manual workspace carries them
- * through (`review/repository.ts`) and the operator projection marks them blocking.
+ * through (`review/manual.service.ts`) and the operator projection marks them blocking.
  */
 function lotIssues(read: CaptureSnapshotDto, lot: CaptureSnapshotDto['lots'][number]) {
   const part = read.parts.find((candidate) => candidate.id === lot.part_subject_id)
@@ -261,7 +261,7 @@ function lotIssues(read: CaptureSnapshotDto, lot: CaptureSnapshotDto['lots'][num
 }
 
 /**
- * The operator projection of the shared batch (`operator-review/projection.ts`): each lot's
+ * The operator projection of the shared batch (`operator-review/projection.service.ts`): each lot's
  * materialization issues are blocking, and nothing is reviewed or approved.
  */
 export function operatorReviewOf(read: CaptureSnapshotDto): OperatorReviewDto {
@@ -358,7 +358,7 @@ export function bootstrapFor(
  * and a write naming none except a receipt replay (`onRequest` in `intake-server/src/api/server.ts`,
  * `writeCurrent` in `api/client-level.ts`); the fake models only the client-level half online.
  */
-/** Routes that look the batch up first, so another batch is not found (`batch` in `capture/repository.ts`). */
+/** Routes that look the batch up first, so another batch is not found (`batch` in `capture/capture.service.ts`). */
 const BATCH_LOOKUPS = new Set(['GET /api/v1/batches/{id}', 'POST /api/v1/batches/{id}/edits'])
 
 export function namesHistory(request: FakeRequest) {
@@ -522,7 +522,7 @@ export function appServer(
       throw new Error(`the fake models only title saves: ${JSON.stringify(body.change)}`)
     }
     await options.gate
-    // The repository refuses a stale expected revision (`capture/repository.ts`).
+    // The repository refuses a stale expected revision (`capture/capture.service.ts`).
     const stale = body.expected_revision !== app.batch.revision
     if (options.conflict || stale) {
       if (options.conflict) {

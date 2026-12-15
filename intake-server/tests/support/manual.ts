@@ -6,12 +6,12 @@ import { registerAttention } from '#/attention/routes.ts'
 import { attentionReader } from '#/attention/reader.ts'
 import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.ts'
-import { stageEffectsDeployed } from '#/review/authority.ts'
+import { stageEffectsDeployed } from '#/review/authority.service.ts'
 import { existingValuesReader } from '#/records/existing.ts'
-import { requireCurrentTargetContext } from '#/capture/target-context.ts'
+import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
 import { registerAgents } from '#/agents/routes.ts'
-import { lockCaptureForEdit } from '#/capture/repository.ts'
+import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import {
   EFFECTS_BUILD,
   EFFECTS_CAPABILITY,
@@ -22,9 +22,9 @@ import {
   FOURTH_EFFECTS_BUILD,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { realpath } from 'node:fs/promises'
-import { BlobStore } from '#/media/blob-store.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
@@ -58,7 +58,7 @@ import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { matchCaptureHooks } from '#/processing/match/commands.ts'
-import type { ManualRunnerConfig } from '#/review/runner.ts'
+import type { ManualRunnerConfig } from '#/review/runner.service.ts'
 import { clientLevel } from './client-level.ts'
 import type { Own } from '@invimport/test-kit/owned'
 

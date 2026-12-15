@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
-import { executeManualDispatch } from '#/review/runner.ts'
+import { executeManualDispatch } from '#/review/runner.service.ts'
 import { createHash } from 'node:crypto'
-import { mediaRepository } from '#/media/repository.ts'
-import { editMedia } from '#/media/edit.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { companyCreateKey, locationCreateKey } from '#/execution/effects/effects-plan.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
@@ -806,7 +806,7 @@ describe('record-effects', () => {
       const fixture = await manualFixture({ records: true, media: true })
       try {
         const { capture, companyDraft } = await draftedBatch(fixture, '43', async (batchId) => {
-          const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store!)
+          const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
           const uploaded = (await repository.upload(
             batchId,
             randomUUID(),
@@ -876,7 +876,7 @@ describe('record-effects', () => {
       const fixture = await manualFixture({ records: true, media: true })
       try {
         const { capture } = await draftedBatch(fixture)
-        const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store!)
+        const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
         const uploaded = (await repository.upload(
           capture.batch.id,
           randomUUID(),

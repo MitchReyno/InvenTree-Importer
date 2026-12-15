@@ -9,9 +9,13 @@ import type {
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
-import { claimProcessingCommand, acceptEnvelope, interruptProcessing } from '#/processing/runner.ts'
-import { answerQuestion } from '#/processing/answers.ts'
-import { lockCaptureForEdit, captureRepository } from '#/capture/repository.ts'
+import {
+  claimProcessingCommand,
+  acceptEnvelope,
+  interruptProcessing,
+} from '#/processing/runner.service.ts'
+import { answerQuestion } from '#/processing/answers.service.ts'
+import { lockCaptureForEdit, captureService } from '#/capture/capture.service.ts'
 import { database, transaction } from '#/db/database.ts'
 import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -536,7 +540,7 @@ describe('processing', () => {
       )
       assert.deepEqual((await fixture.http(`/batches/${capture.batch.id}`)).value, before.value)
 
-      const saved = await captureRepository(fixture.api.pool, fixture.config).edit(
+      const saved = await captureService(fixture.api.pool, fixture.config).edit(
         capture.batch.id,
         randomUUID(),
         edit,

@@ -133,7 +133,8 @@ describe('shared-vm-protected-hosts', () => {
     assert.deepEqual(
       turnPolicy(manifest({ public_pages: true, prefer_datasheets: false }), hosts),
       {
-        version: 1,
+        version: 2,
+        route: 'none',
         public_pages: true,
         protected_hosts: hosts,
       },
@@ -187,12 +188,14 @@ describe('shared-vm-protected-hosts', () => {
     t.after(() => earlier.close())
     await writeTurnPolicy(path, turnPolicy(manifest(), ['203.0.113.10']))
     assert.deepEqual(JSON.parse(await earlier.readFile('utf8')), {
-      version: 1,
+      version: 2,
+      route: 'none',
       public_pages: false,
       protected_hosts: ['inventory.example.com'],
     })
     assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {
-      version: 1,
+      version: 2,
+      route: 'none',
       public_pages: false,
       protected_hosts: ['203.0.113.10'],
     })

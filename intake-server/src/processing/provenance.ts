@@ -11,7 +11,7 @@ import type {
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
-import { decodeMediaInputs, type MediaInputVersion } from '#/media/inputs.ts'
+import { decodeMediaInputs, type MediaInputVersion } from '#/media/inputs.service.ts'
 import { fail } from './model.ts'
 
 interface DeliveredEvidence {

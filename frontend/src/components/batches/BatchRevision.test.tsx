@@ -65,8 +65,8 @@ const origin: CaptureOrigin = {
 /**
  * Every batch here: created with its note, then the defaults set. The server runs with a
  * qualified owned-fake deployment: without its binding, review is refused
- * (`review/selection.ts:53-60`) and the workspace reports `unsupported_capability` with
- * `supported: false` (`review/repository.ts:254-262,353-354`).
+ * (`review/selection.service.ts:58-67`) and the workspace reports `unsupported_capability` with
+ * `supported: false` (`review/manual.service.ts:206-214,284-285`).
  */
 const created: CaptureStep[] = [
   { kind: 'create', title: 'Counted reels', note: 'Resistor reels from the bench drawer.' },
@@ -75,7 +75,7 @@ const created: CaptureStep[] = [
 
 /**
  * Each attempt's sealed input digest. The manifest seals the subject and its facts
- * (`processing/model.ts:181-193`, `processing/attempts.ts:129-143`), so every distinct input has its own.
+ * (`processing/model.ts:181-193`, `createAttempt` in `processing/attempts.service.ts`), so every distinct input has its own.
  */
 const INPUT = {
   estimated: 'a'.repeat(64),
@@ -85,7 +85,7 @@ const INPUT = {
   researchedB: 'e'.repeat(64),
 }
 
-/** A job the deterministic runner holds: `fixture_only` (`processing/read.ts:494,797-810`). */
+/** A job the deterministic runner holds: `fixture_only` (`jobManifestQualification` in `processing/read.service.ts`). */
 const jobBase = {
   id: jobId,
   subject_id: lotId,
@@ -98,8 +98,9 @@ const jobBase = {
 
 // Review acceptance: a Research job queued, run and finished with a candidate for Reel A.
 
-// Queue (`processing/commands.ts:149`), claim (`runner.ts:148`) and each runner message
-// (`messages.ts:286`) commit one event each.
+// Queue (`startProcessing` in `processing/jobs.service.ts`), claim (`claimProcessingCommand` in
+// `runner.service.ts`) and each runner message (`acceptEnvelope` in `messages.service.ts`) commit
+// one event each.
 const estimatedBatch = captureFrom(origin, [
   ...created,
   { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: noteText },
@@ -118,10 +119,10 @@ const estimated: ProcessingSnapshotDto = {
       ...jobBase,
       stage: 'research',
       input_sha256: INPUT.estimated,
-      // Inserted at 1 (0006:28), then +1 to running and +1 to ready (`processing/state.ts:162`).
+      // Inserted at 1 (0006:28), then +1 to running and +1 to ready (`transitionAttempt` in `processing/state.service.ts`).
       revision: '3',
       state: 'ready',
-      // Only a queued, running, waiting or interrupted job can be cancelled (`processing/state.ts:15-46`).
+      // Only a queued, running, waiting or interrupted job can be cancelled (`canCancelProcessingAttempt` in `processing/state.service.ts`).
       can_cancel: false,
       proposals: [
         {
@@ -129,7 +130,7 @@ const estimated: ProcessingSnapshotDto = {
           message_id: '70000000-0000-4000-8000-000000000007',
           // A scripted `/4` proposal in the `bench-intake-runner/2` envelope
           // (`contracts/src/processing.ts:930-945`); the server checks its sources and estimate
-          // against the sealed input (`processing/messages.ts:73-77,86-92`).
+          // against the sealed input (`validatePayloadReferences` and `validateSuggestions` in `processing/messages.service.ts`).
           value: {
             schema_version: 'bench-intake-proposal/4',
             subject_id: lotId,
@@ -145,7 +146,7 @@ const estimated: ProcessingSnapshotDto = {
 
 /**
  * No Part chosen and an unknown quantity, so the lot can't be reviewed yet (`review/model.ts:394-406`);
- * its note is evidence, so no warning (`review/model.ts:167-186`, `review/selection.ts:30-35`).
+ * its note is evidence, so no warning (`review/model.ts:167-186`, `review/selection.service.ts:35-40`).
  */
 const workspace: ManualWorkspaceDto = {
   batch_id: batchId,
@@ -184,8 +185,8 @@ const workspace: ManualWorkspaceDto = {
 
 /**
  * Reel A's note is the evidence review needs, or an unresolved warning would block marking it
- * reviewed (`review/model.ts:167-186,494-497`, `review/selection.ts:30-54`). Review commits one
- * event (`review/mark-reviewed.ts:40`).
+ * reviewed (`review/model.ts:167-186,494-497`, `review/selection.service.ts:35-40,58-59`). Review commits one
+ * event (`review/mark-reviewed.service.ts:31`).
  */
 const reviewedHistory: CaptureStep[] = [
   ...created,
@@ -233,7 +234,7 @@ const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
   subject_id: lotId,
   spec: { kind: 'quantity', prompt: PROMPT, reason: 'Label is torn.' },
   asked_at: timeOf(origin, reviewedHistory, 'question'),
-  // A runner job has no session history (`processing/answered-questions.ts:93`).
+  // A runner job has no session history (`answeredQuestionFacts` in `processing/answered-questions.service.ts`).
   session_history: false,
 }
 
@@ -247,7 +248,7 @@ const asking: ProcessingSnapshotDto = {
       ...jobBase,
       stage: 'reading',
       input_sha256: INPUT.asking,
-      // 1 queued, 2 running, 3 waiting on the question (`processing/messages.ts:281-282`).
+      // 1 queued, 2 running, 3 waiting on the question (`acceptEnvelope` in `processing/messages.service.ts`).
       revision: '3',
       state: 'waiting_for_user',
       can_cancel: true,
@@ -258,10 +259,11 @@ const asking: ProcessingSnapshotDto = {
 
 /**
  * The server after an answer, from what was sent: the answer edits the lot's quantity through
- * Capture (`processing/answers.ts:181-185`), then publishes `processing_changed` (`:334-335`);
- * the question is answered at revision 2 and the job queued on a numbered-on attempt at revision 4
- * (`:282-320`); the summary reads "value · basis" (`answer-summary.ts:76-79,111-127`,
- * `answered-questions.ts:102-117`); the receipt names the continuation (`answers.ts:336-342`).
+ * Capture (`answerEdit` in `processing/answers.service.ts`), then publishes `processing_changed`
+ * (`answerQuestion`); the question is answered at revision 2 and the job queued on a numbered-on
+ * attempt at revision 4 (`answerQuestion`); the summary reads "value · basis"
+ * (`answer-summary.ts:76-79,111-127`, `answeredQuestionFacts` in `answered-questions.service.ts`);
+ * the receipt names the continuation (`answerQuestion`).
  */
 function answeredWith(value: string, basis: 'counted' | 'estimated') {
   const capture = captureFrom(origin, [
@@ -370,7 +372,7 @@ const attentionBefore: BatchAttentionDto = {
   items_truncated: false,
 }
 
-/** After it: the new quantity left the lot's review behind (`operator-review/review-state.ts:73-95`). */
+/** After it: the new quantity left the lot's review behind (`operator-review/review-state.service.ts:62-84`). */
 const attentionAfter: BatchAttentionDto = {
   ...attentionBefore,
   revision: answeredBatch.revision,
@@ -395,7 +397,7 @@ const attentionAfter: BatchAttentionDto = {
 
 // The `?lot=` focus: two reels, each with a finished Research job.
 
-/** One queue command for both, then each claim and finish in the one lane (`runner.ts:142-147`). */
+/** One queue command for both, then each claim and finish in the one lane (`claimProcessingCommand` in `processing/runner.service.ts`). */
 const twoReelsHistory: CaptureStep[] = [
   ...created,
   { kind: 'add_lot', id: lotId, label: 'Reel A', partId: null, note: 'Reel A: 10 kΩ 0603.' },
@@ -440,8 +442,9 @@ const renamedReels = captureFrom(origin, [
 
 /**
  * Processing after the rename: Reel B's sealed input holds its old lot, so its job now reads as
- * superseded and can't be cancelled (`processing/job-state.ts:140-142`, `processing/state.ts:25-33`);
- * Reel A's input is unchanged (`processing/authority.ts:178-220`).
+ * superseded and can't be cancelled (`inputCurrency` in `processing/job-state.service.ts`,
+ * `canCancelProcessingAttempt` in `processing/state.service.ts`); Reel A's input is unchanged
+ * (`processingInputIsCurrent` in `processing/authority.service.ts`).
  */
 const researchedAfterRename: ProcessingSnapshotDto = {
   ...researched,
@@ -620,11 +623,11 @@ test('the Overview doesn’t list the previous revision’s attention items whil
       if (!COMMAND_KEY.test(key)) {
         throw new Error('idempotency_key_required')
       }
-      // The server checks the answer's shape (`processing/answers.ts:204`), then takes a runner
-      // answer only for this batch's open question of the waiting attempt, on its sealed input
-      // and Capture revision (`:107-145,165-178,232-234`).
+      // The server checks the answer's shape (`answerQuestion` in `processing/answers.service.ts`),
+      // then takes a runner answer only for this batch's open question of the waiting attempt, on
+      // its sealed input and Capture revision (`lockCurrentQuestion`, `answerEdit`, `answerQuestion`).
       validate('ProcessingAnswer', body)
-      // This test submits once; a replay would get the retained receipt (`answers.ts:85-97,210-215`).
+      // This test submits once; a replay would get the retained receipt (`adoptRetainedAnswer`, `answerQuestion`).
       if (answered) {
         throw new Error('a second answer is outside this single-submit test')
       }

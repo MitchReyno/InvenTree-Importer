@@ -8,17 +8,17 @@ import {
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
-import { currentImageSelections } from '#/media/image-selections.ts'
-import { mediaSnapshot } from '#/media/read.ts'
+import { currentImageSelections } from '#/media/image-selections.service.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { batchMatchIn } from '#/processing/match/read.ts'
 import { datasheetVersions, fillConfirmations } from './fills.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { processingSnapshot } from '#/processing/read.ts'
+import { processingSnapshot } from '#/processing/read.service.ts'
 
 export interface RecordsReadOptions {
   /**

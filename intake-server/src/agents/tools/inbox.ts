@@ -8,18 +8,22 @@ import {
   type SessionInboxReceiptDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { versionRemovedSql } from '#/media/removal.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { captureBatches } from '#/capture/schema.ts'
 import { fail } from '#/processing/model.ts'
-import { matchHolds } from '#/processing/match/held.ts'
-import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
 import { ownItemInSession, sessionSpans } from './session-spans.ts'
+import { lockBatchShared } from '#/capture/reads.service.ts'
+import {
+  jobMembership,
+  jobForUpdate,
+  lineageBatchId,
+  groupLineageForUpdate,
+} from '#/processing/reads.service.ts'
 
 export const INBOX_READ_LIMIT = 20
 
@@ -54,19 +58,10 @@ export async function appendSessionInbox(
 ): Promise<SessionInboxReceiptDto> {
   const db = queryDatabase(client)
   // A lineage is a job's own or a lot group's (`agent_session_lineage`).
-  const owner = await client.query<{ batch_id: string }>(
-    'SELECT batch_id FROM public.agent_session_lineage WHERE id=$1',
-    [submission.lineageId],
-  )
+  const owner = await lineageBatchId(client, submission.lineageId)
   // Capture first: share-lock the batch so a concurrent archive is ordered before or after.
   if (owner.rows[0]) {
-    await executeDatabaseQuery(
-      db
-        .select({ id: captureBatches.id })
-        .from(captureBatches)
-        .where(eq(captureBatches.id, owner.rows[0].batch_id))
-        .for('share'),
-    )
+    await lockBatchShared(client, owner.rows[0].batch_id)
   }
   const jobs = await client.query<{
     batch_id: string
@@ -83,13 +78,8 @@ export async function appendSessionInbox(
     [submission.lineageId],
   )
   // Appends to one lineage are serialized: on its job's row, as before, or a group's lineage row.
-  await client.query(`SELECT 1 FROM public.processing_job WHERE id=$1 FOR UPDATE`, [
-    submission.lineageId,
-  ])
-  await client.query(
-    `SELECT 1 FROM public.agent_session_lineage l WHERE l.id=$1 AND l.kind='group' FOR UPDATE`,
-    [submission.lineageId],
-  )
+  await jobForUpdate(client, submission.lineageId)
+  await groupLineageForUpdate(client, submission.lineageId)
   const row = jobs.rows[0]
   const job = row
     ? {
@@ -486,25 +476,7 @@ export async function inboxRefusal(
  * the group skips until Match clears it.
  */
 async function readsLot(client: PoolClient, jobId: string, attemptId: string) {
-  const db = queryDatabase(client)
-  const rows = await executeDatabaseQuery(
-    db
-      .select({
-        grouped: sql<boolean>`EXISTS (SELECT 1 FROM public.processing_lot_group g
-                                       WHERE g.attempt_id = ${attemptId}::uuid)`,
-        membership: processingAttemptLots.state,
-        held: sql<boolean>`${matchHolds(db)}`,
-      })
-      .from(processingJobs)
-      .leftJoin(
-        processingAttemptLots,
-        and(
-          eq(processingAttemptLots.attemptId, processingJobs.currentAttemptId),
-          eq(processingAttemptLots.jobId, processingJobs.id),
-        ),
-      )
-      .where(and(eq(processingJobs.id, jobId), eq(processingJobs.currentAttemptId, attemptId))),
-  )
+  const rows = await jobMembership(client, attemptId, jobId)
   const row = rows[0]
 
   return row !== undefined && (!row.grouped || (row.membership === 'active' && !row.held))

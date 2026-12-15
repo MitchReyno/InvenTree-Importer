@@ -1,3 +1,4 @@
+import type { TurnCredential } from './lane-binding.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { dropReporter, readWorkerFrame, turnEndError } from './turn-end.ts'
@@ -23,6 +24,7 @@ export const TOOL_WORKER_SOCKET = '/run/turn/worker.sock'
  */
 export function isolatedToolTurnAt(
   socketPath: string,
+  credential: TurnCredential,
   log: EventLog = discardLog(),
 ): typeof nativeTurn {
   const reportDrop = dropReporter(log)
@@ -64,6 +66,7 @@ export function isolatedToolTurnAt(
       }
 
       await frames.send({
+        credential,
         manifest: context.manifest,
         identity: context.identity,
         opening,

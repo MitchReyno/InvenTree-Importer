@@ -11,14 +11,14 @@ import {
   type SessionReplacementDto,
 } from '@invimport/contracts'
 import { commandKey } from '#/api/request.ts'
-import { replaceSession } from './session-replacement.ts'
+import { replaceSession } from './session-replacement.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { readSessionBrief, readSessionHistory } from '#/agents/tools/history.ts'
 import { readBatchActivity } from '#/agents/tools/activity.ts'
-import { readImagesReview } from './images-review.ts'
+import { readImagesReview } from './images-review.service.ts'
 import type { LockCapture } from './capture.ts'
-import type { ProcessingConfig } from './attempts.ts'
-import { processingRepository } from './repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
+import { processingService } from './processing.service.ts'
 import { registerMatchRoutes } from './match/routes.ts'
 import {
   outdatedWrite,
@@ -58,7 +58,7 @@ export function registerProcessing(
   config: ProcessingConfig,
   lockCapture: LockCapture,
 ) {
-  const repository = processingRepository(pool, config, lockCapture)
+  const repository = processingService(pool, config, lockCapture)
   app.register(async (scope) => {
     // CaptureError stays accepted: the shared api/request.ts parsers throw it on these routes.
     scope.setErrorHandler((error, request, reply) => {

@@ -11,7 +11,7 @@ import {
 } from '#/execution/effects/stage-effects-plan.ts'
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
-import { planCapacityIssue } from '#/review/prepare-selection.ts'
+import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
 import { describe } from 'node:test'
 
 describe('fourth-effects-plan', () => {

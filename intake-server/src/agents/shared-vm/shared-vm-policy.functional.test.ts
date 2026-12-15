@@ -25,8 +25,8 @@ import { GUEST_LANE } from '#test/support/vm-hops.ts'
 import sharp from 'sharp'
 import { freePort } from '@invimport/test-kit/io'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { BlobStore } from '#/media/blob-store.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
@@ -364,7 +364,9 @@ describe('shared-vm-policy', () => {
           },
         }
       })
-      assert.deepEqual(seen, [{ version: 1, public_pages: false, protected_hosts: protectedHosts }])
+      assert.deepEqual(seen, [
+        { version: 2, route: 'claude', public_pages: false, protected_hosts: protectedHosts },
+      ])
       assert.equal(outcome, 'done')
     },
   )

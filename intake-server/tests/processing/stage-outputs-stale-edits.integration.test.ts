@@ -11,15 +11,15 @@ import {
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { deliverablePayload } from '#/agents/tools/inbox.ts'
-import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.ts'
+import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
-import { replaceSession } from '#/processing/session-replacement.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { currentBinding } from '#/processing/match/state.ts'
 import type { PoolClient } from 'pg'
 import {
@@ -649,7 +649,7 @@ describe('stage-outputs-stale-edits', () => {
     const bulk = async (preview: boolean) => {
       const current = await snapshotOf(fixture, batchId)
       // This fixture's API role has no Review grants; the database owner stands in for it.
-      await operatorRepository(fixture.db.pool, fixture.config).bulkEdit(batchId, randomUUID(), {
+      await operatorReviewService(fixture.db.pool, fixture.config).bulkEdit(batchId, randomUUID(), {
         expected_revision: current.revision,
         preview,
         lot_ids: [crystal.id],

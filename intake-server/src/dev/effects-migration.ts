@@ -6,7 +6,7 @@ import type { Pool } from 'pg'
 import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.service.ts'
 import { replaceDurably } from '#/execution/ownership.service.ts'
-import { bindManualClaimLocation } from '#/review/cutover.ts'
+import { bindManualClaimLocation } from '#/review/cutover.service.ts'
 import {
   activateEffectsDeployment,
   effectsRunnerConfigNames,

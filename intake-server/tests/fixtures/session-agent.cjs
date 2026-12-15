@@ -145,13 +145,13 @@ const codexSignedIn = () => {
   }
 }
 /** Prints reasoning and the credentials it can see, for raw output capture, in any mode. */
-const canary = mode === 'raw-output-canary' || settings.canary === true
+const canary = mode === 'raw-output-canary' || mode === 'raw-output-nested' || settings.canary === true
 /**
  * A guest tool session's config as Codex reads it back: the `-c key=value` overrides it was
  * started with laid over the file's, as the real app-server's `config/read` reports them.
  */
 const withOverrides = (config) => {
-  if (mode !== 'guest-tools') {
+  if (mode !== 'guest-tools' && !settings.toolProfile) {
     return config
   }
   args.forEach((arg, index) => {
@@ -179,7 +179,7 @@ const withOverrides = (config) => {
 // keeps its threads beside the working directory, as before.
 const sessionsDir = process.env.CODEX_HOME
   ? path.join(process.env.CODEX_HOME, 'sessions')
-  : path.join(process.cwd(), 'fake-sessions')
+  : mode === 'resume-only' ? path.join(process.env.HOME, '.claude', 'projects') : path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
   'fetch_evidence',
@@ -217,6 +217,12 @@ function toolTarget() {
 let rpc = 0
 async function callTool(name, toolArgs) {
   const { url, token } = toolTarget()
+  const payload = JSON.stringify({
+    jsonrpc: '2.0',
+    id: ++rpc,
+    method: 'tools/call',
+    params: { name, arguments: toolArgs },
+  })
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -224,13 +230,15 @@ async function callTool(name, toolArgs) {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
     },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: ++rpc,
-      method: 'tools/call',
-      params: { name, arguments: toolArgs },
-    }),
+    // The tool profile sends the same synthetic key with a JSON escape.
+    body: settings.toolProfile && mode === 'resume-only'
+      ? payload.replace('fixture-', '\\u0066ixture-')
+      : payload,
   })
+  if (mode === 'resume-only') {
+    if (response.status !== 403) throw new Error('reflected tool request was not refused')
+    return
+  }
   const body = await response.json()
   const result = body.result?.structuredContent
   log({ event: 'tool', name, status: response.status, ok: result?.ok, error: result?.error })
@@ -283,7 +291,39 @@ function steppedQuestion(subjectId) {
   }
 }
 
+function nestedStderr() {
+  if (mode !== 'raw-output-nested') return
+  const key = process.env.ANTHROPIC_API_KEY ?? process.env.OPENAI_API_KEY ?? ''
+  const encoded = [...key]
+    .map(char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
+    .join('')
+  process.stderr.write('ordinary stderr diagnostic\n' + key + '\n' + JSON.stringify(JSON.stringify(encoded)) + '\n')
+}
+
 async function work(waitForDelivery, opening) {
+  if (mode === 'resume-only') {
+    await callTool('status', { text: process.env.ANTHROPIC_API_KEY ?? process.env.OPENAI_API_KEY })
+    // Exercise the child environment and real loopback relay. Only our fixture port is safe.
+    const proxy = new URL(process.env.HTTPS_PROXY)
+    if (proxy.origin !== 'http://127.0.0.1:' + settings.proxyPort) throw new Error('wrong proxy')
+    const socket = require('node:net').connect(Number(proxy.port), proxy.hostname)
+    try {
+      socket.setTimeout(3000, () => socket.destroy(new Error('proxy timeout')))
+      const host = process.env.OPENAI_API_KEY ? 'api.openai.com' : 'api.anthropic.com'
+      const request = settings.connectProvider ? 'CONNECT ' + host + ':443 HTTP/1.1\r\n\r\n' : 'ping'
+      const expected = settings.connectProvider ? 'HTTP/1.1 200 Connection Established\r\n\r\n' : 'pong'
+      socket.write(request)
+      let reply = ''
+      for await (const chunk of socket) {
+        reply += chunk
+        if (!expected.startsWith(reply) || reply === expected) break
+      }
+      if (reply !== expected) throw new Error('proxy reply')
+    } finally {
+      socket.destroy()
+    }
+    return
+  }
   log({ event: 'capability', value: toolTarget().token })
   await callTool('status', { text: 'Reading the evidence' })
   if (mode === 'crash') {
@@ -421,7 +461,7 @@ function threadReply(id) {
   return {
     thread: { id },
     // `invalid-model` names a model the session record refuses, so recording the start fails.
-    model: mode === 'invalid-model' ? 'not a model' : 'fake-codex-model',
+    model: settings.reflectModel ? process.env.OPENAI_API_KEY : mode === 'invalid-model' ? 'not a model' : 'fake-codex-model',
     approvalPolicy: 'never',
     // The sandbox it was started with, as the real app-server reports it.
     sandbox: {
@@ -716,20 +756,20 @@ if (args[0] === 'app-server') {
         })
       }
       // The provider's own error kind, and text that must never be retained.
-      if (mode === 'codex-context-error') {
+      if (mode === 'codex-context-error'||mode==='codex-key-refused') {
         send({
           method: 'turn/completed',
           params: {
             turn: {
               id: turnId,
               status: 'failed',
-              error: { message: 'secret provider text', codexErrorInfo: 'contextWindowExceeded' },
+              error: { message: 'secret provider text', codexErrorInfo: mode==='codex-key-refused'?'unauthorized':'contextWindowExceeded' },
             },
           },
         })
         return
       }
-      if (mode === 'codex-http-error') {
+      if (mode === 'codex-http-error'||mode==='codex-http-refused') {
         send({
           method: 'error',
           params: {
@@ -738,7 +778,7 @@ if (args[0] === 'app-server') {
             willRetry: false,
             error: {
               message: 'secret provider text',
-              codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } },
+              codexErrorInfo: { httpConnectionFailed: { httpStatusCode: mode==='codex-http-refused'?401:503 } },
             },
           },
         })
@@ -788,6 +828,7 @@ if (args[0] === 'app-server') {
           },
         })
         process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+        nestedStderr()
       }
       await work(() => deliveries.next(), frame.params.input[0].text)
       send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } })
@@ -877,7 +918,7 @@ if (args[0] === 'app-server') {
     // which silently drops names it doesn't have.
     const toolsFlag = args.indexOf('--tools')
     const builtins =
-      mode === 'guest-tools' || mode === 'guest-extra-tool' || mode === 'guest-image-echo'
+      settings.toolProfile || mode === 'guest-tools' || mode === 'guest-extra-tool' || mode === 'guest-image-echo'
         ? (args[toolsFlag + 1] || '').split(',').filter((name) => CLAUDE_BUILTINS.has(name))
         : []
     log({ event: 'builtins', tools: builtins })
@@ -895,7 +936,7 @@ if (args[0] === 'app-server') {
     send({
       type: 'system',
       subtype: 'init',
-      claude_code_version: '2.1.319',
+      claude_code_version: settings.reflectVersion ? process.env.ANTHROPIC_API_KEY : '2.1.319',
       permissionMode: 'default',
       output_style: 'default',
       slash_commands: [],
@@ -905,7 +946,7 @@ if (args[0] === 'app-server') {
         (name) => ({ name, path: 'builtin', source: `${name}@builtin` }),
       ),
       session_id: sessionId,
-      model: 'fake-claude-model',
+      model: settings.reflectModel ? process.env.ANTHROPIC_API_KEY : 'fake-claude-model',
       tools,
       mcp_servers: [{ name: 'intake', status: 'connected' }],
     })
@@ -941,6 +982,7 @@ if (args[0] === 'app-server') {
         },
       })
       process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+      nestedStderr()
     }
     // Claude echoes each tool result, an image included, as one stream-json line.
     if (mode === 'image-echo' || mode === 'guest-image-echo') {
@@ -964,11 +1006,11 @@ if (args[0] === 'app-server') {
         })
       }
     }
-    if (mode === 'claude-api-error' || mode === 'claude-unlisted-error') {
+    if (mode === 'claude-api-error' || mode === 'claude-unlisted-error'||mode==='claude-key-refused') {
       const unlisted = mode === 'claude-unlisted-error'
       send({
         type: 'assistant',
-        error: unlisted ? 'brand_new_kind' : 'invalid_request',
+        error: mode==='claude-key-refused'?'authentication_failed':unlisted ? 'brand_new_kind' : 'invalid_request',
         message: { content: [{ type: 'text', text: 'API Error: 400 secret provider text' }] },
       })
       send({
@@ -976,7 +1018,7 @@ if (args[0] === 'app-server') {
         subtype: unlisted ? 'error_unheard_of' : 'error_during_execution',
         is_error: true,
         session_id: sessionId,
-        api_error_status: unlisted ? 42 : 529,
+        api_error_status: mode==='claude-key-refused'?401:unlisted ? 42 : 529,
       })
       return
     }

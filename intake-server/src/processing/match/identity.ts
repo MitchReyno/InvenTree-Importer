@@ -19,6 +19,7 @@ import {
   mpnKey,
   noteKeys,
 } from './keys.ts'
+import { proposalValueBytes } from '#/processing/reads.service.ts'
 
 /** Most merged fields a Match read carries, as its contract bounds them. */
 const MAX_MERGED_FIELDS = 64
@@ -35,10 +36,7 @@ export interface IdentityProposals {
 }
 
 async function proposalValue(client: PoolClient, id: string): Promise<unknown> {
-  const rows = await client.query<{ value_bytes: Buffer }>(
-    'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
-    [id],
-  )
+  const rows = await proposalValueBytes(client, id)
   if (!rows.rows[0]) {
     throw new Error('match_identity_proposal_missing')
   }

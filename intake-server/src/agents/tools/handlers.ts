@@ -1,4 +1,10 @@
-import { channelToken } from '#/processing/attempts.ts'
+import {
+  evidenceDescription,
+  evidenceVersionSource,
+  versionDigests,
+  versionPreviewPages,
+} from '#/media/reads.service.ts'
+import { channelToken } from '#/processing/attempts.service.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { and, eq, sql } from 'drizzle-orm'
@@ -45,7 +51,7 @@ import {
   queryDatabase,
   transaction,
 } from '#/db/database.ts'
-import { notCurrent, recordIdentityBasis, replacedNoteSql } from '#/processing/identity-basis.ts'
+import { notCurrent, recordIdentityBasis } from '#/processing/identity-basis.service.ts'
 import {
   builtOn,
   earlierIdentities,
@@ -53,10 +59,12 @@ import {
   onLeadIdentity,
   pinnedIdentityCurrent,
   reliedObservationSet,
-} from '#/processing/stable-identity.ts'
+} from '#/processing/stable-identity.service.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { captureBatches } from '#/capture/schema.ts'
-import { lockCaptureForAgentWrite, lockCaptureForInputSettlement } from '#/capture/repository.ts'
+import {
+  lockCaptureForAgentWrite,
+  lockCaptureForInputSettlement,
+} from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import {
   leadBatchView,
@@ -65,21 +73,15 @@ import {
   recordObservation,
   regroup,
   type LotFormingResult,
-} from '#/capture/evidence-observations.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+} from '#/capture/evidence-observations.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { ProcessingError, sealed } from '#/processing/model.ts'
 import { MAX_JOB_RESULTS, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { deliveredSourceCheck, proposalCitations } from '#/processing/provenance.ts'
 import { storableText } from '#/db/storable-text.ts'
-import { lockProcessingAttempt } from '#/processing/state.ts'
-import {
-  processingAttempts,
-  processingMessages,
-  processingProposals,
-  processingQuestions,
-} from '#/processing/schema.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
-import type { BlobStore } from '#/media/blob-store.ts'
+import { lockProcessingAttempt } from '#/processing/state.service.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import {
   capabilityDigest,
@@ -128,8 +130,9 @@ import {
   pendingPreviewCount,
   previewRenders,
   type PreviewRow,
-} from '#/media/figure-renders.ts'
-import { removedVersionIds, versionRemovedSql } from '#/media/removal.ts'
+} from '#/media/figure-renders.service.ts'
+import { removedVersionIds } from '#/media/removal.service.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
 import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
 import { MEDIA_PREVIEW_MAX_BYTES, PREVIEW_MAX_PAGES } from '@invimport/contracts/media'
 import {
@@ -142,6 +145,41 @@ import {
   type SessionImageOperations,
   type ToolPage,
 } from './image-tools.ts'
+import {
+  activeLotMember,
+  activeNamedMembers,
+  anyLotRetired,
+  batchStream as captureBatchStream,
+  changedObservation,
+  lockBatchStreamShared,
+  lotInBatch,
+  movedLot,
+  observationInBatch,
+} from '#/capture/reads.service.ts'
+import {
+  proposalJobId,
+  batchResultBytes,
+  attemptLastSequence,
+  runningCurrentAttempt,
+  currentMember,
+  attemptProposalCount,
+  jobQuestionCount,
+  proposalStaleRow,
+  jobQuestionForUpdate,
+} from '#/processing/reads.service.ts'
+import {
+  addSessionMessage,
+  addProposal,
+  addProposalImage,
+  addProposalMatch,
+  addQuestionFigure,
+  addQuestion,
+  addQuestionReplacement,
+  setSessionLastSequence,
+  setQuestionState,
+} from '#/processing/writes.service.ts'
+import { replacedNoteSql } from '#/processing/inputs.repository.ts'
+import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from '#/processing/model.ts'
 
 export const SESSION_IMAGE_BUDGET_BYTES = 8 * 1024 * 1024
 
@@ -346,17 +384,7 @@ async function fetchEvidenceImage(
         refuse('source_not_delivered', 'That evidence was not delivered to this session.')
       }
       await refuseRemovedVersions(client, principal.batchId, [version!.version_id])
-      const previews = await client.query<{
-        id: string
-        page: number
-        width: number
-        height: number
-        digest: string
-      }>(
-        `SELECT id,page,width,height,encode(blob_digest,'hex') AS digest FROM public.media_preview
-       WHERE batch_id=$1 AND version_id=$2 ORDER BY page`,
-        [principal.batchId, version!.version_id],
-      )
+      const previews = await versionPreviewPages(client, principal.batchId, version!.version_id)
       const page = request.page ?? 1
       const preview = previews.rows.find((row) => row.page === page)
       if (!preview) {
@@ -371,9 +399,11 @@ async function fetchEvidenceImage(
       ) {
         refuse('validation_failed', 'The region must lie within the page preview it names.')
       }
-      const sources = await client.query<{ sha256: string; media_type: string }>(
-        "SELECT encode(blob_digest,'hex') AS sha256, media_type FROM media_version WHERE batch_id=$1 AND id=$2 AND evidence_id=$3",
-        [principal.batchId, version!.version_id, request.evidence_id],
+      const sources = await evidenceVersionSource(
+        client,
+        principal.batchId,
+        version!.version_id,
+        request.evidence_id,
       )
       const original = sources.rows[0]
       if (!original) {
@@ -403,13 +433,7 @@ async function fetchEvidenceImage(
         examine: (principal.manifest.stage as string) === 'examine',
         stageInput: principal.manifest.schema_version === 'bench-intake-input/7',
       }
-      const described = await client.query<{ label: string; note: string | null }>(
-        `SELECT e.label,
-         (SELECT n.text FROM public.media_evidence_note n WHERE n.evidence_id=e.id
-          ORDER BY n.revision DESC LIMIT 1) AS note
-       FROM public.media_evidence e WHERE e.batch_id=$1 AND e.id=$2`,
-        [principal.batchId, request.evidence_id],
-      )
+      const described = await evidenceDescription(client, principal.batchId, request.evidence_id)
       const note = described.rows[0]?.note?.trim()
       return ok(client, principal, {
         id: version!.version_id,
@@ -705,24 +729,13 @@ function validated<T>(name: Parameters<typeof validate>[0], value: unknown): T {
 }
 
 async function batchStream(client: PoolClient, batchId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ streamId: captureBatches.streamId })
-      .from(captureBatches)
-      .where(eq(captureBatches.id, batchId)),
-  )
+  const rows = await captureBatchStream(client, batchId)
   return rows[0].streamId
 }
 
 /** Takes the batch row's share lock, first in the global lock order, and returns its stream. */
 async function shareBatchStream(client: PoolClient, batchId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ streamId: captureBatches.streamId })
-      .from(captureBatches)
-      .where(eq(captureBatches.id, batchId))
-      .for('share'),
-  )
+  const rows = await lockBatchStreamShared(client, batchId)
   return rows[0].streamId
 }
 
@@ -956,13 +969,7 @@ async function principalPending(client: PoolClient, principal: SessionPrincipal)
 
 /** Whether a group's attempt still holds the lot (or, with none named, any lot) as current. */
 async function groupLotCurrent(client: PoolClient, attemptId: string, jobId: string | null) {
-  const rows = await client.query(
-    `SELECT 1 FROM public.processing_attempt_lot m
-     JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=m.attempt_id
-     WHERE m.attempt_id=$1 AND m.state='active' AND ($2::uuid IS NULL OR m.job_id=$2)
-     LIMIT 1`,
-    [attemptId, jobId],
-  )
+  const rows = await currentMember(client, attemptId, jobId)
   return (rows.rowCount ?? 0) > 0
 }
 
@@ -1032,12 +1039,7 @@ async function withBriefRead(
       const found =
         (await resolveSessionCapability(client, token)) ??
         refuse('capability_refused', 'This session capability is not valid.')
-      const current = await client.query(
-        `SELECT 1 FROM public.processing_job j
-         JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-         WHERE a.id=$1 AND a.state='running' LIMIT 1`,
-        [found.attemptId],
-      )
+      const current = await runningCurrentAttempt(client, found.attemptId)
       if (!current.rowCount) {
         refuse('capability_refused', 'This session capability is not valid.')
       }
@@ -1267,10 +1269,12 @@ async function recordPublishedUnder(
   if (!row || !outcome) {
     return
   }
-  await client.query(
-    `INSERT INTO public.processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision,binding)
-     VALUES ($1,$2,$3,$4,public.processing_match_binding($2))`,
-    [proposalId, proposal.subject_id, outcome, row.identityRevision.toString()],
+  await addProposalMatch(
+    client,
+    proposalId,
+    proposal.subject_id,
+    outcome,
+    row.identityRevision.toString(),
   )
 }
 
@@ -1434,18 +1438,14 @@ async function storeProposalImages(
   proposal: ImagesProposalDto,
 ) {
   for (const [index, image] of proposal.images.entries()) {
-    await client.query(
-      `INSERT INTO public.processing_proposal_image(
-         proposal_id, image_index, batch_id, version_id, page, recipe_digest)
-       VALUES($1,$2,$3,$4,$5,$6)`,
-      [
-        proposalId,
-        index + 1,
-        batchId,
-        image.recipe.source_version_id,
-        image.recipe.page,
-        figureRecipeDigest(image.recipe),
-      ],
+    await addProposalImage(
+      client,
+      proposalId,
+      index + 1,
+      batchId,
+      image.recipe.source_version_id,
+      image.recipe.page,
+      figureRecipeDigest(image.recipe),
     )
   }
   await enqueueFigureRenders(
@@ -1494,10 +1494,7 @@ async function refuseRelyingOnRetired(
 }
 
 async function proposalStale(client: PoolClient, proposalId: string) {
-  const rows = await client.query(
-    'SELECT 1 FROM public.processing_proposal_stale WHERE proposal_id=$1',
-    [proposalId],
-  )
+  const rows = await proposalStaleRow(client, proposalId)
   return Boolean(rows.rowCount)
 }
 
@@ -1644,13 +1641,7 @@ export async function deliveredSourcePredicate(
   )
   const actual = new Map(
     noticed.length
-      ? (
-          await client.query<{ id: string; evidence_id: string; sha256: string }>(
-            `SELECT id, evidence_id, encode(blob_digest,'hex') AS sha256 FROM public.media_version
-             WHERE batch_id=$1 AND id = ANY($2::uuid[])`,
-            [principal.batchId, noticed],
-          )
-        ).rows.map((row) => [row.id, row])
+      ? (await versionDigests(client, principal.batchId, noticed)).rows.map((row) => [row.id, row])
       : [],
   )
 
@@ -1702,23 +1693,14 @@ async function requireDeliveredSources(
         refuse('source_not_delivered', 'A relied-on inbox item does not belong to this session.')
       }
     } else if (source.kind === 'proposal') {
-      const rows = await executeDatabaseQuery(
-        queryDatabase(client)
-          // A lot group's proposal belongs to the lot it names, not the attempt's anchor.
-          .select({ jobId: sql<string>`public.processing_proposal_job(${processingProposals.id})` })
-          .from(processingProposals)
-          .where(eq(processingProposals.id, source.proposal_id)),
-      )
+      const rows = await proposalJobId(client, source.proposal_id)
       const own = rows[0]?.jobId === principal.jobId
       if (!own && !manifest.pinned_proposal_ids.includes(source.proposal_id)) {
         refuse('source_not_delivered', 'A relied-on proposal was not delivered to this session.')
       }
     } else if (source.kind === 'observation_set') {
       // The lead session may rely on any lot of its batch; a lot session on its own lot only.
-      const lots = await client.query(
-        'SELECT 1 FROM public.capture_lot WHERE id=$1 AND batch_id=$2',
-        [source.lot_id, principal.batchId],
-      )
+      const lots = await lotInBatch(client, source.lot_id, principal.batchId)
       if (
         !lots.rowCount ||
         (principal.subjectId !== null && source.lot_id !== principal.subjectId)
@@ -1727,15 +1709,15 @@ async function requireDeliveredSources(
       }
     } else {
       // An observation of the batch; a lot session sees only its lot's members.
-      const rows = await client.query(
+      const rows =
         principal.subjectId === null
-          ? 'SELECT 1 FROM public.capture_evidence_observation WHERE id=$1 AND batch_id=$2'
-          : `SELECT 1 FROM public.capture_lot_evidence_observation
-             WHERE evidence_observation_id=$1 AND batch_id=$2 AND lot_id=$3 AND status='active'`,
-        principal.subjectId === null
-          ? [source.evidence_observation_id, principal.batchId]
-          : [source.evidence_observation_id, principal.batchId, principal.subjectId],
-      )
+          ? await observationInBatch(client, source.evidence_observation_id, principal.batchId)
+          : await activeLotMember(
+              client,
+              source.evidence_observation_id,
+              principal.batchId,
+              principal.subjectId,
+            )
       if (!rows.rowCount) {
         refuse('source_not_delivered', 'A relied-on observation was not delivered to this session.')
       }
@@ -1780,11 +1762,10 @@ async function requireCurrentReliance(
     refuse('stale', 'A relied-on proposal was published under an earlier Match outcome; revise it.')
   }
   // A suggestion isn't Capture's yet and may be dismissed, so only an active observation is current.
-  const changed = await client.query(
-    `SELECT 1 FROM unnest($1::uuid[], $2::bigint[]) AS cited(id, revision)
-     LEFT JOIN public.capture_evidence_observation o ON o.id=cited.id
-     WHERE o.id IS NULL OR o.status <> 'active' OR o.revision <> cited.revision LIMIT 1`,
-    [observations.map((item) => item.id), observations.map((item) => item.revision)],
+  const changed = await changedObservation(
+    client,
+    observations.map((item) => item.id),
+    observations.map((item) => item.revision),
   )
   if (changed.rowCount) {
     refuse(
@@ -1792,11 +1773,10 @@ async function requireCurrentReliance(
       'A relied-on observation is not active at the revision cited; read your brief again and cite its current revision.',
     )
   }
-  const moved = await client.query(
-    `SELECT 1 FROM public.capture_lot l
-     JOIN unnest($1::uuid[], $2::bigint[]) AS cited(lot, version) ON cited.lot=l.id
-     WHERE l.observation_set_version <> cited.version LIMIT 1`,
-    [sets.map((item) => item.lot), sets.map((item) => item.version)],
+  const moved = await movedLot(
+    client,
+    sets.map((item) => item.lot),
+    sets.map((item) => item.version),
   )
   // Notes it relies on, and notes it cites anywhere in its value.
   const notes = [...proposal.relies_on.sources, ...proposalCitations(proposal)].flatMap((source) =>
@@ -1812,9 +1792,9 @@ async function requireCurrentReliance(
       'A relied-on note was replaced; read your brief again and cite the current note.',
     )
   }
-  const retired = await client.query(
-    'SELECT 1 FROM public.capture_lot_retirement WHERE lot_id = ANY($1::uuid[]) LIMIT 1',
-    [sets.map((item) => item.lot)],
+  const retired = await anyLotRetired(
+    client,
+    sets.map((item) => item.lot),
   )
   if (retired.rowCount) {
     refuse('stale', 'A relied-on lot was retired; read your brief again and cite current lots.')
@@ -1893,11 +1873,7 @@ async function requireOwnMarkings(
     return
   }
   const named = proposal.markings.map((marking) => marking.observation_id)
-  const members = await client.query<{ id: string }>(
-    `SELECT evidence_observation_id AS id FROM public.capture_lot_evidence_observation
-     WHERE batch_id=$1 AND lot_id=$2 AND status='active' AND evidence_observation_id = ANY($3::uuid[])`,
-    [batchId, proposal.subject_id, named],
-  )
+  const members = await activeNamedMembers(client, batchId, proposal.subject_id, named)
   const active = new Set(members.rows.map((row) => row.id))
   const index = named.findIndex((id) => !active.has(id))
   if (index >= 0) {
@@ -1913,11 +1889,6 @@ async function requireOwnMarkings(
 /** The Processing snapshot reads at most this many proposals and questions per attempt. */
 /** Half the snapshot budget, leaving room for JSON framing and the rest of the snapshot. */
 const SESSION_RESULT_BUDGET_BYTES = MAX_PROCESSING_SNAPSHOT_BYTES / 2
-/** A generous upper bound for the read-model fields around one proposal or question. */
-const RESULT_PROJECTION_BYTES = 512
-
-/** The read's extra fields around one question figure: its state, label and page size. */
-const FIGURE_PROJECTION_BYTES = 384
 
 async function requireRoom(
   client: PoolClient,
@@ -1927,17 +1898,10 @@ async function requireRoom(
   figures = 0,
 ) {
   // Proposals are read per attempt and questions per job, so each limit uses the same scope.
-  const query =
+  const rows =
     label === 'proposals'
-      ? queryDatabase(client)
-          .select({ count: sql<number>`count(*)::int` })
-          .from(processingProposals)
-          .where(eq(processingProposals.attemptId, principal.attemptId))
-      : queryDatabase(client)
-          .select({ count: sql<number>`count(*)::int` })
-          .from(processingQuestions)
-          .where(eq(processingQuestions.jobId, principal.jobId))
-  const rows = await executeDatabaseQuery(query)
+      ? await attemptProposalCount(client, principal.attemptId)
+      : await jobQuestionCount(client, principal.jobId)
   if (rows[0].count >= MAX_JOB_RESULTS) {
     refuse(
       'capacity_reached',
@@ -1947,15 +1911,7 @@ async function requireRoom(
   // The whole batch snapshot has a byte budget too; keep retained results within half of it.
   // Retained bytes plus a per-item allowance for the projection around each result (IDs,
   // digests, states), so many small results cannot overflow the snapshot either.
-  const retained = await client.query<{ bytes: string }>(
-    `SELECT (COALESCE((SELECT sum(octet_length(p.value_bytes)+${RESULT_PROJECTION_BYTES}) FROM public.processing_proposal p
-        JOIN public.processing_attempt a ON a.id=p.attempt_id WHERE a.batch_id=$1),0)
-      + COALESCE((SELECT sum(octet_length(q.spec_bytes)+${RESULT_PROJECTION_BYTES}+${MAX_ANSWER_SUMMARY_BYTES}) FROM public.processing_question q
-        WHERE q.batch_id=$1),0)
-      + COALESCE((SELECT count(*)*${FIGURE_PROJECTION_BYTES} FROM public.processing_question_figure f
-        WHERE f.batch_id=$1),0))::text AS bytes`,
-    [principal.batchId],
-  )
+  const retained = await batchResultBytes(client, principal.batchId)
   // Each question also keeps room for its answer's summary in the read.
   const allowance =
     RESULT_PROJECTION_BYTES +
@@ -1978,13 +1934,7 @@ async function requireReplaceable(
   /** The `/7` lot the replacing ask is about, and what the replaced one was about. */
   subjects?: { asked: string | null; replaced: string | null },
 ) {
-  const rows = await client.query<{ state: string; replaced: boolean; attempt_id: string }>(
-    `SELECT q.state, q.attempt_id, EXISTS (
-         SELECT 1 FROM public.processing_question_replacement r WHERE r.question_id=q.id
-       ) AS replaced
-       FROM public.processing_question q WHERE q.id=$1 AND q.job_id=$2 FOR UPDATE OF q`,
-    [questionId, principal.jobId],
-  )
+  const rows = await jobQuestionForUpdate(client, questionId, principal.jobId)
   const found = rows.rows[0]
   // A `/7` replacement skips the duplicate check, so what it replaces must be open: asked by this
   // attempt, not by one a restart or Start fresh superseded.
@@ -2091,17 +2041,8 @@ async function replaceQuestion(
   questionId: string,
   replacedBy: string,
 ) {
-  await client.query(
-    `INSERT INTO public.processing_question_replacement(job_id,question_id,replaced_by)
-     VALUES($1,$2,$3)`,
-    [jobId, questionId, replacedBy],
-  )
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(processingQuestions)
-      .set({ state: 'superseded', revision: sql`${processingQuestions.revision}+1` })
-      .where(eq(processingQuestions.id, questionId)),
-  )
+  await addQuestionReplacement(client, jobId, questionId, replacedBy)
+  await setQuestionState(client, 'superseded', questionId)
 }
 
 /** `processing_message.envelope_bytes` holds at most this many bytes (migration 0006). */
@@ -2125,12 +2066,7 @@ async function sealSessionEnvelope(
   payload: RetainedSessionProposalDto | SessionAskArgsV2Dto,
 ): Promise<SealedSessionEnvelope> {
   // withSession holds the capture, job, attempt and session locks, so the sequence is stable.
-  const attempts = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ lastSequence: processingAttempts.lastSequence })
-      .from(processingAttempts)
-      .where(eq(processingAttempts.id, principal.attemptId)),
-  )
+  const attempts = await attemptLastSequence(client, principal.attemptId)
   const sequence = attempts[0].lastSequence + 1n
   const envelope = sealed({
     schema_version: 'bench-intake-session/1',
@@ -2162,23 +2098,15 @@ async function retainSessionMessage(
   envelope: SealedSessionEnvelope,
 ) {
   const messageId = randomUUID()
-  const db = queryDatabase(client)
-  await executeDatabaseQuery(
-    db.insert(processingMessages).values({
-      id: messageId,
-      attemptId: principal.attemptId,
-      sequence: envelope.sequence,
-      envelopeBytes: envelope.bytes,
-      envelopeDigest: envelope.digest,
-      disposition: 'accepted',
-    }),
-  )
-  await executeDatabaseQuery(
-    db
-      .update(processingAttempts)
-      .set({ lastSequence: envelope.sequence })
-      .where(eq(processingAttempts.id, principal.attemptId)),
-  )
+  await addSessionMessage(client, {
+    id: messageId,
+    attemptId: principal.attemptId,
+    sequence: envelope.sequence,
+    envelopeBytes: envelope.bytes,
+    envelopeDigest: envelope.digest,
+    disposition: 'accepted',
+  })
+  await setSessionLastSequence(client, envelope.sequence, principal.attemptId)
   return { messageId, streamId: capture.streamId }
 }
 
@@ -2263,18 +2191,14 @@ async function storeQuestionFigures(
     figures.map((item) => ({ recipe: item.recipe })),
   )
   for (const [index, item] of figures.entries()) {
-    await client.query(
-      `INSERT INTO public.processing_question_figure(
-         question_id, figure_index, batch_id, version_id, page, recipe_digest)
-       VALUES($1,$2,$3,$4,$5,$6)`,
-      [
-        questionId,
-        index + 1,
-        principal.batchId,
-        item.recipe.source_version_id,
-        item.recipe.page,
-        figureRecipeDigest(item.recipe),
-      ],
+    await addQuestionFigure(
+      client,
+      questionId,
+      index + 1,
+      principal.batchId,
+      item.recipe.source_version_id,
+      item.recipe.page,
+      figureRecipeDigest(item.recipe),
     )
   }
 }
@@ -2970,16 +2894,14 @@ export function sessionTools(context: SessionToolContext) {
     const { messageId, streamId } = await retainSessionMessage(client, capture, principal, envelope)
     const value = sealed(proposal)
     const id = randomUUID()
-    await executeDatabaseQuery(
-      queryDatabase(client).insert(processingProposals).values({
-        id,
-        attemptId: principal.attemptId,
-        messageId,
-        valueBytes: value.bytes,
-        valueDigest: value.digest,
-        reliesOn: proposal.relies_on,
-      }),
-    )
+    await addProposal(client, {
+      id,
+      attemptId: principal.attemptId,
+      messageId,
+      valueBytes: value.bytes,
+      valueDigest: value.digest,
+      reliesOn: proposal.relies_on,
+    })
     await appendSessionOutbox(client, principal.attemptId, {
       kind: 'proposal',
       payload: { proposal_id: id },
@@ -3426,20 +3348,18 @@ export function sessionTools(context: SessionToolContext) {
           const spec = sealed(ask)
           const id = randomUUID()
           // Questions do not block: the attempt keeps running on the stated assumption.
-          await executeDatabaseQuery(
-            queryDatabase(client).insert(processingQuestions).values({
-              id,
-              batchId: principal.batchId,
-              jobId: principal.jobId,
-              attemptId: principal.attemptId,
-              messageId,
-              // The lot's own sealed input: a lot group's lot names its membership's.
-              inputId: principal.inputId,
-              state: 'open',
-              specBytes: spec.bytes,
-              specDigest: spec.digest,
-            }),
-          )
+          await addQuestion(client, {
+            id,
+            batchId: principal.batchId,
+            jobId: principal.jobId,
+            attemptId: principal.attemptId,
+            messageId,
+            // The lot's own sealed input: a lot group's lot names its membership's.
+            inputId: principal.inputId,
+            state: 'open',
+            specBytes: spec.bytes,
+            specDigest: spec.digest,
+          })
           if (ask.replaces !== undefined) {
             await replaceQuestion(client, principal.jobId, ask.replaces, id)
           }

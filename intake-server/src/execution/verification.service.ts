@@ -11,7 +11,7 @@ import {
   insertStockReadResult,
   insertStockVerification,
   selectKnownStockAttempts,
-  selectNextStockReadAttempt,
+  selectStockReadAttempts,
 } from './stock-journal.repository.ts'
 
 /** Explicit selected ORIGINAL confirmed-output read. No writable closure, barcode search,
@@ -68,9 +68,9 @@ export async function verifyKnownStock(
       throw new Error('known_output_required')
     }
     const bytes = Buffer.from(canonical({ kind: 'get_stock', pk: effect.remote_pk }))
-    const counts = await selectNextStockReadAttempt(client, input)
-    const attempt = counts[0].next
-    await insertStockReadIntent(client, intentId, input, attempt, bytes)
+    const counts = await selectStockReadAttempts(client, input)
+    const attempt = counts[0].count + 1
+    await insertStockReadIntent(client, intentId, input, attempt, 'get_stock', bytes)
     return {
       authority,
       operation,

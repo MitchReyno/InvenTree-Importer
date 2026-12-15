@@ -6,10 +6,10 @@ import { connect } from 'node:tls'
 import { guestMemoryBytes } from './guest-memory.ts'
 import { serveGuestTurn } from './guest-turn.ts'
 import { pairing } from './pair.ts'
-import { providerProxy } from './provider-proxy.ts'
+import { startGuestProvider } from './provider-proxy.ts'
 import { TURN_POLICY_PATH } from './turn-policy.ts'
 import { TURN_CLAIMED_MARKER } from './turn-claimed.ts'
-import { laneFromEnvironment } from './lane-binding.ts'
+import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
@@ -27,16 +27,20 @@ async function main(log: EventLog) {
   })
   try {
     await once(socket, 'secureConnect')
-    const subscription = process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1'
-    const codex = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
-    const provider = codex ? 'codex' : subscription ? 'claude' : undefined
-    const isolated = process.env.INTAKE_VM_TOOL_WORKER === '1'
-    // What the keeper started this guest for and mounted, which its greeting reports.
-    const lane = laneFromEnvironment(process.env, provider ?? 'none')
-    if (provider && !isolated) {
-      const egress = await providerProxy(provider)
-      socket.once('close', () => egress.close())
+    const { selected, isolated, proxy } = await startGuestProvider(process.env)
+    if (proxy) {
+      if (socket.destroyed) {
+        proxy.close()
+        return
+      }
+      socket.once('close', () => proxy.close())
     }
+    const provider = selected?.provider
+    // What the keeper started this guest for and mounted, which its greeting reports.
+    const lane = laneFromEnvironment(
+      process.env,
+      selected ? providerRoute(selected.provider, selected.authentication) : 'none',
+    )
     await serveGuestTurn(socket, {
       provider,
       isolated,

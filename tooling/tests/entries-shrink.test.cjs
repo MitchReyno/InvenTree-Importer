@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
@@ -24,10 +25,10 @@ const joined = (file, fingerprint, count = 1, tables = { t: 'capture' }) => ({
   access: 'read',
 })
 const exempt = (file, fingerprint, count = 1) => ({ file, fingerprint, count, reason: 'r' })
-const fragment = (producer, consumers, owner = 'media') => ({
+const fragment = (producer, consumers, owner = 'media', file = `src/${owner}/removal.ts`) => ({
   producer: {
     owner,
-    file: `src/${owner}/removal.ts`,
+    file,
     name: 'removed',
     fingerprint: producer,
   },
@@ -39,6 +40,9 @@ const fragment = (producer, consumers, owner = 'media') => ({
     count,
   })),
 })
+/** The fingerprint a one-statement producer gets from its statement's fingerprint. */
+const producerOf = (fingerprint) =>
+  createHash('sha256').update(fingerprint).digest('hex').slice(0, 16)
 const map = (lists) => ({ owners: {}, legacy: [], exempt: [], joined: [], fragments: [], ...lists })
 
 test('the ownership exceptions may only shrink', async (t) => {
@@ -241,4 +245,87 @@ test('the shrink check reads its base from git and fails closed', async (t) => {
     assert.throws(() => main(['0123456789abcdef0123456789abcdef01234567'], cwd), /cannot fetch/)
     assert.throws(() => main([], cwd), /not a commit SHA/)
   })
+})
+
+test('a legacy statement extracted unchanged into a new producer moves with it', async (t) => {
+  const owners = { processing: { tables: ['t'] } }
+  const repository = 'src/processing/lots.repository.ts'
+  const base = map({ owners, legacy: [legacy('src/a.ts', 'l1'), legacy('src/b.ts', 'l2', 2)] })
+  const head = (fragments, lists = {}) =>
+    map({ owners, legacy: [legacy('src/a.ts', 'l1')], fragments, ...lists })
+  const producer = (consumers, owner = 'processing', file = repository) =>
+    fragment(
+      producerOf('l2'),
+      consumers.map((fingerprint) => ['src/agents/y.ts', 'g', fingerprint]),
+      owner,
+      file,
+    )
+  const grown = (owner, from, to) =>
+    `fragment producer ${owner}:${producerOf('l2')} (${owner}:removed): ${from} -> ${to} consumer(s)`
+  const cases = [
+    ['one consumer per removed occurrence passes', base, head([producer(['c1', 'c2'])]), []],
+    [
+      'more consumers than removed occurrences fail',
+      base,
+      head([producer(['c1', 'c2', 'c3'])]),
+      [grown('processing', 2, 3)],
+    ],
+    [
+      'a producer of changed text fails',
+      base,
+      head([fragment('p8', [['src/agents/y.ts', 'g', 'c1']], 'processing', repository)]),
+      ['fragment producer processing:p8 (processing:removed): 0 -> 1 consumer(s)'],
+    ],
+    [
+      "a producer in another owner's module fails",
+      base,
+      head([producer(['c1'], 'agents', 'src/agents/y.repository.ts')]),
+      [grown('agents', 0, 1)],
+    ],
+    [
+      "a producer outside its owner's repositories fails",
+      base,
+      head([producer(['c1'], 'processing', 'src/processing/reports.ts')]),
+      [grown('processing', 0, 1)],
+    ],
+    [
+      'an owner reassigned in the same change funds nothing',
+      map({ ...base, owners: { capture: { tables: ['t'] } } }),
+      head([producer(['c1'])]),
+      [grown('processing', 0, 1)],
+    ],
+    [
+      'a producer the base lists keeps its cap',
+      map({ ...base, fragments: [producer(['c1'])] }),
+      head([producer(['c1', 'c2'])]),
+      [grown('processing', 1, 2)],
+    ],
+    [
+      'a replacement of a removed producer keeps its cap',
+      map({
+        ...base,
+        fragments: [fragment('p1', [['src/agents/y.ts', 'g', 'c1']], 'processing', repository)],
+      }),
+      head([producer(['c1', 'c2'])]),
+      [grown('processing', 1, 2)],
+    ],
+    [
+      "a statement on two owners' tables funds nothing",
+      map({
+        owners: { ...owners, capture: { tables: ['u'] } },
+        legacy: [{ ...legacy('src/b.ts', 'l2'), reads: ['t', 'u'] }],
+      }),
+      map({ owners: { ...owners, capture: { tables: ['u'] } }, fragments: [producer(['c1'])] }),
+      [grown('processing', 0, 1)],
+    ],
+    [
+      'one removed occurrence backs a consumer or a joined entry, not both',
+      base,
+      head([producer(['c1', 'c2'])], { joined: [joined('src/review/y.repository.ts', 'j9')] }),
+      ['joined j9: 1 added and 0 legacy (read t) removed'],
+    ],
+  ]
+  for (const [name, before, after, expected] of cases) {
+    await t.test(name, () => assert.deepEqual(compare(before, after), expected))
+  }
 })

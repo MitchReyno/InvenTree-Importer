@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
-import { operatorRepository } from '#/operator-review/repository.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import {
   changeStales,
@@ -184,18 +184,22 @@ describe('stage-outputs-stale-identities', () => {
     assert.equal(published.ok, true, JSON.stringify(published))
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const current = await snapshotOf(fixture, batchId)
-    await operatorRepository(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
-      expected_revision: current.revision,
-      preview: false,
-      change: {
-        kind: 'split_lot',
-        lot_id: led.id,
-        children: [
-          { label: 'LED half A', quantity: '250' },
-          { label: 'LED half B', quantity: '250' },
-        ],
+    await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+      batchId,
+      randomUUID(),
+      {
+        expected_revision: current.revision,
+        preview: false,
+        change: {
+          kind: 'split_lot',
+          lot_id: led.id,
+          children: [
+            { label: 'LED half A', quantity: '250' },
+            { label: 'LED half B', quantity: '250' },
+          ],
+        },
       },
-    })
+    )
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [String(published.id)]),
     )

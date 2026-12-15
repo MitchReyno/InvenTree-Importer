@@ -134,7 +134,7 @@ const sessionNotFound = () => fail(404, 'session_not_found', 'none', 'Session no
 const isThisSession = (request: FakeRequest) =>
   request.params.id === batchId && request.params.jobId === H.job
 
-/** The batch's Research session job, claimed by its attempt (`processing/read.ts`). */
+/** The batch's Research session job, claimed by its attempt (`processing/read.service.ts`). */
 function sessionJob(state: 'running' | 'cancelled' = 'running') {
   return processingJob({
     id: H.job,
@@ -144,7 +144,7 @@ function sessionJob(state: 'running' | 'cancelled' = 'running') {
     state,
     session_state: state,
     attempt_id: H.attempt,
-    // Only a live job can be cancelled (`processing/state.ts`).
+    // Only a live job can be cancelled (`processing/state.service.ts`).
     can_cancel: state === 'running',
   })
 }

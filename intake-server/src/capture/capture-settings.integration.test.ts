@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { validate, type CaptureSnapshotDto, type CaptureContextDto } from '@invimport/contracts'
 import { describe } from 'node:test'
 
@@ -22,7 +22,7 @@ describe('capture-settings', () => {
   test('settings save is atomic and preserves context, exact values and request identity', async () => {
     const db = await isolatedDatabase()
     const identity = await seedAuthority(db.pool)
-    const repo = captureRepository(db.pool, {
+    const repo = captureService(db.pool, {
       actorId: identity.actor,
       targetId: identity.target,
       targetContextId: identity.context,
@@ -92,7 +92,7 @@ describe('capture-settings', () => {
   test('supplier observations and explicit lot context are target-bound, inherited defaults retain independent versions', async () => {
     const db = await isolatedDatabase()
     const identity = await seedAuthority(db.pool)
-    const repo = captureRepository(db.pool, {
+    const repo = captureService(db.pool, {
       actorId: identity.actor,
       targetId: identity.target,
       targetContextId: identity.context,
@@ -250,8 +250,8 @@ describe('capture-settings', () => {
 
   test('splitting physical lots preserves explicit human context on the new children', async () => {
     const { transaction } = await import('#/db/database.ts')
-    const { lockCaptureForOperatorCommand } = await import('#/capture/repository.ts')
-    const { applyRestructure } = await import('#/capture/operator-commands.ts')
+    const { lockCaptureForOperatorCommand } = await import('#/capture/capture.service.ts')
+    const { applyRestructure } = await import('#/capture/operator-commands.service.ts')
     const db = await isolatedDatabase()
     const identity = await seedAuthority(db.pool)
     const binding = {
@@ -259,7 +259,7 @@ describe('capture-settings', () => {
       targetId: identity.target,
       targetContextId: identity.context,
     }
-    const repo = captureRepository(db.pool, binding)
+    const repo = captureService(db.pool, binding)
     try {
       let saved = await checked(repo.create(randomUUID(), { title: 'Packets', note: '' }))
       saved = await checked(
@@ -366,7 +366,7 @@ describe('capture-settings', () => {
         ],
       )
       await migrate(db.pool)
-      const repo = captureRepository(db.pool, {
+      const repo = captureService(db.pool, {
         actorId: identity.actor,
         targetId: identity.target,
         targetContextId: identity.context,
@@ -427,7 +427,7 @@ describe('capture-settings', () => {
   test('composite settings preserve scoped human notes and roll back foreign subjects', async () => {
     const db = await isolatedDatabase()
     const identity = await seedAuthority(db.pool)
-    const repo = captureRepository(db.pool, {
+    const repo = captureService(db.pool, {
       actorId: identity.actor,
       targetId: identity.target,
       targetContextId: identity.context,

@@ -11,7 +11,12 @@ const { DevelopmentSettingsError, validGuestDirectory } = require('./settings.cj
 const { setTimeout: delay } = require('node:timers/promises')
 
 /** Names the launcher keeps through source reloads and stops the app for when they exit. */
-const VM_CHILD_NAMES = ['vm-relay-claude', 'vm-relay-codex']
+const VM_CHILD_NAMES = [
+  'vm-relay-claude',
+  'vm-relay-codex',
+  'vm-relay-claude-key',
+  'vm-relay-codex-key',
+]
 
 /** A cold Lima boot takes about 36 s on an M1; this allows for a slow first boot or busy host. */
 const VM_BOOT_TIMEOUT_MS = 180_000
@@ -288,10 +293,10 @@ function guardVmStop(
   }
 }
 
-function relayEnv(plan, baseEnv, providerFlag) {
+function relayEnv(plan, baseEnv, flags) {
   return {
     ...baseEnv,
-    [providerFlag]: '1',
+    ...flags,
     INTAKE_VM_EVIDENCE_DELIVERY: plan.evidenceDelivery ?? 'file',
     ...(plan.tools ? { INTAKE_VM_BUILTIN_TOOLS: '1' } : {}),
   }
@@ -304,23 +309,21 @@ function startVmChildren(plan, { launch, execPath, repository, baseEnv }) {
 
   const neverReady = () => false
 
-  const [claudeName, codexName] = VM_CHILD_NAMES
-  return [
-    launch(
-      claudeName,
-      execPath,
-      relayArgs,
-      { cwd: repository, env: relayEnv(plan, baseEnv, 'INTAKE_VM_CLAUDE_SUBSCRIPTION') },
-      neverReady,
-    ),
-    launch(
-      codexName,
-      execPath,
-      relayArgs,
-      { cwd: repository, env: relayEnv(plan, baseEnv, 'INTAKE_VM_CODEX_SUBSCRIPTION') },
-      neverReady,
-    ),
+  const routes = [
+    { INTAKE_VM_CLAUDE_SUBSCRIPTION: '1' },
+    { INTAKE_VM_CODEX_SUBSCRIPTION: '1' },
+    { INTAKE_VM_API_KEY_PROVIDER: 'claude' },
+    { INTAKE_VM_API_KEY_PROVIDER: 'codex' },
   ]
+  return VM_CHILD_NAMES.map((name, i) =>
+    launch(
+      name,
+      execPath,
+      relayArgs,
+      { cwd: repository, env: relayEnv(plan, baseEnv, routes[i]) },
+      neverReady,
+    ),
+  )
 }
 
 /** Fails startup, by name, when a relay exits within the settle window. */

@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
-const { chmod, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { chmod, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 
@@ -76,6 +76,24 @@ for (const lifecycle of ['', 'controlled']) {
   })
 }
 
+test('default smoke seeds only inert key versions for both plain relays', async (t) => {
+  const { TurnKeeper } = await import('../deployment/keeper/keeper.mjs')
+  const { versionPath } = await import('../deployment/keeper/container-specs.mjs')
+  const keeper = new TurnKeeper({})
+  const dir = await mkdtemp(join(tmpdir(), 'smoke-key-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const run = await smoke(t, { INTAKE_TEST_VM_LIFECYCLE: '', FAKE_PAIR: dir })
+  assert.ok(run.calls.includes('seeded'), run.stderr)
+  for (const route of ['claude-key', 'codex-key']) {
+    const binding = keeper.resolveSelector({ route, selector: 'default', guest_dir: dir })
+    assert.equal(binding.credential_missing, false)
+    assert.equal(
+      await readFile(join(versionPath(dir, route, binding.version_id), 'secret'), 'utf8'),
+      'fixture-only',
+    )
+  }
+})
+
 test('the capacity and raw-output fixtures supply the keeper with inert defaults', async (t) => {
   const { TurnKeeper } = await import('../deployment/keeper/keeper.mjs')
   const { versionPath } = await import('../deployment/keeper/container-specs.mjs')
@@ -102,4 +120,44 @@ test('the capacity and raw-output fixtures supply the keeper with inert defaults
       else assert.equal(JSON.parse(value).tokens.access_token, 'codex-account-canary-5f1e0c9b')
     }
   }
+})
+
+test('default smoke requires completed journals in each actual plain mount', async (t) => {
+  const { plainTurn } = await import('../deployment/keeper/container-specs.mjs')
+  const dir = await mkdtemp(join(tmpdir(), 'smoke-journals-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const script = await readFile(resolve(SMOKE, '../check-journals.sh'))
+  const check = () => {
+    const child = spawn('sh', ['-s', '--', dir], { stdio: ['pipe', 'ignore', 'ignore'] })
+    child.stdin.end(script)
+    return once(child, 'close').then(([code]) => code)
+  }
+  // guest-turn.ts names a journal by lineage, attempt and turn. journal.ts
+  // writes the command digest followed by its terminal outcome.
+  async function journal(route, turn, outcome) {
+    const guest = plainTurn({
+      route,
+      guestDir: dir,
+      turnDir: join(dir, 'turn'),
+      runId: '1'.repeat(36),
+      image: 'fixture',
+    })
+    const bind = guest.create.find((arg) => arg.includes(',dst=/home/node/sessions'))
+    const root = bind.split(',')[1].slice('src='.length)
+    const cwd = join(root, '1'.repeat(36))
+    await mkdir(cwd, { recursive: true })
+    const file = join(cwd, '2'.repeat(36) + '-' + turn)
+    await writeFile(file, 'c'.repeat(64) + '\n' + outcome + '\n')
+    return file
+  }
+  await journal('none', 1, 'done')
+  await journal('none', 2, 'done')
+  await journal('claude-key', 1, 'done')
+  const codex = await journal('codex-key', 1, 'done')
+  assert.equal(await check(), 0)
+  await journal('codex-key', 1, 'agent_turn_failed')
+  await writeFile(join(codex, '../printed'), 'done\n')
+  assert.equal(await check(), 1)
+  await journal('none', 3, 'done')
+  assert.equal(await check(), 1)
 })

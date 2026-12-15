@@ -1,9 +1,8 @@
+import { batchVersionDigests, evidenceNotes, versionLabels } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
   questionView,
   type CaptureSnapshotDto,
-  type EvidenceReadingsDto,
-  type EvidenceRegionDto,
   type SessionInputDto,
   type SessionAnswerPayloadDto,
   type SessionAskArgsDto,
@@ -19,10 +18,12 @@ import {
 import { fail } from '#/processing/model.ts'
 import { answerEffects } from '#/processing/answer-summary.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
-import { removedEvidenceIds } from '#/media/removal.ts'
+import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.service.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { removedEvidenceIds } from '#/media/removal.service.ts'
 import { proposalCitations, type ProposalCitation } from '#/processing/provenance.ts'
+import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
+import { batchQuestionsById } from '#/processing/reads.service.ts'
 
 /** The session job a history page belongs to. */
 export interface HistoryJob {
@@ -126,35 +127,13 @@ async function observationsById(client: PoolClient, batchId: string, ids: Set<st
   if (!ids.size) {
     return new Map<string, Omit<CurrentObservation, 'evidence_id'>>()
   }
-  const rows = await client.query<{
-    id: string
-    evidence_version_id: string
-    page: number
-    region: EvidenceRegionDto
-    readings: EvidenceReadingsDto
-    visible_count: number | null
-    status: 'active' | 'suggested'
-    lot_id: string | null
-  }>(
-    `SELECT o.id, o.evidence_version_id, o.page, o.region, o.readings, o.visible_count, o.status,
-            (SELECT m.lot_id FROM public.capture_lot_evidence_observation m
-              WHERE m.evidence_observation_id=o.id AND m.status='active'
-              ORDER BY m.lot_id LIMIT 1) AS lot_id
-       FROM public.capture_evidence_observation o
-      WHERE o.batch_id=$1 AND o.id = ANY($2::uuid[])`,
-    [batchId, [...ids]],
-  )
+  const rows = await observationsWithLot(client, batchId, ids)
   return new Map(rows.rows.map((row) => [row.id, row]))
 }
 
 /** Every evidence version of the batch with its item's label and whether the item is removed. */
 async function evidenceDirectory(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ version_id: string; evidence_id: string; label: string }>(
-    `SELECT v.id AS version_id, v.evidence_id, e.label
-       FROM public.media_version v JOIN public.media_evidence e ON e.id=v.evidence_id
-      WHERE v.batch_id=$1`,
-    [batchId],
-  )
+  const rows = await versionLabels(client, batchId)
   const removed = await removedEvidenceIds(client, batchId)
   return new Map(
     rows.rows.map((row) => [
@@ -256,11 +235,7 @@ async function proposalsOfAttempts(
 
 /** The batch's versions a session may have been delivered after opening, as the snapshot reads. */
 async function batchVersions(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ versionId: string; evidenceId: string; digest: string }>(
-    `SELECT id AS "versionId", evidence_id AS "evidenceId", encode(blob_digest,'hex') AS digest
-       FROM public.media_version WHERE batch_id=$1`,
-    [batchId],
-  )
+  const rows = await batchVersionDigests(client, batchId)
   return rows.rows
 }
 
@@ -312,11 +287,7 @@ async function notesById(
   if (!missing.length) {
     return notes
   }
-  const rows = await client.query<{ id: string; evidence_id: string; text: string }>(
-    `SELECT id, evidence_id, text FROM public.media_evidence_note
-      WHERE batch_id=$1 AND id = ANY($2::uuid[])`,
-    [context.batchId, missing],
-  )
+  const rows = await evidenceNotes(client, context.batchId, missing)
   for (const row of rows.rows) {
     notes.set(row.id, {
       text: row.text.trim() ? row.text : 'Evidence note',
@@ -342,33 +313,7 @@ async function questionsById(client: PoolClient, context: HistoryContext, ids: S
   if (!ids.size) {
     return byId
   }
-  const rows = await client.query<{
-    id: string
-    attempt_id: string
-    job_id: string
-    job_subject_id: string | null
-    job_current_attempt_id: string
-    command_id: string
-    state: string
-    manifest_digest: Buffer
-    spec_bytes: Buffer
-    spec_digest: Buffer
-    envelope_bytes: Buffer
-    envelope_digest: Buffer
-    disposition: string
-  }>(
-    `SELECT q.id, q.attempt_id, q.job_id, j.subject_id AS job_subject_id,
-            j.current_attempt_id AS job_current_attempt_id, a.command_id, q.state,
-            i.manifest_digest, q.spec_bytes, q.spec_digest, m.envelope_bytes, m.envelope_digest,
-            m.disposition
-       FROM public.processing_question q
-       JOIN public.processing_job j ON j.id=q.job_id
-       JOIN public.processing_attempt a ON a.id=q.attempt_id
-       JOIN public.processing_input i ON i.id=q.input_id
-       JOIN public.processing_message m ON m.id=q.message_id
-      WHERE q.batch_id=$1 AND j.batch_id=$1 AND q.id = ANY($2::uuid[])`,
-    [context.batchId, [...ids]],
-  )
+  const rows = await batchQuestionsById(client, context.batchId, ids)
   const subjects = new Set([
     ...context.capture.lots.map((lot) => lot.id),
     ...context.capture.parts.map((part) => part.id),
@@ -402,10 +347,7 @@ async function instructionsSavedAt(client: PoolClient, batchId: string, ids: Set
   if (!ids.size) {
     return new Map<string, string>()
   }
-  const rows = await client.query<{ id: string; created_at: Date }>(
-    'SELECT id, created_at FROM public.capture_instruction WHERE batch_id=$1 AND id = ANY($2::uuid[])',
-    [batchId, [...ids]],
-  )
+  const rows = await instructionTimes(client, batchId, ids)
   return new Map(rows.rows.map((row) => [row.id, row.created_at.toISOString()]))
 }
 

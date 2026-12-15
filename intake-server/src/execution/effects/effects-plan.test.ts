@@ -24,7 +24,7 @@ import {
 } from '#/execution/effects/effects-apply.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { validatePartSpec } from '#/capture/part-spec.ts'
-import { planCapacityIssue } from '#/review/prepare-selection.ts'
+import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
 import { describe } from 'node:test'
 
 describe('effects-plan', () => {

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionInputDto } from '@invimport/contracts'
 import { devConfig, processingConfig } from '#/config.ts'
-import { configuredInputVersion } from '#/processing/stage-policy.ts'
+import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
 import { webAccess } from '#/processing/session-policy.ts'
 import { turnPolicy } from '#/agents/shared-vm/turn-policy.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
@@ -53,7 +53,7 @@ describe('stage-profile-admission', () => {
 
   test('shared-vm-agent/4 reads subscription model lists in the guest, as /3 does', () => {
     assert.equal(catalogRoute('shared-vm-agent/4', 'subscription'), 'guest')
-    assert.equal(catalogRoute('shared-vm-agent/4', 'api_key'), undefined)
+    assert.equal(catalogRoute('shared-vm-agent/4', 'api_key'), 'guest')
   })
 
   test('a session worker never launches decoders itself for its image tools', () => {

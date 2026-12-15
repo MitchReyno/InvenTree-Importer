@@ -1,8 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
-import type { BlobStore } from '#/media/blob-store.ts'
-import { runMediaCommand } from '#/media/worker.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
+import { runMediaCommand } from '#/media/worker.service.ts'
 
 /** How long a retry of a busy or deferred decode may still start, and the pause between tries. */
 const DECODE_WAIT_MS = 60_000

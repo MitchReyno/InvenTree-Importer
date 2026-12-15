@@ -15,13 +15,13 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { freePort } from '@invimport/test-kit/io'
 import { saveAgentSettings } from '#/agents/settings.ts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { executeSessionCommand } from '#/agents/session/session-execution.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
@@ -304,7 +304,8 @@ describe('stage-profile-vm', () => {
         assert.equal(outcome, 'done')
         assert.equal(seen.length, 1)
         assert.deepEqual(seen[0].policy, {
-          version: 1,
+          version: 2,
+          route: 'claude',
           public_pages: web,
           protected_hosts: protectedHosts,
         })

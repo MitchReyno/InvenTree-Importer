@@ -1,8 +1,8 @@
 import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
-import { readPreparationIssues } from './preparation-issues.ts'
-import type { ManualAttachmentRead } from './part-attachments.ts'
+import { readPreparationIssues } from './preparation-issues.service.ts'
+import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import { schemas, type ManualScopeDto, type CaptureListQueryDto } from '@invimport/contracts'
@@ -10,12 +10,12 @@ import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap } from '#/config.ts'
 import { CaptureError, fail } from '#/capture/model.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
-import type { ApprovalInput } from './approve-preparation.ts'
-import type { ManualConfig } from './authority.ts'
-import { manualRepository } from './repository.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import type { MatchGateDeps } from './match-gate.ts'
-import { recordsConfirmedFills } from './stage-plan.ts'
+import type { ApprovalInput } from './approve-preparation.service.ts'
+import type { ManualConfig } from './authority.service.ts'
+import { manualService } from './manual.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { MatchGateDeps } from './match-gate.service.ts'
+import { recordsConfirmedFills } from './stage-plan.service.ts'
 import { inboxIdentityProjection, inboxProjection } from '#/inbox/projection.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 
@@ -52,7 +52,7 @@ export function registerManual(
   match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
   log: EventLog = discardLog(),
 ) {
-  const repository = manualRepository(
+  const repository = manualService(
     pool,
     config,
     read,

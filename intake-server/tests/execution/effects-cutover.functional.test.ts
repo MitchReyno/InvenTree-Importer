@@ -30,8 +30,8 @@ import {
   bindManualClaimLocation,
   requireVerifyOnlySwitched,
   switchManualEffectsDeployment,
-} from '#/review/cutover.ts'
-import type { ManualRunnerConfig } from '#/review/runner.ts'
+} from '#/review/cutover.service.ts'
+import type { ManualRunnerConfig } from '#/review/runner.service.ts'
 import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.service.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { executeRun, requireRunProfile } from '#/execution/apply.service.ts'

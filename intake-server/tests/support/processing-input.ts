@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { canonicalMedia } from '#/media/encoding.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
 
 /** Synthetic retained manual evidence. No inventory/provider connection is constructed. */

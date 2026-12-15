@@ -162,7 +162,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - `model-catalog/readers.ts`: a guest route for `api_key` on VM profiles, including Codex's built-in catalogue marked by OpenAI's IDs in the guest. Catalogue requests name the authentication method and the version (design decisions 6 and 10).
   - The VM API-key route contract (design decision 6): `guestRoute` in `coordinator.ts`, `bench-lane/2` offers in `lane-offers.ts` for every lane, the API-key relays started by the managed launcher (`tooling/dev/vm.cjs`), a per-turn egress proxy and policy for plain API-key turns, the guest route check in `guest-turn.ts` taking the lane's route, `guest-main.ts` starting the loopback proxy for API-key turns and `environment.ts` passing it to the API-key child, the tool supervisor and terminal probes on the same route, and Check again for a key (a `recheck(version_id)` command that checks the key version in use, stored with that version), the relay passing the route to both launchers (`tool-turn.sh` and its plain-turn arguments) before the container starts, credential mounts into the provider's turn container only and never the tool peer, and `worker-turn.ts` accepting API-key manifests only on an API-key lane. Turn start records carry the key version.
   - `tooling/deployment/bridge/guest-egress.py` and the turn policy file, which gains the route, so only API-key turns, checks and API-key list reads reach `api.openai.com`.
-  - Bridge scripts: the `claude-versions/key` and `codex-versions/key` kinds, mounted one version per turn by route (design decision 6), so no subscription turn, other provider or tool worker can read a key.
+  - Bridge scripts: the `claude-versions/key` and `codex-versions/key` kinds, mounted one version per turn by route (design decision 6), so only the plain guest or tool worker running the selected provider can read that key during a turn.
   - Design decisions 5 and 6.
 
 - Prerequisites: Task 2 merged (PR-A).
@@ -174,7 +174,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - TDD approach:
   - Baseline: current environment, catalogue and egress tests pass.
-  - RED: tests that a VM API-key attempt passes the guest's own route check and reaches its provider through the loopback proxy, on plain and tool profiles; that Check again for a key checks it in place and a late result for a replaced version never marks the new one; that a VM API-key turn gets the guest's key and not `host.env`'s; that a subscription turn, the other provider and a tool worker mount no key; that a refused key holds nothing; that API-key lists are read in the guest, Codex's as the marked built-in catalogue; that egress refuses `api.openai.com` for a Codex subscription turn, even with public pages on, but allows it for an API-key turn, a check and a list read; that a VM API-key attempt reaches an API-key lane on plain and tool profiles and a mismatched manifest is refused; and that an API-key catalogue read from a version 1 guest reads as outdated. They fail today.
+  - RED: tests that a VM API-key attempt passes the guest's own route check and reaches its provider through the loopback proxy, on plain and tool profiles; that Check again for a key checks it in place and a late result for a replaced version never marks the new one; that a VM API-key turn gets the guest's key and not `host.env`'s; that only the provider-running plain guest or tool worker mounts the named key, that subscription turns, the other provider, paired supervisor and egress sidecar mount none, and that only the selected provider child gets the key in its environment; that a refused key holds nothing; that API-key lists are read in the guest, Codex's as the marked built-in catalogue; that egress refuses `api.openai.com` for a Codex subscription turn, even with public pages on, but allows it for an API-key turn, a check and a list read; that a VM API-key attempt reaches an API-key lane on plain and tool profiles and a mismatched manifest is refused; and that an API-key catalogue read from a version 1 guest reads as outdated. They fail today.
 
 - Verification:
   - Intake tests for the environment, catalogue and credential files.
@@ -183,12 +183,12 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: If the policy file can't carry the route without a wider change, stop and ask Mitch. Widening egress for every Codex turn would break the spec's egress clause. From task 2.1: the design names one durable `codex-api` home, but plain API-key turns use `sessions` and tool ones `tool-sessions` today; choose which is the API-key thread store (`codex-threads/api_key`), and keep `CODEX_HOME` at one fixed in-container path, since Codex's state database stores absolute rollout paths. Moved from task 2.2.11: test that a second API-key turn resumes its thread after a key rotation.
 
-- [ ] 3.0 Resolve deferred limit PM-6 in design.md "Risks and open decisions" before the isolation tests are written.
-- [ ] 3.1 Confirm the turn launcher, `catalogRoute`, the egress host sets and the tool worker mounts against the design.
-- [ ] 3.2 RED: add the failing tests in the TDD approach, with a fake provider HTTP server for checks and lists.
-- [ ] 3.3 GREEN: implement the key store, checks, injection, the catalogue route and egress.
-- [ ] 3.4 Use task 2's models-endpoint request helper for the guest key reads, with no second copy of the paging.
-- [ ] 3.5 Run the checks above, and record results and limits in the PR description. The body names #404 as addressed: the shared VM's API-key lists are read. #404 closes in PR-Z, when the reworded "Models listed from each provider" is synced.
+- [x] 3.0 Resolve deferred limit PM-6 in design.md "Risks and open decisions" before the isolation tests are written.
+- [x] 3.1 Confirm the turn launcher, `catalogRoute`, the egress host sets and the tool worker mounts against the design.
+- [x] 3.2 RED: add the failing tests in the TDD approach, with a fake provider HTTP server for checks and lists.
+- [x] 3.3 GREEN: implement the key store, checks, injection, the catalogue route and egress.
+- [x] 3.4 Use task 2's models-endpoint request helper for the guest key reads, with no second copy of the paging.
+- [x] 3.5 Run the checks above, and record results and limits in the PR description. The body names #404 as addressed: the shared VM's API-key lists are read. #404 closes in PR-Z, when the reworded "Models listed from each provider" is synced.
 
 ## 4. Server contracts, hold records and check routes
 
@@ -507,7 +507,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Prerequisites: None. Base `main`.
 
-- Acceptance: shared-vm-execution "Committing held credentials" ("A launcher dies while its turn starts", "Delete while a turn uses the version") as far as the keeper's side, and the main spec's "Fenced resumes" kept.
+- Acceptance: shared-vm-execution "Committing held credentials" ("A launcher dies while its turn starts", "Delete while a turn uses the version") as far as the keeper's side, and the main spec's "Fenced execution lifecycle" kept.
 
 - TDD approach: bridge tests of the keeper with a fake Docker; tooling tests of the refresh helper with a fake `limactl`; RED first, then GREEN.
 
@@ -537,7 +537,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Prerequisites: tasks 2 and 13 merged.
 
-- Acceptance: shared-vm-execution "Committing held credentials" ("A running Codex turn during a swap") and the main spec's "Fenced resumes".
+- Acceptance: shared-vm-execution "Committing held credentials" ("A running Codex turn during a swap") and the main spec's "Fenced execution lifecycle".
 
 - TDD approach: coordinator, lane-offer and relay tests; RED first, then GREEN.
 

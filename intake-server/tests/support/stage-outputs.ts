@@ -14,7 +14,7 @@ import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
 import { transaction } from '#/db/database.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>

@@ -10,12 +10,12 @@ import {
   fenceEffectsCutover,
   retainedDeployment,
 } from '#/execution/cutover-policy.service.ts'
-import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.ts'
+import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.service.ts'
 import { durableExclusive } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import { executeManualDispatch } from '#/review/runner.ts'
-import { editMedia } from '#/media/edit.ts'
-import { mediaRepository } from '#/media/repository.ts'
+import { executeManualDispatch } from '#/review/runner.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { mediaService } from '#/media/media.service.ts'
 import { manualFixture } from './manual.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
@@ -211,7 +211,7 @@ export async function stockAttachment(fixture: Fixture, batch: CaptureSnapshotDt
       [ids.decode],
     )
   })
-  const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store!)
+  const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
   const revision = async () => (await repository.snapshot(batch.id)).revision
   for (const change of [
     { kind: 'link' as const, evidence_id: ids.evidence, subject_id: lotId, linked: true },

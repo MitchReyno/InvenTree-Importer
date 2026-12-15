@@ -8,7 +8,7 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   queueSessionResume,

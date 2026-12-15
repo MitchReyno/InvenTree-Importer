@@ -17,7 +17,7 @@ start() {
   guest sudo docker run "$@"
 }
 guest test -d "$dir/guest"
-guest sudo install -d -m 0700 -o 1000 -g 1000 "$dir/claude-store" "$dir/claude-versions" "$dir/egress"
+guest sudo install -d -m 0700 -o 1000 -g 1000 "$dir/claude-store" "$dir/claude-versions" "$dir/claude-versions/key" "$dir/claude-versions/key/checks" "$dir/egress"
 # Replaces only this provider's containers, and only when they belong to this installation; the store and egress directories stay.
 bash "$(dirname "$0")/replace-containers.sh" "$vm" "$dir" bench-claude-egress bench-claude-management bench-claude-catalog
 base=(--detach --restart=unless-stopped --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=1000:1000)
@@ -46,4 +46,5 @@ start catalog bench-claude-catalog "${base[@]}" --network=none --tmpfs=/tmp:rw,n
   --mount "type=bind,src=$dir/egress,dst=/run/egress,readonly" \
   -e NODE_USE_ENV_PROXY=1 -e HTTPS_PROXY=http://127.0.0.1:14316 -e NO_PROXY=127.0.0.1,localhost \
   --mount "type=bind,src=$dir/claude-versions,dst=/run/claude-versions,readonly" \
+  --mount "type=bind,src=$dir/claude-versions/key/checks,dst=/run/claude-versions/key/checks" \
   "$image" node --no-experimental-strip-types --enable-source-maps dist/guest/catalog-main.mjs

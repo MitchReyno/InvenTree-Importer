@@ -5,8 +5,8 @@ import { setTimeout } from 'node:timers/promises'
 import { manualFixture } from '#test/support/manual.ts'
 import { backendPid, release } from '#test/support/pg-locks.ts'
 import { withPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
-import { DECODER_BUILD } from './repository.ts'
-import { processMediaCommand } from './worker.ts'
+import { DECODER_BUILD } from './media.service.ts'
+import { processMediaCommand } from './worker.service.ts'
 
 describe('worker', () => {
   // A private dispatcher, so the claim reaches its lock barrier however busy the host's decoder is.

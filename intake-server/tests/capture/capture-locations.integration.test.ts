@@ -7,9 +7,9 @@ import {
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
 } from '@invimport/contracts'
-import { captureRepository } from '#/capture/repository.ts'
-import { editMedia } from '#/media/edit.ts'
-import { materializeWithMedia } from '#/review/media-material.ts'
+import { captureService } from '#/capture/capture.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { materializeWithMedia } from '#/review/media-material.service.ts'
 import { mediaScopeFixture } from '#test/support/media-input-scopes.ts'
 import { describe } from 'node:test'
 
@@ -18,7 +18,7 @@ describe('capture-locations', () => {
 
   async function setup() {
     const fixture = await mediaScopeFixture()
-    const capture = captureRepository(fixture.pool, fixture.binding)
+    const capture = captureService(fixture.pool, fixture.binding)
     let batch = fixture.batch
     let mediaRevision = (
       await fixture.pool.query('SELECT revision::text FROM media_batch WHERE batch_id=$1', [

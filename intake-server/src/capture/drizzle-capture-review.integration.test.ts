@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { transaction } from '#/db/database.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { recordDisposition, recordInstruction } from '#/capture/operator-commands.ts'
-import { latestInstructions, loadReviewContext } from '#/capture/review-context.ts'
+import { recordDisposition, recordInstruction } from '#/capture/operator-commands.service.ts'
+import { latestInstructions, loadReviewContext } from '#/capture/review-context.service.ts'
 import { describe } from 'node:test'
 
 describe('drizzle-capture-review', () => {

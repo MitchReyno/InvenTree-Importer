@@ -7,7 +7,10 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID }
 import type { Notification, Pool, PoolClient } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingChannelConfigured, type ProcessingConfig } from '#/processing/attempts.ts'
+import {
+  processingChannelConfigured,
+  type ProcessingConfig,
+} from '#/processing/attempts.service.ts'
 import type { BridgeCommandAnswer } from './shared-vm/coordinator.ts'
 import {
   credentialCommand,

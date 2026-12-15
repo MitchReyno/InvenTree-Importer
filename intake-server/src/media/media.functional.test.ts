@@ -1,4 +1,4 @@
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -14,21 +14,21 @@ import {
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
-import { blobReferenced, retainBlob } from '#/media/blob-reference.ts'
-import { lockMediaBatch, lockMediaRevision } from '#/media/commands.ts'
-import { BlobStore } from '#/media/blob-store.ts'
+import { blobReferenced, retainBlob } from '#/media/blob-reference.service.ts'
+import { lockMediaBatch, lockMediaRevision } from '#/media/batches.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
-import { lockMediaInputs } from '#/media/locked-inputs.ts'
+import { captureService } from '#/capture/capture.service.ts'
+import { lockMediaInputs } from '#/media/locked-inputs.service.ts'
 import { canonical } from '@invimport/contracts/json'
-import { canonicalMedia } from '#/media/encoding.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/db/authority.ts'
-import { mediaSnapshot } from '#/media/read.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { editMedia } from '#/media/edit.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import sharp from 'sharp'
 import { grantCapture } from '#/capture/grants.ts'
 import { database } from '#/db/database.ts'
@@ -263,7 +263,7 @@ describe('media', () => {
       runtimeUrl.password = password
       const runtime = database(runtimeUrl.toString())
       try {
-        const capture = captureRepository(db.pool, binding)
+        const capture = captureService(db.pool, binding)
         const batch = captureValue(
           await capture.create(randomUUID(), { title: 'Decoder role', note: '' }),
         )
@@ -273,7 +273,7 @@ describe('media', () => {
         )
           .png()
           .toBuffer()
-        const repository = mediaRepository(db.pool, binding, store)
+        const repository = mediaService(db.pool, binding, store)
         const receipt = receiptValue(
           await repository.upload(batch.id, randomUUID(), '1', 'Actual PNG', original),
         )
@@ -367,7 +367,7 @@ describe('media', () => {
     let collection: Promise<boolean> | null = null
     try {
       const batch = captureValue(
-        await captureRepository(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Publication race',
           note: '',
         }),
@@ -498,7 +498,7 @@ describe('media', () => {
       }
 
       try {
-        const capture = captureRepository(db.pool, binding)
+        const capture = captureService(db.pool, binding)
         let batch = captureValue(
           await capture.create(randomUUID(), { title: 'Locked media', note: '' }),
         )
@@ -514,7 +514,7 @@ describe('media', () => {
         })
           .png()
           .toBuffer()
-        const repository = mediaRepository(db.pool, binding, store)
+        const repository = mediaService(db.pool, binding, store)
         const receipt = receiptValue(
           await repository.upload(batch.id, randomUUID(), '1', 'Pin fixture', png),
         )
@@ -643,7 +643,7 @@ describe('media', () => {
     let waiting: Promise<unknown> | null = null
     try {
       const batch = captureValue(
-        await captureRepository(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Media ordering',
           note: '',
         }),
@@ -725,13 +725,13 @@ describe('media', () => {
     const restricted = new Pool({ connectionString: url.toString(), max: 1 })
     try {
       const batch = captureValue(
-        await captureRepository(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding).create(randomUUID(), {
           title: 'GC candidates',
           note: '',
         }),
       )
       const receipt = receiptValue(
-        await mediaRepository(db.pool, binding, store).upload(
+        await mediaService(db.pool, binding, store).upload(
           batch.id,
           randomUUID(),
           '1',
@@ -837,7 +837,7 @@ describe('media', () => {
     const caller = await db.pool.connect()
     try {
       const batch = captureValue(
-        await captureRepository(db.pool, binding).create(randomUUID(), {
+        await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Empty scope',
           note: '',
         }),
@@ -909,12 +909,12 @@ describe('media', () => {
       try {
         const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
         const batch = captureValue(
-          await captureRepository(db.pool, binding).create(randomUUID(), {
+          await captureService(db.pool, binding).create(randomUUID(), {
             title: 'Capacity',
             note: '',
           }),
         )
-        const repository = mediaRepository(db.pool, binding, store)
+        const repository = mediaService(db.pool, binding, store)
         const png = await sharp(Buffer.from([40, 50, 60]), {
           raw: { width: 1, height: 1, channels: 3 },
         })

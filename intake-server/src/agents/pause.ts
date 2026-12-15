@@ -4,9 +4,10 @@ import type { AgentPauseAllDto, AgentPauseDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent, inStreamOrder } from '#/db/authority.ts'
 import { captureBatches } from '#/capture/schema.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { agentBatchPauses } from './schema.ts'
+import { lockLiveBatchesForUpdate, lockScopedBatchForUpdate } from '#/capture/reads.service.ts'
 
 /** At most this many batches change in one Pause all or Resume all. */
 export const MAX_PAUSE_BATCHES = 1000
@@ -56,13 +57,7 @@ export async function setBatchPause(
   paused: boolean,
 ): Promise<AgentPauseDto> {
   return transaction(pool, async (client) => {
-    const rows = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select({ id: captureBatches.id, streamId: captureBatches.streamId })
-        .from(captureBatches)
-        .where(and(eq(captureBatches.id, batchId), inScope(config)))
-        .for('update'),
-    )
+    const rows = await lockScopedBatchForUpdate(client, config, batchId)
     if (!rows.length) {
       fail('not_found', 404)
     }
@@ -79,15 +74,7 @@ export async function setAllPause(
   limit = MAX_PAUSE_BATCHES,
 ): Promise<AgentPauseAllDto> {
   return transaction(pool, async (client) => {
-    const rows = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select({ id: captureBatches.id, streamId: captureBatches.streamId })
-        .from(captureBatches)
-        .where(and(inScope(config), eq(captureBatches.archived, false)))
-        .orderBy(asc(captureBatches.id))
-        .limit(limit + 1)
-        .for('update'),
-    )
+    const rows = await lockLiveBatchesForUpdate(client, config, limit + 1)
     // Pausing only some of them would report a pause that missed running batches.
     if (rows.length > limit) {
       fail('pause_scope_too_large', 409)

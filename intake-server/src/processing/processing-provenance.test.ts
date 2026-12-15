@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaInputManifestDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { canonicalMedia } from '#/media/encoding.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import {
   inputManifest,

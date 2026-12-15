@@ -7,18 +7,18 @@ import type {
 } from '@invimport/contracts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
 import type { RawOutputWriter } from '#/agents/raw-output-storage.ts'
-import { claimPinnedIdentity } from '#/processing/stable-identity.ts'
+import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from './claim-gate.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
-import { supersedeJobAttempts } from '#/processing/jobs.ts'
+import { supersedeJobAttempts } from '#/processing/job-queue.service.ts'
 import {
   LIVE_ATTEMPT_STATES,
   lotGroupOf,
   lotGroupOfLineage,
   sessionLineageFor,
   type LotGroup,
-} from '#/processing/lot-groups.ts'
+} from '#/processing/lot-groups.service.ts'
 import {
   claimGroupLots,
   retainHeldLotWaits,
@@ -46,7 +46,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import type { ProcessingInputV7Dto, SessionInputDto, SessionStateDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import type { EventKind } from '#/live/topics.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { commands } from '#/db/schema.ts'
@@ -61,17 +61,16 @@ import {
   processingAttempts,
   processingInputs,
   processingProfileRecords,
-  processingQuestions,
 } from '#/processing/schema.ts'
-import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.ts'
+import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { webAccess } from '#/processing/session-policy.ts'
-import { expectedToolProfile } from '#/processing/stage-policy.ts'
-import { openingBrief, pageToken } from '#/processing/brief-pages.ts'
+import { expectedToolProfile } from '#/processing/stage-policy.service.ts'
+import { openingBrief, pageToken } from '#/processing/brief-pages.service.ts'
 import { fail } from '#/processing/model.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { agentBatchPauses, agentSessionInbox, agentSessions, agentSlots } from '#/agents/schema.ts'
 import { privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
 import { recordSentEffort, recordSessionProgress } from './sessions.ts'
@@ -111,6 +110,20 @@ import {
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { workerRuns } from './worker-profiles.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
+import {
+  batchStream,
+  lockBatchArchivedShared,
+  lockBatchArchivedSharedForSend,
+  lockBatchRowShared,
+} from '#/capture/reads.service.ts'
+import {
+  attemptJobId,
+  watchedAttemptState,
+  jobsForShareNoWait,
+  jobOpenQuestion,
+  readStageInstructions,
+  lineageForShareNoWait,
+} from '#/processing/reads.service.ts'
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 /**
@@ -329,10 +342,7 @@ async function setSessionState(
   { countTurn = false }: { countTurn?: boolean } = {},
 ): Promise<SessionStateDto | false> {
   // A lot group's session is named by its lineage, not a job: its attempt's own job anchors it.
-  const anchor = await client.query<{ job_id: string }>(
-    'SELECT job_id FROM public.processing_attempt WHERE id=$1',
-    [attemptId],
-  )
+  const anchor = await attemptJobId(client, attemptId)
   // A lot group's jobs, all of which follow its attempt, are locked first, as tool calls lock them.
   await lockGroupJobs(client, attemptId)
   const { job, attempt } = await lockProcessingAttempt(
@@ -384,12 +394,7 @@ async function setSessionState(
 type SessionHint = Extract<EventKind, 'processing_changed' | 'session_changed'>
 
 async function publish(client: PoolClient, batchId: string, kind: SessionHint) {
-  const batches = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ streamId: captureBatches.streamId })
-      .from(captureBatches)
-      .where(eq(captureBatches.id, batchId)),
-  )
+  const batches = await batchStream(client, batchId)
   await appendEvent(client, batches[0].streamId, kind, { batch_id: batchId })
 }
 
@@ -645,7 +650,7 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   }
   // The batch row orders this against an ungroup that withdraws the only pending item: with the
   // share lock held, a session with nothing left to deliver isn't woken.
-  await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
+  await lockBatchRowShared(client, session.batchId)
   // A drained profile's session is not resumed; its items stay pending.
   if (await drainFenced(client, session.actorId, session.profileId)) {
     return undefined
@@ -680,12 +685,7 @@ async function watchAttempt(pool: Pool, attemptId: string, control: AbortControl
       return
     }
     try {
-      const rows = await executeDatabaseQuery(
-        queryDatabase(pool)
-          .select({ state: processingAttempts.state })
-          .from(processingAttempts)
-          .where(eq(processingAttempts.id, attemptId)),
-      )
+      const rows = await watchedAttemptState(pool, attemptId)
       if (rows[0]?.state !== 'running') {
         control.abort()
       }
@@ -881,11 +881,7 @@ async function sealedStagePack(client: PoolClient, manifest: SessionInputDto) {
   if (manifest.schema_version !== 'bench-intake-input/7') {
     return null
   }
-  const rows = await client.query<{ instruction_bytes: Buffer; instruction_digest: Buffer }>(
-    `SELECT instruction_bytes,instruction_digest FROM public.processing_stage_instructions
-     WHERE profile_id=$1 AND stage=$2`,
-    [manifest.profile_id, manifest.stage],
-  )
+  const rows = await readStageInstructions(client, manifest.profile_id, manifest.stage)
   const pack = rows.rows[0]
   if (
     !pack ||
@@ -898,13 +894,7 @@ async function sealedStagePack(client: PoolClient, manifest: SessionInputDto) {
 }
 
 async function openQuestions(client: PoolClient, jobId: string) {
-  const open = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: processingQuestions.id })
-      .from(processingQuestions)
-      .where(and(eq(processingQuestions.jobId, jobId), eq(processingQuestions.state, 'open')))
-      .limit(1),
-  )
+  const open = await jobOpenQuestion(client, jobId)
   return open.length > 0
 }
 
@@ -1034,13 +1024,7 @@ export async function runSessionTurn(
         throw new Error('session_command_binding_invalid')
       }
       // Capture first: a share lock on the batch orders this claim against a concurrent archive.
-      const batch = await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({ archived: captureBatches.archived })
-          .from(captureBatches)
-          .where(eq(captureBatches.id, found.batchId))
-          .for('share'),
-      )
+      const batch = await lockBatchArchivedShared(client, found.batchId)
       // A paused batch's sessions stay queued, their inbox kept, until Resume. Read under the
       // batch's share lock, so a Pause or Resume committing now is ordered with this claim.
       const paused = await executeDatabaseQuery(
@@ -1575,10 +1559,7 @@ export async function runSessionTurn(
       transaction(pool, async (client) => {
         // Capture first, as its edits lock it: a note edit or an archive either commits before
         // this check sees it, or waits until the frame has gone. An archived batch starts nothing.
-        const batch = await client.query<{ archived: boolean }>(
-          'SELECT archived FROM public.capture_batch WHERE id=$1 FOR SHARE',
-          [current.manifest.batch_id],
-        )
+        const batch = await lockBatchArchivedSharedForSend(client, current.manifest.batch_id)
         if (batch.rows[0]?.archived !== false) {
           throw new SessionCapacityUnavailable()
         }
@@ -1694,9 +1675,7 @@ export async function runSessionTurn(
       await requireSupervisorFence(client, deps.fence, 'settlement')
       // The batch first, as an ungroup takes it, so a withdrawal it commits is seen below and a
       // withdrawn item doesn't requeue the session. Then job and attempt, as everywhere.
-      await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [
-        current.batchId,
-      ])
+      await lockBatchRowShared(client, current.batchId)
       await lockGroupJobs(client, attemptId)
       const locked = await lockProcessingAttempt(client, current.jobId, attemptId)
       // A worker that lost its lock may settle after a replacement recovered this turn and started
@@ -1916,13 +1895,10 @@ async function lockMatchRows(
     // The inbox lanes the opening counts, which appends lock for update: a group's lineage row
     // and its lots' jobs. A single lot's job is already held by the ownership check.
     if (current.group) {
-      await client.query(
-        `SELECT 1 FROM public.agent_session_lineage WHERE id=$1 FOR SHARE NOWAIT`,
-        [current.group.lineageId],
-      )
-      await client.query(
-        'SELECT 1 FROM public.processing_job WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE NOWAIT',
-        [(await memberWork(client, attemptId)).map((member) => member.jobId)],
+      await lineageForShareNoWait(client, current.group.lineageId)
+      await jobsForShareNoWait(
+        client,
+        (await memberWork(client, attemptId)).map((member) => member.jobId),
       )
     }
   } catch (error) {

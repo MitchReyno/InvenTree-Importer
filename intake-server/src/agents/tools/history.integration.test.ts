@@ -15,7 +15,7 @@ import { mediaEditor } from '#test/support/media-removal.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { sealed } from '#/processing/model.ts'
-import { replaceSession } from '#/processing/session-replacement.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { submitSessionInbox, type InboxSubmission } from '#/agents/tools/inbox.ts'
 import { appendSessionOutbox } from '#/agents/tools/outbox.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
@@ -1384,7 +1384,7 @@ describe('session-history', () => {
 
   test('a lot identity revised by the lead session reaches Research as the app’s notice', async (t) => {
     const { formedBatch, photoWithNote } = await import('#test/support/lot-pipeline.ts')
-    const { triggerExamine } = await import('#/processing/examine-trigger.ts')
+    const { triggerExamine } = await import('#/processing/examine-trigger.service.ts')
     const { queueSessionResume, runSessionTurn } =
       await import('#/agents/session/session-runner.ts')
     const { fixture, deps, batchId, leadJob, leadAttempt, lot, successors } = await formedBatch(t)

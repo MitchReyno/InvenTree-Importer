@@ -1,0 +1,171 @@
+import { eq, sql } from 'drizzle-orm'
+import type { MatchBindingDto } from '@invimport/contracts'
+import type { PoolClient } from 'pg'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
+import type { CropRow } from './model.ts'
+import { processingProposals } from './schema.ts'
+
+export function insertProposal(client: PoolClient, row: typeof processingProposals.$inferInsert) {
+  return executeDatabaseQuery(queryDatabase(client).insert(processingProposals).values(row))
+}
+
+export function insertProposalMatch(
+  client: PoolClient,
+  proposalId: string,
+  proposalSubjectId: string,
+  outcome: string,
+  toString: string,
+) {
+  return client.query(
+    `INSERT INTO public.processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision,binding)
+     VALUES ($1,$2,$3,$4,public.processing_match_binding($2))`,
+    [proposalId, proposalSubjectId, outcome, toString],
+  )
+}
+
+export function insertProposalImage(
+  client: PoolClient,
+  proposalId: string,
+  index: number,
+  batchId: string,
+  imageRecipeSourceVersionId: string,
+  imageRecipePage: number,
+  figureRecipeDigest: NonSharedBuffer,
+) {
+  return client.query(
+    `INSERT INTO public.processing_proposal_image(
+         proposal_id, image_index, batch_id, version_id, page, recipe_digest)
+       VALUES($1,$2,$3,$4,$5,$6)`,
+    [proposalId, index, batchId, imageRecipeSourceVersionId, imageRecipePage, figureRecipeDigest],
+  )
+}
+
+export function selectProposalsWithStale(client: PoolClient, proposalIds: readonly string[]) {
+  return client.query<{
+    id: string
+    value_bytes: Buffer
+    value_digest: Buffer
+    stale: boolean
+  }>(
+    `SELECT p.id,p.value_bytes,p.value_digest,
+       EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id) AS stale
+     FROM public.processing_proposal p WHERE p.id=ANY($1::uuid[]) ORDER BY p.id`,
+    [[...proposalIds]],
+  )
+}
+
+export function selectProposalKinds(client: PoolClient, ids: readonly string[]) {
+  return client.query<{ id: string; kind: string }>(
+    `SELECT p.id, COALESCE(convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version',
+       'bench-intake-proposal/1') AS kind
+     FROM public.processing_proposal p WHERE p.id = ANY($1::uuid[])`,
+    [[...ids]],
+  )
+}
+
+export function selectBatchProposalImages(client: PoolClient, batchId: string) {
+  return client.query<CropRow>(
+    `SELECT i.proposal_id, i.image_index, r.state AS render_state,
+       ${versionRemovedSql('v')} AS removed, v.media_type='application/pdf' AS document,
+       e.id AS evidence_id, e.label
+       FROM public.processing_proposal_image i
+       JOIN public.media_version v ON v.batch_id=i.batch_id AND v.id=i.version_id
+       JOIN public.media_evidence e ON e.id=v.evidence_id
+       LEFT JOIN public.processing_figure_render r
+         ON r.purpose='view' AND r.recipe_digest=i.recipe_digest
+      WHERE i.batch_id=$1`,
+    [batchId],
+  )
+}
+
+export function selectInForceLotProposal(client: PoolClient, attemptId: string, lotId: string) {
+  return client.query(
+    `SELECT 1 FROM public.processing_proposal p
+     WHERE p.attempt_id=$1
+       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
+       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
+       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+       AND EXISTS (SELECT 1 FROM public.processing_proposal_match pm
+                   JOIN public.processing_match m ON m.lot_id=pm.lot_id
+                   WHERE pm.proposal_id=p.id AND pm.outcome_revision=m.outcome_revision
+                     AND pm.identity_revision=m.identity_revision)
+     LIMIT 1`,
+    [attemptId, lotId, ['research/1', 'images/1']],
+  )
+}
+
+export function selectProposalSealedValue(client: PoolClient, proposalId: string) {
+  return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
+    'SELECT value_bytes,value_digest FROM public.processing_proposal WHERE id=$1',
+    [proposalId],
+  )
+}
+
+export function selectProposalMatchOfLot(
+  client: PoolClient,
+  proposalIds: readonly string[],
+  lotId: string,
+) {
+  return client.query(
+    'SELECT 1 FROM public.processing_proposal_match WHERE proposal_id = ANY($1::uuid[]) AND lot_id=$2',
+    [[...proposalIds], lotId],
+  )
+}
+
+export function selectProposalValueBytes(client: PoolClient, id: string) {
+  return client.query<{ value_bytes: Buffer }>(
+    'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
+    [id],
+  )
+}
+
+export function selectProposalMatches(client: PoolClient, notes: readonly string[]) {
+  return client.query<{ identity_revision: string; binding: MatchBindingDto }>(
+    `SELECT identity_revision::text, binding FROM public.processing_proposal_match
+     WHERE proposal_id = ANY($1::uuid[])`,
+    [[...notes]],
+  )
+}
+
+export function selectProposalAttemptId(client: PoolClient, proposalId: string) {
+  return client.query<{ attempt_id: string }>(
+    'SELECT attempt_id FROM public.processing_proposal WHERE id=$1',
+    [proposalId],
+  )
+}
+
+/** The lot's current proposals under its outcome and identity, newest attempt first. */
+export function selectLotProposals(
+  client: PoolClient,
+  lotId: string,
+  facts: { outcome_revision: string; identity_revision: string },
+) {
+  return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
+    `SELECT p.value_bytes, p.value_digest FROM public.processing_proposal p
+     JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
+     JOIN public.processing_message m ON m.id = p.message_id
+     LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
+     WHERE pm.lot_id = $1 AND pm.outcome_revision = $2 AND pm.identity_revision = $3
+       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
+     ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
+    [lotId, facts.outcome_revision, facts.identity_revision],
+  )
+}
+
+/** How many proposals an attempt has published. */
+export function countAttemptProposals(client: PoolClient, attemptId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ count: sql<number>`count(*)::int` })
+      .from(processingProposals)
+      .where(eq(processingProposals.attemptId, attemptId)),
+  )
+}
+
+/** Whether this role may read proposals: deployments without Processing grant it nothing. */
+export function selectProposalsVisible(client: PoolClient) {
+  return client.query<{ visible: boolean }>(
+    "SELECT has_table_privilege('public.processing_proposal', 'SELECT') AS visible",
+  )
+}

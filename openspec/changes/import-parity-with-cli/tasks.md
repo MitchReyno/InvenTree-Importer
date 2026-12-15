@@ -111,7 +111,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 - PR delivery: PR-C.
 - Outcome: Category, template, category-template link and manufacturer drafts exist, and Review edits, retires and chooses them. Review's "create as draft" offers are built but stay hidden until a deployment admits `catalogue_create`, which the cutover (PR-H, task 8) does; until then "Not supported yet" says the deployment can't create them until `/5` is provisioned. Tests, and a local run against the owned test fake with `INTAKE_TEST_CATALOGUE_CREATION=owned_test`, show the offers.
 - Scope and approach:
-  - **Data:** a migration with the draft tables (D4); capture commands following `capture/locations.ts` and `capture/catalogue.ts`.
+  - **Data:** a migration with the draft tables (D4); capture commands following `capture/locations.service.ts` and `capture/catalogue.ts`.
   - **Records:** the records read, `contracts/src/catalogue-assessment.ts` choices, and the capability-aware unsupported text.
   - **Frontend:** the draft editors in Review.
 - Prerequisites: None.
@@ -155,7 +155,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 - Scope and approach:
   - **Plan:** `execution/effects/effects-plan.ts` (`/5` version, decoder, operation kinds, per-version effect limit, D9); `effects-capability.ts` (manifests for `owned-fake-effects/5` and `inventree-effects/2`).
   - **Executor:** `effects-body.service.ts` (stock details in the create); new steps for tags, catalogue creates and existing-Part changes, with their recovery.
-  - **Preparation:** `review/stage-plan.ts`, `effects-plan.ts` and `preparation-tree.ts` (NOS gate, catalogue ordering, expectation reads, binding of stock details into review facts).
+  - **Preparation:** `review/stage-plan.service.ts`, `effects-plan.ts` and `preparation-tree.ts` (NOS gate, catalogue ordering, expectation reads, binding of stock details into review facts).
   - **Contracts:** preview and result rows.
   - **Records:** `records/reader.ts` passes `stockDetails` to the projection, and Batch settings read the same, once the deployment's capability applies stock details, in place of the build constant `STOCK_DETAILS_APPLIED`, so stock records and stock defaults stop saying they are not applied by this deployment yet.
   - **Migration:** operation kinds and result codes.
