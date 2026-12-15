@@ -2,11 +2,15 @@ import { CatalogReadError } from './normalise.ts'
 import type { CatalogReader } from './readers.ts'
 import {
   beginVersionRead,
-  settleVersionRead,
+  storeVersionFailure,
+  storeVersionList,
   pruneVersionRows,
   type VersionKey,
   type VersionReadResult,
+  type VersionReadStart,
 } from './vm-catalog.repository.ts'
+import type { PoolClient } from 'pg'
+import { clock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { credentialResolutions, type CredentialResolution } from '../credential-holds.repository.ts'
@@ -53,15 +57,35 @@ export async function vmCatalogRows(pool: Pool) {
   })
 }
 
+/**
+ * Stores a read's result on its own version. A list, or the provider saying it lists none,
+ * replaces what was stored; any other failure keeps the earlier list.
+ */
+export async function settleVersionRead(
+  client: Pool | PoolClient,
+  start: VersionReadStart,
+  result: VersionReadResult,
+) {
+  const at = clock.wallNow()
+  if (result.failure === null) {
+    const { models, source, cliVersion } = result
+    return storeVersionList(client, start, { failure: null, models, source, cliVersion }, at)
+  }
+  if (result.failure === 'not_listed') {
+    const cleared = { failure: result.failure, models: null, source: null, cliVersion: null }
+    return storeVersionList(client, start, cleared, at)
+  }
+  return storeVersionFailure(client, start, result.failure, at)
+}
+
 /** Never reread the default during the provider call. Bind publication to the same ID. */
 export async function readVersion(
   pool: Pool,
   key: VersionKey,
   reader: CatalogReader,
   signal: AbortSignal,
-  now: () => Date,
 ) {
-  const started = await beginVersionRead(pool, key, now())
+  const started = await beginVersionRead(pool, key, clock.wallNow())
   let result: VersionReadResult
   try {
     const read = await reader.read(signal, key.version_id)
@@ -84,7 +108,7 @@ export async function readVersion(
     }
   }
   await transaction(pool, async (client) => {
-    await settleVersionRead(client, started, result, now())
+    await settleVersionRead(client, started, result)
     await pruneVersionRows(client, key)
   })
 }

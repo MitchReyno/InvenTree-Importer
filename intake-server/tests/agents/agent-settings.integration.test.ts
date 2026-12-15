@@ -11,11 +11,8 @@ import type {
   AgentSettingsUpdateDto,
   SessionInputDto,
 } from '@invimport/contracts'
-import {
-  dispatchVersion,
-  observeDefault,
-  credentialResolutions,
-} from '#/agents/credential-holds.repository.ts'
+import { dispatchVersion, credentialResolutions } from '#/agents/credential-holds.repository.ts'
+import { observeDefault } from '#/agents/credential-default.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'

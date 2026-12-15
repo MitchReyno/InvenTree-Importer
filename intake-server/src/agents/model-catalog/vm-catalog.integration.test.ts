@@ -2,11 +2,38 @@ import { modelCatalogWorker } from './worker.service.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
-import { observeDefault } from '../credential-holds.repository.ts'
+import { observeDefault } from '../credential-default.service.ts'
 import { readModelCatalog } from './api.service.ts'
-import { beginVersionRead, settleVersionRead } from './vm-catalog.repository.ts'
+import { beginVersionRead } from './vm-catalog.repository.ts'
+import { settleVersionRead } from './vm-catalog.service.ts'
+import { refreshModelCatalog } from './api.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+
+useSystemClock()
 
 describe('vm-catalog', () => {
+  test('a refresh with no observed version does not stay reading once the versioned worker has looked', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    t.after(() => fixture.dispose())
+    const worker = modelCatalogWorker({
+      versioned: true,
+      pool: fixture.runner.pool,
+      scope: fixture.config,
+      providers: async () => assert.fail('scope settings were read'),
+      reader: () => assert.fail('a read started without a version'),
+    })
+    t.after(() => worker.close())
+    const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
+      provider: 'claude',
+    })
+    assert.equal(receipt.stale_sign_in, false)
+    const read = async () => (await readModelCatalog(fixture.api.pool, fixture.config)).claude
+    assert.equal((await read()).state, 'reading')
+    await worker.pass()
+    await worker.idle()
+    assert.equal((await read()).state, 'never_read')
+  })
+
   test('the worker reads all selected methods even with a fresh list for a different version', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     t.after(() => fixture.dispose())
@@ -81,25 +108,23 @@ describe('vm-catalog', () => {
     const good = { source: 'cli', models: [model], cliVersion: '1.0.0', failure: null } as const
     await select(a, 1)
     const first = await start(a)
-    await settleVersionRead(pool, first, { ...good, models: [model] }, new Date())
+    await settleVersionRead(pool, first, { ...good, models: [model] })
     assert.equal((await current()).state, 'current')
     const late = await start(a)
     await select(b, 2)
     assert.equal((await current()).state, 'stale_sign_in')
-    await settleVersionRead(pool, await start(b), { failure: 'timeout' }, new Date())
+    await settleVersionRead(pool, await start(b), { failure: 'timeout' })
     assert.equal((await current()).failure, 'timeout')
     assert.deepEqual((await current()).models, [model])
-    await settleVersionRead(pool, await start(b), { failure: 'not_listed' }, new Date())
-    await settleVersionRead(pool, late, { failure: 'unavailable' }, new Date())
+    await settleVersionRead(pool, await start(b), { failure: 'not_listed' })
+    await settleVersionRead(pool, late, { failure: 'unavailable' })
     assert.equal((await current()).state, 'not_listed')
     assert.equal((await current()).builtin, true)
-    await settleVersionRead(
-      pool,
-      await start(b),
-      { ...good, models: [{ ...model, id: 'claude-sonnet-5-5' }] },
-      new Date(),
-    )
-    await settleVersionRead(pool, await start(b), { failure: 'timeout' }, new Date())
+    await settleVersionRead(pool, await start(b), {
+      ...good,
+      models: [{ ...model, id: 'claude-sonnet-5-5' }],
+    })
+    await settleVersionRead(pool, await start(b), { failure: 'timeout' })
     assert.equal((await current()).models[0]?.id, 'claude-sonnet-5-5')
     assert.equal((await current()).state, 'failed')
   })
@@ -130,12 +155,12 @@ describe('vm-catalog', () => {
     // Store a fresh list for version a, then simulate a worker crash mid-re-read (reading_since set).
     await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 2n)
     const first = await beginVersionRead(pool, { ...kind, version_id: a }, new Date())
-    await settleVersionRead(
-      pool,
-      first,
-      { failure: null, source: 'api', cliVersion: null, models: [model] },
-      new Date(),
-    )
+    await settleVersionRead(pool, first, {
+      failure: null,
+      source: 'api',
+      cliVersion: null,
+      models: [model],
+    })
     await beginVersionRead(pool, { ...kind, version_id: a }, new Date())
     assert.equal((await read()).state, 'reading')
 

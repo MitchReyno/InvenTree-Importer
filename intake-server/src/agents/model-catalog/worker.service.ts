@@ -2,7 +2,7 @@ import { vmCatalogRows, readVersion } from './vm-catalog.service.ts'
 import { clearStaleVersionReads, requestVersionRead } from './vm-catalog.repository.ts'
 // The session worker's model catalogue schedule: when each provider's list is read, and how a
 // read is published under the sign-in it belongs to.
-import { systemClock } from '#/time/clock.ts'
+import { clock, systemClock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -14,6 +14,7 @@ import {
   catalogReadDue,
   clearCatalogRequest,
   clearStaleReads,
+  clearScopeRequests,
   observeCatalogGeneration,
   publishCatalogRead,
   readCatalogRows,
@@ -196,7 +197,11 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           return false
         }
         // An earlier list is for display only. Its age cannot delay the selected version.
-        return catalogReadDue(row.staleSignIn ? { ...row, readAt: null } : row, now(), 'vm')
+        return catalogReadDue(
+          row.staleSignIn ? { ...row, readAt: null } : row,
+          clock.wallNow(),
+          'vm',
+        )
       })
       if (!due.length) {
         continue
@@ -214,13 +219,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           }
           const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(HOST_READ_MS)])
           try {
-            await readVersion(
-              pool,
-              { ...key, version_id: row.latestGeneration },
-              reader,
-              signal,
-              now,
-            )
+            await readVersion(pool, { ...key, version_id: row.latestGeneration }, reader, signal)
             readRuns.succeeded(keyName(key), { ...key })
           } catch (error) {
             readRuns.failed(keyName(key), { ...key, error })
@@ -241,11 +240,15 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       return
     }
     if (options.versioned) {
-      cleared ??= clearStaleVersionReads(pool).catch((error: unknown) => {
-        cleared = undefined
-        throw error
-      })
+      cleared ??= Promise.all([clearStaleVersionReads(pool), clearStaleReads(pool, scope)]).then(
+        () => undefined,
+        (error: unknown) => {
+          cleared = undefined
+          throw error
+        },
+      )
       await cleared
+      await clearScopeRequests(pool, scope)
       return versionPass()
     }
     cleared ??= clearStaleReads(pool, scope).catch((error: unknown) => {

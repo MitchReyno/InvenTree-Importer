@@ -22,6 +22,7 @@ import {
   updateCatalogRead,
   updateCatalogRequestCleared,
   updateStaleReadsCleared,
+  updateScopeRequestsCleared,
   upsertCatalogReading,
 } from './model-catalog.repository.ts'
 import { RawRow } from '#/agents/model.ts'
@@ -264,6 +265,14 @@ export async function clearCatalogRequest(pool: Pool, scope: CaptureBinding, key
 /** A worker that starts holds no read, so a read it never finished no longer reads as running. */
 export async function clearStaleReads(pool: Pool, scope: CaptureBinding) {
   await updateStaleReadsCleared(pool, scope.actorId, scope.targetId, scope.targetContextId)
+}
+
+/**
+ * Drops the scope's refresh requests. A worker that reads by credential version serves none of
+ * them, and a request left standing would show as a read in progress for ever.
+ */
+export async function clearScopeRequests(pool: Pool, scope: CaptureBinding) {
+  await updateScopeRequestsCleared(pool, scope.actorId, scope.targetId, scope.targetContextId)
 }
 
 /**

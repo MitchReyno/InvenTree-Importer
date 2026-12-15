@@ -1,5 +1,5 @@
 import type { DefaultFact } from './credential-versions.ts'
-import { systemClock } from '#/time/clock.ts'
+import { clock, systemClock } from '#/time/clock.ts'
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence-release.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
@@ -894,7 +894,7 @@ export async function startSessionBridge(
   ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
     const version = await options?.selectVersion?.({ provider, authentication: 'subscription' })
     if (version === null) {
-      const checked_at = new Date().toISOString()
+      const checked_at = clock.wallNow().toISOString()
       return provider === 'claude'
         ? { state: 'not_saved', revision: '', checked_at, version_id: null }
         : { state: 'signed_out', refreshing: false, checked_at, version_id: null }

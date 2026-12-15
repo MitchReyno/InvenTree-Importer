@@ -167,26 +167,50 @@ export async function nextObserver(pool: Pool) {
   return BigInt(result.rows[0]!.observer)
 }
 
-/** Compare generations only inside an epoch. Keep the request high water mark across replies. */
-export async function observeDefault(
-  pool: Pool,
+export interface ObservedDefault {
+  epoch: string
+  generation: string
+  request_order: string
+}
+
+/** Inserts the first observation of a kind; false when the kind already has one. */
+export async function insertObservedDefault(
+  client: PoolClient,
   kind: CredentialKind,
   fact: DefaultFact,
   order: bigint,
 ) {
-  await pool.query(
-    `INSERT INTO agent_credential_observed_default AS d
+  const result = await client.query(
+    `INSERT INTO agent_credential_observed_default
       (provider,authentication,version_id,epoch,generation,request_order)
      VALUES ($1,$2,$3,$4,$5,$6)
-     ON CONFLICT (provider,authentication) DO UPDATE SET
-       version_id=excluded.version_id,epoch=excluded.epoch,generation=excluded.generation,
-       request_order=CASE WHEN d.request_order>excluded.request_order
-         THEN d.request_order ELSE excluded.request_order END,
-       observed_at=clock_timestamp()
-     WHERE CASE WHEN excluded.epoch=d.epoch
-       THEN excluded.generation>d.generation OR
-         (excluded.generation=d.generation AND excluded.request_order>d.request_order)
-       ELSE excluded.request_order>d.request_order END`,
+     ON CONFLICT (provider,authentication) DO NOTHING`,
+    [kind.provider, kind.authentication, fact.version_id, fact.epoch, fact.generation, order],
+  )
+  return result.rowCount === 1
+}
+
+/** Holds the kind's row until the transaction ends, so two replies cannot cross. */
+export async function lockObservedDefault(client: PoolClient, kind: CredentialKind) {
+  const result = await client.query<ObservedDefault>(
+    `SELECT epoch,generation::text AS generation,request_order::text AS request_order
+     FROM agent_credential_observed_default
+     WHERE provider=$1 AND authentication=$2 FOR UPDATE`,
+    [kind.provider, kind.authentication],
+  )
+  return result.rows[0]
+}
+
+export async function replaceObservedDefault(
+  client: PoolClient,
+  kind: CredentialKind,
+  fact: DefaultFact,
+  order: bigint,
+) {
+  await client.query(
+    `UPDATE agent_credential_observed_default
+     SET version_id=$3,epoch=$4,generation=$5,request_order=$6,observed_at=clock_timestamp()
+     WHERE provider=$1 AND authentication=$2`,
     [kind.provider, kind.authentication, fact.version_id, fact.epoch, fact.generation, order],
   )
 }

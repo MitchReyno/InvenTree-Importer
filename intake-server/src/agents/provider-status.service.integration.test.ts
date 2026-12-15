@@ -1,7 +1,7 @@
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { readReadiness } from './agent-readiness.service.ts'
-import { observeDefault } from './credential-holds.repository.ts'
+import { observeDefault } from './credential-default.service.ts'
 import { saveAgentSettings, saveAgentPage } from './settings.service.ts'
 import type { PoolClient } from 'pg'
 import { test } from 'node:test'

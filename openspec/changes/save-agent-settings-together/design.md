@@ -316,6 +316,7 @@ The specs name these uses, so "supplied only to …" stays true.
   - Rows hold no secret. A deleted version's row is kept while it is the newest list of its provider and method, so it can still stand in as the earlier list, and is removed once a later version's list lands. Host profiles keep today's scope-keyed rows.
   - Before the page shows the save as confirmed, it cancels its own catalogue queries for the changed kinds and marks them stale locally.
   - The dialog-owned marking, and the store's `stale_sign_in` write (`model-catalog/model-catalog.service.ts`), are removed in task 9.
+  - A refresh asked for while no version is known still writes the scope's request, as it does today. The VM worker reads only by version, so each pass it clears the scope's requests; the list then shows as never read, not as reading without end. A scope row's unfinished read from before the worker started is cleared the same way.
 - Codex with an API key lists the pinned Codex's built-in catalogue, marked by the IDs OpenAI's `/v1/models` gives for the key, as `hostCodexApiReader` does on the host. Without a key, the read answers `signed_out`. An outdated guest reads as unavailable, and Settings shows the built-in list.
 - Guest models-endpoint answers are cut down before framing to the fields the normaliser reads:
   - Anthropic: `id`, `display_name`, `capabilities.effort`;

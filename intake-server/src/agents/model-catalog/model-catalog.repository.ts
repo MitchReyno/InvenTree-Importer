@@ -203,6 +203,20 @@ export function updateStaleReadsCleared(
   )
 }
 
+export function updateScopeRequestsCleared(
+  pool: Pool,
+  actorId: string,
+  targetId: string,
+  targetContextId: string,
+) {
+  return pool.query(
+    `UPDATE agent_model_catalog SET refresh_requested_at=NULL
+     WHERE actor_id=$1 AND target_id=$2 AND target_context_id=$3
+       AND refresh_requested_at IS NOT NULL`,
+    [actorId, targetId, targetContextId],
+  )
+}
+
 export function updateCatalogRefreshRequested(
   pool: Pool,
   scopeActorId: string,

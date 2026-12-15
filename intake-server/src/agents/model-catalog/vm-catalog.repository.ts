@@ -52,20 +52,26 @@ export async function clearStaleVersionReads(pool: Pool) {
   )
 }
 
-export async function settleVersionRead(
+/** The list a read stored for its version; `models` null records that the provider lists none. */
+export interface VersionList {
+  failure: AgentCatalogFailure | null
+  models: AgentCatalogModelDto[] | null
+  source: 'api' | 'cli' | null
+  cliVersion: string | null
+}
+
+export type VersionReadStart = VersionKey & { sequence: string }
+
+/** Replaces the version's list. A later read of the same version has moved `read_seq` on. */
+export async function storeVersionList(
   pool: Pool | PoolClient,
-  start: VersionKey & { sequence: string },
-  result: VersionReadResult,
+  start: VersionReadStart,
+  list: VersionList,
   at: Date,
 ) {
-  const list = result.failure === null ? result : undefined
-  const replace = list !== undefined || result.failure === 'not_listed'
   await pool.query(
     `UPDATE agent_vm_model_catalog SET reading_since=NULL,attempted_at=$5,failure=$6,
-       models=CASE WHEN $7 THEN $8 ELSE models END,
-       cli_version=CASE WHEN $7 THEN $9 ELSE cli_version END,
-       source=CASE WHEN $7 THEN $10 ELSE source END,
-       read_at=CASE WHEN $7 THEN $11 ELSE read_at END
+       models=$7,cli_version=$8,source=$9,read_at=$10
      WHERE provider=$1 AND authentication=$2 AND version_id=$3 AND read_seq=$4`,
     [
       start.provider,
@@ -73,13 +79,26 @@ export async function settleVersionRead(
       start.version_id,
       start.sequence,
       at,
-      result.failure,
-      replace,
-      list ? JSON.stringify(list.models) : null,
-      list?.cliVersion,
-      list?.source,
-      list ? at : null,
+      list.failure,
+      list.models ? JSON.stringify(list.models) : null,
+      list.cliVersion,
+      list.source,
+      list.models ? at : null,
     ],
+  )
+}
+
+/** Records a failed read and leaves the version's stored list alone. */
+export async function storeVersionFailure(
+  pool: Pool | PoolClient,
+  start: VersionReadStart,
+  failure: AgentCatalogFailure,
+  at: Date,
+) {
+  await pool.query(
+    `UPDATE agent_vm_model_catalog SET reading_since=NULL,attempted_at=$5,failure=$6
+     WHERE provider=$1 AND authentication=$2 AND version_id=$3 AND read_seq=$4`,
+    [start.provider, start.authentication, start.version_id, start.sequence, at, failure],
   )
 }
 

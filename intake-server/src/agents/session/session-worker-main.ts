@@ -16,11 +16,8 @@ import {
   type RawOutputWriter,
 } from '#/agents/raw-output-storage.service.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import {
-  dispatchVersion,
-  nextObserver,
-  observeDefault,
-} from '#/agents/credential-holds.repository.ts'
+import { dispatchVersion, nextObserver } from '#/agents/credential-holds.repository.ts'
+import { observeDefault } from '#/agents/credential-default.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
