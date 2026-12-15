@@ -122,3 +122,31 @@ PR-A merged as `5586e659f`. Under the rule round 2 settled (a component test sit
 Adversarial pass: looked for readers of the three old names (one historical line in another change's notes, left as a record of that change); checked the moved test's one relative import; compared `vitest list` before and after with paths mapped.
 
 Reviewed on `eecb3b7b4` (2026-12-15): no blocking finding; one wording note on the paragraph above, fixed.
+
+## PR-B: agents shared-vm
+
+Base `eca4ab329` (after #903). 39 of the folder's 86 files moved: `credentials` 23 (14 source, 9 tests), `turns` 13 (9 source, 4 tests), `evidence` 3 (source only). 47 stay at the top level.
+
+Task 2.1's lists:
+
+- Guest entry points, named by `scripts/build-guest.cjs`, `clock-rule.json` and the runner image: `catalog-main.ts`, `credential-main.ts`, `guest-main.ts`, `rollback-main.ts`, `tool-worker.ts`, `source-map-probe.ts`. All stay, `credential-main.ts` included, although it carries the `credential-` prefix.
+- Source paths a smoke script names: `journal.ts` (`guest-restart.sh`, which also runs a previous image, and `journal-recovery.sh`). It is in no group and stays.
+- Source paths the nine VM-mounted tests reach, traced through the support files they load: `coordinator.ts` only. It is in no group and stays.
+- Paths worked out from a file's own location: one, the fixture URL in `codex-login.catalog-read.test.ts`, corrected by one `../` so it resolves to the same file. The other `new URL(...)` calls in the folder parse runtime values.
+- Clock list: nine `legacy` files moved, and git reports each as a rename; `node tooling/clock/legacy-shrinks.cjs` passes against `main`. No entry point moved.
+
+Decisions:
+
+- A test moved into a group only when every shared-vm module it imports is in that group. A test that imports from the top level or from two groups stays at the top level, whatever its name. This is stricter than BI-061's subject rule needs, and is chosen because imports can be checked mechanically. `guest-main.functional.test.ts` is named for a top-level entry point and stays.
+- Tests under `tests/` keep relative imports of `src`, as the testing guide requires for mounted checkouts.
+
+Departure from the plan: other changes' plan files under `openspec/changes/` that name moved paths are not edited. Five of those changes have open branches, and editing their task lines would conflict with their own ticks. Their paths describe the tree at the time each line was written. Live docs, the agents architecture, the deployment README and two bridge comments are updated.
+
+Checks on `9ee1e869c`: intake typecheck, `lint:readability`, `lint:tests`, `lint:unused`, `format:check`, `lint:markdown`, `test:tooling`, `test:intake:policy` and `test:intake:unit` pass. `node scripts/build-guest.cjs` builds every entry. Six affected functional files pass locally with `pnpm db:intake test:files` (108 tests): three moved ones and three top-level ones that import moved modules. The list of test files is equal before and after with paths mapped (381). The full integration and functional tiers are left to CI.
+
+### Adversarial pass before round 1 (PR-B)
+
+- Specifiers the typecheck cannot see: `mock.module` paths and dynamic imports naming a shared-vm file (one, `journal.ts`, unmoved); file names held as strings in moved files (comments only).
+- Readers outside TypeScript: `clock-rule.json`, `tooling/test-budgets/allow.json`, `knip.json` and `build-guest.cjs` (entry points, unmoved), `runner.Dockerfile` (copies a fixture into the folder's top level, unaffected), `check-launches.test.cjs` (`tool-worker.ts`, unmoved), `table-ownership.json` and `placement.json` (no shared-vm source path).
+- An older image: only `journal.ts` and `coordinator.ts` are asked for by path, and neither moved.
+- The fixture `tests/fixtures/claude-store-stall.ts` imports a moved file by relative path; its test passes after the move.
