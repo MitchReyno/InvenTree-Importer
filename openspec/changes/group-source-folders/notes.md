@@ -111,7 +111,7 @@ No blocking finding; all 28 component tests follow the revised rule. One wording
 
 ## Test names after PR-A
 
-PR-A merged as `5586e659f`. Under the rule round 2 settled (a component test sits beside the component it mounts), splitting the three top-level tests would not let their remainders join a group: two mount the whole workspace and one mounts `SessionConversation`. Naming each for what it mounts fixes them without rewriting test code:
+PR-A merged as `5586e659f`. Under the rule round 2 settled (a component test sits beside the component it mounts), splitting the three top-level tests is not needed. Two mount the whole workspace, so they stay beside `ProcessingWorkspace` whatever they are split into; the third mounts `SessionConversation` and can move beside it whole. Naming each for what it mounts fixes them without rewriting test code:
 
 - `ProcessingMatch.test.tsx` becomes `ProcessingWorkspace.match.test.tsx`.
 - `SessionPage.test.tsx` becomes `ProcessingWorkspace.session-page.test.tsx`.
@@ -120,3 +120,5 @@ PR-A merged as `5586e659f`. Under the rule round 2 settled (a component test sit
 `InterruptedSessionSurfaces.test.tsx` mounts components at the top level and in `session`, and stays.
 
 Adversarial pass: looked for readers of the three old names (one historical line in another change's notes, left as a record of that change); checked the moved test's one relative import; compared `vitest list` before and after with paths mapped.
+
+Reviewed on `eecb3b7b4` (2026-12-15): no blocking finding; one wording note on the paragraph above, fixed.
