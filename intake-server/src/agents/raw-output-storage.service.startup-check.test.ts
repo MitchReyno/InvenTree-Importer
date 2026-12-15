@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -5,6 +6,8 @@ import type { PoolClient } from 'pg'
 import { rawOutputConnectionAvailable } from '#/agents/raw-output-storage.service.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output-startup-check', () => {
   /** A borrowed connection whose queries the test answers, recording how it is given back. */

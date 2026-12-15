@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nativeAgentHost, agentEnvironment } from '#/agents/environment.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('environment', () => {
   test('only an explicitly selected guest Claude subscription gets the setup token', () => {

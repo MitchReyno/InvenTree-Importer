@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { Client, type PoolClient } from 'pg'
 import type { Statements } from './model.ts'
 import {
@@ -147,7 +148,7 @@ export type RawOutputStoreStep = 'checked' | 'bound' | 'inserted'
  * bound values substituted is never built, so no plan log can show them.
  */
 async function boundNext(client: Statements, until: number) {
-  const left = Math.floor(until - performance.now())
+  const left = Math.floor(until - clock.now())
   if (left <= 0) {
     throw new StoreDeadline()
   }
@@ -171,7 +172,7 @@ async function connectBy(pool: ConnectionSource, until: number, signal?: AbortSi
   // Gives up at the deadline or on abort, even while the checkout is still queued.
   const late = new Promise<never>((_, reject) => {
     stop = () => reject(new StoreDeadline())
-    timer = setTimeout(stop, Math.max(0, until - performance.now()))
+    timer = setTimeout(stop, Math.max(0, until - clock.now()))
     signal?.addEventListener('abort', stop, { once: true })
   })
   try {
@@ -208,7 +209,7 @@ async function boundedClient<T>(
     throw new StoreDeadline()
   }
   const client = await connectBy(pool, until, signal)
-  if (signal?.aborted || performance.now() >= until) {
+  if (signal?.aborted || clock.now() >= until) {
     client.release()
     throw new StoreDeadline()
   }
@@ -232,13 +233,13 @@ async function boundedClient<T>(
       broken ??= new StoreDeadline()
       reject(broken)
     }
-    timer = setTimeout(cut, Math.max(0, until - performance.now()))
+    timer = setTimeout(cut, Math.max(0, until - clock.now()))
     signal?.addEventListener('abort', cut, { once: true })
   })
   // Checked as each statement is sent, not when a timer gets to run.
   const statements: Statements = {
     query: (text, values) => {
-      if (!broken && (signal?.aborted || performance.now() >= until)) {
+      if (!broken && (signal?.aborted || clock.now() >= until)) {
         broken = new StoreDeadline()
       }
       if (broken) {
@@ -336,13 +337,13 @@ export class RawOutputConnection implements ConnectionSource {
     let stop: (() => void) | undefined
     const late = new Promise<never>((_, reject) => {
       stop = () => reject(new StoreDeadline())
-      timer = setTimeout(stop, Math.max(0, until - performance.now()))
+      timer = setTimeout(stop, Math.max(0, until - clock.now()))
       signal?.addEventListener('abort', stop, { once: true })
     })
     try {
       await Promise.race([connecting, late])
       // A dial that completes after its deadline, ahead of an overdue timer, is still late.
-      if (performance.now() >= until || signal?.aborted) {
+      if (clock.now() >= until || signal?.aborted) {
         throw new StoreDeadline()
       }
     } catch (error) {
@@ -545,7 +546,7 @@ export async function retainRawOutput(
     report('raw_output_store_refused')
     return 'invalid'
   }
-  const until = performance.now() + (options.deadlineMs ?? RAW_OUTPUT_STORE_DEADLINE_MS)
+  const until = clock.now() + (options.deadlineMs ?? RAW_OUTPUT_STORE_DEADLINE_MS)
   const key = [row.attemptId, row.turn.toString()]
   try {
     const result = await boundedClient(pool, until, options.signal, async (client) => {
@@ -602,7 +603,7 @@ export async function retainRawOutput(
  */
 export async function rawOutputRetentionAllowed(pool: ConnectionSource, signal?: AbortSignal) {
   try {
-    const until = performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS
+    const until = clock.now() + RAW_OUTPUT_STORE_DEADLINE_MS
     if (await boundedClient(pool, until, signal, parametersLogged)) {
       report('raw_output_logging_unsafe')
       return false
@@ -627,14 +628,14 @@ export async function sweepRawOutput(
   const batchSize = options.batchSize ?? 500
   let deleted = 0
   for (let batch = 0; batch < batches && !signal.aborted; batch += 1) {
-    const until = performance.now() + (options.batchDeadlineMs ?? SWEEP_BATCH_DEADLINE_MS)
+    const until = clock.now() + (options.batchDeadlineMs ?? SWEEP_BATCH_DEADLINE_MS)
     let count: number
     try {
       count = await boundedClient(pool, until, signal, async (client) => {
         await client.query('BEGIN')
         await client.query(
           "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $2, true)",
-          [`${Math.max(1, Math.floor(until - performance.now()))}ms`, `${SWEEP_LOCK_WAIT_MS}ms`],
+          [`${Math.max(1, Math.floor(until - clock.now()))}ms`, `${SWEEP_LOCK_WAIT_MS}ms`],
         )
         const result = await deleteExpiredRawOutput(client, RAW_OUTPUT_RETENTION_HOURS, batchSize)
         await client.query('COMMIT')
@@ -717,7 +718,7 @@ interface ConnectionRoom {
  */
 export async function rawOutputConnectionAvailable(pool: ConnectionSource, signal?: AbortSignal) {
   try {
-    const until = performance.now() + RAW_OUTPUT_STORE_DEADLINE_MS
+    const until = clock.now() + RAW_OUTPUT_STORE_DEADLINE_MS
     const room = await boundedClient(
       pool,
       until,
@@ -746,7 +747,7 @@ export async function rawOutputConnectionAvailable(pool: ConnectionSource, signa
     )
     const row = room.rows[0]
     // An answer that arrives after the deadline, ahead of an overdue timer, is still too late.
-    const inTime = performance.now() < until && !signal?.aborted
+    const inTime = clock.now() < until && !signal?.aborted
     if (row && inTime && connectionRoom(row)) {
       return true
     }

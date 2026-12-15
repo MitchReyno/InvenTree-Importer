@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   MAX_EARLIER_ATTEMPTS,
@@ -509,8 +510,8 @@ export async function recordSessionProgress(
     const capture = await captureInTransaction(client, binding, attempt.batchId)
     const changes = {
       ...progress,
-      ...(progress.progress === 'starting' ? { startedAt: new Date() } : {}),
-      ...(progress.progress === 'settled' ? { finishedAt: new Date() } : {}),
+      ...(progress.progress === 'starting' ? { startedAt: clock.wallNow() } : {}),
+      ...(progress.progress === 'settled' ? { finishedAt: clock.wallNow() } : {}),
     }
     await updateSessionProgress(client, changes, attemptId)
     await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: attempt.batchId })

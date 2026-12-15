@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { performance } from 'node:perf_hooks'
 import { setImmediate as nextTask } from 'node:timers/promises'
 import { strictJson } from '@invimport/contracts/json'
@@ -107,9 +108,8 @@ export interface RawOutputRecorderOptions {
   secrets: readonly KnownSecret[]
   /** Home directories, each shown as `~`: the CLI's and the runtime's own. */
   homes?: readonly string[]
-  /** The turn's capture cutoff on the `now` clock; output after it is counted, not kept. */
+  /** The turn's capture cutoff, a `clock.now()` reading; output after it is counted, not kept. */
   cutoff?: number
-  now?: () => number
 }
 
 type StdoutEntry =
@@ -208,8 +208,10 @@ function slicer(lost: () => boolean): Slicer {
   // The first call waits for a unit too, so no finalization starts outside the queue.
   let since = Number.NEGATIVE_INFINITY
   return async () => {
+    // eslint-disable-next-line no-restricted-properties -- real time: the slicer yields after 1 ms of real work
     if (performance.now() - since >= UNIT_MS) {
       await nextCaptureUnit()
+      // eslint-disable-next-line no-restricted-properties -- real time: the slicer yields after 1 ms of real work
       since = performance.now()
     }
     return !lost()
@@ -245,7 +247,6 @@ function storedLineBytes(text: string) {
 export class RawOutputRecorder implements ChildOutputTap {
   private readonly redactor: Redactor
   private readonly budget = new TurnBudget(RAW_OUTPUT_LIMITS.workBytes)
-  private readonly now: () => number
   private readonly withheld: boolean
   private started = false
   private detached = false
@@ -283,7 +284,6 @@ export class RawOutputRecorder implements ChildOutputTap {
 
   constructor(private readonly options: RawOutputRecorderOptions) {
     this.redactor = new Redactor(options.secrets, options.homes)
-    this.now = options.now ?? (() => performance.now())
     this.withheld = options.route.kind === 'withheld'
   }
 
@@ -324,7 +324,7 @@ export class RawOutputRecorder implements ChildOutputTap {
 
   /** Whether the turn's capture cutoff has passed, after which nothing more is kept. */
   private pastCutoff() {
-    return this.options.cutoff !== undefined && this.now() >= this.options.cutoff
+    return this.options.cutoff !== undefined && clock.now() >= this.options.cutoff
   }
 
   stdoutInvalidLine(bytes: number) {
@@ -481,9 +481,9 @@ export class RawOutputRecorder implements ChildOutputTap {
    * the 500 ms backstop, past which the rest is size markers and the record is incomplete.
    */
   async finalize(stop: AbortSignal, cutoff: number): Promise<RawOutputCaptureDto | undefined> {
-    const started = this.now()
+    const started = clock.now()
 
-    const lost = () => stop.aborted || this.now() >= cutoff
+    const lost = () => stop.aborted || clock.now() >= cutoff
 
     if (!this.started || lost()) {
       return undefined
@@ -497,7 +497,7 @@ export class RawOutputRecorder implements ChildOutputTap {
       return undefined
     }
 
-    const overBackstop = () => this.now() - started > RAW_OUTPUT_LIMITS.finalizeMs
+    const overBackstop = () => clock.now() - started > RAW_OUTPUT_LIMITS.finalizeMs
 
     // Stderr's redaction is a unit of its own, as it reads the whole accepted stream at once. It
     // comes first, so its share of the work budget is charged before stdout's walk can spend it.
@@ -589,7 +589,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (route.kind !== 'claude_vm_subscription') {
       return false
     }
-    const now = this.now()
+    const now = clock.now()
     const remaining = Math.min(RAW_OUTPUT_LIMITS.finalizeMs - (now - started), cutoff - now)
     const timeoutMs = Math.max(0, Math.min(RAW_OUTPUT_LIMITS.storeReadMs, remaining))
     try {
@@ -858,9 +858,8 @@ export class RawOutputSink {
   private readonly stop = new AbortController()
 
   constructor(
-    /** The capture cutoff, on the `performance.now()` clock: the turn's deadline minus 2 s. */
+    /** The capture cutoff, a `clock.now()` reading: the turn's deadline minus 2 s. */
     readonly cutoff: number,
-    private readonly now: () => number = () => performance.now(),
   ) {}
 
   /** Aborts when the capture is discarded, as at the worker's shutdown. */
@@ -886,7 +885,7 @@ export class RawOutputSink {
     this.taken = true
     const recorder = this.recorder
     this.recorder = undefined
-    const limit = Math.min(waitMs, this.cutoff - this.now())
+    const limit = Math.min(waitMs, this.cutoff - clock.now())
     if (!recorder || limit <= 0 || this.stop.signal.aborted) {
       this.discard()
       return undefined
@@ -894,7 +893,7 @@ export class RawOutputSink {
     const pending = nextTask()
       .then(() => recorder.finalize(this.stop.signal, this.cutoff))
       .catch(() => undefined)
-    const until = this.now() + limit
+    const until = clock.now() + limit
     let timer: ReturnType<typeof setTimeout> | undefined
     let onDiscard: (() => void) | undefined
     // Ends the wait at the limit, or at once when the capture is discarded.
@@ -907,7 +906,7 @@ export class RawOutputSink {
       const record = await Promise.race([pending, given])
       // Finalization can hold the thread past the timer, so a record that wins the race after
       // the wait, the cutoff or a discard is still dropped.
-      const late = this.now() > until || this.now() >= this.cutoff
+      const late = clock.now() > until || clock.now() >= this.cutoff
       if (record === undefined || this.stop.signal.aborted || late) {
         this.discard()
         return undefined

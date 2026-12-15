@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import type { Pool, PoolClient } from 'pg'
 import { validate, type SessionOutboxItemDto } from '@invimport/contracts'
 import { lockSession } from '#/agents/session/sessions.repository.ts'
@@ -22,7 +23,7 @@ export async function appendSessionOutbox(
   validate('SessionOutboxItem', {
     session_id: sessionId,
     seq: seq.toString(),
-    created_at: new Date().toISOString(),
+    created_at: clock.wallNow().toISOString(),
     ...entry,
   })
   await insertOutboxEntry(client, { sessionId, seq, kind: entry.kind, payload: entry.payload })

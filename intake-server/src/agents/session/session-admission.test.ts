@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readdir, chmod, writeFile, unlink, symlink } from 'node:fs/promises'
@@ -12,6 +13,8 @@ import {
   hasAdmission,
 } from '#/agents/session/session-admission.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-admission', () => {
   test('unknown or malformed native versions are refused', () => {

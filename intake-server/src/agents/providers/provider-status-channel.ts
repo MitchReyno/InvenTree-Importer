@@ -2,6 +2,7 @@
 // processes already share the database and the Processing channel secret, and nothing else.
 // Any role on the database can see these messages, so they carry only display states, and a MAC
 // over each one keeps other roles from asking or answering.
+import { clock } from '#/time/clock.ts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -103,8 +104,8 @@ function liveRequest(binding: Binding, value: unknown): StatusRequest | undefine
     request.target_id !== binding.targetId ||
     request.target_context_id !== binding.targetContextId ||
     typeof request.expires_at !== 'number' ||
-    request.expires_at > Date.now() + STATUS_REQUEST_TIMEOUT_MS ||
-    request.expires_at <= Date.now() ||
+    request.expires_at > clock.epochMs() + STATUS_REQUEST_TIMEOUT_MS ||
+    request.expires_at <= clock.epochMs() ||
     (request.refresh !== undefined && typeof request.refresh !== 'boolean')
   ) {
     return undefined
@@ -243,7 +244,7 @@ export async function requestProviderStatus(
 ): Promise<DisplayProviderStatuses | undefined> {
   // A held timer, unlike `AbortSignal.timeout`'s, so a caller with nothing else pending still waits.
   const expiry = new AbortController()
-  const expiresAt = Date.now() + timeoutMs
+  const expiresAt = clock.epochMs() + timeoutMs
   const timer = setTimeout(() => expiry.abort(), timeoutMs)
   try {
     return await exchange(pool, binding, expiry.signal, expiresAt, refresh)
@@ -330,7 +331,7 @@ async function exchange(
   } finally {
     client.off('notification', receive)
     // Cleanup stays inside the same budget; past it the connection is closed instead.
-    const left = expiresAt - Date.now()
+    const left = expiresAt - clock.epochMs()
     if (healthy && left > 0) {
       const cleanupMs = Math.min(CLEANUP_MS, left)
       healthy = await settlesWithin(client.query(`UNLISTEN ${STATUS_REPLY_CHANNEL}`), cleanupMs)
@@ -356,7 +357,7 @@ export async function notifyBefore(
   proceed: () => boolean = () => true,
 ): Promise<boolean> {
   const expiry = new AbortController()
-  const timer = setTimeout(() => expiry.abort(), Math.max(0, expiresAt - Date.now()))
+  const timer = setTimeout(() => expiry.abort(), Math.max(0, expiresAt - clock.epochMs()))
   const expired = abortedAt(expiry.signal)
   const connecting = pool.connect()
   try {
@@ -374,7 +375,7 @@ export async function notifyBefore(
 
     client.on('error', lost)
     try {
-      if (Date.now() < expiresAt && proceed()) {
+      if (clock.epochMs() < expiresAt && proceed()) {
         const query = client.query('SELECT pg_notify($1, $2)', [channel, payload])
         query.catch(() => {})
         const sent = await Promise.race([
@@ -447,7 +448,7 @@ export function serveProviderStatusRequests(
   const sending = new Set<Promise<void>>()
 
   const answer = async (request: StatusRequest) => {
-    const budgetMs = request.expires_at - Date.now() - REPLY_MARGIN_MS
+    const budgetMs = request.expires_at - clock.epochMs() - REPLY_MARGIN_MS
     if (budgetMs <= 0) {
       return
     }
@@ -457,7 +458,7 @@ export function serveProviderStatusRequests(
   }
 
   const admit = (request: StatusRequest) => {
-    const now = Date.now()
+    const now = clock.epochMs()
     for (const [id, expiresAt] of live) {
       if (expiresAt <= now) {
         live.delete(id)
