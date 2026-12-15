@@ -218,6 +218,14 @@ Impact check and adversarial pass: the launcher's environment change applies onl
 
 2026-12-15T20:30:04+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, on the merge's two conflict resolutions and the colour fix. No blocking finding. One non-blocking: no test held the launcher's colour suppression, because the fixture inherited the caller's settings. Added in the commit that adds this entry: the launcher's real-run fixture forces colour, and with the suppression removed its case for a checkout without a launcher fails. That commit changes one test line and these notes, and was not reviewed again.
 
+#### CI on the reviewed head (commit 60f94ef66, 2026-12-15)
+
+2026-12-15T20:56:38+11:00, PR-A, tasks 1.8 and 1.10. CI run 49508492846 and Deep run 49508492948 both succeeded on `60f94ef66`. The Deep run covers the launcher on real files: the intake unit and policy jobs, three named integration files and two named functional files. That closes task 1.10. `Lint / Typecheck` and `Test / Shared workflow sync` were skipped by their own path rules; the frontend and intake jobs typecheck when they run, and no skill or agent changed.
+
+One job needed a second attempt. `Intake Tests / Integration (2/4)` failed once in `src/agents/provider-status.service.integration.test.ts`, which saw two status requests where it expects one. That is known issue [#659](https://github.com/MitchReyno/InvenTree-Importer/issues/659); this change touches neither the test nor the service, and the job passed when run again.
+
+CI timing for task 1.8, from the packages job, against main's run 49505141886 where the two packages still ran on the built-in runner: the media decoder's tests took 18 s (21 s on main), the test kit's under 3 s (2 s), and the step that times each package's unit run 49 s (64 s). The tooling step took 111 s (118 s) with this change's eight added test files.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

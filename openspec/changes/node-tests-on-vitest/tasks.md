@@ -51,8 +51,8 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [x] 1.6 Bring the codemod from the trial branch under `tooling/`, with tests for each row of the conversion table.
 - [x] 1.7 Extend the budget report to take several package-labelled Vitest reports beside JUnit, with the over-budget, missing-report and missing-row fixtures and the reconciliation against the collection check, and write the case-list comparator with its mapping input and its delete and duplicate tests.
 - [x] 1.9 Convert `test-kit` and `media-decoder`, their scripts, workflow steps, budgets and coverage, updating the tooling tests that quote the old flags. Keep `test-kit`'s `node:test` file for `ownedResources`, run by the package's `test` script, and add the Vitest pair. Run the comparison, the two mutations and `pnpm coverage`.
-- [ ] 1.10 Add `run-test-files.cjs` with its tests, move `test:files`, `run-media-pg.cjs`, `deep.yml` and the host-decoder contention check onto it, and add the policy test against direct runner calls. Give the launcher its filtered mode and its path for a checkout without a launcher, and qualify the contention check against a commit from before the launcher. Update the fake `pnpm` expectations in `tooling.functional.test.ts`. Dispatch the deep workflow on the PR's head.
-- [ ] 1.8 Prove `--shard`, `globalSetup`, `fileParallelism: false` and the case-list reporter on these packages, characterise a suite-level timeout, and record a CI timing.
+- [x] 1.10 Add `run-test-files.cjs` with its tests, move `test:files`, `run-media-pg.cjs`, `deep.yml` and the host-decoder contention check onto it, and add the policy test against direct runner calls. Give the launcher its filtered mode and its path for a checkout without a launcher, and qualify the contention check against a commit from before the launcher. Update the fake `pnpm` expectations in `tooling.functional.test.ts`. Dispatch the deep workflow on the PR's head.
+- [x] 1.8 Prove `--shard`, `globalSetup`, `fileParallelism: false` and the case-list reporter on these packages, characterise a suite-level timeout, and record a CI timing.
 
 ## 2. Contracts
 
