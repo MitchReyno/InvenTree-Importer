@@ -33,7 +33,7 @@ type Attempt = {
 function sweepHarness({ earlyMs = 0 } = {}) {
   const time = manualClock()
   const clock: Clock = {
-    now: time.clock.now,
+    ...time.clock,
     after: (ms, fire) => time.clock.after(Math.max(0, ms - earlyMs), fire),
   }
   const log = recordingLog()

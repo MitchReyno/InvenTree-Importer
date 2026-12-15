@@ -70,6 +70,7 @@ import { recordsReader } from './records/reader.ts'
 import { registerRecords } from './records/routes.ts'
 import { catalogueDraftsDeployed, stageEffectsDeployed } from './review/authority.service.ts'
 import { registerManual } from './review/routes.ts'
+import { systemClock } from './time/clock.ts'
 
 /** The built browser app, served as static files; secrets must never live under it. */
 const FRONTEND_ASSETS = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))
@@ -275,7 +276,14 @@ async function main(log: EventLog) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, log)
+      registerMatchSweep(
+        server,
+        process.env.INTAKE_DATABASE_URL!,
+        processing,
+        reader,
+        log,
+        systemClock,
+      )
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {

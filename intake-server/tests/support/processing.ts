@@ -30,6 +30,7 @@ import { matchCaptureHooks } from '#/processing/match/match.service.ts'
 import { registerMatchSweep } from '#/processing/match/sweep.service.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import { manualService } from '#/review/manual.service.ts'
+import { systemClock } from '#/time/clock.ts'
 
 import { clientLevel } from './client-level.ts'
 import { isolatedDatabase, seedAuthority } from './database.ts'
@@ -209,7 +210,14 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
       registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
-        registerMatchSweep(app, api.url, config, web.matchSweep.reader, web.matchSweep.log)
+        registerMatchSweep(
+          app,
+          api.url,
+          config,
+          web.matchSweep.reader,
+          web.matchSweep.log,
+          systemClock,
+        )
       }
       registerAgents(app, api.pool, config)
       if (web.live) {

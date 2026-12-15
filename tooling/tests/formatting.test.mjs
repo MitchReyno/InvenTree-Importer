@@ -36,6 +36,9 @@ function fixture(t, { impactGate = false } = {}) {
     // The data-layer rules read the ownership map when ESLint loads.
     'tooling/eslint/data-layer.mjs',
     'intake-server/table-ownership.json',
+    // The clock rules read their lists when ESLint loads.
+    'tooling/eslint/clock.mjs',
+    'intake-server/clock-rule.json',
     'tooling/test-placement/eslint.mjs',
     'tooling/test-placement/intake-rules.cjs',
     'tooling/test-placement/suites.mjs',
