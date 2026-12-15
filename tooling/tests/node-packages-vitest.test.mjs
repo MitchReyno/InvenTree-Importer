@@ -24,7 +24,9 @@ const vitest = join(root, 'node_modules/.bin/vitest')
 function runVitest(cwd, args) {
   const reportDirectory = mkdtempSync(join(tmpdir(), 'node-vitest-report-'))
   const reportFile = join(reportDirectory, 'report.json')
-  const env = { ...process.env }
+  // CI asks for colour, which would put escape codes inside the messages read here.
+  const env = { ...process.env, NO_COLOR: '1' }
+  delete env.FORCE_COLOR
   delete env.NODE_TEST_CONTEXT
   try {
     const run = spawnSync(

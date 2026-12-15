@@ -445,7 +445,9 @@ function fixturePackage(base, name, runner) {
 }
 
 function runnerEnvironment(extra) {
-  const env = { ...process.env, ...extra }
+  // CI asks for colour, which would put escape codes inside the lines read here.
+  const env = { ...process.env, NO_COLOR: '1', ...extra }
+  delete env.FORCE_COLOR
   delete env.NODE_TEST_CONTEXT
   if (!('TEST_INVENTORY' in extra)) {
     delete env.TEST_INVENTORY

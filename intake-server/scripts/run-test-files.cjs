@@ -296,12 +296,18 @@ async function runStep(step, { packageRoot, env, stdout }) {
   const results = join(directory, 'results')
   try {
     const captured = step.reads === 'spec'
+    const environment = { ...env, ...step.env }
+    if (captured) {
+      // The summary is read from this output, so it must carry no colour codes.
+      environment.NO_COLOR = '1'
+      delete environment.FORCE_COLOR
+    }
     const child = spawn(
       process.execPath,
       step.args.map((argument) => argument.replace('{results}', results)),
       {
         cwd: packageRoot,
-        env: { ...env, ...step.env },
+        env: environment,
         stdio: ['ignore', captured ? 'pipe' : 'inherit', 'inherit'],
       },
     )

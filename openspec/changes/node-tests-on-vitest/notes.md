@@ -206,6 +206,14 @@ A correction to the checks behind 45100bd32: the `pnpm test:tooling` run made ju
 
 The loop took seven rounds. Rounds 1 to 3 each found the same class in the collection check, so the design was changed in round 2 to say what the check proves (the scripts) and what the runs prove (that CI ran every file), and the bar was applied strictly from round 4. Rounds 4 to 6 found single, unrelated items, the last of them a regression from a round-5 fix to a non-blocking finding.
 
+#### After round 7: main merged, and a CI failure fixed (2026-12-15)
+
+2026-12-15T20:25:50+11:00, PR-A, task 1. The pull request had conflicted with `main` since `9229f7df1`, so CI had not run on the later commits. `main` is merged in `37ebc6e08`. Two support modules conflicted, `tests/support/guest-turn.ts` and `tests/support/vm-hops.ts`: `main` dropped their `systemClock` import and this branch replaced their `TestContext` import, so each keeps this branch's test-kit import and no clock import.
+
+CI's last run, on `9229f7df1`, had failed in the packages job: two cases of `tooling/tests/case-list.test.mjs` that run Vitest for real match its summary line as plain text, and Vitest colours its output when `CI` is set. The speed report then failed only because the step before it had. Fixed: the two test helpers that run Vitest for real turn colour off. Running the tooling suite with `FORCE_COLOR=1` then showed the launcher's path for a checkout without a launcher misreading the built-in runner's coloured summary and failing the file; the launcher now turns colour off for that one path, whose output it reads. Real CI does not set `FORCE_COLOR`, so this second one was not failing there.
+
+Impact check and adversarial pass: the launcher's environment change applies only where `step.reads` is `spec`, the legacy path; the other steps inherit the caller's environment as before. Tried the four tooling tests that run a runner for real under `FORCE_COLOR=1 CI=true` and under `CI=true GITHUB_ACTIONS=true`, with and without the fix: `case-list` fails without it and passes with it. The whole tooling suite passes under `FORCE_COLOR=1 CI=true` on the merged tree (52 of 52 files), and `pnpm lint`, `pnpm typecheck`, `pnpm test:formatting`, `pnpm test:unused` and `pnpm test:intake` pass there.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
