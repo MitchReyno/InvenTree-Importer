@@ -14,7 +14,7 @@ import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/providers/codex
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
 import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
-import { vmAgentProfile } from '#/processing/session-policy.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { readClaudeCliModels, readCodexCliModels } from './cli-readers.ts'
 import {
   CatalogReadError,

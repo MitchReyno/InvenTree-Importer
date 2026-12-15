@@ -4,8 +4,8 @@ import { and, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { readyUnobservedOriginals } from './inputs.repository.ts'
-import type { Candidate } from './model.ts'
+import { readyUnobservedOriginals } from '#/processing/inputs.repository.ts'
+import type { Candidate } from '#/processing/model.ts'
 import {
   processingAttemptLots,
   processingAttempts,
@@ -13,7 +13,7 @@ import {
   processingInputs,
   processingJobs,
   processingLotWork,
-} from './schema.ts'
+} from '#/processing/schema.ts'
 
 /**
  * Each job's state as the Processing read shows it: its stored state while its input is current,

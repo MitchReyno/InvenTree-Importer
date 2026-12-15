@@ -1,4 +1,4 @@
-import { insertAttempt } from './attempts.repository.ts'
+import { insertAttempt } from '#/processing/attempts/attempts.repository.ts'
 import { createQueuedSession } from '#/agents/writes.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
@@ -10,11 +10,11 @@ import {
   channelToken,
   processingChannelConfigured,
   type ProcessingConfig,
-} from './attempts.service.ts'
-import { MAX_PROCESSING_SNAPSHOT_BYTES } from './limits.ts'
-import { fail, sealed, type Stage } from './model.ts'
-import { assembleBrief } from './brief.service.ts'
-import { claimLotWork } from './lot-work.service.ts'
+} from '#/processing/attempts/attempts.service.ts'
+import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
+import { fail, sealed, type Stage } from '#/processing/model.ts'
+import { assembleBrief } from '#/processing/brief/brief.service.ts'
+import { claimLotWork } from '#/processing/lot-work.service.ts'
 import { withdrawRetiredInstructions } from '#/agents/instructions.service.ts'
 import { drainFenced } from '#/agents/vm-drain.service.ts'
 import {
@@ -22,14 +22,14 @@ import {
   sealBrief,
   storeInputPages,
   type SealedBriefPage,
-} from './brief-pages.service.ts'
+} from '#/processing/brief/brief-pages.service.ts'
 import {
   configuredInputVersion,
   stageOnlyProfile,
   stagePacks,
   type SessionInputVersion,
-} from './stage-policy.service.ts'
-import { lotStageOf, sealedMatchFor } from './match-outcome.ts'
+} from '#/processing/stage-policy.service.ts'
+import { lotStageOf, sealedMatchFor } from '#/processing/match-outcome.ts'
 import {
   briefScope,
   stageInputManifest,
@@ -39,19 +39,19 @@ import {
   type SessionInputProfile,
   type SessionLotStage,
   type SealedLotGroup,
-} from './session-input.ts'
+} from '#/processing/session-input.ts'
 import {
   sessionCommandQueue,
   sessionHandlerVersion,
   type SessionProfileId,
   webAccess,
 } from './session-policy.ts'
-import { insertInput } from './inputs.repository.ts'
+import { insertInput } from '#/processing/inputs.repository.ts'
 import { insertCommand } from '#/db/command.repository.ts'
 import { selectNextAttemptNumber } from './session-attempts.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
-import { insertAttemptLot } from './attempt-lots.repository.ts'
-import { insertLotGroup, insertSessionLineage } from './lot-groups.repository.ts'
+import { insertAttemptLot } from '#/processing/attempts/attempt-lots.repository.ts'
+import { insertLotGroup, insertSessionLineage } from '#/processing/lot-groups.repository.ts'
 
 const LOT_STAGES: readonly Stage[] = ['research', 'images', 'inventory']
 const WEB_OFF = { public_pages: false, prefer_datasheets: false }

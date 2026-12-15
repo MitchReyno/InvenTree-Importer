@@ -8,7 +8,7 @@ import {
   type SessionFailureDto,
   type SessionFailureSummaryDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { recoveryFor } from './failure-model.ts'
 import {
   readContinuations,

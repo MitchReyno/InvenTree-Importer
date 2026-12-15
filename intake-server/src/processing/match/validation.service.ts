@@ -11,7 +11,7 @@ import type {
 import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { identitySources } from './identity.service.ts'
 import { searchable } from './keys.ts'

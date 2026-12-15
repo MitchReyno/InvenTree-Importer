@@ -11,7 +11,7 @@ import type {
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { forReadLevel } from '#/api/read-level.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'

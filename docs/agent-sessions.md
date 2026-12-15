@@ -10,11 +10,11 @@ Paths are relative to the repository root. Line references are to `9db1921e` and
 
 | Term | Meaning |
 | --- | --- |
-| Stage | One of `examine`, `research`, `images`, `inventory` (`contracts/src/agents.ts` `AGENT_SETTINGS_STAGES`). Examine is batch-level; the others are per lot (`LOT_STAGES`, `intake-server/src/processing/session-attempts.service.ts`). |
+| Stage | One of `examine`, `research`, `images`, `inventory` (`contracts/src/agents.ts` `AGENT_SETTINGS_STAGES`). Examine is batch-level; the others are per lot (`LOT_STAGES`, `intake-server/src/processing/sessions/session-attempts.service.ts`). |
 | Job | One stage for one subject (`processing_job`): the batch for Examine, a lot for the others. A job's session lineage id is the job id. |
 | Attempt | One run of a job against one sealed input (`processing_attempt`). A job's current attempt is `current_attempt_id`. |
 | Session | The provider conversation for an attempt (`agent_session`), resumable across turns. |
-| Profile | The sealed instruction text, digest and tool profile a session runs under (`processing_profile`; `intake-server/src/processing/session-policy.ts`). |
+| Profile | The sealed instruction text, digest and tool profile a session runs under (`processing_profile`; `intake-server/src/processing/sessions/session-policy.ts`). |
 | Input manifest | The sealed, digested JSON an attempt is pinned to (`processing_input`; `ProcessingInputV6`, `contracts/src/processing.ts:119-205`). |
 | Opening | The first user message of a fresh session, rendered from the manifest (`openingText`, `intake-server/src/agents/session/session-runner.service.ts`). |
 | Outbox | What a session emits, in order (`agent_session_outbox`; kinds in `contracts/src/sessions.service.ts`). |
@@ -57,8 +57,8 @@ The rules behind the diagram:
   - A successor that is queued but has never run, or that is `superseded`, `cancelled` or `failed`, gets a new attempt, subject to provider availability.
   - Any other successor gets a `revision` inbox item instead (`onLeadIdentity` in `stable-identity.service.ts`).
   - An identity citing an older version is stale at once (`lot_regrouped`).
-- **Inventory is never queued by the pipeline.** Only operator Start (`startProcessing` in `intake-server/src/processing/jobs.service.ts`) and session replacement queue it. Its claim waits for `successorsCurrent`: a non-stale proposal on the current attempt of both Research and Images (`stable-identity.service.ts`; `session-runner.service.ts`).
-- **Operator Start can bypass the lead.** Start queues Research and Images with no pinned identity (`startProcessing` in `jobs.service.ts`). With a session profile it sends all stages at once, and the whole request fails with 409 `inventory_waiting` if Research and Images aren't current (`frontend/src/components/processing/ProcessingWorkspace.tsx:395-401`).
+- **Inventory is never queued by the pipeline.** Only operator Start (`startProcessing` in `intake-server/src/processing/jobs/jobs.service.ts`) and session replacement queue it. Its claim waits for `successorsCurrent`: a non-stale proposal on the current attempt of both Research and Images (`stable-identity.service.ts`; `session-runner.service.ts`).
+- **Operator Start can bypass the lead.** Start queues Research and Images with no pinned identity (`startProcessing` in `jobs/jobs.service.ts`). With a session profile it sends all stages at once, and the whole request fails with 409 `inventory_waiting` if Research and Images aren't current (`frontend/src/components/processing/ProcessingWorkspace.tsx:395-401`).
 - **At claim** (`session-runner.service.ts`):
   - a paused batch's sessions stay queued;
   - a stale pinned identity cancels a session that hasn't run a turn yet (`turnCount === 0`, `session-runner.service.ts`); once it has run, a revised identity reaches it as an inbox item instead;
@@ -178,11 +178,11 @@ The rules behind the diagram:
 | Operator moves, splits or merges | Research and Images through observation notices; lead only if one of its identities went stale (`lotRegroupedNotices` in `currentness.service.ts`) | `revision` | Relying identities: `lot_regrouped` | Partly |
 | Operator corrects a lot's identity or quantity | Sessions relying on the field, matched by subject | `revision` from `fieldsSuperseded` (`tellChangedLots` in `intake-server/src/capture/capture.service.ts`) | Relying proposals | Yes |
 | Examine publishes another stable identity | The lot's Research and Images that have run and aren't superseded, cancelled or failed | `revision` with "The lot's identity was revised: ‹summary›" (`onLeadIdentity` in `stable-identity.service.ts`) | None for the earlier identity; a new identity citing an older observation set is stale at once (`lot_regrouped`). Regrouping, not publication, makes relying proposals stale (`lotRegrouped` in `regroup.service.ts`). | Yes; unstarted, superseded, cancelled and failed successors get a new attempt instead |
-| Answer to a session question | The asker, plus sessions relying on the fields | `answer` (asker) and `revision` (others) (`answerSessionQuestion` in `intake-server/src/processing/session-answers.service.ts`) | Relying proposals | Yes |
+| Answer to a session question | The asker, plus sessions relying on the fields | `answer` (asker) and `revision` (others) (`answerSessionQuestion` in `intake-server/src/processing/sessions/session-answers.service.ts`) | Relying proposals | Yes |
 | Chat message | That session | `chat` (`intake-server/src/processing/routes.ts:128-146`) | None | Yes |
 | Batch or group instruction | Each job's current session in the batch, except cancelling, cancelled and failed sessions (`intake-server/src/agents/instructions.service.ts`) | `instruction` (`intake-server/src/agents/instructions.service.ts`) | None | Yes |
 | Pause or Resume | Sessions of the batch | Claim gate (`intake-server/src/agents/pause.service.ts`; `session-runner.service.ts`) | None | Resume releases queued claims |
-| Start fresh (replace session) | A new attempt | `session-replacement.service.ts` | Old attempt's proposals superseded | New session |
+| Start fresh (replace session) | A new attempt | `sessions/session-replacement.service.ts` | Old attempt's proposals superseded | New session |
 
 `onLeadIdentity`'s identity notices never reach Inventory, and `ProcessingField` has no `inventory` field (`contracts/src/processing.ts:327`). A superseded field can still reach an Inventory proposal that relies on it, because `fieldsSuperseded` selects owners by subject and field, not stage (`currentness.service.ts`).
 
@@ -210,7 +210,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `queued` | `queued` | No |
 | `running`, `cancelling` | `running` | Yes |
-| `running` (cancellation pending reap) | `cancelled`, committed before the reap (`cancelProcessing` in `processing/jobs.service.ts`, `session-runner.service.ts`) | Yes, until the reap is confirmed |
+| `running` (cancellation pending reap) | `cancelled`, committed before the reap (`cancelProcessing` in `processing/jobs/jobs.service.ts`, `session-runner.service.ts`) | Yes, until the reap is confirmed |
 | `waiting_input` | `waiting_for_user` | No |
 | `finished` | `ready` | No |
 | `cancelled` | `cancelled` | No |
@@ -243,7 +243,7 @@ A full lane leaves a claimed session `queued` (`session-runner.service.ts`); the
 
 | Kind | Senders | Receivers |
 | --- | --- | --- |
-| `answer` | `answerSessionQuestion` in `session-answers.service.ts` | The asking session |
+| `answer` | `answerSessionQuestion` in `sessions/session-answers.service.ts` | The asking session |
 | `chat` | `processing/routes.ts:137` | One session |
 | `evidence` | `triggerExamine` in `examine-trigger.service.ts`, `currentness.service.ts` (observation added, evidence restored) | Lead; the lot's Research and Images |
 | `instruction` | `agents/instructions.service.ts` | Each job's current session, except cancelling, cancelled and failed ones |
@@ -268,7 +268,7 @@ A full lane leaves a claimed session `queued` (`session-runner.service.ts`); the
 - a migration inserting its bytes and digest;
 - a CHECK combination;
 - a contract literal;
-- a `session-policy.ts` entry;
+- a `sessions/session-policy.ts` entry;
 - a `config.ts` allow-list entry.
 
 **What admission pins** (`intake-server/src/agents/session/session-admission.ts`, `claude-session-admission.ts`):

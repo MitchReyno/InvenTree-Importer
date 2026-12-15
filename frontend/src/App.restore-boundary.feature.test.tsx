@@ -303,7 +303,7 @@ test('a same-ID head regression cancels a queued throttled snapshot write and le
 
 test('a hard reload shows nothing restored until bootstrap, then the open tab fenced until Capture’s read lands', async () => {
   // What the tab stored: the batch built, then the Research job's queue and claim
-  // (`startProcessing` in `processing/jobs.service.ts`, `claimProcessingCommand` in `processing/runner.service.ts`).
+  // (`startProcessing` in `processing/jobs/jobs.service.ts`, `claimProcessingCommand` in `processing/runner.service.ts`).
   const origin: CaptureOrigin = {
     id: batchId,
     source_id: fixture.source_id,

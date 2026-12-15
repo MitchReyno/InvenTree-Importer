@@ -8,17 +8,20 @@ import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { ProcessingError } from './model.ts'
-import { createSessionAttempt } from './session-attempts.service.ts'
+import { createSessionAttempt } from './sessions/session-attempts.service.ts'
 import { DRAINED_PROFILE, drainFenceSet, drainFenced } from '#/agents/vm-drain.service.ts'
 import { configuredInputVersion } from './stage-policy.service.ts'
-import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
+import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
 import type { EventLog } from '#/events/log.ts'
 import { batchStream } from '#/capture/reads.service.ts'
-import { insertLeadJob, lockLeadJob } from './jobs.repository.ts'
-import { selectExamineCandidates, selectUncoveredVersions } from './attempt-state.repository.ts'
+import { insertLeadJob, lockLeadJob } from './jobs/jobs.repository.ts'
+import {
+  selectExamineCandidates,
+  selectUncoveredVersions,
+} from './attempts/attempt-state.repository.ts'
 
 /** Batches considered per sweep, oldest update first. */
 const CANDIDATES_PER_SWEEP = 50

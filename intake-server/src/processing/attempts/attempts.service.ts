@@ -1,7 +1,7 @@
-import { processingProfiles } from './policy.ts'
-import { createSessionAttempt } from './session-attempts.service.ts'
-import { isSessionProfile } from './session-policy.ts'
-import type { SessionInputVersion } from './stage-policy.service.ts'
+import { processingProfiles } from '#/processing/policy.ts'
+import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
+import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
+import type { SessionInputVersion } from '#/processing/stage-policy.service.ts'
 import type { AgentSettingsDto, ProcessingInputDto, SealedMatchDto } from '@invimport/contracts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
@@ -10,7 +10,7 @@ import { randomUUID, createHmac } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { MIN_CHANNEL_SECRET_BYTES, MAX_PROCESSING_SNAPSHOT_BYTES } from './limits.ts'
+import { MIN_CHANNEL_SECRET_BYTES, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import {
   fail,
   mediaInputManifest,
@@ -21,13 +21,13 @@ import {
   sealed,
   type Stage,
   type SelectedProcessingProfile,
-} from './model.ts'
+} from '#/processing/model.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import { insertInput } from './inputs.repository.ts'
+import { insertInput } from '#/processing/inputs.repository.ts'
 import { insertCommand } from '#/db/command.repository.ts'
 import { insertAttempt } from './attempts.repository.ts'
 import { createSession } from '#/agents/writes.service.ts'
-import { insertDependency } from './lanes.repository.ts'
+import { insertDependency } from '#/processing/lanes.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
 
 export interface ProcessingConfig extends CaptureBinding {

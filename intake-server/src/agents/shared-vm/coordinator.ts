@@ -1,6 +1,6 @@
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence/evidence-release.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
-import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
+import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTcpServer, type Socket } from 'node:net'

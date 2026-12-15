@@ -12,7 +12,7 @@ import {
   compactAnswerSummary,
   fullAnswerSummary,
   type BudgetedAnswer,
-} from '#/processing/answer-summary.ts'
+} from './answer-summary.ts'
 import { describe } from 'node:test'
 
 describe('answer-summary', () => {

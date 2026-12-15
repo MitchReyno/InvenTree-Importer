@@ -8,7 +8,7 @@ import {
   localhostHostValidation,
 } from '@modelcontextprotocol/node'
 import { schemas } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import {
   isCapabilityShaped,

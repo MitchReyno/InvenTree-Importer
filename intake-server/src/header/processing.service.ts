@@ -5,9 +5,9 @@ import {
   type HeaderWorkDto,
   type ProcessingActivityDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { processingSummary } from '#/processing/read.service.ts'
-import { unclaimedJobs } from '#/processing/job-state.service.ts'
+import { unclaimedJobs } from '#/processing/jobs/job-state.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'

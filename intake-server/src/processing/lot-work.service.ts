@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instructions.service.ts'
 import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { fail, type Stage } from './model.ts'
 import { configuredInputVersion, stagePacks } from './stage-policy.service.ts'
 import { supersedeJobAttempts } from './supersede.service.ts'
@@ -23,10 +23,10 @@ import {
   updateDetachedJobSuperseded,
   updateLeavingJobState,
   updateJobUnclaimed,
-} from './lot-jobs.repository.ts'
+} from './jobs/lot-jobs.repository.ts'
 import { lockJobWithInput } from './inputs.repository.ts'
 import { selectInForceLotProposal } from './proposals.repository.ts'
-import { selectPreviousMembershipFailed } from './attempt-lots.repository.ts'
+import { selectPreviousMembershipFailed } from './attempts/attempt-lots.repository.ts'
 import { MembershipEnd, UnclaimedEnd } from './model.ts'
 
 /**

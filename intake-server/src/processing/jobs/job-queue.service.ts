@@ -1,26 +1,26 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { AgentSettingsDto, CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
-import { createAttempt, type ProcessingConfig } from './attempts.service.ts'
-import { supersedeJobAttempts } from './supersede.service.ts'
-import { MAX_JOBS_PER_BATCH } from './limits.ts'
-import { fail, mediaProfileId, type Stage } from './model.ts'
-import { requireLotJob } from './state.service.ts'
+import { createAttempt, type ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
+import { MAX_JOBS_PER_BATCH } from '#/processing/limits.ts'
+import { fail, mediaProfileId, type Stage } from '#/processing/model.ts'
+import { requireLotJob } from '#/processing/state.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import { isSessionProfile } from './session-policy.ts'
-import type { SessionInputVersion } from './stage-policy.service.ts'
+import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
+import type { SessionInputVersion } from '#/processing/stage-policy.service.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
-import { queueLotWork } from './lot-work.service.ts'
+import { queueLotWork } from '#/processing/lot-work.service.ts'
 import {
   insertLeadJob,
   lockLotStageJob,
   selectBatchJobPairs,
   updateJobContinuationAttempt,
 } from './jobs.repository.ts'
-import { selectAttemptNumberAndInput } from './attempts.repository.ts'
-import { LOT_GROUP_STAGES, LotGroupStage } from './model.ts'
+import { selectAttemptNumberAndInput } from '#/processing/attempts/attempts.repository.ts'
+import { LOT_GROUP_STAGES, LotGroupStage } from '#/processing/model.ts'
 
-export { supersedeJobAttempts } from './supersede.service.ts'
+export { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 
 export async function queueJob(
   client: PoolClient,

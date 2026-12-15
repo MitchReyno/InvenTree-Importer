@@ -27,9 +27,9 @@ import {
 import {
   processingChannelConfigured,
   type ProcessingConfig,
-} from '#/processing/attempts.service.ts'
+} from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { isSessionProfile } from '#/processing/session-policy.ts'
+import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import type { CredentialCommandClient, WorkerCommandAnswer } from './credential-command-channel.ts'

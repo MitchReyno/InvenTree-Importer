@@ -2,9 +2,9 @@ import type { MatchBindingDto } from '@invimport/contracts'
 import { and, eq, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { matchHolds } from './match/held.repository.ts'
-import type { MembershipEnd } from './model.ts'
-import { processingAttemptLots, processingJobs } from './schema.ts'
+import { matchHolds } from '#/processing/match/held.repository.ts'
+import type { MembershipEnd } from '#/processing/model.ts'
+import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
 
 export function selectMemberOpenQuestion(client: PoolClient, attemptId: string) {
   return client.query(

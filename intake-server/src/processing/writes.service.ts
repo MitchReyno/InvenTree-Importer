@@ -1,6 +1,6 @@
-import { updateAttemptLastSequence } from './attempts.repository.ts'
+import { updateAttemptLastSequence } from './attempts/attempts.repository.ts'
 import type { PoolClient } from 'pg'
-import { updateReadyJobWaiting } from './lot-jobs.repository.ts'
+import { updateReadyJobWaiting } from './jobs/lot-jobs.repository.ts'
 import { insertSessionMessage } from './messages.repository.ts'
 import { insertSupersededStale } from './proposal-staleness.repository.ts'
 import { insertProposal, insertProposalImage, insertProposalMatch } from './proposals.repository.ts'
@@ -8,8 +8,8 @@ import {
   insertQuestionBasis,
   insertQuestionFigure,
   insertQuestionReplacement,
-} from './question-details.repository.ts'
-import { insertQuestion, updateQuestionState } from './questions.repository.ts'
+} from './questions/question-details.repository.ts'
+import { insertQuestion, updateQuestionState } from './questions/questions.repository.ts'
 import type { processingMessages, processingProposals, processingQuestions } from './schema.ts'
 
 export function setReadyJobWaiting(client: PoolClient, memberJobId: string, attemptId: string) {

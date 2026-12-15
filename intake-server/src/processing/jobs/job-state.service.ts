@@ -4,17 +4,20 @@ import type {
   ProcessingBlockerDto,
   ProcessingStateDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
-import { processingDependencyStatus } from './dependencies.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import {
+  loadProcessingAuthority,
+  processingInputIsCurrent,
+} from '#/processing/authority.service.ts'
+import { processingDependencyStatus } from '#/processing/dependencies.service.ts'
 import {
   readProcessingMediaScopes,
   processingMediaFor,
   type ProcessingMediaAvailability,
-} from './media.service.ts'
-import { fail, mediaProfileId } from './model.ts'
-import { decodeJobInput, isSessionInput } from './session-input.ts'
-import { selectAttemptedJobs } from './attempt-state.repository.ts'
+} from '#/processing/media.service.ts'
+import { fail, mediaProfileId } from '#/processing/model.ts'
+import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
+import { selectAttemptedJobs } from '#/processing/attempts/attempt-state.repository.ts'
 import { selectUnclaimedJobs } from './jobs.repository.ts'
 
 /**

@@ -5,8 +5,8 @@ import type {
   ProviderSignInFailureDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { isSessionProfile } from '#/processing/session-policy.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import type { CodexBridgeStatus } from '#/agents/shared-vm/coordinator.ts'
 import {
   requestProviderStatus,

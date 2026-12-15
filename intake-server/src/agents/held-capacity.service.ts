@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import { appendEvent } from '#/db/authority.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.service.ts'
 import type { EventLog } from '#/events/log.ts'

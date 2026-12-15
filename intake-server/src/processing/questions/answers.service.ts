@@ -9,30 +9,40 @@ import {
 import { transaction } from '#/db/database.ts'
 import { appendEvent, idempotent } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { LockCapture } from './capture.ts'
-import { channelToken, createAttempt, type ProcessingConfig } from './attempts.service.ts'
-import { commandScope, lockLane } from './scope.service.ts'
-import { fail, unseal, sealed, decodeProcessingInput } from './model.ts'
-import { lockProcessingAttempt, requireLotJob } from './state.service.ts'
-import { loadRetainedQuestionSpec } from './retained.service.ts'
-import { continueDependentJobs, continuationSubjectIds } from './continuations.service.ts'
-import { answerSessionQuestion } from './session-answers.service.ts'
-import { isSessionProfile } from './session-policy.ts'
+import type { LockCapture } from '#/processing/capture.ts'
+import {
+  channelToken,
+  createAttempt,
+  type ProcessingConfig,
+} from '#/processing/attempts/attempts.service.ts'
+import { commandScope, lockLane } from '#/processing/scope.service.ts'
+import { fail, unseal, sealed, decodeProcessingInput } from '#/processing/model.ts'
+import { lockProcessingAttempt, requireLotJob } from '#/processing/state.service.ts'
+import { loadRetainedQuestionSpec } from '#/processing/retained.service.ts'
+import {
+  continueDependentJobs,
+  continuationSubjectIds,
+} from '#/processing/continuations.service.ts'
+import { answerSessionQuestion } from '#/processing/sessions/session-answers.service.ts'
+import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
-import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
-import { processingDependencyStatus } from './dependencies.service.ts'
+import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
+import {
+  loadProcessingAuthority,
+  processingInputIsCurrent,
+} from '#/processing/authority.service.ts'
+import { processingDependencyStatus } from '#/processing/dependencies.service.ts'
 import { insertAnswer, selectActorAnswer } from './answers.repository.ts'
 import {
   lockBatchQuestion,
   selectQuestionJobId,
   updateQuestionState,
 } from './questions.repository.ts'
-import { selectInputWithCaptureRevision } from './inputs.repository.ts'
-import { selectAttemptProfileId } from './attempts.repository.ts'
-import { selectAttemptDependencies } from './lanes.repository.ts'
-import { updateJobContinuationAttempt } from './jobs.repository.ts'
+import { selectInputWithCaptureRevision } from '#/processing/inputs.repository.ts'
+import { selectAttemptProfileId } from '#/processing/attempts/attempts.repository.ts'
+import { selectAttemptDependencies } from '#/processing/lanes.repository.ts'
+import { updateJobContinuationAttempt } from '#/processing/jobs/jobs.repository.ts'
 
 type QuestionRow = {
   id: string

@@ -8,7 +8,7 @@ import {
   type SessionBriefDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { fail, sealed, unseal } from './model.ts'
+import { fail, sealed, unseal } from '#/processing/model.ts'
 import {
   deleteOlderBriefViews,
   insertBriefView,

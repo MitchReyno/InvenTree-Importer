@@ -14,7 +14,7 @@ import {
   type ProviderStatusQueryDto,
   validInt64,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { readAgentSettings, saveAgentSettings } from './settings.service.ts'
 import { listAgentSessions } from './session/sessions.service.ts'

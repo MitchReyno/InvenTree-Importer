@@ -11,7 +11,7 @@ import {
   STATUS_REQUEST_CHANNEL,
 } from './provider-status-channel.ts'
 import { workerStatusSource } from './provider-status.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

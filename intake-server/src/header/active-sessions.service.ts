@@ -3,7 +3,7 @@ import type { HeaderWorkDto } from '@invimport/contracts'
 import { fail } from '#/processing/model.ts'
 import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { selectActiveSessions } from './active-sessions.repository.ts'
 
 /** One more than the header lists, so it can say there are more. */

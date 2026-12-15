@@ -24,7 +24,7 @@ import {
   restoreIdleExpiry,
 } from '#/db/database.ts'
 import { cutoverPhase, devConfig, processingConfig } from '#/config.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import {
   DRAINED_PROFILE,
@@ -46,7 +46,7 @@ import {
   sessionCommandQueue,
   sessionHandlerVersion,
   vmAgentProfile,
-} from '#/processing/session-policy.ts'
+} from '#/processing/sessions/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import {

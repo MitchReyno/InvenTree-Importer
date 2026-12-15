@@ -4,7 +4,12 @@ import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
 import { jobColumns } from './attempt-state.repository.ts'
-import type { ImagesProposalRow, LotMember, ProposalCurrentnessFacts, QueuedLot } from './model.ts'
+import type {
+  ImagesProposalRow,
+  LotMember,
+  ProposalCurrentnessFacts,
+  QueuedLot,
+} from '#/processing/model.ts'
 import {
   processingAttempts,
   processingInputs,
@@ -12,7 +17,7 @@ import {
   processingMessages,
   processingProfileRecords,
   processingQuestions,
-} from './schema.ts'
+} from '#/processing/schema.ts'
 
 export function selectAttemptProfileId(client: PoolClient, batchId: string, id: string) {
   return executeDatabaseQuery(

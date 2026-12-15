@@ -1,8 +1,8 @@
 import { evidenceLabelRows } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { MatchLotDto } from '@invimport/contracts'
-import { readMatchLots } from './match/read.service.ts'
-import { notCurrent } from './identity-basis.service.ts'
+import { readMatchLots } from '#/processing/match/read.service.ts'
+import { notCurrent } from '#/processing/identity-basis.service.ts'
 import {
   BRIEF_SHARED_SECTIONS,
   BRIEF_STAGE_SECTIONS,
@@ -29,24 +29,28 @@ import { sha256 } from '#/db/authority.ts'
 import { captureContextNotes } from '#/capture/context-input.ts'
 import { currentInstructions } from '#/agents/instructions.service.ts'
 import { activeMediaGroups } from '#/media/context.service.ts'
-import { answerValueText, answeredValues, decodeStoredAnswer } from './answer-summary.ts'
+import {
+  answerValueText,
+  answeredValues,
+  decodeStoredAnswer,
+} from '#/processing/questions/answer-summary.ts'
 import {
   isSessionMessage,
   retainedQuestionSpec,
   retainedSessionQuestion,
-} from './retained.service.ts'
-import { fail, sealed, unseal } from './model.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { effectiveJobStates, staleOpenQuestion } from './job-state.service.ts'
-import { catalogueVocabulary } from './vocabulary.ts'
+} from '#/processing/retained.service.ts'
+import { fail, sealed, unseal } from '#/processing/model.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { effectiveJobStates, staleOpenQuestion } from '#/processing/jobs/job-state.service.ts'
+import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 import {
   readingCorrections,
   reexamineReasons as captureReexamineReasons,
   unkeptCorrections,
 } from '#/capture/reads.service.ts'
-import { selectBatchQuestions } from './attempts.repository.ts'
-import { selectAnswersOfQuestions } from './answers.repository.ts'
-import { selectProposalsWithStale } from './proposals.repository.ts'
+import { selectBatchQuestions } from '#/processing/attempts/attempts.repository.ts'
+import { selectAnswersOfQuestions } from '#/processing/questions/answers.repository.ts'
+import { selectProposalsWithStale } from '#/processing/proposals.repository.ts'
 
 /** A lot edit's id carries this many hex digits of its facts' digest: enough to tell states apart. */
 const LOT_EDIT_ID_HEX = 16

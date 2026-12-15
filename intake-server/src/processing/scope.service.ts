@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { insertLane, lockActorLane } from './lanes.repository.ts'
 
 export function commandScope(

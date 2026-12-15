@@ -1,5 +1,5 @@
-import { queueLotWork } from './lot-work.service.ts'
-import type { MatchStage } from './match-outcome.ts'
+import { queueLotWork } from '#/processing/lot-work.service.ts'
+import type { MatchStage } from '#/processing/match-outcome.ts'
 import type { Pool, PoolClient } from 'pg'
 import { validate, type SealedMatchDto, type SessionReplacementDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
@@ -7,21 +7,21 @@ import { appendEvent, idempotent } from '#/db/authority.ts'
 import { lockCaptureForInputs } from '#/capture/capture.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
-import { commandScope, lockLane } from './scope.service.ts'
-import { fail } from './model.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
+import { commandScope, lockLane } from '#/processing/scope.service.ts'
+import { fail } from '#/processing/model.ts'
 import { isSessionProfile } from './session-policy.ts'
-import { batchInputVersion } from './stage-policy.service.ts'
+import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import {
   createSessionAttempt,
   prepareSessionAttempt,
   refuseWhileDraining,
 } from './session-attempts.service.ts'
-import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
-import { matchGate } from './match/gate.service.ts'
-import { effectiveMatch, restartIdentity } from './match/modes.service.ts'
-import { supersedeJobAttempts } from './supersede.service.ts'
+import { pinnedIdentityCurrent, successorsCurrent } from '#/processing/stable-identity.service.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { effectiveMatch, restartIdentity } from '#/processing/match/modes.service.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import {
   replaceableSession,
   preclaimRestartRefusal,
@@ -29,16 +29,16 @@ import {
   pinnedProposals,
   sealedMatch,
   subjectRetired,
-} from './start-fresh-eligibility.service.ts'
+} from '#/processing/start-fresh-eligibility.service.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
-import { insertLotRestart } from './lot-groups.repository.ts'
+import { insertLotRestart } from '#/processing/lot-groups.repository.ts'
 import {
   lockJobQueueState,
   selectJobSubjectStage,
   updateJobQueuedAttempt,
-} from './lot-jobs.repository.ts'
+} from '#/processing/jobs/lot-jobs.repository.ts'
 import { lockJobAndSessionAttempt } from './session-attempts.repository.ts'
-import { selectInputManifest } from './inputs.repository.ts'
+import { selectInputManifest } from '#/processing/inputs.repository.ts'
 
 /** The next group claims and seals the restarted lot under a fresh queue generation. */
 async function restartLot(

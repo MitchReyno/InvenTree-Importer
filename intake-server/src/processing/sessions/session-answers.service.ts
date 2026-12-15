@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { batchInputVersion } from './stage-policy.service.ts'
+import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import type { PoolClient } from 'pg'
 import {
   questionView,
@@ -15,17 +15,17 @@ import {
 } from '@invimport/contracts'
 import { appendEvent } from '#/db/authority.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { fieldsSuperseded } from './currentness.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { fail, sealed } from './model.ts'
-import { retainedSessionQuestion } from './retained.service.ts'
-import { steppedAnswerEffects } from './stepped-answers.ts'
+import { fieldsSuperseded } from '#/processing/currentness.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { fail, sealed } from '#/processing/model.ts'
+import { retainedSessionQuestion } from '#/processing/retained.service.ts'
+import { steppedAnswerEffects } from '#/processing/questions/stepped-answers.ts'
 import { captureInTransaction, quantityText } from '#/capture/capture.service.ts'
-import { lockProcessingAttempt } from './state.service.ts'
+import { lockProcessingAttempt } from '#/processing/state.service.ts'
 import { subjectIds } from '#/capture/reads.service.ts'
 import { selectRetainedBatchQuestion } from './session-attempts.repository.ts'
-import { lockQuestion, updateQuestionState } from './questions.repository.ts'
-import { insertAnswer, selectJsonTextBytes } from './answers.repository.ts'
+import { lockQuestion, updateQuestionState } from '#/processing/questions/questions.repository.ts'
+import { insertAnswer, selectJsonTextBytes } from '#/processing/questions/answers.repository.ts'
 
 interface LockedCapture {
   streamId: string

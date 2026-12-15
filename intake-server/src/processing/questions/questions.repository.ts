@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { processingQuestions } from './schema.ts'
+import { processingQuestions } from '#/processing/schema.ts'
 
 export function selectJobOpenQuestion(client: PoolClient, jobId: string) {
   return executeDatabaseQuery(

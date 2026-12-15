@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
-import type { FigureRow } from './model.ts'
+import type { FigureRow } from '#/processing/model.ts'
 
 export function insertQuestionReplacement(
   client: PoolClient,

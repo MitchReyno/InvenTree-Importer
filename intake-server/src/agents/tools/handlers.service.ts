@@ -4,7 +4,7 @@ import {
   versionDigests,
   versionPreviewPages,
 } from '#/media/reads.service.ts'
-import { channelToken } from '#/processing/attempts.service.ts'
+import { channelToken } from '#/processing/attempts/attempts.service.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool, PoolClient } from 'pg'
@@ -68,7 +68,7 @@ import {
   regroup,
   type LotFormingResult,
 } from '#/capture/evidence-observations.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError, sealed } from '#/processing/model.ts'
 import { MAX_JOB_RESULTS, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { deliveredSourceCheck, proposalCitations } from '#/processing/provenance.ts'

@@ -7,7 +7,7 @@ import {
   processingJobs,
   processingProposals,
   processingProposalStale,
-} from './schema.ts'
+} from '#/processing/schema.ts'
 
 export function selectAttemptStage(client: PoolClient, originAttemptId: string) {
   return client.query<{ stage: 'examine' | 'research' | 'images' }>(

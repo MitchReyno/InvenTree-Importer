@@ -20,7 +20,7 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { answerMemberBytes } from '#/processing/answer-summary.ts'
+import { answerMemberBytes } from '#/processing/questions/answer-summary.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

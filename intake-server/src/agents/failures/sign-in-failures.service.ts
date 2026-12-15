@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { validate, type ProviderSignInFailureDto } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { decodeJobInput } from '#/processing/session-input.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import { selectLatestSignInSessions } from './failures.repository.ts'

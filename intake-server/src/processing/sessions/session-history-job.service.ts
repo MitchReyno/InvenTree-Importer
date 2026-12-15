@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { selectJobsWithSessionHistory } from './jobs.repository.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { selectJobsWithSessionHistory } from '#/processing/jobs/jobs.repository.ts'
 
 /** The jobs of this batch whose session history the history route would serve now. */
 export async function jobsWithSessionHistory(

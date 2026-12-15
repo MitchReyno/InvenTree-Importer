@@ -2,8 +2,8 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import type { HistoryJob } from '#/agents/model.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { processingJobs } from './schema.ts'
-import { HAS_SESSION_HISTORY } from './session-attempts.repository.ts'
+import { processingJobs } from '#/processing/schema.ts'
+import { HAS_SESSION_HISTORY } from '#/processing/sessions/session-attempts.repository.ts'
 import { CLASSIFIED_SESSIONS } from '#/agents/session/session-list.repository.ts'
 
 export const processingJobColumns = {

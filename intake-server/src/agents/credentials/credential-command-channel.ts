@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import {
   processingChannelConfigured,
   type ProcessingConfig,
-} from '#/processing/attempts.service.ts'
+} from '#/processing/attempts/attempts.service.ts'
 import type { BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
 import {
   credentialCommand,

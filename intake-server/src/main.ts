@@ -27,7 +27,7 @@ import {
   refuseFenceWithoutDrain,
   admitSwitchedChild,
 } from './agents/vm-drain.service.ts'
-import { webAccess } from './processing/session-policy.ts'
+import { webAccess } from './processing/sessions/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
 import { readMediaStoreIdentity } from './media/blobs/store-identity.service.ts'

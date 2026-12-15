@@ -25,7 +25,7 @@ import {
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { processingService } from '#/processing/processing.service.ts'
 import { describe } from 'node:test'
 

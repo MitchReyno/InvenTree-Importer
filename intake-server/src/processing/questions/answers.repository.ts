@@ -1,13 +1,13 @@
 import { and, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import type { StoredAnswerRow } from './model.ts'
+import type { StoredAnswerRow } from '#/processing/model.ts'
 import {
   processingAnswers,
   processingAttempts,
   processingInputs,
   processingQuestions,
-} from './schema.ts'
+} from '#/processing/schema.ts'
 
 export function selectAnswersOfJobs(client: PoolClient, jobIds: readonly string[]) {
   return client.query<StoredAnswerRow>(

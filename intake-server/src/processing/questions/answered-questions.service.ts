@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { answerInboxDeliveries } from '#/agents/reads.service.ts'
 import { questionView, type AnswerDeliveryDto, type ProcessingJobDto } from '@invimport/contracts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   answerEffects,
   answeredValues,
@@ -10,7 +10,7 @@ import {
   fullAnswerSummary,
   type BudgetedAnswer,
 } from './answer-summary.ts'
-import { jobsWithSessionHistory } from './session-history-job.service.ts'
+import { jobsWithSessionHistory } from '#/processing/sessions/session-history-job.service.ts'
 import { selectAnswersOfJobs } from './answers.repository.ts'
 import { selectQuestionReplacements } from './question-details.repository.ts'
 

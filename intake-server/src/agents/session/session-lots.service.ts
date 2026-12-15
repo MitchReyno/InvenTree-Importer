@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { SessionGroupLotDto } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { readContinuations, viewKey } from './continuation.service.ts'
 import { groupMembers } from './group-members.service.ts'
 import { selectHeldGroupLots } from './session-reads.repository.ts'

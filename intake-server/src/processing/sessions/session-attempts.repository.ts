@@ -2,8 +2,8 @@ import { MAX_ANSWER_SUMMARY_BYTES } from '@invimport/contracts'
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { matchHolds } from './match/held.repository.ts'
-import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from './model.ts'
+import { matchHolds } from '#/processing/match/held.repository.ts'
+import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from '#/processing/model.ts'
 import {
   processingAttemptLots,
   processingAttempts,
@@ -12,7 +12,7 @@ import {
   processingMessages,
   processingProposals,
   processingQuestions,
-} from './schema.ts'
+} from '#/processing/schema.ts'
 
 /**
  * Whether job `j` holds a session attempt of the account in parameters $3–$5 (actor, target and

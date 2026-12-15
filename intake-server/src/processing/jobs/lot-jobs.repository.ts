@@ -1,6 +1,6 @@
 import type { SealedMatchDto } from '@invimport/contracts'
 import type { Pool, PoolClient } from 'pg'
-import type { LotGroupStage, UnclaimedEnd } from './model.ts'
+import type { LotGroupStage, UnclaimedEnd } from '#/processing/model.ts'
 
 export function updateReadyJobWaiting(
   client: PoolClient,

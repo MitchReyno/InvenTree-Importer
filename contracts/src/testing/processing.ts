@@ -113,7 +113,7 @@ export function processingProblem(
     if (cancellable) {
       return `job ${cancellable.id} can be cancelled on an archived batch`
     }
-    // Archiving makes every attempt's input stale (`inputCurrency`, `processing/job-state.service.ts`).
+    // Archiving makes every attempt's input stale (`inputCurrency`, `processing/jobs/job-state.service.ts`).
     const live = read.jobs.find((job) => job.state !== 'unclaimed' && job.state !== 'superseded')
     if (live) {
       return `job ${live.id} is ${live.state} on an archived batch, not superseded`
@@ -192,7 +192,7 @@ function refuseImpossible(read: ProcessingSnapshotDto, capture: CaptureSnapshotD
 /**
  * What one Processing step commits on the batch's shared stream. Replacing a session raises its
  * job's revision by one and commits one `processing_changed` event
- * (`intake-server/src/processing/session-replacement.service.ts`); pausing a batch's agents commits an
+ * (`intake-server/src/processing/sessions/session-replacement.service.ts`); pausing a batch's agents commits an
  * event and raises nothing (`intake-server/src/agents/pause.service.ts`). The stream is Capture's too, so a
  * fixture serving both reads steps Capture by the same events.
  */
@@ -202,7 +202,7 @@ export interface ProcessingStep {
   jobs?: Readonly<Record<string, number>>
   /**
    * The Capture read after the same step, when it edits Capture too: an answer applies its Capture
-   * edit and publishes `processing_changed` in one transaction (`processing/answers.service.ts`). Its cursor
+   * edit and publishes `processing_changed` in one transaction (`processing/questions/answers.service.ts`). Its cursor
    * must be the step's, its revision cannot fall, and the read must pass `processingProblem` with it.
    */
   capture?: CaptureSnapshotDto
@@ -263,7 +263,7 @@ export function nextProcessing(
       'processing_step_owns_revisions: keep the batch, and set job revisions and the cursor through the step',
     )
   }
-  // Queueing a job publishes `processing_changed` (`processing/jobs.service.ts`).
+  // Queueing a job publishes `processing_changed` (`processing/jobs/jobs.service.ts`).
   const queued = after.jobs.find((job) => !steppedJobs.has(job.id))
   if (queued && step.events === 0) {
     throw new Error(`processing_step_events: job ${queued.id} was queued without an event`)

@@ -1,11 +1,11 @@
 import type { PoolClient } from 'pg'
 import type { ProcessingStateDto } from '@invimport/contracts'
 import { fail, type Stage } from './model.ts'
-import { lockJobRow, updateActivePeerJobsState, updateJobState } from './jobs.repository.ts'
-import { lockMemberAttempt, updateAttemptState } from './attempt-state.repository.ts'
+import { lockJobRow, updateActivePeerJobsState, updateJobState } from './jobs/jobs.repository.ts'
+import { lockMemberAttempt, updateAttemptState } from './attempts/attempt-state.repository.ts'
 import { updateLaneReleased } from './lanes.repository.ts'
 import { selectActiveGroupMembership } from './lot-groups.repository.ts'
-import { selectEndedGroupMember } from './attempt-lots.repository.ts'
+import { selectEndedGroupMember } from './attempts/attempt-lots.repository.ts'
 
 type State = ProcessingStateDto
 

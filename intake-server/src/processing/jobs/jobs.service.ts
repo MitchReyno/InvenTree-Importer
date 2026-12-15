@@ -1,6 +1,6 @@
-import { isSessionProfile } from './session-policy.ts'
-import { awaitingFirstExamine } from './examine-evidence.service.ts'
-import { leadInputVersion, configuredInputVersion } from './stage-policy.service.ts'
+import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
+import { awaitingFirstExamine } from '#/processing/examine-evidence.service.ts'
+import { leadInputVersion, configuredInputVersion } from '#/processing/stage-policy.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   validate,
@@ -11,19 +11,19 @@ import { transaction } from '#/db/database.ts'
 import { appendEvent, idempotent } from '#/db/authority.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { checkJobCapacity, queueJob, supersedeJobAttempts } from './job-queue.service.ts'
-import { lotGroupOf } from './lot-groups.service.ts'
-import { endUnclaimedLot, leaveGroup } from './lot-work.service.ts'
-import { successorsCurrent } from './stable-identity.service.ts'
-import { startMatchedStages } from './match/start.service.ts'
-import { refuseWhileDraining } from './session-attempts.service.ts'
-import { fail, stageOrder } from './model.ts'
-import { commandScope, lockLane } from './scope.service.ts'
-import { canCancelProcessingAttempt, lockProcessingAttempt } from './state.service.ts'
+import { lotGroupOf } from '#/processing/lot-groups.service.ts'
+import { endUnclaimedLot, leaveGroup } from '#/processing/lot-work.service.ts'
+import { successorsCurrent } from '#/processing/stable-identity.service.ts'
+import { startMatchedStages } from '#/processing/match/start.service.ts'
+import { refuseWhileDraining } from '#/processing/sessions/session-attempts.service.ts'
+import { fail, stageOrder } from '#/processing/model.ts'
+import { commandScope, lockLane } from '#/processing/scope.service.ts'
+import { canCancelProcessingAttempt, lockProcessingAttempt } from '#/processing/state.service.ts'
 import { lockBatchJob, updateCancelledJob } from './jobs.repository.ts'
-import { updateCancelledAttempt } from './attempts.repository.ts'
+import { updateCancelledAttempt } from '#/processing/attempts/attempts.repository.ts'
 
 async function lockedSnapshot(
   client: PoolClient,
@@ -228,4 +228,4 @@ export async function cancelProcessing(
   })
 }
 
-export { answerQuestion } from './answers.service.ts'
+export { answerQuestion } from '#/processing/questions/answers.service.ts'
