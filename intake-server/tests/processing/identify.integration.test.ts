@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import assert from 'node:assert/strict'
@@ -34,6 +35,8 @@ import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeli
 import { running } from '#test/support/stage-sessions.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('identify', () => {
   /** A reel the label names only by the distributor's house number, which the note resolves. */

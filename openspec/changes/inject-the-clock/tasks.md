@@ -36,7 +36,7 @@ Tasks 7, 9 and 10 each convert a set of files (tasks 4 and 5 followed the same s
 1. **Count first.** List the direct reads that sit inside a database write, with `node tooling/data-layer/ownership.cjs report <module>`; each moves with its statement to the owner's repository function, which takes the clock's wall reader and calls it where the read is today (D4). List the functions that will take a clock, and for each that has an injected time today the direct reads reachable from it (D1's separate inputs). Then trace each function's callers up to every entry point that reaches it, searching the whole repository and not only `intake-server/src`: scripts, `tooling/` and the inline Node programs in shell tests import intake source too. Then count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
 2. **Convert, one expression at a time.** `new Date()` becomes `clock.wallNow()`, `Date.now()` becomes `clock.epochMs()`, and `performance.now()` becomes `clock.now()` (D1). Change nothing else: no read changes clock or moves to a different point in the code, no deadline changes unit, no rounding is added or removed, and no timer is touched (D4, D5). A function with an injected time whose callees also read a global keeps the two as separate clocks (D1). Remove an existing `now` parameter, reading the member D1's second table gives from the process-wide clock, after checking it is not a same-member split (D8). Put the clock in the function's options or dependencies object, or last; never before an existing positional parameter, and never so that an argument a caller may omit becomes present (D2).
 3. **Tally.** Per file, count the reads of each kind removed and the clock reads of each kind added, and note any replaced by a value argument and any that moved with a database statement, each as a pair of the file it left and the repository file it arrived in. After matching those pairs the two must match per file (D4). Put the table in the PR body.
-4. **Tests.** A test file that reaches a converted read calls `useSystemClock()` once, so its mocks and expectations are unchanged (D6, D8). A test that passed a fake `now` installs a clock with the same readings through `useClock`. A test that replaces a global after building a subject that captured it by reference installs a `capturedClock()` made beforehand. Change no expectation; a test that needs one changed is a finding, not an edit.
+4. **Tests.** A test file that reaches a converted read calls `useSystemClock()` once, so its mocks and expectations are unchanged (D6, D8). A test that passed a fake `now` installs a clock with the same readings through `useClock` or `withClock`. A test that replaces a global after building a subject that captured it by reference installs a `capturedClock()` made beforehand. Change no expectation; a test that needs one changed is a finding, not an edit.
 5. **Delist.** Remove the file from `legacy` in `intake-server/clock-rule.json` once it has no direct read left, and remove its `systemClock` import if it had a bridging one.
 
 Each conversion PR runs, and records in its body with the commit they ran on:
@@ -160,7 +160,7 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 ## 6. The process-wide clock
 
 - PR delivery: PR-G1.
-- Outcome: `time/clock.ts` exports the process-wide `clock` and `installClock`; every entry point and fixture process installs `systemClock` first; tests have the two helpers; the rule and the guidelines describe D8.
+- Outcome: `time/clock.ts` exports the process-wide `clock` and `installClock`; every entry point and fixture process installs `systemClock` first; tests have the install helpers; the rule and the guidelines describe D8.
 - Scope and approach: `intake-server/src/time/clock.ts`, a new `src/time/install.ts`, the 25 entry points in `clock-rule.json`, the fixture processes under `intake-server/tests/fixtures` and `tests/qualification`, `tests/support/clocks.ts`, `tooling/eslint/clock.mjs`, `eslint.config.mjs`, `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, both testing guides.
 - Prerequisites: Task 5 (merged).
 - Acceptance: design D8.
@@ -168,11 +168,11 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Verification: `src/time/clock.test.ts`, `tests/app/clocks.test.ts`, `tooling/tests/clock-eslint.test.mjs`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm test:intake`, and one process test per kind of entry point this task can start locally.
 - Risks and decisions: the code PR-A and PR-B converted keeps its clock parameters until task 8, so both styles exist side by side: a parameter named `clock` shadows the import, and both read `systemClock` in production. An entry point that both installs and passes `systemClock` is correct in the meantime.
 
-- [ ] 6.1 RED then GREEN: `installClock` refuses a second install and returns the function that removes the clock; each `clock` member throws `clock_not_installed` before an install and follows the installed clock after a swap, including through a member kept in a variable.
-- [ ] 6.2 Add `time/install.ts` and import it first in every entry point in `clock-rule.json` and in every fixture or qualification script that runs as its own process. Find the fixture processes from how tests spawn them, not by name.
-- [ ] 6.3 Add `useSystemClock()` and `useClock(t, clock)` to `tests/support/clocks.ts`, with tests that `useClock` restores the earlier clock after the test and can be called twice in one test.
-- [ ] 6.4 RED then GREEN in the rule's fixture test: a library file may import `clock`; `installClock` and `time/install.ts` are refused outside entry points; a test file other than `tests/support/clocks.ts` is refused both.
-- [ ] 6.5 Rewrite the guidelines' "Time" section, the architecture's "Time" section and both testing guides for D8, saying which code still takes a clock argument until task 8.
+- [x] 6.1 RED then GREEN: `installClock` refuses a second install and returns the function that removes the clock; each `clock` member throws `clock_not_installed` before an install and follows the installed clock after a swap, including through a member kept in a variable.
+- [x] 6.2 Add `time/install.ts` and import it first in every entry point in `clock-rule.json` and in every fixture or qualification script that runs as its own process. Find the fixture processes from how tests spawn them, not by name.
+- [x] 6.3 Add `useSystemClock()`, `useClock(t, clock)` and `withClock(clock, work)` to `tests/support/clocks.ts`, with tests that `useClock` restores the earlier clock after the test and can be called twice in one test.
+- [x] 6.4 RED then GREEN in the rule's fixture test: a library file may import `clock`; `installClock` and `time/install.ts` are refused outside entry points; a test file other than `tests/support/clocks.ts` is refused both.
+- [x] 6.5 Rewrite the guidelines' "Time" section, the architecture's "Time" section and both testing guides for D8, saying which code still takes a clock argument until task 8.
 
 ## 7. Media
 
@@ -182,14 +182,14 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Prerequisites: Task 6.
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage. `media-backfill.functional`, `question-figures.integration` and `image-tools.dispatcher.functional` pass a fake `() => Date` today and install a clock with that `wallNow` instead.
-- Verification: the conversion checks; the media and decoder files individually, with the decoder images built first. `tooling/deployment/tests/decoder-dispatch.sh` needs no edit: `decodeIsolated` and `withDecoderAdmission` keep their signatures, and the program runs inside an app image whose own entry module is the inline program, so it imports `./src/time/install.ts` when the image has it.
-- Risks and decisions: `sweepFigureRenders` has two time inputs today: the injected date that picks due releases, and the `Date.now()` in `collectReleasedBlob` that sets the deletion cutoff. They are different members (`wallNow()` and `epochMs()`), so `question-figures.integration`'s 25-hour case installs `{ ...systemClock, wallNow: later }` (D8). The injected `() => Date` parameters and `BackfillOptions.now` are removed. The four `discardLog(systemClock)` bridges stay until task 8 gives `discardLog` the process-wide clock. #508 stays open: keep its `TODO(#508)`. #902 stays open: keep its `TODO` if the staging test is touched.
+- Verification: the conversion checks; the media and decoder files individually, with the decoder images built first. `tooling/deployment/tests/decoder-dispatch.sh` keeps its calls, since `decodeIsolated` and `withDecoderAdmission` keep their signatures. Its inline program is the entry module of the app image it runs in, so it imports `./src/time/install.ts` when the image has that file.
+- Risks and decisions: `sweepFigureRenders` has two time inputs today: the injected date that picks due releases, and the `Date.now()` in `collectReleasedBlob` that sets the deletion cutoff. They are different members (`wallNow()` and `epochMs()`), so `question-figures.integration`'s 25-hour case installs `{ ...systemClock, wallNow: later }` (D8). The injected `() => Date` parameters and `BackfillOptions.now` are removed. The four `discardLog(systemClock)` bridges become `discardLog(clock)`: a delisted file may not import `systemClock`, and the process-wide clock reads the same clock in production. #508 stays open: keep its `TODO(#508)`. #902 stays open: keep its `TODO` if the staging test is touched.
 
-- [ ] 7.1 Convert `backfill.service.ts` and `figure-renders.service.ts`, removing their `() => Date` parameters.
-- [ ] 7.2 Convert `blob-store.service.ts` and `gc-main.ts`.
-- [ ] 7.3 Convert the admission, dispatcher, client and launcher files. Give `decoder-dispatch.sh`'s inline program the conditional import of `./src/time/install.ts`: it tries the import and goes on without it when the image predates the module.
-- [ ] 7.4 Convert `drain.ts` and `figure-render-consumer.ts`.
-- [ ] 7.5 Run the conversion checks and delist all ten files.
+- [x] 7.1 Convert `backfill.service.ts` and `figure-renders.service.ts`, removing their `() => Date` parameters.
+- [x] 7.2 Convert `blob-store.service.ts` and `gc-main.ts`.
+- [x] 7.3 Convert the admission, dispatcher, client and launcher files. Give `decoder-dispatch.sh`'s inline program the conditional import of `./src/time/install.ts`: it imports the file when the image has it.
+- [x] 7.4 Convert `drain.ts` and `figure-render-consumer.ts`.
+- [x] 7.5 Run the conversion checks and delist all ten files.
 
 ## 8. Remove the threaded clock from logging and the server modules
 

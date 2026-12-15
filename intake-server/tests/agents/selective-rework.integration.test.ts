@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,6 +8,8 @@ import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('selective-rework', () => {
   type Formed = Awaited<ReturnType<typeof formedBatch>>

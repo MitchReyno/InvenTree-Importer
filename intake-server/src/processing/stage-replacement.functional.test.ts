@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -8,6 +9,8 @@ import { manualProcess } from '#test/support/manual-process.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-replacement', () => {
   for (const route of ['local', 'bridge'] as const) {

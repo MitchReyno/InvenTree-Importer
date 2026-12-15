@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -10,6 +11,8 @@ import type { ErrorRecord } from '#/events/error-record.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('log-error-record', () => {
   class LotWriteFailed extends IntakeError {

@@ -1,4 +1,5 @@
-import type { Clock } from '../../src/time/clock.ts'
+import type { TestContext } from 'node:test'
+import { installClock, systemClock, type Clock } from '../../src/time/clock.ts'
 
 /** Where a manual clock's wall readings start unless the test says: 2026-01-01T00:00:00Z. */
 export const MANUAL_WALL_START = 1_767_225_600_000
@@ -108,5 +109,46 @@ export function capturedClock(): Clock {
       const timer = realSetTimeout(fire, ms)
       return () => realClearTimeout(timer)
     },
+  }
+}
+
+let installed: { clock: Clock; remove: () => void } | undefined
+
+function install(clock: Clock | undefined) {
+  installed?.remove()
+  installed = clock ? { clock, remove: installClock(clock) } : undefined
+}
+
+/**
+ * Installs the real clock for the rest of this test file's process. Call it once at the top of a
+ * file whose subject reads time and whose tests leave time alone or mock the globals.
+ */
+export function useSystemClock() {
+  install(systemClock)
+}
+
+const swapped = new WeakSet<object>()
+
+/**
+ * Installs `clock` until the test ends, then puts back whichever clock was installed before the
+ * test's first call. Call it again within a test to change the clock between steps.
+ */
+export function useClock(t: Pick<TestContext, 'after'>, clock: Clock) {
+  if (!swapped.has(t)) {
+    swapped.add(t)
+    const earlier = installed?.clock
+    t.after(() => install(earlier))
+  }
+  install(clock)
+}
+
+/** Runs `work` with `clock` installed, then puts back whichever clock was installed before. */
+export async function withClock<T>(clock: Clock, work: () => Promise<T>): Promise<T> {
+  const earlier = installed?.clock
+  install(clock)
+  try {
+    return await work()
+  } finally {
+    install(earlier)
   }
 }

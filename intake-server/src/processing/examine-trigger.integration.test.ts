@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +9,8 @@ import { seedPhoto } from '#test/support/sessions.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('examine-trigger', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

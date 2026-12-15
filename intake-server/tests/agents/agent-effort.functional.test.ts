@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
@@ -25,6 +26,8 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { startProcessing } from '#/processing/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agent-effort', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

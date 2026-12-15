@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -22,6 +23,8 @@ import { startApply } from '#/execution/supervisor.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('operations-recovery', () => {
   async function setActivation(gateRoot: string, enabled: boolean) {

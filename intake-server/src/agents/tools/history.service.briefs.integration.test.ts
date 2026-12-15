@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -19,6 +20,8 @@ import { sha256 } from '#/db/authority.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-history-brief', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -16,6 +17,8 @@ import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { sessionTools, type SessionToolContext } from '#/agents/tools/handlers.service.ts'
 import { appendSessionOutbox } from '#/agents/tools/outbox.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-photo-view-crops', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

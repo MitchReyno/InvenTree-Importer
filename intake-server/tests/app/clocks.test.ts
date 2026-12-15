@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { MANUAL_WALL_START, capturedClock, fastClock, manualClock } from '#test/support/clocks.ts'
+import {
+  MANUAL_WALL_START,
+  capturedClock,
+  fastClock,
+  manualClock,
+  useClock,
+  useSystemClock,
+} from '#test/support/clocks.ts'
+import { clock } from '#/time/clock.ts'
 
 describe('test clocks', () => {
   it('starts the manual wall readings at the wall start and advances them with the clock', () => {
@@ -113,5 +121,40 @@ describe('test clocks', () => {
     assert.notEqual(clock.epochMs(), 1_000)
     assert.notEqual(clock.wallNow().getTime(), 1_000)
     assert.ok(clock.now() >= 0)
+  })
+})
+
+describe('installing a clock in a test', () => {
+  it('installs the system clock for the file, and again without complaint', (t) => {
+    t.mock.method(Date, 'now', () => 7_000)
+
+    useSystemClock()
+    useSystemClock()
+
+    assert.equal(clock.epochMs(), 7_000)
+  })
+
+  it('puts the earlier clock back when the test ends', async (t) => {
+    useSystemClock()
+    const manual = manualClock(0, 5_000)
+
+    await t.test('inside', (inner) => {
+      useClock(inner, manual.clock)
+      assert.equal(clock.epochMs(), 5_000)
+    })
+
+    assert.notEqual(clock.epochMs(), 5_000)
+  })
+
+  it('swaps the clock again within one test and unwinds to the first', async (t) => {
+    useSystemClock()
+
+    await t.test('inside', (inner) => {
+      useClock(inner, manualClock(0, 1_000).clock)
+      useClock(inner, manualClock(0, 2_000).clock)
+      assert.equal(clock.epochMs(), 2_000)
+    })
+
+    assert.ok(clock.epochMs() > 2_000)
   })
 })

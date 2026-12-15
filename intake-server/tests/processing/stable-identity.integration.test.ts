@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -15,6 +16,8 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stable-identity', () => {
   test('a stable identity queues the lot’s Research and Images, pinned to it, as agent_writer', async (t) => {

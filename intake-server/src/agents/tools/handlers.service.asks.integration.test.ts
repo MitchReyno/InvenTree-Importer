@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // A stage's questions: repeats, replacements and earlier sessions' asks.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -16,6 +17,8 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-outputs-asks', () => {
   test('a publishing /7 ask returns a question already asked unless it brings something new', async (t) => {

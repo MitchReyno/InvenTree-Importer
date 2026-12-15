@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -20,6 +21,8 @@ import { registerMediaRoutes } from '#/media/routes.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('operator-media-retirement', () => {
   function captureValue(value: unknown): CaptureSnapshotDto {

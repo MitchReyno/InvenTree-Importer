@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { describe, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -42,6 +43,8 @@ import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { WalkRefused } from '#/agents/raw-output-frames.ts'
 import { RawOutputUnavailable } from '#/agents/raw-output-storage.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
+
+useSystemClock()
 
 describe('event-log', () => {
   class TestFailure extends IntakeError {

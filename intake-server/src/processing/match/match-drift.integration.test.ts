@@ -16,10 +16,12 @@ import { failOnWarnings } from '#test/support/logs.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { DRIFT_SKIP_MS, driftMemory } from '#/processing/match/drift-memory.ts'
 import { systemClock } from '#/time/clock.ts'
-import { fastClock, manualClock } from '#test/support/clocks.ts'
+import { fastClock, manualClock, useSystemClock } from '#test/support/clocks.ts'
 import { settlePendingSearches, type MatchSearch } from '#/processing/match/settle.service.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
+
+useSystemClock()
 
 describe('match drift scan', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

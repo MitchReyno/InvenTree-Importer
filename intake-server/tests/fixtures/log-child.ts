@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { processLog } from '#/events/log.ts'

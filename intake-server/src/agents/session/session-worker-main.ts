@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import {
   RAW_OUTPUT_RETENTION,

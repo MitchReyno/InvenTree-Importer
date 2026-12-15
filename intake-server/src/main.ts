@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { registerHeader } from './header/routes.ts'
 import { scopedConnectionStatus, targetHealthReport } from './header/binding.ts'

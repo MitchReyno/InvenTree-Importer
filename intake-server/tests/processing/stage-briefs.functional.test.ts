@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { failOnWarnings } from '#test/support/logs.ts'
 import { test } from 'node:test'
@@ -18,6 +19,8 @@ import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-briefs', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

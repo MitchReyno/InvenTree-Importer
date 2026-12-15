@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -12,6 +13,8 @@ import {
   type DecoderLaunch,
 } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('host-decoder', () => {
   /** Uploads a known-good PNG, decodes it with `launch` behind a host dispatcher, and reads it back. */

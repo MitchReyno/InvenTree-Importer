@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -42,6 +43,8 @@ import {
 } from '#/processing/lot-work.service.ts'
 import { discardLog, recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('lot-groups', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

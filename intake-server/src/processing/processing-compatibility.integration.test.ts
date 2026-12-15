@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Pool } from 'pg'
@@ -10,6 +11,8 @@ import { transaction } from '#/db/database.ts'
 import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
 import { strictJson } from '@invimport/contracts/json'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('processing-compatibility', () => {
   /** Explicit historical fixture, not execution of an old build under the new worker. */

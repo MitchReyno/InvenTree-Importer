@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Photo removals and note changes, and the identities they make stale.
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -29,6 +30,8 @@ import {
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-outputs-stale-photos', () => {
   test('deleting the photo an identity’s markings were read from stales it and refuses it again', async (t) => {

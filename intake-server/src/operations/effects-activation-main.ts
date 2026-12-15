@@ -1,4 +1,5 @@
 // Trusted operator command for the switch phase after the VM drain.
+import '#/time/install.ts'
 import { cutoverPhase } from '#/config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import { DrainIncomplete } from '#/agents/vm-drain.service.ts'

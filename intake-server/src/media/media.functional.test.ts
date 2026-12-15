@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
@@ -38,6 +39,8 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { decodeQueuedMedia, expectNoQueuedMedia } from '#test/support/media-decode.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media', () => {
   function captureValue(value: unknown): CaptureSnapshotDto {

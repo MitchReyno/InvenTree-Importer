@@ -1,3 +1,4 @@
+import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -25,6 +26,8 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-backfill', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
@@ -138,6 +141,9 @@ describe('media-backfill', () => {
   }
 
   const later = (minutes: number) => () => new Date(Date.now() + minutes * 60 * 1000)
+  /** Runs `work` with the wall date stepped, as a later pass sees it; other readings stay real. */
+  const steppedTo = <T>(wallNow: (() => Date) | undefined, work: () => Promise<T>) =>
+    wallNow ? withClock({ ...systemClock, wallNow }, work) : work()
 
   test(
     'a retained page gains its renditions without touching previews, versions or commands',
@@ -259,7 +265,9 @@ describe('media-backfill', () => {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
         const run = (target: string, now?: () => Date) =>
-          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now })
+          steppedTo(now, () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target),
+          )
         assert.equal(await run(missingImage), 'interrupted')
         // Repeated polling inside the backoff never re-claims the page.
         assert.equal(await run(image!), null)
@@ -295,7 +303,9 @@ describe('media-backfill', () => {
         const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const run = (target: string, now?: () => Date) =>
-          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now, runs })
+          steppedTo(now, () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { runs }),
+          )
         assert.equal(await run(missingImage), 'interrupted')
         const [interrupted] = log.records
         assert.equal(interrupted?.event, 'rendition_backfill_interrupted')
@@ -339,7 +349,9 @@ describe('media-backfill', () => {
         const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const step = (store: BlobStore, now?: () => Date) =>
-          mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { now, runs })
+          steppedTo(now, () =>
+            mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { runs }),
+          )
         assert.equal(await step(failing), 'interrupted')
         // The claim waits out its expiry: these passes read cleanly but have recovered nothing.
         assert.equal(await step(fixture.store), 'idle')
@@ -461,16 +473,16 @@ describe('media-backfill', () => {
         )
         // Past expiry it is recovered as interrupted, then retried once its backoff passes.
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(3),
-          }),
+          await steppedTo(later(3), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          ),
           null,
         )
         assert.deepEqual(await fixture.attempts(), [{ outcome: 'interrupted', attempt: 1 }])
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(15),
-          }),
+          await steppedTo(later(15), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          ),
           'completed',
         )
         assert.deepEqual(
@@ -553,17 +565,19 @@ describe('media-backfill', () => {
         assert.deepEqual(outcomes.sort(), ['interrupted', 'skipped_mismatch', null].sort())
         await chmod(path(unreadable), 0o400)
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(11),
-            runs,
-          }),
+          await steppedTo(later(11), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
+              runs,
+            }),
+          ),
           'completed',
         )
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(120),
-            runs,
-          }),
+          await steppedTo(later(120), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
+              runs,
+            }),
+          ),
           null,
         )
         // Both failures keep their cause; the corrupt page's skip is not something to recover from.
@@ -834,9 +848,9 @@ describe('media-backfill', () => {
       }
       // A second worker, past the claim's expiry, recovers it as abandoned.
       assert.equal(
-        await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-          now: later(3),
-        }),
+        await steppedTo(later(3), () =>
+          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+        ),
         null,
       )
       release()
@@ -971,9 +985,9 @@ describe('media-backfill', () => {
           'skipped_mismatch',
         )
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(120),
-          }),
+          await steppedTo(later(120), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          ),
           null,
         )
         assert.deepEqual(await fixture.attempts(), [{ outcome: 'skipped_mismatch', attempt: 1 }])

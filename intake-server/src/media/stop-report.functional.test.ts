@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { fork, spawn, spawnSync } from 'node:child_process'
@@ -20,6 +21,8 @@ import {
 } from '#/media/stop-report.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stop-report', () => {
   /** C0, DEL and C1 controls: none may reach the terminal raw in a summary line. */

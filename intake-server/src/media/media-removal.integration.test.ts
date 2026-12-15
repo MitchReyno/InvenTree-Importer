@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -10,6 +11,8 @@ import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.service.ts'
 import { transaction } from '#/db/database.ts'
 import { setTimeout } from 'node:timers/promises'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-removal', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

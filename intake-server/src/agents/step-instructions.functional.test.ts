@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
@@ -12,6 +13,8 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('step-instructions', () => {
   const RESEARCH = 'Open the manufacturer’s own datasheet before any distributor page.'

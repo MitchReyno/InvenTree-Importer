@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -7,6 +8,8 @@ import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1
 import { manualFixture } from '#test/support/manual.ts'
 import { caseNamed, sequenceNamed, type RecordedStep } from '#test/support/inventree-recordings.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('inventree-1.5.0-fake', () => {
   // Replays the task 1 recordings (`tests/fixtures/inventree-1.5.0/`) against the owned fake in its

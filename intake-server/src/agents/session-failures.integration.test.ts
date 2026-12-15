@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -27,6 +28,8 @@ import type {
   AgentSessionListDto,
 } from '@invimport/contracts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-failures', () => {
   /**

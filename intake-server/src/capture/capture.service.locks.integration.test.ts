@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -5,6 +6,8 @@ import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { backendPid, observeBlocked, release } from '#test/support/pg-locks.ts'
 import { captureInTransaction, lockCaptureForInputs } from './capture.service.ts'
+
+useSystemClock()
 
 describe('repository', () => {
   const EXACT_REVISION = '9007199254740993'

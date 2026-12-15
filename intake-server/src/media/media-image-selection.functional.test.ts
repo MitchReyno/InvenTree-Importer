@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -30,6 +31,8 @@ import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-image-selection', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

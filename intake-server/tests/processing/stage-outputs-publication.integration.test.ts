@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // What a Processing stage may publish, and the typed outputs it stores.
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -33,6 +34,8 @@ import {
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-outputs-publication', () => {
   /** Waits until some other backend is blocked on a lock the holder's connection holds. */

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { smokeWorld } from '../support/vm-smoke-world.ts'
@@ -18,6 +19,8 @@ import {
   writeSessionFile,
 } from '../support/vm-smoke.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-raw-output-vm', () => {
   /**

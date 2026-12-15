@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
 import { bindDesignatedProfile } from '#/execution/designation.service.ts'

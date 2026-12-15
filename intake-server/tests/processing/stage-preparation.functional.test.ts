@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -38,6 +39,8 @@ import {
   type Original,
 } from '#test/support/stage-images.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-preparation', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

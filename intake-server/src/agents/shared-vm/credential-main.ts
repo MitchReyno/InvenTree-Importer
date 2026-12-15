@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { startCredentialProcess } from './credential-process.ts'
 import { providerProxy, startManagementProxy } from './provider-proxy.ts'

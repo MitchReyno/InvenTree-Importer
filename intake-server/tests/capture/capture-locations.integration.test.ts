@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -13,6 +14,8 @@ import { editMedia } from '#/media/edit.service.ts'
 import { materializeWithMedia } from '#/review/media-material.service.ts'
 import { mediaScopeFixture } from '#test/support/media-input-scopes.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-locations', () => {
   type Fixture = Awaited<ReturnType<typeof mediaScopeFixture>>

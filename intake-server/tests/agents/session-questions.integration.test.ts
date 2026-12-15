@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -24,6 +25,8 @@ import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { openingText, STATUS_GUIDANCE } from '#/agents/session/session-runner.service.ts'
 import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-questions', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

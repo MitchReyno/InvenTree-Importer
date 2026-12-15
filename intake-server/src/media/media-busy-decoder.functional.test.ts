@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -20,6 +21,8 @@ import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { standInDispatcher } from '#test/support/stand-in-dispatcher.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-busy-decoder', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
@@ -8,6 +9,8 @@ import { requestProcessingFixtureJson } from '#test/support/processing-http.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('settings', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

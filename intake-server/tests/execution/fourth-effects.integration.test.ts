@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,6 +8,8 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('fourth-effects', () => {
   const image = (label: string) => Buffer.from(`synthetic stock photo ${label}`)

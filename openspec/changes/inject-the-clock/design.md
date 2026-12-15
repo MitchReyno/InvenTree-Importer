@@ -107,7 +107,9 @@ export function installClock(next: Clock): () => void {
   }
   installed = next
   return () => {
-    installed = undefined
+    if (installed === next) {
+      installed = undefined
+    }
   }
 }
 
@@ -130,8 +132,8 @@ export const clock: Clock = {
 - **Reads.** Converted code imports `clock` and calls the member D1's table gives: `clock.epochMs()` where it read `Date.now()`. Code PR-A and PR-B converted already says `clock.epochMs()` on a parameter; removing the parameter and importing `clock` leaves the expression as it is.
 - **No default.** Nothing is installed when the module loads, so a read in a process or test that installed nothing throws `clock_not_installed` at the first read. That is D2's guarantee, moved from the compiler to the first run.
 - **Nothing to capture.** `clock` is one object for the life of the process, and each member looks up the installed clock when called. Code that keeps `clock`, or one of its members, in a variable or a closure still follows a later install. The installed clock itself is not exported.
-- **Entry points.** `time/install.ts` is `installClock(systemClock)` and nothing else. Each entry point imports it for its effect as its first import, so the clock is installed before any other module of the process is evaluated, including one that reads time when it loads. Only entry points import it. A worker thread and a child process are their own module graphs and install their own, as D7 says.
-- **Tests.** `tests/support/clocks.ts` gains `useSystemClock()` and `useClock(t, clock)`. A test file whose subject reads time calls `useSystemClock()` once at the top, which installs `systemClock` for that file; each file runs in its own process, so nothing leaks between files. A test that controls time calls `useClock(t, clock)`, which swaps the installed clock and puts the earlier one back in `t.after`. It may be called again within a test to change the clock between steps. Test files install only through these two; `pnpm lint:tests` refuses `installClock` and `#/time/install.ts` elsewhere. A fixture that runs as its own process is an entry point and imports `time/install.ts`.
+- **Entry points.** `time/install.ts` is `installClock(systemClock)` and nothing else. Each entry point imports it for its effect as its first import, so the clock is installed before any other module of the process is evaluated, including one that reads time when it loads. Only entry points import it, and a tooling test refuses an entry point on the list whose first import is anything else. A worker thread and a child process are their own module graphs and install their own, as D7 says.
+- **Tests.** `tests/support/clocks.ts` gains `useSystemClock()`, `useClock(t, clock)` and `withClock(clock, work)`. A test file whose subject reads time calls `useSystemClock()` once at the top, which installs `systemClock` for that file; each file runs in its own process, so nothing leaks between files. A test that controls time calls `useClock(t, clock)`, which swaps the installed clock and puts the earlier one back in `t.after`. It may be called again within a test to change the clock between steps, and the test still ends on the clock from before its first call. `withClock` installs a clock for one awaited call and puts the earlier one back, for a test that runs one step at another time. Test files install only through these three; `pnpm lint:tests` refuses `installClock` and `#/time/install.ts` elsewhere. A fixture that runs as its own process is an entry point and imports `time/install.ts`.
 - **One reading faked, the rest real.** A test that stepped an injected `() => Date` while the code's other reads stayed real installs `{ ...systemClock, wallNow: later }`. D1's "separate time inputs" rule is met this way where the two inputs are different members, which is every case found so far: the figure sweep picks what is due from `wallNow()` and its deletion cutoff from `epochMs()`, and the Match sweep schedules on `now()` and `after()` and stamps settlement with `wallNow()`. A function whose two inputs are the same member keeps one of them as a parameter; each conversion task looks for one before it removes a parameter, and none is known.
 - **The rule.** D3's direct-read rule is unchanged. Its import rule changes: any file may import `clock` and the `Clock` type; `systemClock`, `installClock`, `processStartedAt` and `time/install.ts` are refused outside the entry points (and `systemClock` outside `legacy` files, until the list is gone). The `entryPoints` list in `clock-rule.json` is the one PR-A wrote.
 
@@ -140,6 +142,7 @@ What is weaker than D2, accepted:
 - A missing clock is found when the code runs, not at typecheck. Every entry point is started by at least one process test or by `pnpm dev`, and a test file that forgets fails at its first read.
 - A signature no longer says that a function reads time, or which reading. BI-062 finds its sites by searching for `clock.` members, which the direct-read rule makes complete.
 - A test file that needs any time-reading code carries one `useSystemClock()` line.
+- A clock installed for one step is read by everything in the process during that step, not only by the function the test meant, and tests in one file that install different clocks cannot run concurrently.
 
 Rejected:
 

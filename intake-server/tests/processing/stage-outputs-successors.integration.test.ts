@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Successor sessions queued on an identity that has since changed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -21,6 +22,8 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-outputs-successors', () => {
   test('a successor pinned to an identity resting on a broken one doesn’t start', async (t) => {

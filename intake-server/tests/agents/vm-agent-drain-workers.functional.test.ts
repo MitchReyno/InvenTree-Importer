@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
@@ -30,6 +31,8 @@ import { ResearchReapPendingError } from '#/research/errors.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('vm-agent-drain-workers', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

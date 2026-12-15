@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
@@ -26,6 +27,8 @@ import { researchBroker } from '#/research/broker.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { channelToken } from '#/processing/attempts.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('research', () => {
   const approvedSource = 'https://example.com/datasheet'

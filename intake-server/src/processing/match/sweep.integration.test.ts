@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -7,6 +8,8 @@ import { processingFixture } from '#test/support/processing.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { UI_EVENT_CHANNEL } from './ui-events-channel.ts'
+
+useSystemClock()
 
 describe('Match sweep wake-ups', () => {
   test('one notification per committed transaction that appends events, none for a rollback', async (t) => {

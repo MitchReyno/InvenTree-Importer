@@ -1,4 +1,5 @@
 // One-shot packaging entry point. Only this container receives both database secrets.
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'

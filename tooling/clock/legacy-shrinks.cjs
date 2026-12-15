@@ -138,6 +138,25 @@ function disableFailures(root, realTime) {
   return failures
 }
 
+const INSTALL_IMPORT = /^import '(?:#\/|(?:\.\.?\/)+(?:[^/']+\/)*)time\/install\.ts';?$/
+
+/** Entry points whose first import does not install the clock, so a later import may read it first. */
+function installFailures(root, entryPoints) {
+  const failures = []
+  for (const file of entryPoints) {
+    const source = path.join(root, PACKAGE, file)
+    if (!fs.existsSync(source)) {
+      failures.push(`entry point ${file}: no such file`)
+      continue
+    }
+    const first = /^import\b[^\n]*/m.exec(fs.readFileSync(source, 'utf8'))?.[0].trim()
+    if (!first || !INSTALL_IMPORT.test(first)) {
+      failures.push(`entry point ${file}: its first import must be '#/time/install.ts'`)
+    }
+  }
+  return failures
+}
+
 /**
  * Every listed file that should leave the list: one that does not exist, or one the clock's read
  * rules no longer report. `lint` takes repository paths and returns each path's report count.
@@ -176,7 +195,7 @@ function main(argv, cwd = process.cwd()) {
   return failures.length === 0 ? 0 : 1
 }
 
-module.exports = { compare, disableFailures, main, staleFailures }
+module.exports = { compare, disableFailures, installFailures, main, staleFailures }
 
 if (require.main === module) {
   try {

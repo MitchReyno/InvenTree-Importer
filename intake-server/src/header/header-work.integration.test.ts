@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { validate, type ProcessingReceiptDto, type ManualPreviewDto } from '@invimport/contracts'
 import { test } from 'node:test'
@@ -17,6 +18,8 @@ import { grantManual } from '#/review/grants.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { startProcessing } from '#/processing/jobs.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('header-work', () => {
   test('header retains physically occupied cancelled sessions and fences foreign scope', async () => {

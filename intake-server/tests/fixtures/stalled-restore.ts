@@ -1,6 +1,7 @@
 // A stand-in test process whose host decoder launch never settles, even when aborted. It sends one
 // request, starts `restore()` without waiting for it and prints the dispatcher's socket. A restore
 // that closed the dispatcher first leaves nothing to keep this process alive, so it exits.
+import '#/time/install.ts'
 import { request } from 'node:http'
 import { installHostDecoder } from '../support/host-decoder.ts'
 

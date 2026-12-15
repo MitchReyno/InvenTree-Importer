@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -23,6 +24,8 @@ import { operatorReviewService } from '#/operator-review/operator-review.service
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('image-tools', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

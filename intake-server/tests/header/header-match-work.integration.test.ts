@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,6 +23,8 @@ import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { READ_LEVEL_HEADER } from '@invimport/contracts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('header-match-work', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

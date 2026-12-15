@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
@@ -68,6 +69,8 @@ import {
 import { canonicalRecord } from '@invimport/contracts/json'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-briefs', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

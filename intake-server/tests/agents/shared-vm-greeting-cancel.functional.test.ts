@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
@@ -20,6 +21,8 @@ import {
   within,
 } from '../support/vm-smoke.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-greeting-cancel', () => {
   /** Cancellation comes within this of the held turn's driver entry, and removal within the next. */

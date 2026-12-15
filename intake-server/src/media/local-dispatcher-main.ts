@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { chmod, lstat, rm } from 'node:fs/promises'

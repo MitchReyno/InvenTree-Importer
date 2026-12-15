@@ -6,7 +6,13 @@ const { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('n
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { test } = require('node:test')
-const { compare, disableFailures, main, staleFailures } = require('../clock/legacy-shrinks.cjs')
+const {
+  compare,
+  disableFailures,
+  installFailures,
+  main,
+  staleFailures,
+} = require('../clock/legacy-shrinks.cjs')
 
 const ROOT = resolve(__dirname, '../..')
 const READS = 'export const stamp = () => Date.now()\n'
@@ -160,6 +166,32 @@ test('a listed file must exist and still read time', async (t) => {
   ])
 })
 
+test('an entry point installs the clock in its first import', (t) => {
+  const { cwd, write } = repository(t)
+  const other = "import { start } from './start.ts'\n"
+  write('intake-server/src/main.ts', `// The web process.\nimport '#/time/install.ts'\n${other}`)
+  write('intake-server/src/media/gc-main.ts', `import '../time/install.ts'\n${other}`)
+  write('intake-server/src/late-main.ts', `${other}import '#/time/install.ts'\n`)
+  write('intake-server/src/bare-main.ts', other)
+  write('intake-server/src/other-main.ts', "import '#/overtime/install.ts'\n")
+
+  const failures = installFailures(cwd, [
+    'src/main.ts',
+    'src/media/gc-main.ts',
+    'src/late-main.ts',
+    'src/bare-main.ts',
+    'src/other-main.ts',
+    'src/gone-main.ts',
+  ])
+
+  assert.deepEqual(failures, [
+    "entry point src/late-main.ts: its first import must be '#/time/install.ts'",
+    "entry point src/bare-main.ts: its first import must be '#/time/install.ts'",
+    "entry point src/other-main.ts: its first import must be '#/time/install.ts'",
+    'entry point src/gone-main.ts: no such file',
+  ])
+})
+
 test('a disable comment for the clock rules needs a realTime entry that counts it', (t) => {
   const { cwd, write } = repository(t)
   const disabled = [
@@ -205,12 +237,13 @@ test('a disable comment for the clock rules needs a realTime entry that counts i
   ])
 })
 
-test('the checked-in list is not stale and every clock disable is counted', async () => {
+test('the checked-in list is not stale, every clock disable is counted and every entry point installs first', async () => {
   const { readRuleFile } = await import('../eslint/clock.mjs')
   const rule = readRuleFile(ROOT)
 
   assert.deepEqual(await staleFailures(ROOT, rule.legacy, (files) => lintReads(ROOT, files)), [])
   assert.deepEqual(disableFailures(ROOT, rule.realTime), [])
+  assert.deepEqual(installFailures(ROOT, rule.entryPoints), [])
   assert.deepEqual(
     rule.legacy.filter((file, index) => rule.legacy.indexOf(file) !== index),
     [],

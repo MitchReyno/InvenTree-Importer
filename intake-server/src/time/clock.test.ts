@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { systemClock } from './clock.ts'
+import { clock, installClock, systemClock, type Clock } from './clock.ts'
 
 describe('systemClock', () => {
   it('reads epoch milliseconds through Date.now and leaves the date reading on the real clock', (t) => {
@@ -27,5 +27,74 @@ describe('systemClock', () => {
     t.mock.method(performance, 'now', () => 42.5)
 
     assert.equal(systemClock.now(), 42.5)
+  })
+})
+
+describe('the process-wide clock', () => {
+  const fixed = (at: number): Clock => ({
+    now: () => at,
+    wallNow: () => new Date(at),
+    epochMs: () => at,
+    after: () => () => undefined,
+  })
+
+  it('throws on every member until a clock is installed', () => {
+    assert.throws(() => clock.now(), /clock_not_installed/)
+    assert.throws(() => clock.wallNow(), /clock_not_installed/)
+    assert.throws(() => clock.epochMs(), /clock_not_installed/)
+    assert.throws(() => clock.after(1, () => undefined), /clock_not_installed/)
+  })
+
+  it('refuses a second install and installs again once the first is removed', (t) => {
+    const remove = installClock(fixed(1))
+    t.after(remove)
+
+    assert.throws(() => installClock(fixed(2)), /clock_already_installed/)
+
+    remove()
+    const removeSecond = installClock(fixed(2))
+    t.after(removeSecond)
+
+    assert.equal(clock.epochMs(), 2)
+  })
+
+  it('reads the installed clock at each call, through a member kept in a variable too', (t) => {
+    const { epochMs } = clock
+    const removeFirst = installClock(fixed(10))
+    assert.equal(epochMs(), 10)
+    assert.equal(clock.now(), 10)
+    assert.equal(clock.wallNow().getTime(), 10)
+
+    removeFirst()
+    t.after(installClock(fixed(20)))
+
+    assert.equal(epochMs(), 20)
+  })
+
+  it('leaves the clock in place when a stale remove is called after a later install', (t) => {
+    const removeFirst = installClock(fixed(1))
+    removeFirst()
+    t.after(installClock(fixed(2)))
+
+    removeFirst()
+
+    assert.equal(clock.epochMs(), 2)
+  })
+
+  it('passes a timer to the installed clock and returns its cancel', (t) => {
+    const calls: number[] = []
+    t.after(
+      installClock({
+        ...fixed(0),
+        after: (ms) => {
+          calls.push(ms)
+          return () => calls.push(-1)
+        },
+      }),
+    )
+
+    clock.after(250, () => undefined)()
+
+    assert.deepEqual(calls, [250, -1])
   })
 })

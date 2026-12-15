@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -14,6 +15,8 @@ import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-cutover', () => {
   test(

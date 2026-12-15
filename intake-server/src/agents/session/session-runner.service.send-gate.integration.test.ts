@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,6 +23,8 @@ import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('send-gate-sequence', () => {
   /** What can land in a gap between the calls a VM turn makes before its command is sent. */
