@@ -55,7 +55,9 @@ CREATE TABLE agent_attempt_credential (
   turn_count bigint NOT NULL CHECK (turn_count >= 0),
   PRIMARY KEY(attempt_id,turn_count),
   started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  outcome text CHECK (outcome IN ('accepted','refused'))
+  outcome text CHECK (outcome IN ('accepted','refused')),
+  outcome_at timestamptz,
+  CHECK ((outcome IS NULL) = (outcome_at IS NULL))
 );
 
 -- Only the VM portions of the scope cache lose their meaning. Keep host reads and attempts.

@@ -264,6 +264,7 @@ export const agentAttemptCredentials = pgTable(
     versionId: text('version_id'),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     outcome: text('outcome'),
+    outcomeAt: timestamp('outcome_at', { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.attemptId, table.turnCount] })],
 )

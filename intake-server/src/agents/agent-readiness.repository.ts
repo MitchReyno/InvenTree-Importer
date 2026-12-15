@@ -41,16 +41,18 @@ export async function updateCredentialTurnOutcome(
   attemptId: string,
   turn: bigint,
   outcome: CredentialTurnOutcome,
+  at: Date,
 ) {
   await client.query(
-    'UPDATE agent_attempt_credential SET outcome=$3 WHERE attempt_id=$1 AND turn_count=$2',
-    [attemptId, turn, outcome],
+    `UPDATE agent_attempt_credential SET outcome=$3, outcome_at=$4
+      WHERE attempt_id=$1 AND turn_count=$2`,
+    [attemptId, turn, outcome, at],
   )
 }
 
 export type CredentialTurnOutcome = 'accepted' | 'refused'
 
-/** Each version's latest turn that settled with a credential outcome. */
+/** Each version's latest credential outcome, by when its turn settled, not when it started. */
 export async function latestCredentialOutcomes(client: PoolClient, binding: CaptureBinding) {
   const result = await client.query<
     CredentialKind & { version_id: string; outcome: CredentialTurnOutcome }
@@ -60,7 +62,8 @@ export async function latestCredentialOutcomes(client: PoolClient, binding: Capt
      FROM agent_attempt_credential
      WHERE actor_id=$1 AND target_id=$2 AND target_context_id=$3 AND version_id IS NOT NULL
        AND outcome IS NOT NULL
-     ORDER BY provider,authentication,version_id,started_at DESC,attempt_id DESC,turn_count DESC`,
+     ORDER BY provider,authentication,version_id,outcome_at DESC,started_at DESC,attempt_id DESC,
+       turn_count DESC`,
     [binding.actorId, binding.targetId, binding.targetContextId],
   )
   return result.rows

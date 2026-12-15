@@ -1868,3 +1868,18 @@ Independent read-only review of `c3e39e144` confirmed round 11's fix and returne
 - Testing, Low, to file when PR-C merges: the catalogue sequence test uses a fake reader and a zero poll interval.
 - Testing, Low, to file when PR-C merges: readiness has no runner test for the admission-timeout requeue with a mounted credential, or for a successful turn that settles to `queued` or is requeued by a reply; and its organisation-refusal regression uses an API-key turn where a subscription turn is the real case.
 
+### PR-C review 13 (9456abeae) and impact before review 14 (2026-12-15)
+
+Independent read-only review of `9456abeae` confirmed round 12's fix and returned `CHANGES_REQUESTED` with one Important finding and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Readiness chose each version's latest outcome by when its turn started. Of two overlapping turns, one that started first and was refused after the other finished lost to the earlier acceptance. | `outcome_at` is stored with the outcome in the settlement transaction, and `latestCredentialOutcomes` orders by it. A runner regression holds the first turn open while the second finishes. |
+| 2 | Minor, out of scope, Testing | The classifier test filtered for refusals, so a kind added later and left unclassified would pass. | The Claude table lists both sides in full, and the Codex side is checked as everything but `unauthorized`. |
+
+This is the readiness rule from round 10, the latest known outcome for the credential version decides, applied to order: "latest" is by when the outcome became known. The field's row in `design.md`'s state table says so. Both columns are in this change's own migration, `0077`, with a check that they are set together.
+
+**Impact check.** Searches used: `outcome_at`, `updateCredentialTurnOutcome(`, `latestCredentialOutcomes(`: one writer (settlement), one reader (readiness). The runner's grant covers both columns. The time is the settling process's wall clock; two workers' clocks could disagree by their skew, which is far below the length of a turn.
+
+**Adversarial pass.** Through the real runner: a first turn held open, a second that finishes, then the first refused (refused decides, though it started first). By reading: two outcomes stored in one millisecond (the earlier ordering columns break the tie); a turn with no outcome between them (not selected). Found nothing further.
+

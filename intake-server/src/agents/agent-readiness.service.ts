@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { clock } from '#/time/clock.ts'
 import type {
   AgentProviderId,
   AgentReadinessDto,
@@ -143,6 +144,6 @@ export async function settleCredentialTurn(
   outcome: CredentialTurnOutcome | null,
 ) {
   if (outcome) {
-    await updateCredentialTurnOutcome(client, attemptId, turn, outcome)
+    await updateCredentialTurnOutcome(client, attemptId, turn, outcome, clock.wallNow())
   }
 }

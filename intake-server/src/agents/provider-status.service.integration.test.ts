@@ -693,6 +693,95 @@ describe('provider-status', () => {
     })
   })
 
+  test('of two overlapping turns, the one that settled last decides', async (t) => {
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+    own(() => fixture.dispose())
+    const root = await mkdtemp(join(tmpdir(), 'readiness-overlap-'))
+    own(() => rm(root, { recursive: true, force: true }))
+    const slots = await freeSlots(fixture, 2)
+    const selection = {
+      provider: 'claude',
+      authentication: 'subscription',
+      model: 'haiku',
+    } as const
+    const version_id = 'c'.repeat(32)
+    await saveAgentSettings(
+      fixture.api.pool,
+      fixture.config,
+      singleProvider({ expected_revision: '0', selection }),
+    )
+    await observeDefault(
+      fixture.runner.pool,
+      selection,
+      { epoch: version_id, generation: 1, version_id },
+      1n,
+    )
+    const mounted =
+      (run: string, outcome: SessionDriver): SessionDriver =>
+      async (turn, context) => {
+        const credential = { route: 'claude', version_id, run_id: run }
+        await context.recordChild?.(
+          { kind: 'vm', command: JSON.stringify({ credential }) },
+          { ...selection, version_id },
+        )
+        return outcome(turn, context)
+      }
+    const gate = () => {
+      let resolve = () => {}
+      const promise = new Promise<void>((done) => {
+        resolve = done
+      })
+
+      return { promise, resolve }
+    }
+    const started = gate()
+    const release = gate()
+    // The first turn starts, waits on a tool, and is refused only after the second has finished.
+    const first = settledSession(
+      own,
+      fixture,
+      slots,
+      root,
+      selection,
+      mounted('10000000-0000-4000-8000-000000000011', async (turn, context) => {
+        started.resolve()
+        await release.promise
+        return refused('agent_login_required', {
+          kind: 'account_on_hold',
+          result: null,
+          http_status: null,
+        })(turn, context)
+      }),
+    )
+    await started.promise
+    await settledSession(
+      own,
+      fixture,
+      slots,
+      root,
+      selection,
+      mounted('10000000-0000-4000-8000-000000000012', finishes),
+    )
+    release.resolve()
+    await first
+    const stored = await fixture.db.pool.query(
+      'SELECT outcome FROM agent_attempt_credential ORDER BY started_at',
+    )
+    assert.deepEqual(
+      stored.rows.map((row) => row.outcome),
+      ['refused', 'accepted'],
+    )
+    const readiness = await readReadiness(fixture.api.pool, fixture.config, async () => ({
+      statuses: undefined,
+      readAt: new Date(),
+    }))
+    assert.deepEqual(readiness, {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'turn_refused', codex: 'off' },
+    })
+  })
+
   test(
     'the last-session line shows only a subscription sign-in the provider refused',
     { timeout: 90000 },
