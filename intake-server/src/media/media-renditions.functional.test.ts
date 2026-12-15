@@ -3,70 +3,50 @@ import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rm, utimes } from 'node:fs/promises'
+import { utimes } from 'node:fs/promises'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import pg from 'pg'
 import sharp from 'sharp'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { blobReferenced } from '#/media/blob-reference.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureService } from '#/capture/capture.service.ts'
-import { mediaService } from '#/media/media.service.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
 import { database } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
+import { mediaWorld, type MediaRoleRequest } from '#test/support/media-world.ts'
 import { describe } from 'node:test'
 
 describe('media-renditions', () => {
   const run = promisify(execFile)
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-
-  async function role(
-    db: { pool: pg.Pool; url: string },
-    purpose: Parameters<typeof grantMedia>[2],
-  ) {
-    const name = `intake_rend_${randomUUID().replaceAll('-', '')}`
-    const password = randomUUID()
-    await db.pool.query(
-      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 2`,
-    )
-    if (purpose === 'decoder') {
-      await grantProjection(db.pool, name)
-      await grantCaptureRead(db.pool, name)
-    }
-    await grantMedia(db.pool, name, purpose)
-    const url = new URL(db.url)
-    url.username = name
-    url.password = password
-    return { name, url: url.toString() }
+  const decoderRole: MediaRoleRequest = {
+    purpose: 'decoder',
+    connectionLimit: 2,
+    before: ['projection', 'capture-read'],
   }
 
   test(
     'a decode commits renditions with its page, immutably, readable by every preview reader',
     { skip: image ? false : 'Explicit decoder image needed for PG/decoder boundary' },
     async () => {
-      const db = await isolatedDatabase()
-      const identity = await seedAuthority(db.pool)
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-renditions-pg-')))
-      const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
+      const world = await mediaWorld({
+        directoryPrefix: 'intake-renditions-pg-',
+        roles: [
+          decoderRole,
+          { purpose: 'api', connectionLimit: 2 },
+          { purpose: 'processing', connectionLimit: 2 },
+          { purpose: 'processing-reader', connectionLimit: 2 },
+          { purpose: 'gc', connectionLimit: 2 },
+        ],
+      })
+      const { db, root, store, binding } = world
       const roles = {
-        decoder: await role(db, 'decoder'),
-        api: await role(db, 'api'),
-        processing: await role(db, 'processing'),
-        reader: await role(db, 'processing-reader'),
-        gc: await role(db, 'gc'),
+        decoder: world.role(0),
+        api: world.role(1),
+        processing: world.role(2),
+        reader: world.role(3),
+        gc: world.role(4),
       }
       const pools = Object.fromEntries(
         Object.entries(roles).map(([key, value]) => [
@@ -76,20 +56,17 @@ describe('media-renditions', () => {
       ) as Record<keyof typeof roles, pg.Pool>
       const decoder = database(roles.decoder.url)
       try {
-        const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
-          randomUUID(),
-          {
-            title: 'Renditions',
-            note: '',
-          },
-        )) as CaptureSnapshotDto
+        const batch = (await world.capture.create(randomUUID(), {
+          title: 'Renditions',
+          note: '',
+        })) as CaptureSnapshotDto
         validate('CaptureSnapshot', batch)
         const photo = await sharp({
           create: { width: 2400, height: 1600, channels: 3, background: '#406080' },
         })
           .jpeg()
           .toBuffer()
-        const repository = mediaService(db.pool, binding, store)
+        const repository = world.media
         await repository.upload(batch.id, randomUUID(), '1', 'Photo', photo)
         await decodeQueuedMedia(decoder.pool, store, binding, image!)
 
@@ -173,12 +150,7 @@ describe('media-renditions', () => {
         for (const pool of Object.values(pools)) {
           await pool.end()
         }
-        for (const value of Object.values(roles)) {
-          await db.pool.query(`DROP OWNED BY ${value.name}`)
-          await db.pool.query(`DROP ROLE ${value.name}`)
-        }
-        await db.dispose()
-        await rm(root, { recursive: true, force: true })
+        await world.close()
       }
     },
   )
@@ -190,23 +162,18 @@ describe('media-renditions', () => {
       const { createServer } = await import('#/api/server.ts')
       const { registerCapture } = await import('#/capture/routes.ts')
       const { registerMediaRoutes } = await import('#/media/routes.ts')
-      const { grantFoundation } = await import('#/operations/grants.ts')
-      const { grantCapture } = await import('#/capture/grants.ts')
-      const db = await isolatedDatabase()
-      const identity = await seedAuthority(db.pool)
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-renditions-http-')))
-      const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
-      const api = await role(db, 'api')
-      await grantFoundation(db.pool, api.name)
-      await grantCapture(db.pool, api.name)
-      const decoderRole = await role(db, 'decoder')
+      const world = await mediaWorld({
+        directoryPrefix: 'intake-renditions-http-',
+        roles: [
+          { purpose: 'api', connectionLimit: 2, after: ['foundation', 'capture'] },
+          decoderRole,
+        ],
+      })
+      const { store, identity, binding } = world
+      const api = world.role(0)
+      const decoderLogin = world.role(1)
       const runtime = database(api.url)
-      const decoder = database(decoderRole.url)
+      const decoder = database(decoderLogin.url)
       const apps: { close: () => Promise<unknown> }[] = []
       async function serve(context: string) {
         const config = {
@@ -230,8 +197,8 @@ describe('media-renditions', () => {
         return config.origin
       }
       try {
-        const repository = mediaService(db.pool, binding, store)
-        const capture = captureService(db.pool, binding, undefined, systemClock)
+        const repository = world.media
+        const capture = world.capture
         const batch = (await capture.create(randomUUID(), {
           title: 'Sized',
           note: '',
@@ -325,12 +292,7 @@ describe('media-renditions', () => {
         }
         await runtime.pool.end()
         await decoder.pool.end()
-        for (const value of [api, decoderRole]) {
-          await db.pool.query(`DROP OWNED BY ${value.name}`)
-          await db.pool.query(`DROP ROLE ${value.name}`)
-        }
-        await db.dispose()
-        await rm(root, { recursive: true, force: true })
+        await world.close()
       }
     },
   )
@@ -339,37 +301,23 @@ describe('media-renditions', () => {
     'a failure part-way through rendition publication commits no page, rendition or result',
     { skip: image ? false : 'Explicit decoder image needed for PG/decoder boundary' },
     async () => {
-      const db = await isolatedDatabase()
-      const identity = await seedAuthority(db.pool)
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-renditions-rollback-')))
-      const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
-      const decoderRole = await role(db, 'decoder')
-      const decoder = database(decoderRole.url)
+      const world = await mediaWorld({
+        directoryPrefix: 'intake-renditions-rollback-',
+        roles: [decoderRole],
+      })
+      const { db, store, binding } = world
+      const decoder = database(world.role(0).url)
       try {
-        const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
-          randomUUID(),
-          {
-            title: 'Rollback',
-            note: '',
-          },
-        )) as CaptureSnapshotDto
+        const batch = (await world.capture.create(randomUUID(), {
+          title: 'Rollback',
+          note: '',
+        })) as CaptureSnapshotDto
         const photo = await sharp({
           create: { width: 2400, height: 1600, channels: 3, background: '#406080' },
         })
           .jpeg()
           .toBuffer()
-        await mediaService(db.pool, binding, store).upload(
-          batch.id,
-          randomUUID(),
-          '1',
-          'Photo',
-          photo,
-        )
+        await world.media.upload(batch.id, randomUUID(), '1', 'Photo', photo)
         // The page and its first rendition are published; the second rendition fails.
         const published: string[] = []
         const failing = new Proxy(store, {
@@ -414,10 +362,7 @@ describe('media-renditions', () => {
         }
       } finally {
         await decoder.pool.end()
-        await db.pool.query(`DROP OWNED BY ${decoderRole.name}`)
-        await db.pool.query(`DROP ROLE ${decoderRole.name}`)
-        await db.dispose()
-        await rm(root, { recursive: true, force: true })
+        await world.close()
       }
     },
   )
@@ -429,24 +374,17 @@ describe('media-renditions', () => {
       const { createServer } = await import('#/api/server.ts')
       const { registerCapture } = await import('#/capture/routes.ts')
       const { registerMediaRoutes } = await import('#/media/routes.ts')
-      const { grantFoundation } = await import('#/operations/grants.ts')
-      const { grantCapture } = await import('#/capture/grants.ts')
       const { observationCropRevision } = await import('@invimport/contracts/media')
-      const db = await isolatedDatabase()
-      const identity = await seedAuthority(db.pool)
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-crops-http-')))
-      const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
-      const api = await role(db, 'api')
-      await grantFoundation(db.pool, api.name)
-      await grantCapture(db.pool, api.name)
-      const decoderRole = await role(db, 'decoder')
-      const runtime = database(api.url)
-      const decoder = database(decoderRole.url)
+      const world = await mediaWorld({
+        directoryPrefix: 'intake-crops-http-',
+        roles: [
+          { purpose: 'api', connectionLimit: 2, after: ['foundation', 'capture'] },
+          decoderRole,
+        ],
+      })
+      const { db, root, store, identity, binding } = world
+      const runtime = database(world.role(0).url)
+      const decoder = database(world.role(1).url)
       const config = {
         origin: 'http://127.0.0.1:1',
         actorId: identity.actor,
@@ -459,19 +397,16 @@ describe('media-renditions', () => {
       registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
       registerMediaRoutes(app, runtime.pool, config, store, join(root, 'crop-cache'))
       try {
-        const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
-          randomUUID(),
-          {
-            title: 'Crops',
-            note: '',
-          },
-        )) as CaptureSnapshotDto
+        const batch = (await world.capture.create(randomUUID(), {
+          title: 'Crops',
+          note: '',
+        })) as CaptureSnapshotDto
         const photo = await sharp({
           create: { width: 4000, height: 3000, channels: 3, background: '#406080' },
         })
           .jpeg()
           .toBuffer()
-        const repository = mediaService(db.pool, binding, store)
+        const repository = world.media
         await repository.upload(batch.id, randomUUID(), '1', 'Photo', photo)
         await decodeQueuedMedia(decoder.pool, store, binding, image!)
         const version = (await repository.snapshot(batch.id)).evidence[0].versions[0]
@@ -543,12 +478,7 @@ describe('media-renditions', () => {
         await app.close()
         await runtime.pool.end()
         await decoder.pool.end()
-        for (const value of [api, decoderRole]) {
-          await db.pool.query(`DROP OWNED BY ${value.name}`)
-          await db.pool.query(`DROP ROLE ${value.name}`)
-        }
-        await db.dispose()
-        await rm(root, { recursive: true, force: true })
+        await world.close()
       }
     },
   )

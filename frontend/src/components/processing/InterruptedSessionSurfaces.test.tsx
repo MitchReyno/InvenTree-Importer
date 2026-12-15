@@ -14,8 +14,8 @@ import { continuationFor } from '@invimport/contracts/testing'
 import { H, at, attemptHeader, history } from '#/test/session-history'
 import { LotStatusPill } from './LotStatusPill'
 import { ProcessingJobCard } from './ProcessingJobCard'
-import { SessionDrawerHeader } from './SessionDrawerHeader'
-import { SessionPageHeader } from './SessionPageHeader'
+import { SessionDrawerHeader } from './session/SessionDrawerHeader'
+import { SessionPageHeader } from './session/SessionPageHeader'
 
 // An attempt the runner settles `resume_unavailable` leaves its job `interrupted`
 // (`attemptStateFor` in the intake server), so every surface below gets that exact pair.

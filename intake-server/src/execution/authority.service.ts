@@ -1,4 +1,8 @@
 import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
+import { sha256 } from '#/digest.ts'
+import { insertCommand } from '#/db/command.repository.ts'
+import { insertOutbox } from '#/db/outbox.repository.ts'
+import { lockTarget } from '#/db/targets.repository.ts'
 import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { cancellationVersion } from './cancellation.service.ts'
 import { stockIndexBytes } from './effects/effects-output.service.ts'
@@ -37,18 +41,9 @@ import {
   selectRunOperations,
 } from './operations.repository.ts'
 import { insertCancel, insertStockRecovery, selectCancels } from './recoveries.repository.ts'
-import {
-  insertApplyCommand,
-  insertApplyOutbox,
-  insertRun,
-  lockRunRow,
-  selectRunAuthority,
-  selectSourceRuns,
-} from './runs.repository.ts'
+import { insertRun, lockRunRow, selectRunAuthority, selectSourceRuns } from './runs.repository.ts'
 import {
   insertOriginalSource,
-  lockPlanTarget,
-  lockRunTarget,
   selectApprovedSource,
   selectOriginalSourceKey,
 } from './sources.repository.ts'
@@ -59,6 +54,14 @@ import {
 } from './stock-journal.repository.ts'
 import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
 import type { Reservation, RunAuthority } from './model.ts'
+/** The command an approved run queues, as the worker checks it. */
+const APPLY_KIND = 'apply'
+const APPLY_QUEUE = 'bench-apply'
+
+function applyWorkflowId(runId: string) {
+  return `stock:${runId}`
+}
+
 export type { Reservation, RunAuthority } from './model.ts'
 
 /** Source owner invokes this ONLY with retained original capture/lineage authority.
@@ -128,7 +131,7 @@ export async function reserveApprovedStock(
     id(input[key])
   }
   const plan = decodeExecutablePlan(input.bytes, input.digest)
-  await lockPlanTarget(client, plan)
+  await lockTarget(client, plan.targetId)
   await refuseEarlierPlanOnDesignated(client, plan)
   await checkDeployment(client, plan)
   const source = await selectApprovedSource(client, plan)
@@ -178,8 +181,19 @@ export async function reserveApprovedStock(
       planDigest: input.digest.toString('hex'),
     }),
   )
-  await insertApplyCommand(client, input, plan, payload)
-  await insertApplyOutbox(client, input)
+  await insertCommand(client, {
+    id: input.commandId,
+    actorId: input.actorId,
+    targetId: plan.targetId,
+    targetContextId: plan.contextId,
+    kind: APPLY_KIND,
+    handlerVersion: plan.build,
+    workflowId: applyWorkflowId(input.runId),
+    queueName: APPLY_QUEUE,
+    payloadBytes: payload,
+    payloadDigest: sha256(payload),
+  })
+  await insertOutbox(client, { commandId: input.commandId })
   await insertRun(client, input, plan)
   for (const operation of plan.operations) {
     const bytes = stockIndexBytes(operation, stockBytes, canonicalStock)
@@ -217,9 +231,9 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
   )
   if (
     !row.payload_bytes.equals(expected) ||
-    row.kind !== 'apply' ||
-    row.workflow_id !== `stock:${runId}` ||
-    row.queue_name !== 'bench-apply' ||
+    row.kind !== APPLY_KIND ||
+    row.workflow_id !== applyWorkflowId(runId) ||
+    row.queue_name !== APPLY_QUEUE ||
     row.handler_version !== plan.build ||
     row.command_actor !== row.actor_id ||
     row.command_target !== plan.targetId ||
@@ -270,7 +284,7 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
 
 export async function lockRun(client: PoolClient, runId: string): Promise<RunAuthority> {
   const authority = await loadRun(client, runId)
-  await lockRunTarget(client, authority)
+  await lockTarget(client, authority.plan.targetId)
   const guardRows = await lockRunGuard(client, authority)
   const guard = guardRows[0]
   if (!guard) {

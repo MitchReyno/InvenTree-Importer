@@ -24,7 +24,7 @@ import {
 } from './model.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import { insertInput } from './inputs.repository.ts'
-import { insertAttemptCommand } from '#/db/command.repository.ts'
+import { insertCommand } from '#/db/command.repository.ts'
 import { insertAttempt } from './attempts.repository.ts'
 import { createSession } from '#/agents/writes.service.ts'
 import { insertDependency } from './lanes.repository.ts'
@@ -148,7 +148,7 @@ export async function createAttempt(
     handler_version: actualHandlerVersion,
     command_id: commandId,
   })
-  await insertAttemptCommand(client, {
+  await insertCommand(client, {
     id: commandId,
     actorId: config.actorId,
     targetId: config.targetId,

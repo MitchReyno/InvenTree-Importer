@@ -4,7 +4,7 @@ import type { MediaEvidenceDto } from '@invimport/contracts'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Main, PageContent } from '#/components/AppLayout'
 import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
-import { ProcessingImageCard } from '#/components/processing/ProcessingImageCard'
+import { ProcessingImageCard } from '#/components/processing/images/ProcessingImageCard'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 
 // One page per shape the viewer frames differently; preview ids name the shape for test routes.

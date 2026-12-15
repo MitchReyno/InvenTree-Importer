@@ -282,12 +282,12 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Limit from PR-C: `operations/targets.repository.ts`'s designation update is a carry-over on `db`'s `target` and writes the profile `'designated-inventree'` as a literal. When `db`'s repository takes it, `operations/designate.service.ts` passes the profile.
 - Policy check: add the written-values rule to the policy test. Every value a repository writes through `values()`, `set()` or an `INSERT`/`UPDATE` comes from a parameter or a storage mapping of one; literals and arithmetic in written values fail, while the storage shapes the guidelines allow (predicate literals, `NULL` clears, generated row IDs, `now()` timestamps, `coalesce(<parameter>, <column>)` partial updates, an atomic `+ 1` on the row's own version or revision column, `LIMIT 1`) pass; a `+ 1` on any other value, such as PR-C's approval round, fails. This makes PR-C's literal sweep (see `notes.md`, PR-C round 3) a CI check.
 
-- [ ] 9.1 Inventory the remaining legacy entries.
-- [ ] 9.2 Move `db`'s and `research`'s statements into repositories, with `db/authority.ts` calling them.
-- [ ] 9.3 Move the remaining modules' reads to owner services or listed joined-read repositories, and their transaction control into services, with the snapshot, connection and call order recorded in the adversarial pass. Rerun the search for database use and transaction control and confirm every module is covered. The two SQLite stores the design names are out of scope.
-- [ ] 9.4 RED: add the `legacy`-key fixture and see it fail. Then GREEN: remove `legacy` from the map and the check, and retire the policy cases that exercise legacy rules, listing each in the PR body.
-- [ ] 9.5 Turn ESLint on for every module, add its rule restricting other modules' table imports to the files and names that `joined` and `fragments` producer entries give, and update the guideline section to drop the migration-period instructions.
-- [ ] 9.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 9.1 Inventory the remaining legacy entries.
+- [x] 9.2 Move `db`'s and `research`'s statements into repositories, with `db/authority.ts` calling them.
+- [x] 9.3 Move the remaining modules' reads to owner services or listed joined-read repositories, and their transaction control into services, with the snapshot, connection and call order recorded in the adversarial pass. Rerun the search for database use and transaction control and confirm every module is covered. The two SQLite stores the design names are out of scope.
+- [x] 9.4 RED: add the `legacy`-key fixture and see it fail. Then GREEN: remove `legacy` from the map and the check, and retire the policy cases that exercise legacy rules, listing each in the PR body.
+- [x] 9.5 Turn ESLint on for every module, add its rule restricting other modules' table imports to the files and names that `joined` and `fragments` producer entries give, and update the guideline section to drop the migration-period instructions.
+- [x] 9.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 10. Sync specs and archive
 

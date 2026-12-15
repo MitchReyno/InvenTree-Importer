@@ -9,7 +9,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { recordsReader } from '#/records/reader.ts'
+import { recordsReader } from '#/records/reader.service.ts'
 import { processingService } from '#/processing/processing.service.ts'
 import { captureInTransaction, lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'

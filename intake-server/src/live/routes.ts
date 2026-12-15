@@ -15,8 +15,12 @@ import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import type { EventLog } from '#/events/log.ts'
 import { requestRecorder } from '#/events/request-recorder.ts'
-import { projectHeads } from './projection.ts'
-import { PROJECTION_DEADLINE_MS, ProjectionAborted, projectionGate } from './projection-gate.ts'
+import { projectHeads } from './projection.service.ts'
+import {
+  PROJECTION_DEADLINE_MS,
+  ProjectionAborted,
+  projectionGate,
+} from './projection-gate.service.ts'
 import { sendLiveFrame } from './frames.ts'
 
 const MAX_CONNECTIONS = 8

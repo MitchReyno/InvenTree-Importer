@@ -10,7 +10,7 @@ import type {
   SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.service.ts'
 import { call, running, withClients, type StageToolResult } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'

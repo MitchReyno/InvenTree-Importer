@@ -46,7 +46,7 @@ export function liveReady(
 ): LiveFrameDto {
   checkedPart('LiveReadyOptions', ReadyOptions, options)
   checkedPart('LiveReads', Type.Array(StreamReadInput), reads)
-  // The server sends one head per batch, each on its own stream (`live/projection.ts`).
+  // The server sends one head per batch, each on its own stream (`live/projection.service.ts`).
   for (const key of [(read: StreamRead) => read.cursor.stream_id, batchOf]) {
     const named = reads.map(key)
     const repeated = named.find((name, index) => named.indexOf(name) !== index)

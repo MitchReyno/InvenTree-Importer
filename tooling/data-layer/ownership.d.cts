@@ -20,7 +20,8 @@ declare namespace ownership {
     count: number
   }
 
-  interface LegacyEntry extends StatementEntry {
+  /** A statement no entry covers, as the report lists it. */
+  interface UnlistedEntry extends StatementEntry {
     access: Access
     reads: string[]
     writes: string[]
@@ -47,12 +48,10 @@ declare namespace ownership {
 
   interface OwnershipMap {
     owners: Record<string, OwnerEntry>
-    migratedModules?: string[]
     functions?: Record<string, FunctionEntry>
     exempt?: ExemptEntry[]
     fragments?: FragmentEntry[]
     joined?: JoinedEntry[]
-    legacy?: LegacyEntry[]
   }
 
   interface Input {
@@ -94,7 +93,7 @@ declare const ownership: {
   formatFailure(failure: ownership.Failure): string
   generateFragments(input: ownership.Input): ownership.FragmentEntry[]
   generateFunctions(input: ownership.Input): Record<string, ownership.FunctionEntry>
-  generateLegacy(input: ownership.Input): ownership.LegacyEntry[]
+  unlistedEntries(input: ownership.Input): ownership.UnlistedEntry[]
   loadTree(intakeRoot: string): ownership.Input
 }
 

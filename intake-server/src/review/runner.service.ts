@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from './recovery-command.ts'
 import { publishManualRun } from './events.service.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -20,7 +21,7 @@ import {
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
-import { deliverCommand } from '#/workers/delivery.ts'
+import { deliverCommand } from '#/workers/delivery.service.ts'
 
 export interface ManualRunnerConfig {
   runnerDatabaseUrl: string
@@ -82,7 +83,7 @@ export async function executeManualDispatch(
       row.target_context_id !== config.profile.contextId ||
       authority.plan.deploymentId !== config.deploymentId ||
       row.handler_version !== authority.plan.build ||
-      row.queue_name !== 'bench-apply' ||
+      row.queue_name !== DISPATCH_QUEUE ||
       canonical(payload) !== row.payload_bytes.toString('utf8')
     ) {
       throw new Error('manual_dispatch_binding_mismatch')
@@ -105,7 +106,7 @@ export async function executeManualDispatch(
     if (
       canonical(expected) !== row.payload_bytes.toString('utf8') ||
       (recoveryIds.length
-        ? row.kind !== 'recover' || row.workflow_id !== `manual-recovery:${row.id}`
+        ? row.kind !== RECOVERY_KIND || row.workflow_id !== recoveryWorkflowId(row.id)
         : row.kind !== 'apply' || row.command_id !== authority.commandId)
     ) {
       throw new Error('manual_dispatch_binding_mismatch')

@@ -12,7 +12,7 @@ import {
 import type { MediaSnapshotDto } from '@invimport/contracts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from './model.ts'
 import { currentImageSelections } from '#/media/image-selections.service.ts'
-import { fillConfirmations } from '#/records/fills.ts'
+import { fillConfirmations } from '#/records/fills.service.ts'
 import { loadReviewContext } from '#/capture/review-context.service.ts'
 import type { ManualConfig } from './authority.service.ts'
 

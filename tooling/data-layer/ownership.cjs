@@ -1223,13 +1223,18 @@ function accessOf(unit) {
   return 'read'
 }
 
-/** Builds every check result from a tree: statements, failures and the legacy entries they need. */
+/** Builds every check result from a tree: statements, failures and the statements no entry covers. */
 function analyse({ files, migrations, map }) {
   const tree = new Tree({ files, migrations, map })
   const failures = []
   const fail = (kind, detail) => failures.push({ kind, ...detail })
   const ownerOf = (relation) => tree.owner.get(relation) ?? '?'
-  const migrated = new Set(map.migratedModules ?? [])
+  // Every module's move is complete, so the map has no list of what is still to move.
+  for (const retired of ['legacy', 'migratedModules'])
+    if (retired in map)
+      fail('retired-key', {
+        message: `the map no longer takes ${retired}: every statement is in its owner's repository or a listed exception`,
+      })
 
   // The map names every relation once, and only relations the migrations or the runner create.
   const mapped = new Map()
@@ -1267,13 +1272,6 @@ function analyse({ files, migrations, map }) {
       fail('stale-owner', {
         table: relation,
         message: `the map names ${relation}, which no migration or the runner creates`,
-      })
-  }
-  for (const module of migrated) {
-    if (!tree.modules.has(module))
-      fail('migrated-module', {
-        module,
-        message: `migratedModules names ${module}, which is not a module`,
       })
   }
 
@@ -1441,13 +1439,6 @@ function analyse({ files, migrations, map }) {
       fail('joined-mismatch', describe(unit, 'the joined entry does not match the statement'))
     }
   }
-  for (const entry of map.legacy ?? []) {
-    const taken = consume(entry, 'legacy')
-    if (taken.length === 0) continue
-    const expected = legacyEntry(taken[0], entry.count)
-    if (JSON.stringify(expected) !== JSON.stringify(entry))
-      fail('legacy-mismatch', describe(taken[0], 'the legacy entry does not match the statement'))
-  }
   const unlisted = []
   for (const group of needGroups.values()) {
     for (const unit of group) {
@@ -1457,7 +1448,7 @@ function analyse({ files, migrations, map }) {
         describe(
           unit,
           unit.joined
-            ? 'a joined statement outside a listed joined or legacy entry'
+            ? 'a joined statement outside a listed joined entry'
             : `outside ${unit.owners[0]}'s *.repository.ts files`,
         ),
       )
@@ -1581,8 +1572,7 @@ function analyse({ files, migrations, map }) {
     if (!allowedConstants.has(file)) allowedConstants.set(file, new Set())
     for (const name of names ?? []) allowedConstants.get(file).add(name)
   }
-  for (const entry of [...(map.legacy ?? []), ...(map.joined ?? [])])
-    allow(entry.file, entry.constants)
+  for (const entry of map.joined ?? []) allow(entry.file, entry.constants)
   for (const entry of map.fragments ?? []) allow(entry.producer.file, entry.constants)
   for (const [file, parsed] of tree.parsed) {
     const module = tree.moduleOf(file)
@@ -1625,7 +1615,7 @@ function analyse({ files, migrations, map }) {
               table: constant.relation,
               owner,
               access: 'import',
-              message: `imports ${owner}'s table constant ${constant.name} with no joined, fragment or legacy entry naming it`,
+              message: `imports ${owner}'s table constant ${constant.name} with no joined or fragment entry naming it`,
             })
           }
         }
@@ -1654,56 +1644,475 @@ function analyse({ files, migrations, map }) {
     }
   }
 
-  // A listed fragment producer's own statements stay in its module until that module's PR.
-  // TODO(#821): granted by file and fingerprint, so an identical direct query in the file is covered too.
-  const producerNames = new Set(
-    (map.fragments ?? []).map((entry) => `${entry.producer.file}\0${entry.producer.name}`),
-  )
-  const producerStatements = new Set(
-    tree.units
-      .filter((unit) => producerNames.has(`${unit.file}\0${unit.function}`))
-      .map((unit) => key(unit.file, unit.fingerprint)),
-  )
-
-  // Legacy conditions for each module whose owner PR has merged.
-  for (const module of migrated) {
-    for (const entry of map.legacy ?? []) {
-      const entryModule = tree.moduleOf(entry.file)
-      const tables = [...entry.reads, ...entry.writes]
-      const writeOwners = sortedUnique(entry.writes.map(ownerOf))
-      const writesLater =
-        entry.access === 'write' && writeOwners.every((owner) => !migrated.has(owner))
-      const namesModule = tables.some((relation) => ownerOf(relation) === module)
-      if (namesModule) {
-        const laterRead = entry.joined && entry.access !== 'write' && !migrated.has(entryModule)
-        const laterWrite = entry.joined && writesLater
-        const laterProducer =
-          producerStatements.has(key(entry.file, entry.fingerprint)) && !migrated.has(entryModule)
-        if (!laterRead && !laterWrite && !laterProducer) {
-          fail('legacy-migrated-table', {
-            file: entry.file,
-            message: `legacy entry ${entry.fingerprint} names ${module}'s tables after ${module}'s owner PR`,
-          })
-        }
-      }
-      if (entryModule === module) {
-        // A single-owner carry-over waits in one of this module's repositories.
-        const carryOver =
-          !entry.joined &&
-          isRepository(entry.file) &&
-          tables.every((relation) => !migrated.has(ownerOf(relation)))
-        const laterWrite = entry.joined && writesLater
-        if (!carryOver && !laterWrite) {
-          fail('legacy-migrated-file', {
-            file: entry.file,
-            message: `legacy entry ${entry.fingerprint} in ${module} is not waiting for a later owner PR`,
-          })
-        }
-      }
-    }
-  }
+  writtenValueFailures(tree, fail)
 
   return { tree, failures, statements, unlisted }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Written values
+
+/** A row's own counter, by its column name: the only columns a repository may step. */
+const COUNTER = /(version|revision|count|attempts?|seq|sequence|generation|head)$/i
+
+/**
+ * SQL as tokens: `param` (`$1` or a spliced `${}`), `string`, `number`, `word` (a name, lower
+ * case, dots kept) and `op`. A cast joins the value before it, so `$1::text` is one `param`.
+ */
+function sqlTokens(text) {
+  const tokens = []
+  const pattern =
+    /\s+|(\$\{!\})|(\$\d+|\$\{\})|('(?:[^']|'')*')|(\d+(?:\.\d+)?)|((?:"[^"]+"|[a-z_][a-z0-9_]*)(?:\.(?:"[^"]+"|[a-z_][a-z0-9_]*))*)|(::|=>|<>|<=|>=|\|\||[()=,;+\-*/<>])|(.)/giy
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const [, computed, param, string, number, word, op, other] = match
+    // A value the repository computed and bound: never a parameter.
+    if (computed) tokens.push({ kind: 'computed', text: computed })
+    else if (param) tokens.push({ kind: 'param', text: param })
+    else if (string) tokens.push({ kind: 'string', text: string })
+    else if (number) tokens.push({ kind: 'number', text: number })
+    else if (word) tokens.push({ kind: 'word', text: word.replaceAll('"', '').toLowerCase() })
+    else if (op ?? other) tokens.push({ kind: 'op', text: op ?? other })
+  }
+  // Fold each cast into the value it follows: `::`, a type name and an optional `[]` or `(n)`.
+  const folded = []
+  for (let at = 0; at < tokens.length; at += 1) {
+    const token = tokens[at]
+    if (token.text === '::' && folded.length > 0 && tokens[at + 1]?.kind === 'word') {
+      at += 1
+      while (
+        tokens[at + 1]?.kind === 'word' &&
+        /^(precision|varying|zone|with|without|time)$/.test(tokens[at + 1].text)
+      )
+        at += 1
+      if (tokens[at + 1]?.text === '(' && tokens[at + 3]?.text === ')') at += 3
+      if (tokens[at + 1]?.text === '[' || tokens[at + 1]?.text === '[]') at += 1
+      if (tokens[at + 1]?.text === ']') at += 1
+      folded[folded.length - 1] = { ...folded[folded.length - 1], cast: true }
+    } else folded.push(token)
+  }
+  return folded
+}
+
+const is = (token, text) => token !== undefined && token.kind !== 'string' && token.text === text
+
+/** Splits tokens at each top-level comma. */
+function tokenList(tokens) {
+  const parts = [[]]
+  let depth = 0
+  for (const token of tokens) {
+    if (is(token, '(')) depth += 1
+    if (is(token, ')')) depth -= 1
+    if (is(token, ',') && depth === 0) parts.push([])
+    else parts[parts.length - 1].push(token)
+  }
+  return parts.filter((part) => part.length > 0)
+}
+
+/** The tokens inside the parentheses that open at `start`, and the index after their close. */
+function group(tokens, start) {
+  let depth = 0
+  for (let at = start; at < tokens.length; at += 1) {
+    if (is(tokens[at], '(')) depth += 1
+    if (is(tokens[at], ')')) depth -= 1
+    if (depth === 0) return { inner: tokens.slice(start + 1, at), end: at + 1 }
+  }
+  return { inner: tokens.slice(start + 1), end: tokens.length }
+}
+
+/** Drops parentheses that wrap the whole expression. */
+function unwrapped(tokens) {
+  let current = tokens
+  for (;;) {
+    if (is(current[0], '(') && group(current, 0).end === current.length) {
+      current = current.slice(1, -1)
+      continue
+    }
+    // `CAST(x AS type)` is `x::type`.
+    const cast =
+      is(current[0], 'cast') && is(current[1], '(') && group(current, 1).end === current.length
+        ? group(current, 1).inner
+        : undefined
+    const as = cast?.findIndex((token) => is(token, 'as')) ?? -1
+    if (as !== 1) return current
+    current = [{ ...cast[0], cast: true }]
+  }
+}
+
+const columnName = (token) => token.text.split('.').pop()
+const single = (tokens) => {
+  const plain = unwrapped(tokens)
+  return plain.length === 1 ? plain[0] : undefined
+}
+const isParameter = (tokens) => single(tokens)?.kind === 'param'
+const isNull = (tokens) => is(single(tokens), 'null')
+const isColumn = (tokens) => single(tokens)?.kind === 'word' && !single(tokens).cast
+const isCall = (tokens, name) =>
+  tokens[0]?.kind === 'word' &&
+  (name === undefined || tokens[0].text === name) &&
+  is(tokens[1], '(') &&
+  group(tokens, 1).end === tokens.length
+
+/**
+ * Whether a written value is a parameter or a storage shape the guidelines name. `column` is the
+ * column written, when the statement names it; `statement` holds the whole statement's tokens.
+ */
+function storageShape(value, { column: written, cleared, statement }) {
+  const tokens = unwrapped(value)
+  // Drizzle names a column in camel case; tokens are lower case.
+  const column = written?.toLowerCase()
+  const own = (token) =>
+    column !== undefined && token.kind === 'word' && columnName(token) === column
+  if (isParameter(tokens) || isNull(tokens)) return true
+  if (isCall(tokens, 'now') || isCall(tokens, 'clock_timestamp')) return tokens.length === 3
+  if (tokens.length === 1 && tokens[0].kind === 'word' && tokens[0].text.startsWith('excluded.'))
+    return true
+  // One column copied to another in the statement that clears the first.
+  if (isColumn(tokens)) return cleared.has(columnName(tokens[0]))
+  // A step of one, or of a bound amount, on the row's own counter.
+  if (tokens.length === 3 && own(tokens[0]) && (is(tokens[1], '+') || is(tokens[1], '-')))
+    return (
+      COUNTER.test(column) &&
+      ((tokens[2].kind === 'number' && tokens[2].text === '1') || tokens[2].kind === 'param')
+    )
+  if (isCall(tokens, 'coalesce')) {
+    const parts = tokenList(group(tokens, 1).inner)
+    const keeps = (kept, given) => isColumn(kept) && own(single(kept)) && isParameter(given)
+    return parts.length === 2 && (keeps(parts[0], parts[1]) || keeps(parts[1], parts[0]))
+  }
+  if (is(tokens[0], 'case') && is(tokens[tokens.length - 1], 'end')) {
+    const results = []
+    let depth = 0
+    let result
+    for (const token of tokens.slice(1)) {
+      if (is(token, '(')) depth += 1
+      if (is(token, ')')) depth -= 1
+      const keyword = depth === 0 && token.kind === 'word' ? token.text : undefined
+      if (keyword === 'then' || keyword === 'else') result = []
+      else if (keyword === 'when' || keyword === 'end') {
+        if (result) results.push(result)
+        result = undefined
+      } else result?.push(token)
+    }
+    // A `CASE` on the row that picks between parameters, or clears or keeps the column.
+    return (
+      results.length > 0 &&
+      results.every(
+        (part) => isParameter(part) || isNull(part) || (isColumn(part) && own(single(part))),
+      )
+    )
+  }
+  // A watermark from the rows the same statement deletes.
+  if (isCall(tokens, 'greatest')) {
+    const parts = tokenList(group(tokens, 1).inner)
+    const subquery = parts[1] ? unwrapped(parts[1]) : []
+    return (
+      parts.length === 2 &&
+      isColumn(parts[0]) &&
+      own(single(parts[0])) &&
+      is(subquery[0], 'select') &&
+      subquery.every((token) => token.kind === 'word' || token.kind === 'op') &&
+      statement.some((token) => is(token, 'delete'))
+    )
+  }
+  // A delay that grows with the row's own counter, with only bound numbers.
+  if (
+    isCall(tokens.slice(0, 3)) &&
+    is(tokens[0], 'now') &&
+    is(tokens[3], '+') &&
+    is(tokens[4], 'make_interval')
+  ) {
+    const delay = tokens.slice(5)
+    const stepped = delay.some(
+      (token, at) =>
+        token.kind === 'word' &&
+        COUNTER.test(token.text) &&
+        is(delay[at + 1], '+') &&
+        delay[at + 2]?.text === '1',
+    )
+    const shaped = delay.every(
+      (token, at) =>
+        token.kind === 'param' ||
+        token.kind === 'op' ||
+        (token.kind === 'number' && token.text === '1' && is(delay[at - 1], '+')) ||
+        (token.kind === 'word' &&
+          (/^(secs|mins|hours|least|greatest|power)$/.test(token.text) ||
+            COUNTER.test(token.text))),
+    )
+    return stepped && shaped
+  }
+  // A function of parameters alone, such as a stored function or a digest.
+  if (isCall(tokens)) {
+    const parts = tokenList(group(tokens, 1).inner)
+    return !/^(coalesce|greatest|least|now)$/.test(tokens[0].text) && parts.every(isParameter)
+  }
+  return false
+}
+
+const shown = (tokens) => tokens.map((token) => token.text).join(' ')
+
+/** Every written value of a raw statement that is no parameter and no named shape. */
+function rawWrittenValues(text) {
+  const found = []
+  const statement = sqlTokens(text)
+  for (let at = 0; at < statement.length; at += 1) {
+    if (is(statement[at], 'set')) {
+      // A `SET` list runs to the keyword that ends it outside any parentheses.
+      let depth = 0
+      let end = at + 1
+      for (; end < statement.length; end += 1) {
+        const token = statement[end]
+        if (is(token, '(')) depth += 1
+        if (is(token, ')')) depth -= 1
+        if (
+          depth < 0 ||
+          (depth === 0 &&
+            /^(where|returning|from|;)$/.test(token.kind === 'string' ? '' : token.text))
+        )
+          break
+      }
+      const pairs = []
+      for (const item of tokenList(statement.slice(at + 1, end))) {
+        const equals = item.findIndex((token, index) => {
+          const before = item.slice(0, index)
+          const open =
+            before.filter((t) => is(t, '(')).length - before.filter((t) => is(t, ')')).length
+          return open === 0 && is(token, '=')
+        })
+        if (equals < 0) {
+          // A spliced constant is checked where it is written.
+          if (!isParameter(item)) found.push(shown(item))
+          continue
+        }
+        const target = item.slice(0, equals)
+        const value = item.slice(equals + 1)
+        if (is(target[0], '(')) {
+          // A tuple assignment pairs each column with its value.
+          const columns = tokenList(group(target, 0).inner)
+          const values =
+            is(value[0], '(') && group(value, 0).end === value.length
+              ? tokenList(group(value, 0).inner)
+              : []
+          if (values.length !== columns.length) found.push(shown(item))
+          else columns.forEach((column, index) => pairs.push([column, values[index]]))
+        } else pairs.push([target, value])
+      }
+      const cleared = new Set(
+        pairs
+          .filter(([, value]) => isNull(unwrapped(value)))
+          .map(([target]) => columnName(target[target.length - 1])),
+      )
+      for (const [target, value] of pairs) {
+        const column = columnName(target[target.length - 1])
+        if (!storageShape(value, { column, cleared, statement }))
+          found.push(`${column}=${shown(value)}`)
+      }
+      at = end - 1
+    } else if (is(statement[at], 'values') && is(statement[at + 1], '(')) {
+      // Every row of the list, not only the first.
+      let next = at + 1
+      while (is(statement[next], '(')) {
+        const row = group(statement, next)
+        for (const value of tokenList(row.inner))
+          if (!storageShape(value, { column: undefined, cleared: new Set(), statement }))
+            found.push(shown(value))
+        next = is(statement[row.end], ',') ? row.end + 1 : row.end
+        if (!is(statement[row.end], ',')) break
+      }
+      at = next - 1
+    }
+  }
+  return found
+}
+
+/**
+ * An `sql` template as SQL text: a schema column by name, a value the repository computed as
+ * `${!}`, and any other bound value as `${}`.
+ */
+function sqlTemplateText(template, schemaNames) {
+  if (ts.isNoSubstitutionTemplateLiteral(template)) return template.text
+  let text = template.head.text
+  for (const span of template.templateSpans) {
+    const value = span.expression
+    const column =
+      ts.isPropertyAccessExpression(value) &&
+      ts.isIdentifier(value.expression) &&
+      schemaNames.has(value.expression.text)
+    const computed = !column && drizzleWrittenValues(value, schemaNames).length > 0
+    text += (column ? value.name.text : computed ? '${!}' : '${}') + span.literal.text
+  }
+  return text
+}
+
+function isLiteralNode(node) {
+  return (
+    ts.isStringLiteral(node) ||
+    ts.isNumericLiteral(node) ||
+    ts.isBigIntLiteral(node) ||
+    ts.isNoSubstitutionTemplateLiteral(node) ||
+    ts.isTemplateExpression(node) ||
+    node.kind === ts.SyntaxKind.TrueKeyword ||
+    node.kind === ts.SyntaxKind.FalseKeyword ||
+    (ts.isPrefixUnaryExpression(node) && isLiteralNode(node.operand))
+  )
+}
+
+/** The declaration a name in a repository function refers to, unless it is a parameter. */
+function localInitializer(name) {
+  for (let scope = name.parent; scope; scope = scope.parent) {
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue
+    for (const statement of scope.statements) {
+      if (!ts.isVariableStatement(statement)) continue
+      for (const declaration of statement.declarationList.declarations)
+        if (ts.isIdentifier(declaration.name) && declaration.name.text === name.text)
+          return declaration.initializer
+    }
+  }
+  return undefined
+}
+
+/** Why a Drizzle written value is refused, for each refused part of it. */
+function drizzleWrittenValues(
+  node,
+  schemaNames,
+  column,
+  found = [],
+  seen = new Set(),
+  cleared = new Set(),
+) {
+  const refuse = (why, at = node) =>
+    found.push(`${why}: ${at.getText().replace(/\s+/g, ' ').slice(0, 60)}`)
+  const inside = (child, key = column, nulled = cleared) =>
+    drizzleWrittenValues(child, schemaNames, key, found, seen, nulled)
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isSpreadElement(node)
+  ) {
+    inside(node.expression)
+  } else if (ts.isObjectLiteralExpression(node)) {
+    // The columns this assignment clears, for a copy made in the same statement.
+    const nulled = new Set(
+      node.properties
+        .filter(
+          (property) =>
+            ts.isPropertyAssignment(property) &&
+            property.initializer.kind === ts.SyntaxKind.NullKeyword,
+        )
+        .map((property) => property.name.getText().toLowerCase()),
+    )
+    for (const property of node.properties)
+      if (ts.isPropertyAssignment(property))
+        inside(property.initializer, property.name.getText(), nulled)
+      else if (ts.isShorthandPropertyAssignment(property))
+        inside(property.name, property.name.text, nulled)
+      else if (ts.isSpreadAssignment(property)) inside(property.expression)
+  } else if (ts.isArrayLiteralExpression(node)) {
+    node.elements.forEach((element) => inside(element))
+  } else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+    // The rows a mapper builds.
+    if (ts.isBlock(node.body)) {
+      const visit = (child) => {
+        if (ts.isReturnStatement(child) && child.expression) inside(child.expression)
+        else if (!ts.isFunctionLike(child)) ts.forEachChild(child, visit)
+      }
+      visit(node.body)
+    } else inside(node.body)
+  } else if (ts.isCallExpression(node)) {
+    // `rows.map(...)` and `Array.from(..., ...)` build the rows written.
+    const mapper = node.arguments.find(
+      (argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument),
+    )
+    if (mapper) inside(mapper)
+  } else if (ts.isIdentifier(node)) {
+    // A value built in the repository is checked where it is built; a parameter is the service's.
+    const initializer = localInitializer(node)
+    if (initializer && !seen.has(initializer)) {
+      seen.add(initializer)
+      inside(initializer)
+    }
+  } else if (
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    !schemaNames.has(node.expression.text)
+  ) {
+    // A member of a row built in the repository.
+    inside(node.expression)
+  } else if (ts.isConditionalExpression(node)) {
+    inside(node.whenTrue)
+    inside(node.whenFalse)
+  } else if (ts.isBinaryExpression(node)) {
+    // An optional parameter falling back to another, or to nothing.
+    if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
+      inside(node.left)
+      inside(node.right)
+    } else refuse('arithmetic')
+  } else if (ts.isTaggedTemplateExpression(node)) {
+    const value = sqlTokens(sqlTemplateText(node.template, schemaNames))
+    if (!storageShape(value, { column, cleared, statement: value })) refuse('sql')
+  } else if (isLiteralNode(node)) refuse('literal')
+  else if (ts.isNewExpression(node)) refuse('new value')
+  return found
+}
+
+/** A failure for each value a repository writes that is no parameter and no named storage shape. */
+// TODO(#908): misses a decided value in a bound-value array, a step from another row, and some loose shapes.
+function writtenValueFailures(tree, fail) {
+  for (const [file, parsed] of tree.parsed) {
+    if (!isRepository(file)) continue
+    // The names a file imports from a schema file are its tables; their properties are columns.
+    const schemaNames = new Set(
+      [...parsed.bindings]
+        .filter(([, binding]) => /(^|\/)schema\.ts$/.test(binding.specifier))
+        .map(([local]) => local),
+    )
+    const report = (node, values) => {
+      for (const value of values)
+        fail('written-value', {
+          file,
+          line: lineOf(parsed.source, node.getStart()),
+          message: `writes ${value}, which is no parameter and no storage shape the guidelines name; the service passes it`,
+        })
+    }
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const method = node.expression.name.text
+        const [first] = node.arguments
+        if ((method === 'values' || method === 'set') && first)
+          report(first, drizzleWrittenValues(first, schemaNames))
+        const options =
+          method === 'onConflictDoUpdate' && first && ts.isIdentifier(first)
+            ? localInitializer(first)
+            : first
+        if (method === 'onConflictDoUpdate' && options && ts.isObjectLiteralExpression(options)) {
+          const set = options.properties.find(
+            (property) => ts.isPropertyAssignment(property) && property.name.getText() === 'set',
+          )
+          if (set) report(set, drizzleWrittenValues(set.initializer, schemaNames))
+        }
+      }
+      const tagged = ts.isTaggedTemplateExpression(node)
+      const literal =
+        !tagged &&
+        (ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node) ||
+          ts.isTemplateExpression(node)) &&
+        !ts.isTaggedTemplateExpression(node.parent)
+      if (literal || (tagged && node.tag.getText() === 'sql')) {
+        const template = tagged ? node.template : node
+        // A tagged template binds its interpolations; a plain one splices SQL text.
+        const text = tagged
+          ? sqlTemplateText(template, schemaNames)
+          : ts.isTemplateExpression(template)
+            ? template.head.text +
+              template.templateSpans.map((span) => `\${}${span.literal.text}`).join('')
+            : template.text
+        if (/\b(?:update|insert\s+into)\b/i.test(text)) report(node, rawWrittenValues(text))
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(parsed.source)
+  }
 }
 
 function describe(unit, message) {
@@ -1718,8 +2127,8 @@ function describe(unit, message) {
   }
 }
 
-/** A legacy entry for a statement, in the map's key order. */
-function legacyEntry(unit, count) {
+/** A statement as an entry, in the map's key order. */
+function statementEntry(unit, count) {
   const entry = {
     file: unit.file,
     fingerprint: unit.fingerprint,
@@ -1733,9 +2142,9 @@ function legacyEntry(unit, count) {
   return entry
 }
 
-/** The legacy list that covers every statement the check finds outside its owner's repositories. */
-function generateLegacy(input) {
-  const { unlisted } = analyse({ ...input, map: { ...input.map, legacy: [] } })
+/** Every statement the check finds with no entry covering it, grouped as entries. */
+function unlistedEntries(input) {
+  const { unlisted } = analyse(input)
   const groups = new Map()
   for (const unit of unlisted) {
     const unitKey = `${unit.file}\0${unit.fingerprint}`
@@ -1743,7 +2152,7 @@ function generateLegacy(input) {
     groups.get(unitKey).push(unit)
   }
   return [...groups.values()]
-    .map((units) => legacyEntry(units[0], units.length))
+    .map((units) => statementEntry(units[0], units.length))
     .sort((a, b) => a.file.localeCompare(b.file) || a.fingerprint.localeCompare(b.fingerprint))
 }
 
@@ -1846,7 +2255,7 @@ module.exports = {
   formatFailure,
   generateFragments,
   generateFunctions,
-  generateLegacy,
+  unlistedEntries,
   loadTree,
   sqlAccess,
   splitCommands,
@@ -1858,8 +2267,8 @@ module.exports = {
 const USAGE = `Usage: node tooling/data-layer/ownership.cjs <command>
 
   check              list every ownership failure; exits 1 if there is any
-  generate           rewrite the map's functions, fragments and legacy entries from the code
-  report <module>    list the legacy entries that name the module's tables or sit in its files`
+  generate           rewrite the map's functions and fragments from the code
+  report <module>    list the unlisted statements that name the module's tables or sit in its files`
 
 async function writeMap(intakeRoot, map) {
   const prettier = require('prettier')
@@ -1882,19 +2291,18 @@ async function main(argv) {
     const map = { ...input.map }
     map.functions = generateFunctions({ ...input, map })
     map.fragments = generateFragments({ ...input, map })
-    map.legacy = generateLegacy({ ...input, map })
     await writeMap(intakeRoot, map)
     const { failures } = analyse({ ...input, map })
     failures.forEach((failure) => console.log(formatFailure(failure)))
     console.log(
-      `wrote ${MAP_FILE}: ${Object.keys(map.functions).length} functions, ${map.fragments.length} fragment producers, ${map.legacy.length} legacy entries; ${failures.length} failure(s) remain`,
+      `wrote ${MAP_FILE}: ${Object.keys(map.functions).length} functions, ${map.fragments.length} fragment producers; ${failures.length} failure(s) remain`,
     )
     return failures.length === 0 ? 0 : 1
   }
   if (command === 'report' && module) {
     const { tree } = analyse(input)
     const owner = (relation) => tree.owner.get(relation)
-    for (const entry of input.map.legacy ?? []) {
+    for (const entry of unlistedEntries(input)) {
       const tables = [...entry.reads, ...entry.writes]
       if (
         tree.moduleOf(entry.file) === module ||

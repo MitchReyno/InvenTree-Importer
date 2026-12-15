@@ -8,7 +8,8 @@ import {
 } from './preparations.repository.ts'
 import { selectPreparationReads } from './target-reads.repository.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
-import { selectRunIdentity, selectStreamHead } from './runs.repository.ts'
+import { selectRunIdentity } from './runs.repository.ts'
+import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
@@ -479,7 +480,7 @@ export async function manualRunSnapshot(
   })
   const certainties = new Set([...operations, ...attachments].map((value) => value.certainty))
   const effectCertainty = certainties.size > 1 ? 'mixed' : (operations[0]?.certainty ?? 'none')
-  const streamResult = await selectStreamHead(client, row)
+  const streamResult = await selectStreamHeadText(client, row.stream_id)
   const supported = isEffectsPlan(preparation.plan)
     ? await supportedStates(client, runId, preparation.plan)
     : null

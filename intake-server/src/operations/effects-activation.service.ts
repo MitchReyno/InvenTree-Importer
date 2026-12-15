@@ -39,7 +39,7 @@ import {
   tryLockActivation,
   unlockActivation,
 } from './activation-lock.repository.ts'
-import { readTargetContext } from './targets.repository.ts'
+import { selectCurrentContext } from '#/db/targets.repository.ts'
 import { manualGrantPlan } from '#/review/grants.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.service.ts'
 import type { ManualRunnerConfig } from '#/review/runner.service.ts'
@@ -431,7 +431,7 @@ async function earlierDeployment(pool: Pool, earlier: ManualRunnerConfig) {
   if (!describes) {
     throw new Error('earlier_runner_configuration_mismatch')
   }
-  const target = await readTargetContext(pool, deployment)
+  const target = await selectCurrentContext(pool, deployment.target_id)
   if (target.rows[0]?.current_context_id !== deployment.context_id) {
     throw new Error('effects_target_context_changed')
   }

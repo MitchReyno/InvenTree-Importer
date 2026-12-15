@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { lockLocalWriterSetup, unlockLocalWriterSetup } from './locks.repository.ts'
 import { access, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { Pool } from 'pg'
@@ -201,7 +202,7 @@ export async function startLocalWriter(
   try {
     await client.query(`SET lock_timeout = ${Math.trunc(lockTimeoutMs)}`)
     try {
-      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [key])
+      await lockLocalWriterSetup(client, key)
     } catch (error) {
       if ((error as { code?: string }).code === '55P03') {
         throw new Error('local_writer_setup_busy', { cause: error })
@@ -216,11 +217,9 @@ export async function startLocalWriter(
       }
     } finally {
       // A lock that can't be released goes with its connection, which ends its session.
-      await client
-        .query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key])
-        .catch((error: unknown) => {
-          unreleased = error instanceof Error ? error : new Error('advisory_unlock_failed')
-        })
+      await unlockLocalWriterSetup(client, key).catch((error: unknown) => {
+        unreleased = error instanceof Error ? error : new Error('advisory_unlock_failed')
+      })
     }
   } finally {
     if (!unreleased) {

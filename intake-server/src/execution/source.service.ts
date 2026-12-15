@@ -5,7 +5,8 @@ import { selectDeploymentWithTarget } from './deployments.repository.ts'
 import { insertSourceGuard, lockSourceGuard, selectSourceGuard } from './guards.repository.ts'
 import { selectSourceContributions } from './operations.repository.ts'
 import { selectSourceRunHistory } from './runs.repository.ts'
-import { lockSourceTarget, selectSourceOriginalKey } from './sources.repository.ts'
+import { selectSourceOriginalKey } from './sources.repository.ts'
+import { lockTargetRevision } from '#/db/targets.repository.ts'
 import type { OriginalSource } from './model.ts'
 export type { OriginalSource } from './model.ts'
 
@@ -14,7 +15,7 @@ export async function lockStockSource(client: PoolClient, source: OriginalSource
   id(source.targetId)
   id(source.sourceId)
   id(source.originalSourceKey)
-  const targetResult = await lockSourceTarget(client, source)
+  const targetResult = await lockTargetRevision(client, source.targetId)
   const target = targetResult[0]
   if (!target) {
     throw new Error('target_authority_missing')

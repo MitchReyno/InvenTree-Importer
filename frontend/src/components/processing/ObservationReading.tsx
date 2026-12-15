@@ -4,7 +4,7 @@ import { PhotoStage, SourceChip } from '#/components/ui'
 import { evidenceWords } from '#/operator/value-evidence'
 import { observationCrop } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
-import { CropFallback } from './CropFallback'
+import { CropFallback } from './figures/CropFallback'
 import { EntryCrop } from './history-styles'
 
 type CurrentObservation = NonNullable<

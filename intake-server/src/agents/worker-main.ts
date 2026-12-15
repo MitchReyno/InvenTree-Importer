@@ -11,7 +11,7 @@ import {
   dispatchProcessingCommands,
   executeProcessingCommand,
 } from '#/processing/delivery.service.ts'
-import { requireHandlerVersion } from '#/workers/delivery.ts'
+import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import { nativeAgentHost, privateDirectory } from './environment.ts'
 import { nativeProfileId, nativeHandlerVersion } from './policy.ts'
