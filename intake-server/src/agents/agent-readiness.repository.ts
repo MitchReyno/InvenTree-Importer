@@ -28,6 +28,14 @@ export async function recordCredentialTurn(
   )
 }
 
+/** A turn put back unsent mounted nothing a provider saw; its number is used again. */
+export async function forgetCredentialTurn(client: PoolClient, attemptId: string, turn: bigint) {
+  await client.query('DELETE FROM agent_attempt_credential WHERE attempt_id=$1 AND turn_count=$2', [
+    attemptId,
+    turn,
+  ])
+}
+
 export async function latestCredentialTurns(client: PoolClient, binding: CaptureBinding) {
   const result = await client.query<
     CredentialKind & { version_id: string; diagnostic: SessionFailureDto | null }

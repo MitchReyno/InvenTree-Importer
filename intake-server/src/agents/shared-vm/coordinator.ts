@@ -64,7 +64,7 @@ import {
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
   commandAnswer,
-  LEGACY_COMMAND_PROTOCOL,
+  LEGACY_COMMAND_PROTOCOLS,
   type CredentialCommand,
   type GuestCommandAnswer,
 } from './credentials/credential-command.ts'
@@ -129,7 +129,7 @@ type GuestService = 'status' | 'catalog' | 'command'
 const LEGACY_SERVICE_PROTOCOLS = new Map<unknown, GuestService>([
   [LEGACY_STATUS_PROTOCOL, 'status'],
   [LEGACY_CATALOG_PROTOCOL, 'catalog'],
-  [LEGACY_COMMAND_PROTOCOL, 'command'],
+  ...LEGACY_COMMAND_PROTOCOLS.map((protocol) => [protocol, 'command'] as const),
 ])
 
 /** What a catalogue request got: the guest's answer, or why there was none. */

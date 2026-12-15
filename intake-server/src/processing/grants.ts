@@ -124,7 +124,7 @@ export async function grantProcessing(
       -- Each provider's model list as this worker reads it.
       GRANT USAGE ON SEQUENCE agent_credential_observer TO ${role};
       GRANT DELETE ON agent_credential_hold TO ${role};
-      GRANT INSERT ON agent_attempt_credential TO ${role};
+      GRANT INSERT, DELETE ON agent_attempt_credential TO ${role};
       GRANT INSERT, UPDATE ON agent_credential_hold,agent_credential_observed_default TO ${role};
       GRANT INSERT, UPDATE, DELETE ON agent_vm_model_catalog TO ${role};
       GRANT INSERT, UPDATE ON agent_model_catalog TO ${role};

@@ -14,6 +14,8 @@ import {
   catalogReadDue,
   clearCatalogRequest,
   clearStaleReads,
+  deferCatalogDiscovery,
+  endCatalogDiscovery,
   observeCatalogGeneration,
   publishCatalogRead,
   readCatalogRows,
@@ -86,6 +88,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   // The CLI version each key's last admission-triggered request was for.
   const versionRequested = new Map<string, string>()
   let cleared: Promise<void> | undefined
+  let discovering: Promise<void> | undefined
 
   const keyName = (key: CatalogKey) => key.provider + ':' + key.authentication
 
@@ -206,16 +209,36 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       const signal = generationSignal()
       try {
         await reader.generation(signal)
-        await clearCatalogRequest(pool, scope, key)
+        await endCatalogDiscovery(pool, scope, key, started)
       } catch (error) {
         if (stopping.signal.aborted) {
           return
+        }
+        // A guest busy with a credential command is reachable: ask again next round.
+        if (
+          error instanceof CatalogReadError &&
+          !error.unexpected &&
+          error.code === 'unavailable'
+        ) {
+          await deferCatalogDiscovery(pool, scope, key)
+          continue
         }
         const timedOut = signal.aborted && !(error instanceof CatalogReadError)
         const code = timedOut ? 'timeout' : failureCode(error)
         await recordCatalogFailure(pool, scope, key, code, started, clock.wallNow())
       }
     }
+  }
+
+  /** One discovery at a time: the guest answers a second `list` command as busy. */
+  async function discoverInTurn() {
+    while (discovering) {
+      await discovering.catch(() => undefined)
+    }
+    discovering = discoverDefaults().finally(() => {
+      discovering = undefined
+    })
+    await discovering
   }
 
   async function versionPass() {
@@ -280,7 +303,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         },
       )
       await cleared
-      await discoverDefaults()
+      await discoverInTurn()
       return versionPass()
     }
     cleared ??= clearStaleReads(pool, scope).catch((error: unknown) => {

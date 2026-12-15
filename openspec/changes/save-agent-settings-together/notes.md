@@ -1660,3 +1660,23 @@ Independent read-only review of `e8b0b790c` confirmed round 3's fixes 2 to 4 and
 ### Second merge of `origin/main` (2026-12-15)
 
 `origin/main` moved to `eac5b4782`: the shared-VM files are grouped into `credentials/`, `turns/` and `evidence/` (#914), and the services and repositories change is archived (#916). Four files conflicted, each on an import or a file name: `coordinator.ts`, `shared-vm-credential-command.functional.test.ts`, `tests/support/vm-lanes.ts` and the agents `ARCHITECTURE.md`. Eight PR-C files that merged cleanly still imported `shared-vm/credential-command.ts` or `shared-vm/credential-versions.ts`; they import from `shared-vm/credentials/`. The plan's file references follow. No behaviour changed.
+
+### PR-C review 5 (8622e8ea0) and impact before review 6 (2026-12-15)
+
+Independent read-only review of `8622e8ea0` confirmed round 4's restore and Codex delete fixes and returned `CHANGES_REQUESTED` with three Important findings.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A VM turn put back unsent by the send gate kept its `agent_attempt_credential` row. The retry uses the same turn number, so its insert failed on the primary key before dispatch. | `requeueUnstartedTurn` deletes that turn's row in the transaction that rewinds the turn count (`forgetCredentialTurn`); the session role may delete from the table. The send-gate test mounts a version on each claim and checks the retry records its own. |
+| 2 | Important | Default discovery cleared a request made after it started, could overlap with a second round, and treated a guest busy with a credential command as a failed read. | See the rule below. |
+| 3 | Important | PR-C changed the credential command's message shapes (an owner ID in requests, the default in answers) under the greeting `bench-credential-command/2`, which a guest built before PR-C also sends. | The greeting is `/3`. `/1` and `/2` are both refused as outdated at the connection, before any command is sent. |
+
+**Not converging on one class.** Rounds 3, 4 and 5 each found a case in how the versioned worker treats a scope-level refresh request: left standing, then cleared without asking the guest, then cleared without a fence. The cases share one rule, which the scope-level worker already follows: **a round answers only the request it started from, and one runs at a time**. Discovery now follows that rule through the same `refresh_seq` fence (`endCatalogDiscovery`, and `recordCatalogFailure` as before), a single in-flight discovery per worker, and a deferred request when the guest answers busy. The rule is tested directly: a refresh and a second round arriving during a discovery, and a busy guest, each leave the request to be asked again.
+
+**Impact check.** Searches used: `agent_attempt_credential` writers and readers; `updateTurnCount(` for other places a turn number is rewound; `COMMAND_PROTOCOL` and the greeting string across the repository; `refresh_requested_at` and `reading_since` writers.
+
+- **Siblings.** `requeueUnstartedTurn` is the only caller that lowers a turn count; the startup-timeout put-back keeps the turn counted and so keeps its row. The status and catalogue greetings already changed with their shapes in PR-A and PR-B.
+- **Readers.** Readiness reads the latest credential turn per version; a put-back turn no longer appears there as mounted. The API-to-worker channel's label `bench-credential-command/1` is a key-derivation label, not this greeting, and is unchanged.
+- **State.** `agent_attempt_credential` gains a clearer (the put-back). Scope row `reading_since` is cleared by each of discovery's three endings; `refresh_requested_at` only by the ending that answers the request the discovery started from.
+
+**Adversarial pass.** Put-back: a turn put back twice in a row (each rewind deletes the row the claim before it wrote); a put-back of a turn that mounted nothing (the delete matches no row). Discovery: a request during a discovery; two rounds at once; a busy guest; the worker stopping while a second round waits its turn (it runs and returns on the stop signal). Greeting: a `/1` or `/2` guest connecting to this worker is refused and reads as outdated (the functional test sends both greetings). The other direction, a new guest with a worker from before PR-C, was not tried. Found nothing further.

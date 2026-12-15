@@ -335,7 +335,12 @@ describe('send-gate-sequence', () => {
       drivers: {
         'synthetic-session/1': async (turn: { text: string }, context: SessionDriverContext) => {
           prompts.push((JSON.parse(turn.text) as { pending_inbox: number }).pending_inbox)
-          await context.recordChild!({ kind: 'vm', command: '{}' })
+          // Each claim mounts a different version, as when the selection changed in between.
+          const version_id = String(prompts.length).repeat(32)
+          await context.recordChild!(
+            { kind: 'vm', command: '{}' },
+            { provider: 'claude', authentication: 'subscription', version_id },
+          )
           // The operator sends a chat after the prompt was built and before it goes out.
           if (prompts.length === 1) {
             await transaction(fixture.api.pool, (client) =>
@@ -358,9 +363,19 @@ describe('send-gate-sequence', () => {
       'queued',
     )
     assert.equal(sent, 0)
+    const mounted = async () =>
+      (
+        await fixture.db.pool.query<{ version_id: string }>(
+          'SELECT version_id FROM agent_attempt_credential WHERE attempt_id=$1',
+          [research.attempt_id],
+        )
+      ).rows.map((row) => row.version_id)
+    // The turn put back mounted nothing a provider saw, and its number is used again.
+    assert.deepEqual(await mounted(), [])
     await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000))
     assert.equal(sent, 1)
     assert.deepEqual(prompts, [0, 1])
+    assert.deepEqual(await mounted(), ['2'.repeat(32)])
   })
 
   test('a lead whose batch is archived before the send is put back unsent, holding no slot', async (t) => {

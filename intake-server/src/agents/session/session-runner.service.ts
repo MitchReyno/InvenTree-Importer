@@ -137,6 +137,7 @@ import {
 } from './session-reads.repository.ts'
 import { selectAttemptSlot, selectTurnSlot } from './slots.repository.ts'
 import { selectBatchPause } from '#/agents/pauses.repository.ts'
+import { forgetCredentialTurn } from '#/agents/agent-readiness.repository.ts'
 import { selectAckedSeq, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
 import { deleteResume, selectResumeState, upsertResume } from './resumes.repository.ts'
 import { type ParkReason } from '#/agents/model.ts'
@@ -1761,6 +1762,7 @@ async function requeueUnstartedTurn(
 ) {
   const settled = (await setSessionState(client, attemptId, current.jobId, 'queued')) || 'queued'
   await updateTurnCount(client, current.turnCount, attemptId)
+  await forgetCredentialTurn(client, attemptId, current.turnCount + 1n)
   await revokeSessionCapability(client, attemptId)
   await releaseSessionSlot(client, attemptId)
   await publish(client, current.batchId, transitionHint('queued', settled))

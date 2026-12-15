@@ -77,6 +77,69 @@ describe('vm-catalog', () => {
     assert.deepEqual(current.models, [listed])
   })
 
+  test('a refresh made during a discovery, or while the guest is busy, is asked again', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    t.after(() => fixture.dispose())
+    let asked = 0
+    let busy = false
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const worker = modelCatalogWorker({
+      versioned: true,
+      pool: fixture.runner.pool,
+      scope: fixture.config,
+      providers: async () => assert.fail('scope settings were read'),
+      reader: () => ({
+        readIn: 'vm',
+        source: 'cli',
+        fenced: true,
+        async generation() {
+          asked++
+          if (asked === 1) {
+            await held
+          }
+          if (busy) {
+            throw new CatalogReadError('unavailable')
+          }
+          return null
+        },
+        read: async () => assert.fail('a read started without a version'),
+      }),
+    })
+    t.after(() => worker.close())
+    const refresh = () =>
+      refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
+    const state = async () =>
+      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state
+    await refresh()
+    const first = worker.pass()
+    while (asked === 0) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    // A second request and a second round arrive while the first discovery waits on the guest.
+    await refresh()
+    const second = worker.pass()
+    release()
+    await Promise.all([first, second])
+    await worker.idle()
+    assert.equal(asked, 2)
+    assert.equal(await state(), 'never_read')
+
+    busy = true
+    await refresh()
+    await worker.pass()
+    await worker.idle()
+    assert.equal(asked, 3)
+    assert.equal(await state(), 'reading')
+    busy = false
+    await worker.pass()
+    await worker.idle()
+    assert.equal(asked, 4)
+    assert.equal(await state(), 'never_read')
+  })
+
   test('an invalidating refresh has the worker observe the changed default, and the earlier list is marked', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     t.after(() => fixture.dispose())

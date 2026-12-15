@@ -182,6 +182,24 @@ export function updateCatalogFailure(
   )
 }
 
+/** Ends a read that stored nothing, answering only the request it started from. */
+export function updateCatalogReadEnded(pool: Pool, keyParams: string[], startedRefreshSeq: string) {
+  return pool.query(
+    `UPDATE agent_model_catalog SET reading_since=NULL, reading_in=NULL,
+        ${CLEAR_ANSWERED_REQUEST}
+      WHERE ${KEY_SQL}`,
+    [...keyParams, startedRefreshSeq],
+  )
+}
+
+/** Ends a read that could not be made yet, leaving its request for the next round. */
+export function updateCatalogReadDeferred(pool: Pool, keyParams: string[]) {
+  return pool.query(
+    `UPDATE agent_model_catalog SET reading_since=NULL, reading_in=NULL WHERE ${KEY_SQL}`,
+    keyParams,
+  )
+}
+
 export function updateCatalogRequestCleared(pool: Pool, keyParams: string[]) {
   return pool.query(
     `UPDATE agent_model_catalog SET refresh_requested_at=NULL, reading_since=NULL, reading_in=NULL
