@@ -1160,6 +1160,7 @@ describe('raw-output', () => {
     assert.equal(record.stderr.bytes_read, 120 * KIB + 1)
   })
 
+  // TODO(#931): the wait deadline also rejects this record, so the cutoff comparison is not proved.
   test('a record that arrives after the cutoff is dropped', async (t) => {
     let clock = 0
     useClock(t, { ...systemClock, now: () => clock })

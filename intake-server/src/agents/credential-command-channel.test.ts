@@ -163,6 +163,7 @@ describe('credential-command-channel', () => {
     }
   })
 
+  // TODO(#931): the replay's dispatch key also stops it, so this passes without the expiry guard.
   test('a wall clock stepped back revives no expired message', async (t) => {
     const { pool } = notifyingPool()
     const { runs, run } = recordingRunner()
