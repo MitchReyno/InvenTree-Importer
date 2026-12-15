@@ -103,3 +103,7 @@ No blocking finding; four non-blocking. 2026-12-15T02:05+11:00, fixed in one bat
 - **Fixed:** `intake-server/ARCHITECTURE.md`'s "Time" section described only PR-A's wiring; it now names what the entry points pass the clock to. Twenty-three InvenTree JSON fixtures and two `.cjs` fixtures had been reformatted by a `prettier --write` run from the package directory, which does not apply the root ignore file; they are restored to `main`'s bytes.
 - **2026-12-15T14:26+11:00, impact check of the fixes.** The restore was checked with `git diff --stat origin/main -- . ':!*.ts' ':!openspec' ':!docs'`: only `CODE_GUIDELINES.md`, `ARCHITECTURE.md` and `clock-rule.json` differ. No code changed in this round.
 
+### PR-B, round 3 (GPT-6.2 Sol, on `a1b7fb31a`)
+
+- **2026-12-15T14:32+11:00: 1 blocking (a document sentence), 1 non-blocking; both fixed. No finding on code or behaviour**: the reviewer found no change to production clock reads or log output. `intake-server/ARCHITECTURE.md` said every entry point passes the clock to its logger, but the backup and restore CLI builds no logger; the sentence now says "the logger it builds, if it builds one". `tests/fixtures/decoder-stop-realpath.ts` was one more formatting-only diff and is restored. Sibling search for that class: every changed `.ts`, `.cjs`, `.mjs` and `.json` file whose diff against the merge base has no line mentioning a clock, a logger or `undefined`; the only match, `agents/worker.ts`, is a real change (a removed default). The loop stops here: the remaining finding was wording only.
+
