@@ -175,7 +175,7 @@ export async function backfillRenditions(
       if (!held) {
         return null
       }
-      return run(pool, store, binding, image, held, ownerId, options.clock, runs).catch(
+      return run(pool, store, binding, image, held, ownerId, runs, options.clock).catch(
         (error: unknown) => {
           runs.previews.failed(held.id, { ...preview, error })
           return 'interrupted' as const
@@ -235,8 +235,8 @@ async function run(
   image: string,
   held: Claim,
   ownerId: string,
-  clock: Pick<Clock, 'wallNow' | 'epochMs'>,
   runs: BackfillRuns,
+  clock: Pick<Clock, 'wallNow' | 'epochMs'>,
 ): Promise<BackfillOutcome> {
   const preview = { batch_id: held.batch_id, preview_id: held.id }
 
