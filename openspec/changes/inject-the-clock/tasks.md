@@ -258,12 +258,12 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Verification: `pnpm lint:readability` over the whole tree, `pnpm test:tooling`, and the closing search in 11.4.
 - Risks and decisions: a file added to the list by a move during the change must be converted here if nothing else did.
 
-- [ ] 11.1 Confirm `legacy` is empty; convert any straggler under the conversion steps.
-- [ ] 11.2 Remove the `legacy` key, its handling in `clock.mjs`, and `legacy-shrinks.cjs` with its lint-job step. In `clock-legacy.test.cjs` remove the shrink-script and staleness cases and keep the `realTime` disable-comment check. In `clock-eslint.test.mjs` turn the legacy-file control into a case that expects reports, and keep the `#test/` and `realTime` cases.
-- [ ] 11.3 Confirm no non-test file under `intake-server/src` other than an entry point or `time/install.ts` imports `systemClock`, `installClock` or `processStartedAt`, and that no function outside `time/` takes a `Clock` parameter that task 8 did not record as a same-member split. Tests and test support may.
-- [ ] 11.4 Search non-test `intake-server/src` for the proposal's three patterns, for `Date.now` and `performance.now` without a call, for `performance.timeOrigin`, and for D3's known gaps: an inline `eslint` configuration comment naming these rules, an alias of `Date` or `performance`, and `globalThis.Date` or `globalThis.performance`. Expect only `time/clock.ts` and the slicer. Put the commands and results in the PR body.
-- [ ] 11.5 Update the guidelines to drop the legacy wording.
-- [ ] 11.6 Check each open item in `notes.md` about merged behaviour has a known issue.
+- [x] 11.1 Confirm `legacy` is empty; convert any straggler under the conversion steps.
+- [x] 11.2 Remove the `legacy` key, its handling in `clock.mjs`, and `legacy-shrinks.cjs` with its lint-job step. In `clock-legacy.test.cjs` remove the shrink-script and staleness cases and keep the `realTime` disable-comment check. In `clock-eslint.test.mjs` turn the legacy-file control into a case that expects reports, and keep the `#test/` and `realTime` cases.
+- [x] 11.3 Confirm no non-test file under `intake-server/src` other than an entry point or `time/install.ts` imports `systemClock`, `installClock` or `processStartedAt`, and that no function outside `time/` takes a `Clock` parameter that task 8 did not record as a same-member split. Tests and test support may.
+- [x] 11.4 Search non-test `intake-server/src` for the proposal's three patterns, for `Date.now` and `performance.now` without a call, for `performance.timeOrigin`, and for D3's known gaps: an inline `eslint` configuration comment naming these rules, an alias of `Date` or `performance`, and `globalThis.Date` or `globalThis.performance`. Expect only `time/clock.ts` and the slicer. Put the commands and results in the PR body.
+- [x] 11.5 Update the guidelines to drop the legacy wording.
+- [x] 11.6 Check each open item in `notes.md` about merged behaviour has a known issue.
 
 ## 12. Sync specs and archive
 

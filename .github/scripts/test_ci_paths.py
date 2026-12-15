@@ -484,7 +484,7 @@ class SelectionTests(unittest.TestCase):
     def test_the_clock_list_and_its_check_select_intake(self) -> None:
         for path in (
             "intake-server/clock-rule.json",
-            "tooling/clock/legacy-shrinks.cjs",
+            "tooling/clock/rule-checks.cjs",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake")

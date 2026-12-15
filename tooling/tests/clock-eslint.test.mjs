@@ -11,8 +11,9 @@ import clockConfig from '../eslint/clock.mjs'
 const REPOSITORY = resolve(import.meta.dirname, '../..')
 
 const RULE = {
-  entryPoints: ['src/main.ts', 'src/dev/fake-main.ts', 'src/legacy-main.ts'],
-  legacy: ['src/agents/legacy.ts', 'src/legacy-main.ts'],
+  entryPoints: ['src/main.ts', 'src/dev/fake-main.ts'],
+  // The rule file has no list of exempt files, so this key exempts nothing.
+  legacy: ['src/agents/exempt.ts'],
   realTime: [{ file: 'src/agents/slicer.ts', reads: 1, reason: 'measures real work' }],
 }
 
@@ -67,16 +68,7 @@ const FILES = {
     "import { installClock } from './clock.ts'",
     "import { clock } from './clock.ts'",
   ],
-  'agents/legacy.ts': [
-    ...READS,
-    "import { systemClock } from '#/time/clock.ts'",
-    "export const later = () => import('#/time/clock.ts')",
-    "import { helper } from '#test/support/clocks.ts'",
-    TEST_SUPPORT,
-    "import { installClock } from '#/time/clock.ts'",
-    "import '#/time/install.ts'",
-    "export const install = () => import('../time/install.ts')",
-  ],
+  'agents/exempt.ts': [...READS, "import { systemClock } from '#/time/clock.ts'"],
   'agents/slicer.ts': [
     '// eslint-disable-next-line no-restricted-properties -- real time: measures real work',
     'export const started = performance.now()',
@@ -97,7 +89,6 @@ const FILES = {
     "import '#/time/install.ts'",
     "import './time/install.ts'",
   ],
-  'legacy-main.ts': [...READS, "import { systemClock } from './time/clock.ts'", TEST_SUPPORT],
   'dev/fake-main.ts': [
     ...READS,
     "import { systemClock } from '#/time/clock.ts'",
@@ -112,10 +103,9 @@ const REFUSED = {
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/library.test.ts': [11, 12, 13],
   'time/other.test.ts': [1, 2, 3, 4],
-  'agents/legacy.ts': [11, 12, 13, 14, 15, 16],
+  'agents/exempt.ts': [...READ_LINES, 10],
   'agents/slicer.ts': [3],
   'main.ts': [...READ_LINES, 12],
-  'legacy-main.ts': [11],
   'dev/fake-main.ts': READ_LINES,
   'dev/helper.ts': [1],
 }

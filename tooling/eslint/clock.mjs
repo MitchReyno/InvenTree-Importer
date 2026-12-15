@@ -1,6 +1,5 @@
 // ESLint rules that keep intake-server time reads behind the process-wide clock, and its install in
-// the entry points. Entry points and the files still to convert are listed in
-// intake-server/clock-rule.json. See
+// the entry points, which intake-server/clock-rule.json lists. See
 // intake-server/CODE_GUIDELINES.md.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -60,15 +59,8 @@ export function readRuleFile(root) {
   return {
     entryPoints: rule.entryPoints ?? [],
     testEntryPoints: rule.testEntryPoints ?? [],
-    legacy: rule.legacy ?? [],
     realTime: rule.realTime ?? [],
   }
-}
-
-/** The rules for reading time directly, alone, for checks that lint one file with nothing else. */
-export const readRules = {
-  'no-restricted-properties': ['error', ...readProperties],
-  'no-restricted-syntax': ['error', ...readSelectors],
 }
 
 /**
@@ -79,9 +71,8 @@ export const readRules = {
 export default function clockConfig(root, { imports, syntax, withoutThem }) {
   const rule = readRuleFile(root)
   const inPackage = (file) => `${PACKAGE}/${file}`
-  const legacy = rule.legacy.map(inPackage)
   const entryPoints = [...rule.entryPoints, INSTALL_MODULE].map(inPackage)
-  const unchecked = [TESTS, ...legacy, inPackage(CLOCK_MODULE)]
+  const unchecked = [TESTS, inPackage(CLOCK_MODULE)]
   const exempt = new Set(withoutThem)
 
   const block = ({ files, ignores, existing, realClock, sibling = false }) => {
@@ -128,47 +119,12 @@ export default function clockConfig(root, { imports, syntax, withoutThem }) {
       sibling: true,
     }),
   ]
-  const checkedEntryPoints = entryPoints.filter((file) => !legacy.includes(file))
-  const plainEntryPoints = checkedEntryPoints.filter((file) => !exempt.has(file))
+  const plainEntryPoints = entryPoints.filter((file) => !exempt.has(file))
   if (plainEntryPoints.length) {
     blocks.push(block({ files: plainEntryPoints, existing: true, realClock: true }))
   }
   for (const file of withoutThem) {
-    if (legacy.includes(file)) {
-      continue
-    }
     blocks.push(block({ files: [file], existing: false, realClock: entryPoints.includes(file) }))
-  }
-  // A file still on the list may bridge with `systemClock`, and may not install a clock.
-  const installOnly = (files, ignores, sibling) => {
-    const install = sibling ? `${INSTALL_SPECIFIER}|^\\./install\\.ts$` : INSTALL_SPECIFIER
-    const clockModule = sibling ? `${CLOCK_SPECIFIER}|^\\./clock\\.ts$` : CLOCK_SPECIFIER
-    return {
-      files,
-      ignores,
-      rules: {
-        'no-restricted-imports': [
-          'error',
-          {
-            patterns: [
-              ...(exempt.has(files[0]) ? [] : imports.patterns),
-              { regex: clockModule, importNames: ['installClock'], message: IMPORT_MESSAGE },
-              installImport(install),
-            ],
-          },
-        ],
-        'no-restricted-syntax': [
-          'error',
-          ...(exempt.has(files[0]) ? [] : syntax),
-          dynamicImport(install.replaceAll('/', '\\u002f')),
-          dynamicImport(clockModule.replaceAll('/', '\\u002f')),
-        ],
-      },
-    }
-  }
-  const legacyLibraries = legacy.filter((file) => !entryPoints.includes(file))
-  for (const file of legacyLibraries) {
-    blocks.push(installOnly([file], [], file.startsWith(`${PACKAGE}/src/time/`)))
   }
   // A test file installs a clock only through the helpers, which restore it. A dynamic import of
   // the clock module could reach `installClock` unseen, so tests import it statically.

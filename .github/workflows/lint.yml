@@ -57,12 +57,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check shared readability rules
         run: pnpm lint:readability
-      # The files in intake-server/clock-rule.json that still read time directly, against the pull
-      # request's base or, on a push, the branch's previous tip.
-      - name: Check the direct time reads only shrink
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node tooling/clock/legacy-shrinks.cjs "$BASE_SHA"
       - name: Check tooling scripts for undefined names
         run: pnpm lint:tooling
       - name: Check test placement
