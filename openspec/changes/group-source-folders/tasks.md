@@ -28,7 +28,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 | PR-A | `frontend/src/components/processing` grouped into subfolders | 1 | One folder, one package, no intake checks | None | `main`, `refactor/group-source-folders-frontend-processing`, `refactor(group-source-folders): group the processing components (PR-A)` | Review clean on the exact head; CI green |
 | PR-B | `intake-server/src/agents/shared-vm` grouped | 2 | Guest image paths need their own review | After PR-A and #903; before `inject-the-clock` PR-E | `main`, `refactor/group-source-folders-shared-vm`, `refactor(group-source-folders): group the shared-vm files (PR-B)` | As PR-A, plus the tier comparison |
 | PR-C | The three intake modules grouped, one commit per module | 3 | Same rules and readers; waits on BI-052 | PR-B merged and BI-052's archive PR merged | `main`, `refactor/group-source-folders-intake-modules`, `refactor(group-source-folders): group agents, media and processing (PR-C)` | As PR-B |
-| PR-Z | Archive | 4 | Final step | PR-A to PR-C merged | `main`, `docs/group-source-folders-archive`, `docs(group-source-folders): sync specs and archive` | CI green |
+| PR-Z | Archive | 4 | Final step | PR-A to PR-C merged | `main`, `docs/group-source-folders-archive`, `docs(group-source-folders): sync specs and archive` | Review clean on the exact head; CI green |
 
 ## 1. Frontend processing components
 
@@ -36,7 +36,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: The folder's files sit in `brief`, `match`, `session`, `questions`, `figures`, `images` and `history`, with page-level and shared files at the top level.
 - Verification: `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm format:check`, `pnpm test:frontend`, `pnpm build`.
 
-- [ ] 1.1 Rerun the classification on the PR's base and write the mapping, deciding each unprefixed file by the rule in the design.
+- [ ] 1.1 Rerun the classification on the PR's base and write the mapping, deciding each unprefixed file by the rule in the design and each test by the subjects it asserts on.
 - [ ] 1.2 Record the list of frontend test names and outcomes on the base.
 - [ ] 1.3 Apply the mapping with `git mv`, rewrite the imports from each edge's final paths, correct any path a moved file works out from its own location, and format the files whose import lines changed.
 - [ ] 1.4 Update every reader of a moved path: documents, active plans, `tooling/test-budgets/allow.json` and fixtures.
@@ -48,7 +48,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: `credentials`, `turns` and `evidence` subfolders, with entry points and shared files at the top level.
 - Verification: `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm format:check`, `pnpm test:intake`, `pnpm test:tooling`, the guest build tests, `pnpm db:intake test:files` on the PostgreSQL and process files that test a moved subject, and the tier comparison in CI.
 
-- [ ] 2.1 List each guest entry point, every file that names a shared-vm path, every path a file works out from its own location, and every file a deployment smoke script loads by path from an older image. Decide which files must not move.
+- [ ] 2.1 List each guest entry point, every file that names a shared-vm path, every path a file works out from its own location, every source path a deployment smoke script names, and every `#/` import of a file under the `tests/` tree that the smoke tests mount over an older image. Those files do not move. Record the subjects of each test to be moved.
 - [ ] 2.2 Write the mapping and dispatch or reuse the base's tier reports with `pnpm tier:reports`.
 - [ ] 2.3 Apply the mapping, rewrite the imports and update `clock-rule.json`, `build-guest.cjs`, `knip.json`, `placement.json` and the other readers.
 - [ ] 2.4 Show the move is a rename and the unit and policy lists are unchanged locally, run the affected PostgreSQL and process files locally, and show the tier cases are unchanged in CI by the multiset comparison in the design.
@@ -61,7 +61,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Verification: as task 2, without the guest build.
 
 - [ ] 3.1 Confirm PR-B and BI-052's archive PR have merged.
-- [ ] 3.2 Classify each module and write the mappings, leaving `media/decoder-runner.ts` and any other file an older image loads by path where it is. Make task 2.1's lists for each module and fetch the base's tier reports.
+- [ ] 3.2 Classify each module and write the mappings, leaving in place `media/decoder-runner.ts`, `agents/raw-output-storage.service.ts` and every other path task 2.1's lists give for these modules, and any clock-listed file git would not report as a rename. Make task 2.1's lists for each module and fetch the base's tier reports.
 - [ ] 3.3 Apply each module's mapping in its own commit, with its readers, including the `file` entries of `table-ownership.json`, the Deep workflow's matrix, `run-media-pg.cjs` and the unused-code baseline.
 - [ ] 3.4 Show each move is a rename, run the affected PostgreSQL and process files locally, and show every test case is unchanged as in task 2.4.
 

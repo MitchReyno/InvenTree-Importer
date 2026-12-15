@@ -48,7 +48,7 @@ Recorded as candidates, not planned here ([design](design.md#candidates-not-plan
 
 Non-goals:
 
-- Any change to behaviour, exports, file names or file contents beyond import paths.
+- Any change to behaviour, exports or file names, or to file contents beyond import paths and paths a moved file works out from its own location.
 - Splitting or merging files, and renaming a file to drop its prefix.
 - Barrels for the new folders.
 - Rules or lint for folder size. Review decides when a folder needs grouping.

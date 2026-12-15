@@ -38,3 +38,20 @@ Impact check of these fixes: they change plan text only. Siblings searched with 
 ### Adversarial pass before round 2
 
 Tried each fix against the tree: the new specifier rule on a top-level importer, a moved importer and two files in one new folder (all give a legal specifier); the stay-put rule against `shared-vm`, whose smoke-loaded files task 2.1 must list before any mapping; the ordering against a late #903 (task 2 waits, task 1 does not). Nothing new found.
+
+### Round 2 (commit f8454ed68, 2026-12-15)
+
+Four blocking findings, fixed in the plan:
+
+1. Mounted tests imported by an older image. One more case of round 1's third finding, so the design now states the shared rule: a source path an older app image is asked for, by a smoke script or by an import from the mounted `tests/` tree, does not change.
+2. A test named for one file can assert on several. Tests are now placed by BI-061's rules, with their subjects recorded in the mapping.
+3. The clock list's rename rule clashed with the allowed path corrections. Corrections are allowed; a listed file git does not report as a rename stays in place.
+4. PR-Z's gate lacked the exact-head review.
+
+Non-blocking, fixed: the proposal's non-goal now allows the path corrections.
+
+Impact check: plan text only. Searched `grep -n "import specifiers\|only changed lines\|named for" openspec/changes/group-source-folders/*.md`; the three matches agree with the new rules.
+
+### Adversarial pass before round 3
+
+Tried the older-image rule on each planned folder: the frontend is not in an app image's `src`, so PR-A is unaffected; `shared-vm` and the three modules get their lists in tasks 2.1 and 3.2 before any mapping. Tried the test rule on a test with one subject (moves with it) and with subjects in two groups (stays at the common level). Nothing new found.

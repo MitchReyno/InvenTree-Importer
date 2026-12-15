@@ -22,7 +22,7 @@ Tests, `fixtures/` and style modules sit beside these files today and are counte
 ## Goals and constraints
 
 - A reader finds one feature's files in one folder.
-- Each move is reviewable as a rename: `git diff -M` shows renames whose only changed lines are imports.
+- Each move is reviewable as a rename: `git diff -M` shows renames whose only changed lines are imports and the path corrections listed below.
 - Every test runs before and after with the same name and outcome.
 - The import path rule holds: `./` for the same folder or below, `#/` for anything else in the package.
 
@@ -42,7 +42,7 @@ Subfolders are one level deep. File names keep their prefixes (`brief/BriefCard.
 
 ### Tests, fixtures and styles move with their subject
 
-A test moves with the file it is named for. A fixture or style module moves with its only consumer's group, or stays at the top level when several groups use it. For intake-server tests this is BI-061's placement rule, and `intake-server/tests/placement.json` is checked for entries that name a moved subject.
+A test is placed by BI-061's rules, not by its name alone: beside the one file it asserts on, or in the closest folder common to its subjects when it asserts on several. So a test named for a credentials file that also exercises the coordinator stays at the `shared-vm` level. Each mapping records the subjects of every test it moves, and keeps the placement exceptions, such as tests mounted into the VM. A fixture or style module moves with its only consumer's group, or stays at the top level when several groups use it. For intake-server tests this is BI-061's placement rule, and `intake-server/tests/placement.json` is checked for entries that name a moved subject.
 
 ### Moving the files
 
@@ -50,7 +50,7 @@ A throwaway script applies a reviewed mapping with `git mv` and rewrites import 
 
 A moved file can also hold a path worked out from its own location: `new URL('../…', import.meta.url)`, `import.meta.dirname`, a child process's entry point or working directory. Each such literal in a moved file is found by search and corrected so it resolves to the same target as before, and the PR body lists them. These are the only non-import lines a move may change.
 
-A file that something outside the build loads by path stays where it is when that path cannot change with it. `tooling/deployment/tests/decoder-dispatch.sh` imports `src/media/decoder-runner.ts` inside the previous app image as well as the current one, so `decoder-runner.ts` does not move. Each move checks the deployment smoke scripts for other files of this kind.
+A source path that an older app image is asked for does not change. The deployment smoke tests run against the previous image as well as the current one, in two ways: a script imports a source file by path (`tooling/deployment/tests/decoder-dispatch.sh` imports `src/media/decoder-runner.ts`), and `dispatch/smoke.sh` mounts the current checkout's `tests/` over the image, so every `src` path a mounted test or support file imports must exist in the old image too (`tests/support/processing.ts` imports `agents/raw-output-storage.service.ts`). Before a mapping is written, both kinds are listed: the paths the smoke scripts name, and the `#/` imports of every file under the mounted `tests/` tree. Those files stay where they are, and a group that would lose its main file to this rule is left for later.
 
 ### Every reader of a path
 
@@ -58,7 +58,7 @@ Before each move, every moved file's old path and base name is searched across t
 
 Two readers have rules of their own, as BI-052's session reported:
 
-- `intake-server/clock-rule.json` accepts a new path only when git reports the file as a rename of a listed one. A moved file therefore changes nothing but import specifiers, so git still sees a rename. Its `entryPoints` paths change in the same PR, and each entry point keeps `time/install.ts` as its first import.
+- `intake-server/clock-rule.json` accepts a new path only when git reports the file as a rename of a listed one. A moved file changes only import specifiers and the listed path corrections, and before the PR opens `git diff -M --name-status` against its base must report each listed file as a rename. A listed file git does not report as a rename stays in place until it leaves the list. Its `entryPoints` paths change in the same PR, and each entry point keeps `time/install.ts` as its first import.
 - `intake-server/table-ownership.json` names files in `joined[].file`, `fragments[].producer.file` and `fragments[].consumers[].file`. `node tooling/data-layer/ownership.cjs generate` rewrites the fragments; the joined entries are edited by hand. A plain subfolder stays in its parent's owner module, because only a folder with its own `schema.ts` is an owner, and the ESLint data-layer rules are generated from the tree, so neither needs a configuration change.
 
 `shared-vm` needs extra care. Its entry points are built into the guest image by path, and its smoke tests load over older app images. The move PR lists each entry point and shows the guest build and the build-guest tests still pass.
