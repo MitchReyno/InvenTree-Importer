@@ -29,7 +29,7 @@ const INTAKE_SETUP = ['tests/support/quiet-logs.ts']
 
 /**
  * Each package's Vitest projects, as globs over package-relative paths. `guarded` projects load
- * the placement guard. A package with no projects runs every file under the built-in runner.
+ * the placement guard.
  */
 const PROJECTS = {
   'test-kit': [
@@ -180,8 +180,8 @@ function projectConfig({
 }
 
 /**
- * The `test.projects` entries of a package's Vitest configuration. `projects` stands in for the
- * listed ones in a test of a package that has none yet.
+ * The `test.projects` entries of a package's Vitest configuration. A test passes `projects` to
+ * stand in for the listed ones.
  */
 function vitestProjects(packageName, projects = projectsOf(packageName), processEnv = process.env) {
   const exclude = keptOnNodeTest(packageName)
@@ -213,15 +213,12 @@ function reporting(env = process.env) {
 }
 
 module.exports = {
-  KEPT_ON_NODE_TEST,
   NODE_TEST,
   NO_SWEEP,
   PROJECTS,
   VITEST,
   keptOnNodeTest,
-  projectConfig,
   projectOf,
-  projectsOf,
   reporting,
   runnerOf,
   vitestProjects,

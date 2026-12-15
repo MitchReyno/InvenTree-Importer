@@ -583,6 +583,28 @@ Impact check of the fixes, before round 3:
 
 The fix to 1 was made after the last round and is not read by one. Checked by the new regression, the sequence test under the deep profile (3,000 sequences) and the suites listed in the PR.
 
+### PR-F: clean up and guides
+
+2026-12-16T07:53:20+11:00, PR-F, task 6. A search of every file and export under `tooling/test-placement`, the intake support modules and scripts, the package scripts, the workflows and their Python, the coverage and budget tools, the lint rules and the guides found no whole module left without a user beyond the codemod. The reporters, the guard's built-in path and the launcher's built-in step still serve the nine mounted files, the test kit's kept file, an older checkout in the contention check, and replays of commits from before the conversion.
+
+Removed:
+
+- `tooling/vitest-codemod/` and its test.
+- From the collection check's allowed arguments of a built-in command: `--test-global-setup`, `--experimental-test-coverage`, `--test-coverage-include` and `-exclude`, and a `--test-shard` set from the environment. No script carries them, and a script that did would now be refused; the check's test says so for each.
+- Three exports of `node-projects.cjs` nothing imports: `KEPT_ON_NODE_TEST`, `projectConfig` and `projectsOf`.
+- The coverage test's acceptance of the built-in runner's lcov destination.
+- A placement test whose condition no package meets (a script naming `tests/policy/`).
+
+Reworded: comments that described the move as under way, and the guides' sentences that gave the built-in runner as a package's runner (fake timers, the guard's loading, coverage, cleanup order).
+
+Left, on purpose:
+
+- `case-list.cjs` and its tests. Nothing in the repository runs it, but it is the only tool that compares case lists across runners, and the nine mounted files may yet move.
+- The collection check's handling of a package with no projects and of unquoted recursive globs, and `test_ci_paths.py`'s reading of a built-in policy script: reached only by fixtures today, but each is a correct reading of a script shape, not a leftover of the move.
+- Three names in `guard.mjs` that nothing uses (`VITEST_GUARDED`, `isGuardedVitestFile`, the `CAPABILITIES` export). They predate this change.
+
+**Adversarial pass before round 1 (PR-F).** Tried: each removed export searched by whole word across the repository outside `openspec/`; each removed flag searched in every `package.json`; a script carrying each removed flag given to the collection check (refused); the mounted script and the test kit's script through the collection check and the static placement check (both pass); `git grep` for the codemod's path. Found nothing.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

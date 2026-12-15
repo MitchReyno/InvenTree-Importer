@@ -217,7 +217,7 @@ test('a functional file can spawn through the mounted script, which sweeps nothi
 
 test('each intake selector guards its cases and hooks at 60 seconds', () => {
   const selectors = Object.values(scripts).filter((s) => s.startsWith('tsx --test '))
-  // Only the files that also run inside app images are still on the built-in runner.
+  // Only the files that also run inside app images are on the built-in runner.
   assert.equal(selectors.length, 1)
   assert.equal(selectors[0], scripts['test:process:mounted'])
   for (const script of selectors) {
