@@ -131,11 +131,14 @@ test('the caller chooses concurrency and the timeout, and serial files still run
   }
 })
 
-test('the sweep runs once, before the first built-in files, and not at all when turned off', () => {
+test('the sweep runs once, with the first files that reach the database, and not at all when turned off', () => {
   const sweeps = (steps) =>
     steps.map((step) => step.args.includes('--test-global-setup=tests/support/global-setup.ts'))
   assert.deepEqual(sweeps(planned([INTEGRATION, SERIAL])), [true, false])
   assert.deepEqual(sweeps(planned([SERIAL])), [true])
+  // A unit or policy file needs no database, so a selection of them sweeps nothing.
+  assert.deepEqual(sweeps(planned([UNIT])), [false])
+  assert.deepEqual(sweeps(planned([UNIT, SERIAL])), [false, true])
   assert.deepEqual(sweeps(planned([INTEGRATION, SERIAL], { sweep: false })), [false, false])
 })
 

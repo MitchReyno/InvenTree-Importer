@@ -166,15 +166,20 @@ function vitestStep(project, files, serial, sweep, options, tools) {
 function plan(files, options, { ownership = nodeProjects, tools = TOOLS } = {}) {
   const steps = []
   let sweep = options.sweep
+  // The sweep needs the test database, which a unit or policy file does not. The selection is
+  // swept once, by the first step with a file that reaches the database.
+  const sweptBy = (owned) => {
+    const sweeps = sweep && owned.some((file) => !['unit', 'policy'].includes(intakeKind(file)))
+    sweep &&= !sweeps
+    return sweeps
+  }
   for (const serial of [false, true]) {
     const group = files.filter((file) => (intakeKind(file) === 'serial') === serial)
     const builtIn = group.filter(
       (file) => ownership.runnerOf(PACKAGE, file) === nodeProjects.NODE_TEST,
     )
     if (builtIn.length > 0) {
-      // The sweep is the runner's global setup, so it runs once, before the first files.
-      steps.push(nodeTestStep(builtIn, serial, sweep, options, tools))
-      sweep = false
+      steps.push(nodeTestStep(builtIn, serial, sweptBy(builtIn), options, tools))
     }
     const projects = new Map()
     for (const file of group.filter((candidate) => !builtIn.includes(candidate))) {
@@ -182,10 +187,7 @@ function plan(files, options, { ownership = nodeProjects, tools = TOOLS } = {}) 
       projects.set(project, [...(projects.get(project) ?? []), file])
     }
     for (const [project, owned] of projects) {
-      // Only a project that reaches the database sweeps, and the selection is swept once.
-      const sweeps = sweep && owned.some((file) => !['unit', 'policy'].includes(intakeKind(file)))
-      steps.push(vitestStep(project, owned, serial, sweeps, options, tools))
-      sweep &&= !sweeps
+      steps.push(vitestStep(project, owned, serial, sweptBy(owned), options, tools))
     }
   }
   return steps

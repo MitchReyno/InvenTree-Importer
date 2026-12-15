@@ -120,6 +120,7 @@ test('an argument that could narrow a run is refused, not read as the whole run'
   refused('vitest run --project gone', '--project gone')
   refused('vitest run ${ONLY:+--testNamePattern=x}', '--testNamePattern=x')
   refused(`tsx --test --test-shard=1/2 '${KEPT}'`, '--test-shard=1/2')
+  refused('pnpm run test ${ONLY:+--bail}', '--bail')
   refused(`tsx --test --test-name-pattern=one '${KEPT}'`, '--test-name-pattern=one')
   refused(`tsx --test '${KEPT}' scripts/other.ts`, 'scripts/other.ts')
 })

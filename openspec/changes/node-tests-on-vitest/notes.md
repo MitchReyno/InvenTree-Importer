@@ -148,6 +148,31 @@ Tried, and what each found:
 - Removing the guard's new sync. Both `execve` fixtures still pass, which is why finding 3 is recorded as not reproduced.
 - The speed report with `--package contracts` and one report missing. Fails and names the deep file.
 
+#### Round 4 (commit 8e3d5d41f, 2026-12-15)
+
+2026-12-15T19:44:47+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, with the bar applied strictly: a finding blocks only when an existing file or a numbered task hits it. Three blocking findings and two non-blocking.
+
+1. The launcher swept, and so needed the database, for a selection of unit files alone. Fixed: a step sweeps only when one of its files reaches the database, under either runner.
+2. The codemod left a skip reason chosen by a condition (`skip: image ? false : '…'`), which Vitest's types refuse, without naming it. Fixed: such a file is named. Twelve intake files are.
+3. Task 5.3 did not say the static placement check needs the mounted script as an owner. Fixed in the plan.
+4. Non-blocking: a package alias could carry a conditional word. Fixed, same rule as the root scripts.
+5. Non-blocking: the design described workflow checking two ways. Fixed.
+
+#### Impact check and adversarial pass before round 5 (2026-12-15)
+
+2026-12-15T19:44:47+11:00, PR-A, task 1.
+
+Readers: the launcher's `plan` is the only place a sweep is chosen; both step builders take the choice as an argument. `hasSkipReason` is read in `convert` only. Found with `git grep -n "sweptBy\|hasSkipReason\|nodeTestStep(\|vitestStep(" -- tooling intake-server/scripts`.
+
+Tried, and what each found:
+
+- `node scripts/run-test-files.cjs src/config.test.ts` with no database flag. Passes with no sweep.
+- Plans for a unit file with a serial file, and a serial file alone. The serial step sweeps in both.
+- The codemod over all 431 files, counting notes: 12 skip reasons, 11 with subtests, 13 context members, 3 mock calls. A skip reason inside a nested call's options is not named.
+- A conditional word on a package alias. Refused.
+
+Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test:formatting`, `pnpm test:unused` and `pnpm test:tooling` passed. `pnpm test:intake` failed once on two cases of `src/agents/raw-output.test.ts`, the known flake [#777](https://github.com/MitchReyno/InvenTree-Importer/issues/777), which this change does not touch; the file passed twice alone and the whole command passed when run again.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

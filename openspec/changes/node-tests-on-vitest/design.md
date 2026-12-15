@@ -33,7 +33,7 @@ Runner features the four packages use, counted on `8270c6df7`: 518 files import 
 | `t.mock.timers.enable({ apis, now })` | `vi.useFakeTimers({ toFake, now })` |
 | `timers.tick(ms)`, `timers.setTime(ms)` | `vi.advanceTimersByTime(ms)`, `vi.setSystemTime(ms)` |
 | `test(name, { timeout }, fn)`, `describe(name, { timeout }, fn)` | The same options argument on a `test`. On a `describe`, Vitest gives the timeout to each case, where the built-in runner bounds the suite as a whole (task 1.8's fixture: two cases that exceed it only in sum both pass). One suite sets one, `intake-server/src/processing/match/ui-events-channel.test.ts` (5 s); PR-C decides whether its cases need a shorter deadline of their own |
-| `{ skip: 'reason' }` | `{ skip: true }`, with the reason as a comment on the line, since Vitest's option is a boolean |
+| `{ skip: 'reason' }` | `{ skip: true }`, with the reason as a comment on the line, since Vitest's option is a boolean; a reason chosen by a condition is left for a person and named |
 | `timers.reset()` | `vi.useRealTimers()` |
 | `spy.mock.calls[i].arguments`, `spy.mock.callCount()` | `spy.mock.calls[i]`, `spy.mock.calls.length` |
 | `{ concurrency }` on a suite or test | The shared runner refuses concurrent cases, so the option is removed; a file whose time depends on it is recorded with its timing in its PR |
@@ -61,7 +61,7 @@ Each package gets a `vitest.config.ts` with one project per kind it has, selecte
 
 `pool: 'forks'` is chosen over worker threads because these tests change the working directory, signal handlers and process-wide state, and start children.
 
-The database sweep in `tests/support/global-setup.ts` becomes the `globalSetup` of the `integration`, `functional` and `functional-serial` projects. That setup skips the sweep when `INTAKE_TEST_NO_SWEEP` is set. The launcher sets it for `--no-sweep`, so `run-media-pg.cjs` still sweeps nothing on the shared development server, and for every step after the first that reaches the database, so a selection is swept once, a serial-only one included. `test:process:serial` sets it too, because the serial tier does not sweep today; the collection check learns to read that one assignment in the PR that adds it.
+The database sweep in `tests/support/global-setup.ts` becomes the `globalSetup` of the `integration`, `functional` and `functional-serial` projects. That setup skips the sweep when `INTAKE_TEST_NO_SWEEP` is set. The launcher sets it for `--no-sweep`, so `run-media-pg.cjs` still sweeps nothing on the shared development server, and for every step after the first that reaches the database, so a selection is swept once, a serial-only one included. A selection of unit and policy files reaches no database and is not swept, under either runner. `test:process:serial` sets it too, because the serial tier does not sweep today; the collection check learns to read that one assignment in the PR that adds it.
 
 ### The placement guard and the one-suite rule
 
@@ -77,7 +77,7 @@ Alternative: install Vitest in app images. Rejected here because it grows every 
 
 ### Every file has one owner at every entry point
 
-Each test file is run by exactly one leaf script, and each aggregate script and CI job reaches each of its files exactly once. The collection check enforces this for the four packages from PR-A on: it expands every package script, aggregate included, and every CI entry point into the files it runs and under which runner, and fails a file run twice, by neither runner, or by the wrong one. It reads each script and follows the scripts it calls, so a script that calls another twice is caught. It fails on a command or argument it cannot read, because an argument such as a shard or a file name narrows a run, and reading that run as complete would hide the files it leaves out. 
+Each test file is run by exactly one leaf script, and each aggregate script and CI job reaches each of its files exactly once. The collection check enforces this for the scripts of the four packages from PR-A on: it expands every package script and every root script, aggregates included, into the files it runs and under which runner, and fails a file run twice, by neither runner, or by the wrong one. It reads each script and follows the scripts it calls, so a script that calls another twice is caught. It fails on a command or argument it cannot read, because an argument such as a shard or a file name narrows a run, and reading that run as complete would hide the files it leaves out. 
 
 The check proves the scripts, not the workflows. A package or root script is read whole, an argument passed on to a package script from a root script is refused at every hop, and the root aggregates (`test`, `test:all`, `test:intake`) must reach every package. A workflow is only read for mistakes that are cheap to see: a call to a test script the package does not have, an argument after a script's name, and a shard list that is not every shard of one count. It does not model jobs, conditions or environment bindings, so it cannot show that CI ran every file. That proof comes from the runs. In the packages job, the speed report fails a file in the collection list that its runner's report leaves out. For the sharded tiers, from PR-D the shard summary fails when the files in the shards' case lists differ from the tier's files in the collection list.
 

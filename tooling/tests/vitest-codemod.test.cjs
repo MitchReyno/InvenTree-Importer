@@ -254,3 +254,15 @@ test("an option of the same name on another call is the test's own and stays", (
     ].join('\n'),
   )
 })
+
+test('a skip reason chosen by a condition is left and named', () => {
+  const body = "test('needs the image', { skip: image ? false : 'no decoder image' }, () => {})\n"
+  const result = converted(body)
+  assert.equal(result.body, body)
+  assert.deepEqual(result.notes, ['a skip reason the table has no row for'])
+  assert.deepEqual(converted("test('a', { skip: 'later' }, () => {})\n").notes, [])
+  assert.deepEqual(
+    converted("test('a', { skip: !ready }, () => { run({ skip: 'x' }) })\n").notes,
+    [],
+  )
+})

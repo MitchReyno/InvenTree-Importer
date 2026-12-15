@@ -150,6 +150,23 @@ function runnerOptions(source) {
   return result
 }
 
+/** A runner call whose `skip` still holds a reason, such as one chosen by a condition. */
+function hasSkipReason(source) {
+  RUNNER_CALL.lastIndex = 0
+  for (let match = RUNNER_CALL.exec(source); match; match = RUNNER_CALL.exec(source)) {
+    const comma = closing(source, match.index + match[0].length)
+    const open = comma + 1 + /^\s*/.exec(source.slice(comma + 1))[0].length
+    if (source[comma] !== ',' || source[open] !== '{') {
+      continue
+    }
+    const options = source.slice(open, closing(source, open) + 1)
+    if (/\bskip:[^,}]*['"`]/.test(options.replace(/\/\*.*?\*\//g, ''))) {
+      return true
+    }
+  }
+  return false
+}
+
 const TEST_KIT_IMPORT = /^import \{([^}]*)\} from '@invimport\/test-kit'\n/m
 
 /**
@@ -227,6 +244,9 @@ function convert(source) {
     /\.mock\.calls\b[^\n]*\.arguments\b|\.mock\.(?:resetCalls|mockImplementation)\(/.test(result)
   ) {
     notes.push('a mock-call record with no table row')
+  }
+  if (hasSkipReason(result)) {
+    notes.push('a skip reason the table has no row for')
   }
   const members = String.raw`\.(?:diagnostic|plan|runOnly|todo|skip|signal|name|fullName|assert|waitFor)\b`
   if (new RegExp(CONTEXT + members).test(result)) {

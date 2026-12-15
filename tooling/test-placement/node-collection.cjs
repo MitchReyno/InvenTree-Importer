@@ -184,6 +184,8 @@ function scriptRuns(context, packageName, scriptName, seen = []) {
       const inner = scriptRuns(context, packageName, tokens[2], path)
       runs.push(...inner.runs)
       unknown.push(...inner.unknown)
+      // pnpm hands a word added here to the script it calls.
+      refuse(parsed.conditional)
     } else if (isVitestRun(tokens)) {
       const { named, refused } = vitestCommand(parsed, pkg.projects)
       refuse(refused)
