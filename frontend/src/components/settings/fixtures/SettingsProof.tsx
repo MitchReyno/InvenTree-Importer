@@ -235,7 +235,8 @@ const batchDefaults = {
 export function SettingsProof() {
   const [cache] = useState(batchReads)
   // The app's guard follows the hash, so the sub-nav's scrolling replaces the address as in the app.
-  const { route, routeFromScroll, replaceSubsection, reopenSubsection } = useNavigationGuard()
+  const { route, routeFromScroll, replaceSubsection, reopenSubsection, onDirtyChange } =
+    useNavigationGuard()
 
   return (
     <ServerStateProvider scope={scope} client={cache}>
@@ -251,7 +252,7 @@ export function SettingsProof() {
               onSubsectionReopened={reopenSubsection}
               returnTo={`${batchId}/processing/overview`}
               agents={agents}
-              onDirtyChange={() => {}}
+              onDirtyChange={onDirtyChange}
             />
           </Page>
         </ApiClientsProvider>

@@ -1924,3 +1924,18 @@ Independent read-only review of `0d8c6dfb9` confirmed round 13's fix and returne
 **Open items.**
 
 - #937, #938 (Low, bugs) and #939, #940 (Low, testing) were filed when PR-C merged.
+- A Back between Agents subsections while the leave prompt is open drops the pending departure, so Discard and leave then discards without leaving. Low, and a limit of this change; PR-D2 reviews the prompt again with the dialogs.
+
+**PR-D1 pre-review pass (`7632956f3`).** Tried: pressing Save twice in one tick (two sends; fixed with a guard and a test); Discard and leave while a save is unconfirmed (the guard stayed held; leaving now abandons the frozen save); a 422 `invalid_agent_settings` with no problems (the bar read as a plain draft; now "Couldn’t save"); a failed Reload (its wording changed; it now keeps its state); an edit during a save in flight and after a lost answer; a conflict whose rebase leaves no change; a background read during a draft; an older read after a save; turning off the default or only provider.
+
+**PR-D1 review round 1 (`7632956f3`).** Independent read-only review: BLOCKING, three Important findings, all fixed.
+
+1. A step choice was compared as JSON text, so the key order PostgreSQL's `jsonb` answers made an untouched step look changed, and a conflict rebase could carry the stale choice over another tab's. `sameField` now compares by value whatever the key order.
+2. After a conflict, setting the field to the newer value left a Save that sent an empty draft, and its "Changed in both places" mark stayed. The marks are now derived from the fields still changed, a conflict with no change left is settled, and Save sends nothing when nothing is changed.
+3. Reload after `save_outcome_unknown` announced "Agent settings saved." Only a replayed save, which is known to have applied, is announced now.
+
+Also fixed from its follow-ups: `access_denied` is a refusal that proves nothing was saved, not a lost answer; a hold named by a save in flight is protected from the press that sends it (a ref, not the render's state), which matters once PR-D2's dialogs add holds; task 7's text no longer says this PR makes `page_save` required.
+
+**Impact check of the round 1 fixes.** Readers of `sameField`: `pageChanges` and `rebaseDraft` in `page-draft.ts`, both wanting value equality. Sibling comparisons, by `grep -rn "JSON.stringify" frontend/src/components/settings`: one more, the credential comparison in `afterSaved`, which compares two values the page built itself in one key order, so it stands. Readers of `status` and `both`: `PageSaveBar` and `FieldMark`, which now get the derived values; the hook's own handlers keep reading the stored status. `pending` is set in `settle` before the send and cleared on settlement, on Reload and when leaving abandons the save; a save that settles after being abandoned is ignored. Each fix has a test that fails without it (checked by reverting the fixes).
+
+**The fixture page's guard.** `SettingsProof.tsx` passed a no-op for `onDirtyChange`, so the fixture never asked before leaving. It now passes the guard's, as the app does.

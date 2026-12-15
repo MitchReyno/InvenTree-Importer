@@ -350,6 +350,58 @@ describe('settings changed elsewhere', () => {
     expect(noBar()).toBe(true)
   })
 
+  test('setting the conflicting field to the newer value leaves nothing to save', async () => {
+    const { server } = await renderAgents()
+    moreSessions()
+    server.otherTab({ session_concurrency: 5 })
+    press('Save changes')
+    await wait()
+    expect(bar().getByText(/Agent settings changed elsewhere at/)).toBeVisible()
+    moreSessions()
+
+    expect(noBar()).toBe(true)
+    expect(server.sent()).toHaveLength(1)
+  })
+
+  test('a conflicting field set to the newer value loses its mark while other edits wait', async () => {
+    const { server } = await renderAgents()
+    moreSessions()
+    toggleTags()
+    server.otherTab({ session_concurrency: 5 })
+    press('Save changes')
+    await wait()
+    expect(screen.getByText('Changed in both places')).toBeVisible()
+    moreSessions()
+
+    expect(screen.queryByText('Changed in both places')).toBeNull()
+    expect(bar().queryByRole('button', { name: 'Show it' })).toBeNull()
+    press('Save changes')
+    await wait()
+    expect(server.saved).toMatchObject({ session_concurrency: 5, auto_tags_default: true })
+    expect(noBar()).toBe(true)
+  })
+
+  test('a step the server stores in its own key order is no change, and another tab’s choice for it is kept', async () => {
+    // PostgreSQL's jsonb answers a step's keys in its own order, not the page's.
+    const stored = { model: 'opus', provider: 'claude' } as const
+    const { server } = await renderAgents(
+      agentSettings('7', claude, { stage_selections: { research: stored } }),
+    )
+    expect(noBar()).toBe(true)
+    moreSessions()
+    expect(bar().getByText('1 unsaved change')).toBeVisible()
+    const theirs = { model: 'opus', effort: 'high', provider: 'claude' } as const
+    server.otherTab({ stage_selections: { research: theirs } })
+    press('Save changes')
+    await wait()
+    press('Save changes')
+    await wait()
+
+    expect(server.saved.stage_selections.research).toEqual(theirs)
+    expect(server.saved.session_concurrency).toBe(4)
+    expect(noBar()).toBe(true)
+  })
+
   test('edits the newer settings already hold leave nothing to save', async () => {
     const { server } = await renderAgents()
     moreSessions()
@@ -439,6 +491,8 @@ describe('a save with no answer', () => {
     expect(stepper().getByRole('status')).toHaveTextContent('3')
     expect(screen.getByRole('switch', { name: 'Suggest tags for new batches' })).toBeChecked()
     expect(noBar()).toBe(true)
+    // Nothing proved the save applied, so nothing says it did.
+    expect(screen.queryByText('Agent settings saved.')).toBeNull()
   })
 
   test('a confirmed replay whose read fails says saved and offers Reload', async () => {
@@ -456,6 +510,7 @@ describe('a save with no answer', () => {
     await wait()
     expect(server.sent()).toHaveLength(2)
     expect(noBar()).toBe(true)
+    expect(screen.getByText('Agent settings saved.')).toBeInTheDocument()
   })
 
   test('a Reload that fails keeps offering Reload, in the same words', async () => {
@@ -484,6 +539,35 @@ describe('a save with no answer', () => {
     await wait()
 
     expect(bar().getByText('Couldn’t save. Nothing was changed.')).toBeVisible()
+  })
+
+  test('pressing Try again twice resends the save once', async () => {
+    const { server } = await renderAgents()
+    moreSessions()
+    server.deliver('lost-before-commit')
+    press('Save changes')
+    await wait()
+    const again = bar().getByRole('button', { name: 'Try again' })
+    fireEvent.click(again)
+    fireEvent.click(again)
+    await wait()
+
+    expect(server.sent()).toHaveLength(2)
+    expect(noBar()).toBe(true)
+  })
+
+  test('a save refused before it reached the settings reads as nothing saved', async () => {
+    const { server } = await renderAgents()
+    moreSessions()
+    server.client.saveSettings.mockRejectedValueOnce(new IntakeRequestError(403, 'access_denied'))
+    press('Save changes')
+    await wait()
+
+    expect(bar().getByText('Couldn’t save. Nothing was changed.')).toBeVisible()
+    press('Try again')
+    await wait()
+    expect(server.sent()[1]!.save_id).not.toBe(server.sent()[0]!.save_id)
+    expect(server.saved.session_concurrency).toBe(4)
   })
 
   test('a refusal that proves nothing was saved offers Try again as a new save', async () => {

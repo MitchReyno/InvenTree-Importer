@@ -72,6 +72,8 @@ type Sent =
 
 /** The server's refusals that prove a save never applied. Anything else may have. */
 const NEVER_APPLIED: ReadonlySet<string> = new Set([
+  // Refused before the settings handler ran.
+  'access_denied',
   'credential_changed',
   'invalid_contract',
   'save_receipt_mismatch',
@@ -153,7 +155,9 @@ export function useAgentsPage({
   const [savedTimes, setSavedTimes] = useState(0)
   // Holds a later edit dropped while an unsettled save still names them.
   const deferredReleases = useRef(new Set<string>())
-  // Set from the press that sends a save, so a second press in the same tick sends nothing.
+  // The save in flight or unsettled, from the press that sends it until its outcome is known:
+  // a second press sends nothing, and its holds aren't released from an older render.
+  const pending = useRef<FrozenSave | null>(null)
   const sending = useRef(false)
   const latest = useRef({ base, frozen, onDirtyChange })
   useEffect(() => {
@@ -165,6 +169,11 @@ export function useAgentsPage({
   const values = form.watch()
   const saved = fieldsOf(base)
   const changes = pageChanges(values, saved)
+  const changed = new Set(changes.map((change) => change.key))
+  // A field set to the newer value is no longer in conflict, and a draft with none left is settled.
+  const stillBoth = both.filter((key) => changed.has(key))
+  const shown: SaveStatus =
+    status.kind === 'conflict' && changes.length === 0 ? { kind: 'idle' } : status
   const draftProblems = marking ? pageProblems(values, presence, expired) : []
   const problems = [
     ...draftProblems,
@@ -207,7 +216,8 @@ export function useAgentsPage({
   }
 
   function release(holdId: string) {
-    if (frozen && Object.values(frozen.request.credentials ?? {}).some(namesHold(holdId))) {
+    const unsettled = pending.current
+    if (unsettled && Object.values(unsettled.request.credentials ?? {}).some(namesHold(holdId))) {
       // Try again of the unsettled save must still find its hold.
       deferredReleases.current.add(holdId)
 
@@ -256,6 +266,7 @@ export function useAgentsPage({
       release(hold.hold_id)
     }
     if (abandon) {
+      pending.current = null
       setFrozen(null)
       deferredReleases.current.clear()
     }
@@ -304,7 +315,7 @@ export function useAgentsPage({
    * The draft after `sent` was saved as `settings`: edits made since it was sent stay on top, and
    * a credential it carried is in place, so it is no longer a change.
    */
-  function afterSaved(settings: AgentSettingsDto, sent: FrozenSave) {
+  function afterSaved(settings: AgentSettingsDto, sent: FrozenSave, confirmed = true) {
     const current = form.getValues()
     const rebased = rebaseDraft(current, draftFields(sent.values), fieldsOf(settings)).values
     const credentials = structuredClone(current.credentials)
@@ -321,7 +332,9 @@ export function useAgentsPage({
     }
     publish(settings)
     onSaved(sent.changes)
-    setSavedTimes((times) => times + 1)
+    if (confirmed) {
+      setSavedTimes((times) => times + 1)
+    }
     setBoth([])
     setMarking(false)
     setServerProblems([])
@@ -390,10 +403,12 @@ export function useAgentsPage({
       return
     }
     sending.current = true
+    pending.current = sent
     setStatus({ kind: 'saving' })
     const outcome = await send(sent.request)
     sending.current = false
-    if (!mounted.current) {
+    // Leaving abandoned the save while it was in flight.
+    if (!mounted.current || pending.current !== sent) {
       return
     }
     if (outcome.kind === 'unconfirmed') {
@@ -403,7 +418,6 @@ export function useAgentsPage({
 
       return
     }
-    setFrozen(null)
     if (outcome.kind === 'unprovable' || outcome.kind === 'savedUnread') {
       // Still unsettled for the guard until Reload reads what is saved.
       setFrozen(sent)
@@ -411,6 +425,8 @@ export function useAgentsPage({
 
       return
     }
+    pending.current = null
+    setFrozen(null)
     settleDeferred(outcome.kind === 'saved')
     if (outcome.kind === 'saved') {
       afterSaved(outcome.settings, sent)
@@ -427,7 +443,13 @@ export function useAgentsPage({
 
   /** Checks the page, then sends it once. A refused check sends nothing. */
   function save(draft: PageValues = form.getValues()) {
-    if (frozen || sending.current) {
+    if (pending.current) {
+      return
+    }
+    if (pageChanges(draft, saved).length === 0) {
+      // Nothing to send: the draft was set back to what is saved.
+      setStatus({ kind: 'idle' })
+
       return
     }
     setServerProblems([])
@@ -499,11 +521,13 @@ export function useAgentsPage({
     if (!mounted.current) {
       return
     }
+    pending.current = null
     setFrozen(null)
     // Whether its holds were taken is unknown: they are neither released nor kept in the draft.
     deferredReleases.current.clear()
     if (sent) {
-      afterSaved(settings, sent)
+      // Only a replayed save is known to have applied; the other may never have reached the server.
+      afterSaved(settings, sent, before.kind === 'savedUnread')
 
       return
     }
@@ -518,8 +542,8 @@ export function useAgentsPage({
     saved,
     changes,
     problems,
-    both,
-    status,
+    both: stillBoth,
+    status: shown,
     /** Whether a save's outcome is still unknown, so no other save can be sent. */
     unsettled: frozen !== null,
     busy: status.kind === 'saving',

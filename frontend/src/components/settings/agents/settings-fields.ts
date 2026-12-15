@@ -80,8 +80,23 @@ export function fieldValue(settings: SettingsFields, key: FieldKey): unknown {
   return settings[key as keyof SettingsFields]
 }
 
+/** A value as text, with object keys in one order: the server's stored order isn't the page's. */
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value) ?? 'undefined'
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonical).join(',')}]`
+  }
+  const entries = Object.entries(value)
+    .filter(([, held]) => held !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+
+  return `{${entries.map(([name, held]) => `${JSON.stringify(name)}:${canonical(held)}`).join(',')}}`
+}
+
 export function sameField(a: SettingsFields, b: SettingsFields, key: FieldKey) {
-  return JSON.stringify(fieldValue(a, key)) === JSON.stringify(fieldValue(b, key))
+  return canonical(fieldValue(a, key)) === canonical(fieldValue(b, key))
 }
 
 /** `target` with the given fields copied from `source`; every other field stays as it is. */

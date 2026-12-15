@@ -329,7 +329,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - `frontend/src/components/settings/AgentsSection.tsx` and the `agents/` subsection components.
   - A new page form hook replaces `useSubsectionForm.ts`, `save-queue.ts`, the autosave half of `useSettingsSave.ts`, `AgentAutosaveStatus.tsx` and the per-subsection `SaveBar.tsx`.
   - The navigation guard through `useReportDirty`.
-  - Requests carry `page_save: 1`, and the server makes the marker required in the same PR.
+  - Requests carry `page_save: 1`. The server makes the marker required in PR-D2, with task 9.
   - Try again after a confirmed outcome sends a new save ID; only "Couldn't confirm" resends the same one. While a save is unconfirmed, its payload and ID stay frozen, later edits are kept apart, and Save is disabled until it is settled; a confirmed replay reads the settings, and a failed read shows saved with Reload. Tests cover an edit made after a lost answer.
   - Before confirming a save, the page cancels its catalogue queries for the changed sign-ins and marks them stale locally.
   - Design decisions 1, 8 and 10, and the frontend guidelines on Effects and form editing.

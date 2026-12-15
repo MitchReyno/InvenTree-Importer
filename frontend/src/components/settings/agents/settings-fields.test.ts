@@ -73,3 +73,20 @@ describe('withFields', () => {
     expect(sameField(sent, draft, 'providers.codex.default_model')).toBe(false)
   })
 })
+
+describe('sameField', () => {
+  test('a step choice is the same whatever order its keys come in', () => {
+    const page = fields('3', {
+      stage_selections: { research: { provider: 'claude', model: 'opus', effort: 'high' } },
+    })
+    const stored = fields('3', {
+      stage_selections: { research: { model: 'opus', effort: 'high', provider: 'claude' } },
+    })
+    const other = fields('3', {
+      stage_selections: { research: { model: 'opus', effort: 'low', provider: 'claude' } },
+    })
+
+    expect(sameField(page, stored, 'stage_selections.research')).toBe(true)
+    expect(sameField(page, other, 'stage_selections.research')).toBe(false)
+  })
+})
