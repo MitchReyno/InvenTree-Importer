@@ -37,7 +37,7 @@ Tasks 2 and 3 ship together because the wrappers are what proves the matrix equa
 | PR-3 | Development setup, the Apply upgrade and deployment `provision` on kinds; the manifest, overlay requirements and `check`; the post-restore step; the README and the spec | 4, 5, 6 | The operator-visible change, its recovery steps and its documentation ship together | PR-2 merged | `main`, `feat/provision-grants-once-entry-points`, `feat(provision-grants-once): provision every runtime login on each upgrade` | Fast, PG, process and serial tiers; disposable Compose check recorded; manual rerun on a retained development database recorded; CI green |
 | PR-4 | Fixtures, tests and both development scripts on kinds or sets; the wrappers and the snapshot removed; the documentation | 7, 8 | Test and tooling churn across about 40 files, separate from the behaviour change | PR-3 merged | `main`, `test/provision-grants-once-fixtures`, `test(provision-grants-once): provision fixtures by kind` | All tiers; cost against the baseline; both scripts run through their documented commands; CI green |
 | Done | BI-033 Done and register item 4 Done | Lifecycle follow-up | Status changes only after PR-4 merges | PR-4 merged | `main`, `docs/provision-grants-once-done`, `docs(provision-grants-once): mark one grant matrix done` | Markdown lint; links checked |
-| Final | Reconcile `tasks.md`, run the overlap check, sync the delta specs, record the final open items and archive | 9 | The repository's final step for every change, after all other work has merged | Done merged; obeys any hold the user places on it | `main`, `docs/provision-grants-once-archive`, `docs(provision-grants-once): sync specs and archive` | `pnpm openspec:overlap --change provision-grants-once`; OpenSpec strict validation; Markdown lint; `pnpm test:known-issues` |
+| Final | Reconcile `tasks.md`, run the overlap check, sync the delta specs, record the final open items and archive. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | 9 | The repository's final step for every change, after all other work has merged | Done merged; obeys any hold the user places on it | `main`, `docs/provision-grants-once-archive`, `docs(provision-grants-once): sync specs and archive` | `pnpm openspec:overlap --change provision-grants-once`; OpenSpec strict validation; Markdown lint; `pnpm test:known-issues`; after this pull request merges into `main`, the change's worktrees and local branches are removed and the change is fully archived |
 
 Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coordination](design.md#coordination-with-plans-adding-grants) section. From PR-1 until PR-2, a plan that adds grants regenerates the snapshot; from PR-2 until PR-4, it updates both the matrix and the snapshot. BI-029 keeps its own settings step until PR-3 has merged.
 
@@ -300,17 +300,27 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 ## 9. Sync specs and archive
 
 - PR delivery: Final.
-- Outcome: the delta specs are synced into the main specs and the change is archived, with its index links updated.
+- Outcome: the delta specs are synced into the main specs and the change is archived, with its index links updated. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
 - Scope and approach: follow `docs/openspec.md`, "Final step: sync and archive", in its order. Check any box outside this task whose action has already been done, and never one whose action has not; finish it first or ask the user.
 - Prerequisites: every other task's PR, and the Done bundle, merged.
 - Acceptance: no unchecked box in `tasks.md`; no pending delta; each open item in `notes.md` has a `docs/KNOWN_ISSUES.md` entry.
 - TDD approach: none; lifecycle work.
-- Verification: `pnpm openspec:overlap --change provision-grants-once` before syncing; `openspec validate --strict` on the synced specs; `npx remark <changed .md files> --frail --no-stdout`; `pnpm test:known-issues`.
+- Verification: `pnpm openspec:overlap --change provision-grants-once` before syncing; `openspec validate --strict` on the synced specs; `npx remark <changed .md files> --frail --no-stdout`; `pnpm test:known-issues`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
 - [ ] 9.1 Reconcile `tasks.md` against the merged PRs.
 - [ ] 9.2 Run the overlap check and resolve anything it reports.
 - [ ] 9.3 Sync the delta specs and confirm none is left pending.
 - [ ] 9.4 Record the final open items in `notes.md`, archive the change and update its index links.
+
+Keep the following removal rules in every change. Do not drop them when rewriting the plan. Do not make this removal a checkbox. An unchecked box blocks the archive, and the removal happens only after the archive pull request has merged.
+
+Do this only after the sync-and-archive pull request has merged into `main`. Do not remove these checkouts before that merge. Leave remote branches in place; the archive pull request keeps its remote branch. The change is fully archived only once these removals are done.
+
+A local branch belongs to this change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. The other names are the active directories under `openspec/changes/` and the archived directory names with the leading `YYYY-MM-DD-` removed. Do not judge the rest of the path.
+
+Remove each belonging worktree with `git worktree remove` and no `--force`, then delete each belonging local branch with `git branch -d`. Use `git branch -D` only when `-d` refuses a branch that has no commit missing from its upstream, or whose upstream ref is gone and whose tip is the head of a merged pull request for this change. Leave the trunk, another change's checkout, a dirty or locked worktree, and any branch that is ahead of its upstream or that has commits not on a remote.
+
+Run the removals from a checkout that is not being removed. After the pull request has merged, remove every belonging worktree and local branch from the main checkout. If you are in one of those checkouts, remove the others first, then from the main checkout remove that last worktree and its local branch. If a removal is refused, report it and do not force it. If a removal fails after the pull request has merged, say so on that pull request; the change is not fully archived. A belonging checkout that remains, or one left because its name is ambiguous, means the change is not fully archived until the user says to leave it.
 
 ## Delivery evidence and lifecycle follow-up
 
