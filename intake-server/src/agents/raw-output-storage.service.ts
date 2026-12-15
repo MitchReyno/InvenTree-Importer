@@ -561,7 +561,6 @@ export async function retainRawOutput(
       // node-postgres encodes the bound text as it sends the insert: a capture unit of its own.
       await nextCaptureUnit()
       // The session has reached the turn: a later claim moving it on leaves the record its own.
-      // TODO(#685): concurrent stores from several workers can each pass the cap check.
       const inserted = await insertRawOutput(
         client,
         key,

@@ -1241,3 +1241,20 @@ No runtime regression found. One blocking finding and two Low.
 3. **Low: the notes counted three zero-valued timeout sites merged.** Two were; the third zero is part of `updateSessionSettled`. Corrected.
 
 This is the fourth round on the written-values class, and the first three and this one all concern SQL the change inherited unchanged. From round 5 the bar treats such a finding as pre-existing: it is reported and recorded, not fixed in the loop, as the review-loop rule already says for defects the change did not introduce. A written value this PR itself changed or added still blocks.
+
+Impact check of round 4's changes:
+
+- The stored-function scope: searched agents' repositories for calls to stored functions (`grep -rn "SELECT [a-z_]*(\$" --include='*.repository.ts'`): `request_model_catalog_refresh` is the only one. Migration `0043` is untouched, so the function, the API role's grant on it and its notification are as they were.
+- The fence reason: checked against `admitSwitchedChild` in `vm-drain.service.ts`, which takes the exclusive key, requires the drain complete, then runs the insert.
+- The timeout count: `updateStartupTimeouts` has three call sites in `session-runner.service.ts`, two passing `0` and one a variable; the third zero is `updateSessionSettled`'s argument.
+
+### PR-H: review round 5 (2026-12-15, GPT-6.2 Sol, `b003a9783`)
+
+No blocking findings. No undeclared change to bindings, connections, transaction boundaries or lock order.
+
+1. **Low: the retained-work reason left out the target-wide scope** an effects switch adds. Reworded.
+2. **Low: the cancellation-sweep reason hid its lot-group case.** It now lists the three cases the query selects.
+3. **Low: round 4's impact check was missing.** Added above.
+4. **Out of scope: concurrent raw-output inserts can pass the row cap.** Inherited from the base and already #685. Its `TODO(#685)` moved from the service's call to the statement in `raw-output.repository.ts`, where the defect now sits.
+
+These are wording and one moved comment, so no further round.

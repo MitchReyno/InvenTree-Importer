@@ -60,6 +60,7 @@ export function selectRawOutputTurn(
   )
 }
 
+// TODO(#685): concurrent stores from several workers can each pass the cap check.
 export function insertRawOutput(
   client: Statements,
   key: string[],
