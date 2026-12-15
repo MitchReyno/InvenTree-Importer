@@ -94,7 +94,7 @@ None.
 - **Applications:** `intake-server` (every process, and the guest bundle) and `tooling/dev` (the renderer). No contract, frontend or database change.
 - **Order with other changes:**
   - [`inject-the-clock`](../archive/2026-12-15-inject-the-clock/) converts the same files. Delivery starts after it archives.
-  - [`node-tests-on-vitest`](../node-tests-on-vitest/) rewrites the test scripts and many test files. Whichever change delivers second adapts its test helper wiring.
+  - [`node-tests-on-vitest`](../archive/2026-12-16-node-tests-on-vitest/) rewrites the test scripts and many test files. Whichever change delivers second adapts its test helper wiring.
   - [`group-source-folders`](../archive/2026-12-15-group-source-folders/) moves files this change edits. Delivery follows its intake moves.
 - **Known issues:** related to #693, #706, #829, #839 and #845. Each delivery PR says which it fixes, once the code shows it.
 - **Docs:** `intake-server/CODE_GUIDELINES.md`, `ARCHITECTURE.md`, `README.md`, `TESTING.md` and `docs/development.md`.

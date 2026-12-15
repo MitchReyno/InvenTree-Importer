@@ -610,6 +610,8 @@ Left, on purpose:
 
 **Round 1 (PR-F, commit `003e20398`).** 2026-12-16T08:06:11+11:00. gpt-6.2-sol, read-only. No blocking finding. Three that do not block, all fixed after the round: the two coverage-filter flags had no refusal case of their own; BI-064's description still gave the old runner split in the present tense; and the comment in `quiet-logs.ts` claimed every test file, where a deployment script starts a mounted test without it.
 
+**Round 1 (PR-Z, commit `ce52dcfbe`).** 2026-12-16T08:46:24+11:00. gpt-6.2-sol, read-only. One blocking finding, fixed: `log-through-pino`'s proposal linked to this change by a path relative to its own directory, which the search for the old path (`changes/node-tests-on-vitest`) did not match. The wider search, `node-tests-on-vitest/` outside the archive directory, finds no other. One wording point fixed: BI-064's entry said every case-list comparison came from CI, where PR-C's was local.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
