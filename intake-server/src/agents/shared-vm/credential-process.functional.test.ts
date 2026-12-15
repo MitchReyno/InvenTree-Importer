@@ -230,12 +230,12 @@ describe('shared-vm-credential-process', () => {
     assert.equal(list.generation, check.version_id)
     assert.equal(list.models.find((model) => model.id === 'gpt-6.2-sol')?.usable, true)
     assert.equal(list.models.find((model) => model.id === 'gpt-6.1-terra')?.usable, false)
-    await testStep('unused CLI descriptions do not overflow the paired frame', async () => {
+    await testStep(t, 'unused CLI descriptions do not overflow the paired frame', async () => {
       await cliMode('large-unused-fields')
       const large = await guestReader(bridge, 'codex', 'api_key').read(AbortSignal.timeout(10000))
       assert.deepEqual(large.models, list.models)
     })
-    await testStep('CLI error fragments never enter guest diagnostics', async () => {
+    await testStep(t, 'CLI error fragments never enter guest diagnostics', async () => {
       await cliMode('key-error')
       assert.deepEqual(await bridge.modelCatalog('codex', check.version_id, undefined, 'api_key'), {
         kind: 'failure',
@@ -248,7 +248,7 @@ describe('shared-vm-credential-process', () => {
       assert.ok(!output.includes('cli_error'))
       assert.ok(output.includes('key_catalogue_cli'))
     })
-    await testStep('deletion while the HTTP read is pending reports signed_out', async () => {
+    await testStep(t, 'deletion while the HTTP read is pending reports signed_out', async () => {
       await cliMode('answer')
       await new VersionStore(join(where.codexVersions, 'key')).setDefault(null)
       heldHttp = true
@@ -276,7 +276,7 @@ describe('shared-vm-credential-process', () => {
       assert.deepEqual(await reading, { kind: 'failure', failure: 'signed_out' })
     })
     for (const mode of ['answer', 'key-error']) {
-      await testStep('deletion during the CLI list reports signed_out: ' + mode, async () => {
+      await testStep(t, 'deletion during the CLI list reports signed_out: ' + mode, async () => {
         heldHttp = false
         const held = await bridge.credentialCommand(
           { provider: 'codex', kind: 'key', action: 'check', key, owner_id },

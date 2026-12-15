@@ -55,14 +55,25 @@ export function testCleanup(t: TestHooks): TestCleanup {
  * registered, whether `work` returned or threw. For a step inside one test that owns resources of
  * its own, where the built-in runner had a subtest; Vitest cannot start a test from a running one.
  * When `work` and its cleanup both fail, the error carries both, with `work`'s as its cause.
+ *
+ * Given the test's context as `parent`, cleanup the step has not run by the time the test ends is
+ * run then: a test that times out inside the step ends without the step ever returning.
  */
-export async function cleanupScope<T>(work: (t: TestCleanup) => Promise<T>): Promise<T> {
+export async function cleanupScope<T>(
+  work: (t: TestCleanup) => Promise<T>,
+  parent?: TestHooks,
+): Promise<T> {
   const hooks: Cleanup[] = []
 
+  // Takes the hooks as it starts, so a second call finds none.
   const cleanUp = async () => {
-    for (const hook of hooks) {
+    for (const hook of hooks.splice(0)) {
       await hook()
     }
+  }
+
+  if (parent) {
+    atTestEnd(parent, cleanUp)
   }
 
   let result: T
@@ -89,13 +100,32 @@ export async function cleanupScope<T>(work: (t: TestCleanup) => Promise<T>): Pro
 }
 
 /**
- * A named step of one test, where the built-in runner had a subtest. It runs in a `cleanupScope`,
- * and a failure names the step, with the step's own error as its cause. The test stops at the
- * first step that fails.
+ * Registers a hook straight with the runner. Vitest runs its hooks last-registered first, so this
+ * one runs before what the test registered earlier, as a subtest's cleanup ran before its parent's.
  */
-export async function testStep<T>(name: string, work: (t: TestCleanup) => Promise<T>): Promise<T> {
+function atTestEnd(t: TestHooks, hook: () => Promise<void>): void {
+  const { after, onTestFinished } = t
+  if (onTestFinished) {
+    onTestFinished.call(t, hook)
+  } else if (after) {
+    after.call(t, hook)
+  } else {
+    throw new Error('test_cleanup_context: neither after nor onTestFinished')
+  }
+}
+
+/**
+ * A named step of the test whose context is `parent`, where the built-in runner had a subtest. It
+ * runs in a `cleanupScope`, and a failure names the step, with the step's own error as its cause.
+ * The test stops at the first step that fails.
+ */
+export async function testStep<T>(
+  parent: TestHooks,
+  name: string,
+  work: (t: TestCleanup) => Promise<T>,
+): Promise<T> {
   try {
-    return await cleanupScope(work)
+    return await cleanupScope(work, parent)
   } catch (error) {
     throw new Error(`test_step_failed: ${name}`, { cause: error })
   }

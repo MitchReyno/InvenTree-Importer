@@ -580,7 +580,7 @@ describe('shared-vm-policy', () => {
         ['an empty resume', { ...valid, resume: '' }],
         ['missing evidence confirmation', { ...valid, evidenceRelease: undefined }],
       ] as const) {
-        await testStep(label, async (t) => {
+        await testStep(t, label, async (t) => {
           const turnRoot = join(root, label.replaceAll(' ', '-'))
           const sessionsRoot = join(turnRoot, 'guest-sessions')
           await mkdir(join(turnRoot, 'reap'), { recursive: true })

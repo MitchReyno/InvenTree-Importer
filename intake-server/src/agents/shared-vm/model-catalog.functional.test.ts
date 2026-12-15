@@ -233,7 +233,7 @@ exec sleep 600
     )
 
     for (const width of [9, 1]) {
-      await testStep('key fragments interspersed with ordinary names: ' + width, async () => {
+      await testStep(t, 'key fragments interspersed with ordinary names: ' + width, async () => {
         const chunks = Array.from({ length: Math.ceil(key.length / width) }, (_, i) =>
           key.slice(i * width, (i + 1) * width),
         )
@@ -252,7 +252,7 @@ exec sleep 600
       })
     }
     for (const capabilities of [[], 'invalid', 1]) {
-      await testStep('malformed capabilities: ' + JSON.stringify(capabilities), async () => {
+      await testStep(t, 'malformed capabilities: ' + JSON.stringify(capabilities), async () => {
         world.endpoint.answer = async () =>
           Response.json({
             data: [{ id: MODEL_IDS[0], display_name: 'Claude Opus', capabilities }],

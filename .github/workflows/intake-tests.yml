@@ -343,8 +343,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           args=()
-          for report in .temp/ci-shard-reports/*/junit.xml; do
-            args+=(--junit "intake-server=$report")
+          # A shard's Vitest report times its Vitest files. Its JUnit times the files on the
+          # built-in runner: the mounted ones, or every file of a commit from before Vitest.
+          for shard in .temp/ci-shard-reports/*/; do
+            if [ -f "${shard}vitest.json" ]; then
+              args+=(--vitest "intake-server=${shard}vitest.json")
+            fi
+            if [ -f "${shard}junit.xml" ]; then
+              args+=(--junit "intake-server=${shard}junit.xml")
+            fi
           done
           node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake functional speed" \
             --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"

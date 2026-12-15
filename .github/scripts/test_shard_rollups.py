@@ -167,6 +167,17 @@ class ShardRollupTests(unittest.TestCase):
             workflow.index("merge-reports.cjs"),
             workflow.index("name: Upload the shard report"),
         )
+        # The functional speed report reads both: Vitest's report for its files, and JUnit
+        # for the files on the built-in runner.
+        speed = workflow[workflow.index("REPORT_TITLE: Intake functional") :]
+        speed = speed[: speed.index("Intake functional speed")]
+        self.assertIn('args+=(--vitest "intake-server=${shard}vitest.json")', speed)
+        # Not an `else`: the serial shard has both.
+        self.assertIn(
+            '            fi\n            if [ -f "${shard}junit.xml" ]; then\n'
+            '              args+=(--junit "intake-server=${shard}junit.xml")',
+            speed,
+        )
         # A Vitest script takes its reporters from the shared list, which reads this name.
         reporting = (
             ROOT / "tooling" / "test-placement" / "node-projects.cjs"

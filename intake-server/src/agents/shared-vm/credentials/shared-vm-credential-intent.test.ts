@@ -202,13 +202,14 @@ describe('shared-vm-credential-intent', () => {
    * step is a stopping point once. Answers how many steps the whole change takes.
    */
   async function everyStop(
+    context: TestHooks,
     scenario: (t: TestHooks, crash: ReturnType<typeof crashAfter>) => Promise<boolean>,
   ) {
     for (let n = 1; n < 100; n++) {
       let finished: boolean
       try {
         // Each stop owns what its scenario registers, cleaned up before the next stop starts.
-        finished = await cleanupScope((stop) => scenario(stop, crashAfter(n)))
+        finished = await cleanupScope((stop) => scenario(stop, crashAfter(n)), context)
       } catch (error) {
         throw new Error(`the invariants failed after a stop at step ${n}`, { cause: error })
       }
@@ -261,8 +262,8 @@ describe('shared-vm-credential-intent', () => {
     await rename(join(codexState, 'account'), join(codexState, `signed-out-${name}`))
   }
 
-  test('a Claude re-upgrade importing a token changed on the older release, stopped anywhere', async () => {
-    const steps = await everyStop(async (t, crash) => {
+  test('a Claude re-upgrade importing a token changed on the older release, stopped anywhere', async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       saveLegacyToken(g.paths.claudeStore, firstToken)
@@ -288,8 +289,8 @@ describe('shared-vm-credential-intent', () => {
     assert.ok(steps >= 4, `only ${steps} steps`)
   })
 
-  test('a Claude re-upgrade after the token was removed on the older release, stopped anywhere', async () => {
-    await everyStop(async (t, crash) => {
+  test('a Claude re-upgrade after the token was removed on the older release, stopped anywhere', async (context) => {
+    await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       saveLegacyToken(g.paths.claudeStore, firstToken)
@@ -309,8 +310,8 @@ describe('shared-vm-credential-intent', () => {
     })
   })
 
-  test('a Codex re-upgrade after the older release resumed a thread and refreshed its sign-in, stopped anywhere', async () => {
-    const steps = await everyStop(async (t, crash) => {
+  test('a Codex re-upgrade after the older release resumed a thread and refreshed its sign-in, stopped anywhere', async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       const codex = fakeCodex()
@@ -361,8 +362,8 @@ describe('shared-vm-credential-intent', () => {
     assert.ok(steps >= 6, `only ${steps} steps`)
   })
 
-  test('a Codex re-upgrade after a sign-out on the older release keeps its resumed threads, stopped anywhere', async () => {
-    await everyStop(async (t, crash) => {
+  test('a Codex re-upgrade after a sign-out on the older release keeps its resumed threads, stopped anywhere', async (context) => {
+    await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const codex = fakeCodex()
       const keeper = turnKeeper()
@@ -410,8 +411,8 @@ describe('shared-vm-credential-intent', () => {
     })
   })
 
-  test("today's Codex disconnect, stopped anywhere, finishes on the next start", async () => {
-    const steps = await everyStop(async (t, crash) => {
+  test("today's Codex disconnect, stopped anywhere, finishes on the next start", async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const codex = fakeCodex()
       const keeper = turnKeeper()
@@ -442,8 +443,8 @@ describe('shared-vm-credential-intent', () => {
 
   for (const promote of [false, true]) {
     const flow = promote ? "today's sign-in" : 'A sign-in hold'
-    test(`${flow} completing, stopped anywhere, answers the same version after a restart`, async () => {
-      const steps = await everyStop(async (t, crash) => {
+    test(`${flow} completing, stopped anywhere, answers the same version after a restart`, async (context) => {
+      const steps = await everyStop(context, async (t, crash) => {
         const g = await guest(t)
         const codex = fakeCodex()
         const keeper = turnKeeper()
@@ -673,8 +674,8 @@ describe('shared-vm-credential-intent', () => {
     await assertNoChangeRecorded(restarted)
   })
 
-  test("today's Claude save replacing a token, stopped anywhere, leaves no retired default and removes the replaced one", async () => {
-    const steps = await everyStop(async (t, crash) => {
+  test("today's Claude save replacing a token, stopped anywhere, leaves no retired default and removes the replaced one", async (context) => {
+    const steps = await everyStop(context, async (t, crash) => {
       const g = await guest(t)
       const keeper = turnKeeper()
       saveLegacyToken(g.paths.claudeStore, firstToken)
@@ -865,8 +866,8 @@ describe('shared-vm-credential-intent', () => {
         await assertNewest(g)
       })
 
-      test('stopped at every step of the import', async () => {
-        const steps = await everyStop(async (t, crash) => {
+      test('stopped at every step of the import', async (context) => {
+        const steps = await everyStop(context, async (t, crash) => {
           const g = await guest(t)
           const keeper = turnKeeper()
           await arrange(g, keeper)

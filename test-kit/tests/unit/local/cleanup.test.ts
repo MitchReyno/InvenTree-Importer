@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 
-import { cleanupScope, testStep } from '../../../src/index.ts'
+import { cleanupScope, testCleanup, testStep } from '../../../src/index.ts'
 
 describe('cleanupScope', () => {
   test('runs the cleanup in registration order once the work returns, and answers its result', async () => {
@@ -80,14 +80,14 @@ describe('cleanupScope', () => {
     assert.deepEqual(order, ['inner', 'between', 'outer'])
   })
 
-  test('a step answers its result and cleans up before the next step starts', async () => {
+  test('a step answers its result and cleans up before the next step starts', async (t) => {
     const order: string[] = []
 
-    const first = await testStep('first', async (t) => {
-      t.after(() => order.push('first cleaned'))
+    const first = await testStep(t, 'first', async (step) => {
+      step.after(() => order.push('first cleaned'))
       return 'done'
     })
-    await testStep('second', async () => {
+    await testStep(t, 'second', async () => {
       order.push('second ran')
     })
 
@@ -95,12 +95,12 @@ describe('cleanupScope', () => {
     assert.deepEqual(order, ['first cleaned', 'second ran'])
   })
 
-  test('a failed step is named, keeps its own error as the cause and still cleans up', async () => {
+  test('a failed step is named, keeps its own error as the cause and still cleans up', async (t) => {
     const failure = new Error('refused')
     const order: string[] = []
 
-    const step = testStep('the refusal', async (t) => {
-      t.after(() => order.push('cleaned'))
+    const step = testStep(t, 'the refusal', async (inner) => {
+      inner.after(() => order.push('cleaned'))
       throw failure
     })
 
@@ -111,5 +111,77 @@ describe('cleanupScope', () => {
       return true
     })
     assert.deepEqual(order, ['cleaned'])
+  })
+
+  test("a step that never returns is cleaned up when its test ends, before the test's own cleanup", async () => {
+    const order: string[] = []
+    // A Vitest context: hooks run last-registered first when the test ends.
+    const finished: (() => void | Promise<void>)[] = []
+    const parent = { onTestFinished: (fn: () => void | Promise<void>) => void finished.push(fn) }
+    testCleanup(parent).after(() => order.push('the test'))
+
+    void testStep(parent, 'stalled', (step) => {
+      step.after(() => order.push('the step'))
+      return new Promise(() => {})
+    })
+    await Promise.resolve()
+    for (const hook of finished.reverse()) {
+      await hook()
+    }
+
+    assert.deepEqual(order, ['the step', 'the test'])
+  })
+
+  test('cleanup a step ran itself does not run again when its test ends', async () => {
+    const order: string[] = []
+    const finished: (() => void | Promise<void>)[] = []
+    const parent = { onTestFinished: (fn: () => void | Promise<void>) => void finished.push(fn) }
+
+    await testStep(parent, 'done', async (step) => {
+      step.after(() => order.push('the step'))
+    })
+    for (const hook of finished.reverse()) {
+      await hook()
+    }
+
+    assert.deepEqual(order, ['the step'])
+  })
+
+  test("under the built-in runner's context the test's end runs the step's cleanup too", async () => {
+    const order: string[] = []
+    const ended: (() => Promise<void>)[] = []
+    const parent = { after: (fn: () => Promise<void>) => void ended.push(fn) }
+
+    void cleanupScope((step) => {
+      step.after(() => order.push('the step'))
+      return new Promise(() => {})
+    }, parent)
+    await Promise.resolve()
+    for (const hook of ended) {
+      await hook()
+    }
+
+    assert.deepEqual(order, ['the step'])
+    await assert.rejects(
+      cleanupScope(async () => {}, {}),
+      /test_cleanup_context/,
+    )
+  })
+})
+
+// The pair below is one scenario on the real runner: the first case times out inside a step, and
+// the second reads what the first's end released.
+describe('a step whose test times out', () => {
+  const released: string[] = []
+
+  test.fails('the test ends inside the step', { timeout: 50 }, async (t) => {
+    await testStep(t, 'stalled', (step) => {
+      step.after(() => released.push('the step'))
+      return new Promise(() => {})
+    })
+  })
+
+  test("the step's cleanup ran when that test ended", () => {
+    assert.deepEqual(released, ['the step'])
   })
 })

@@ -19,12 +19,15 @@ function mergeInventories(own, mounted) {
 
 const CLOSE = '</testsuites>'
 
-/** The `<testsuite>` elements of a JUnit report, as text. */
+/** The `<testsuite>` elements of a JUnit report, as text. A report cut short is refused. */
 function suites(junit) {
   const open = /<testsuites\b[^>]*>/.exec(junit)
-  const close = junit.lastIndexOf(CLOSE)
-  if (!open || open[0].endsWith('/>') || close < 0) {
+  if (open?.[0].endsWith('/>')) {
     return ''
+  }
+  const close = junit.lastIndexOf(CLOSE)
+  if (!open || close < open.index) {
+    throw new Error('the mounted JUnit report is not a whole <testsuites> document')
   }
   return junit.slice(open.index + open[0].length, close)
 }
@@ -80,10 +83,17 @@ function main(argv) {
     process.stderr.write('usage: merge-reports.cjs <inventory.jsonl> <junit.xml>\n')
     return 2
   }
-  const merged = [
-    mergeFile(inventory, mergeInventories) && inventory,
-    mergeFile(junit, mergeJunit) && junit,
-  ].filter(Boolean)
+  let merged
+  try {
+    merged = [
+      mergeFile(inventory, mergeInventories) && inventory,
+      mergeFile(junit, mergeJunit) && junit,
+    ].filter(Boolean)
+  } catch (error) {
+    // The file that could not be joined stays where it is, and is uploaded as it was written.
+    process.stderr.write(`merge-reports: ${error.message}\n`)
+    return 1
+  }
   process.stdout.write(
     merged.length > 0
       ? `merged the mounted files' report into ${merged.join(' and ')}\n`

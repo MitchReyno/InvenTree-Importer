@@ -124,6 +124,28 @@ test("with no report of the job's own, the mounted files' report is the report",
   assert.equal(read('junit.xml'), NODE_JUNIT)
 })
 
+test('a mounted JUnit report cut short fails the join and is kept as it was written', (t) => {
+  const cut = NODE_JUNIT.replace('</testsuites>\n', '')
+  assert.throws(() => mergeJunit(VITEST_JUNIT, cut), /not a whole <testsuites> document/)
+  assert.throws(() => mergeJunit(VITEST_JUNIT, ''), /not a whole <testsuites> document/)
+
+  const mounted = row('tests/agents/shared-vm.functional.test.ts', 'three') + '\n'
+  const { directory, run, read } = reports(t, {
+    'inventory.jsonl': 'x\n',
+    'inventory.jsonl.mounted': mounted,
+    'junit.xml': VITEST_JUNIT,
+    'junit.xml.mounted': cut,
+  })
+  const result = run()
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /merge-reports: the mounted JUnit report is not a whole/)
+  // The case list still joined; the JUnit pair is untouched.
+  assert.equal(read('inventory.jsonl'), 'x\n' + mounted)
+  assert.equal(read('junit.xml'), VITEST_JUNIT)
+  assert.equal(read('junit.xml.mounted'), cut)
+  assert.equal(existsSync(join(directory, 'inventory.jsonl.mounted')), false)
+})
+
 test('a shard with no mounted report is left as it is, and the tool needs both paths', (t) => {
   const { run, read } = reports(t, { 'inventory.jsonl': 'x\n', 'junit.xml': VITEST_JUNIT })
   const result = run()
