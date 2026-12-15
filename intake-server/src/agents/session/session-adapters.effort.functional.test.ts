@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ChildProcess } from 'node:child_process'
@@ -21,6 +22,8 @@ import { TurnEnding, type TurnFailureSource } from '#/agents/session/turn-error.
 import { AgentChild } from '#/agents/child.ts'
 import { holdItemWrite, loggedBlocking as blockUntilLogged } from '#test/support/held-write.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-effort', () => {
   const TOOLS = ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status']

@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
 // A VM turn's raw output record at each hop: the trailing frame's checks, the bounded reader that
 // owns the connection after the terminal frame, and each endpoint's send and receipt of it.
 import { discardLog } from '#/events/log.ts'
@@ -339,7 +340,8 @@ describe('shared-vm-raw-output', () => {
     const { frames, reader, sender } = await pair(t)
     sender.write(frameBytes({ raw_output: capture() }))
     // The clock reads the start, then a busy loop's 600 ms later when the frame is parsed.
-    const clock = [1_000, 1_600]
+    const readings = [1_000, 1_600]
+    useClock(t, { ...systemClock, now: () => readings.shift() ?? 1_600 })
     const events = await dropEvents(async () => {
       assert.equal(
         await awaitTrailer({
@@ -348,7 +350,6 @@ describe('shared-vm-raw-output', () => {
           route: claude,
           hop: 'final',
           cutoff: 60_000,
-          now: () => clock.shift() ?? 1_600,
         }),
         undefined,
       )
@@ -364,6 +365,7 @@ describe('shared-vm-raw-output', () => {
     const { frames, reader, sender } = await pair(t)
     sender.write(frameBytes({ raw_output: capture() }))
     let time = 1_000
+    useClock(t, { ...systemClock, now: () => time })
     // `readTrailer` reads the route only after the record passes its check: a slow check.
     const route = {
       provider: 'claude',
@@ -380,7 +382,6 @@ describe('shared-vm-raw-output', () => {
           route,
           hop: 'final',
           cutoff: 60_000,
-          now: () => time,
         }),
         undefined,
       )
@@ -393,12 +394,9 @@ describe('shared-vm-raw-output', () => {
   })
 
   test("a received cutoff counts from the command's arrival", () => {
-    assert.equal(
-      receivedCutoff({ cutoff_ms: 5_000 }, () => 1_000),
-      6_000,
-    )
-    assert.equal(receivedCutoff({ cutoff_ms: -1 }), undefined)
-    assert.equal(receivedCutoff({ cutoff_ms: 1.5 }), undefined)
+    assert.equal(receivedCutoff({ cutoff_ms: 5_000 }, 1_000), 6_000)
+    assert.equal(receivedCutoff({ cutoff_ms: -1 }, 1_000), undefined)
+    assert.equal(receivedCutoff({ cutoff_ms: 1.5 }, 1_000), undefined)
   })
 
   /**

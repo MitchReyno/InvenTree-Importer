@@ -49,7 +49,6 @@
     "tests/support/workers/processing-worker.ts"
   ],
   "legacy": [
-    "src/agents/child.ts",
     "src/agents/credentials/credential-command-channel.ts",
     "src/agents/credentials/credential-commands.service.ts",
     "src/agents/failures/failure-model.ts",
@@ -63,18 +62,6 @@
     "src/agents/session/session-worker-main.ts",
     "src/agents/session/sessions.service.ts",
     "src/agents/session/slots.service.ts",
-    "src/agents/shared-vm/credentials/api-key.ts",
-    "src/agents/shared-vm/credentials/claude-credential.ts",
-    "src/agents/shared-vm/credentials/codex-login.ts",
-    "src/agents/shared-vm/coordinator.ts",
-    "src/agents/shared-vm/credentials/credential-command.ts",
-    "src/agents/shared-vm/credentials/credential-process.ts",
-    "src/agents/shared-vm/credentials/credential-versions.ts",
-    "src/agents/shared-vm/turns/guest-turn.ts",
-    "src/agents/shared-vm/lane-offers.ts",
-    "src/agents/shared-vm/raw-output-trailer.ts",
-    "src/agents/shared-vm/turns/turn-timing.ts",
-    "src/agents/shared-vm/turns/worker-turn.ts",
     "src/agents/tools/handlers.service.ts",
     "src/agents/tools/inbox.service.ts",
     "src/agents/tools/outbox.service.ts"

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -9,6 +10,8 @@ import { importLegacyClaude, importLegacyCodex, moveFile } from './credential-im
 import { convertForRollback } from './credential-rollback.ts'
 import type { RetireClient } from './credential-command.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-credential-import', () => {
   const token = 'sk-ant-oat01-import-sentinel-token'

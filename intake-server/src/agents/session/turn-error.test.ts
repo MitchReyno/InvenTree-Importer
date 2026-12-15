@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NativeSessionError, providerError } from '#/agents/failures/failure-model.ts'
@@ -13,6 +14,8 @@ import {
 } from '#/agents/session/turn-error.ts'
 import { executedTuples, runs, deferred } from '@invimport/test-kit'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('turn-error', () => {
   const failure = (code: string) => new NativeSessionError(code)

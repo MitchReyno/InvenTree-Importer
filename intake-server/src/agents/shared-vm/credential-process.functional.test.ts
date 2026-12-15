@@ -26,6 +26,8 @@ import { describe } from 'node:test'
 
 useSystemClock()
 
+const startedAt = () => new Date('2026-12-01T02:03:04.005Z')
+
 describe('shared-vm-credential-process', () => {
   /** A turn keeper that holds no version. */
   const idleKeeper: RetireClient = {
@@ -97,7 +99,7 @@ describe('shared-vm-credential-process', () => {
       await mkdir(join(root, 'store'))
       const where = paths(root)
       const { targets } = await listened(t, () =>
-        startCredentialProcess(provider, where, async () => undefined, idleKeeper),
+        startCredentialProcess(provider, where, async () => undefined, idleKeeper, startedAt),
       )
 
       const expected = [where.statusSocket, where.commandSocket]
@@ -108,7 +110,7 @@ describe('shared-vm-credential-process', () => {
       assert.deepEqual(targets, expected)
       // Ready once listening, naming this process's start, so a stale file can't pass for it.
       const ready = await readFile(where.readyFile, 'utf8')
-      assert.equal(ready, new Date(performance.timeOrigin).toISOString())
+      assert.equal(ready, startedAt().toISOString())
     })
   }
 
@@ -201,6 +203,7 @@ describe('shared-vm-credential-process', () => {
       where,
       () => startManagementProxy(env, root),
       idleKeeper,
+      startedAt,
       undefined,
       log,
     )
@@ -320,7 +323,7 @@ describe('shared-vm-credential-process', () => {
     t.after(() => bridge.close())
     const where = paths(root)
     await listened(t, () =>
-      startCredentialProcess('claude', where, async () => undefined, idleKeeper),
+      startCredentialProcess('claude', where, async () => undefined, idleKeeper, startedAt),
     )
 
     await relaySocket(t, where.statusSocket, port)
@@ -338,6 +341,7 @@ describe('shared-vm-credential-process', () => {
         paths(root, join(root, 'missing')),
         async () => undefined,
         idleKeeper,
+        startedAt,
       ),
     )
     assert.deepEqual(targets, [])
@@ -354,7 +358,7 @@ describe('shared-vm-credential-process', () => {
     legacy.close()
     const where = paths(root)
     await listened(t, () =>
-      startCredentialProcess('claude', where, async () => undefined, idleKeeper),
+      startCredentialProcess('claude', where, async () => undefined, idleKeeper, startedAt),
     )
     const versions = await new VersionStore(join(where.claudeVersions, 'token')).list()
     assert.equal(versions.versions.length, 1)
@@ -387,7 +391,7 @@ describe('shared-vm-credential-process', () => {
     const retry = { delaysMs: [0, 0], sleep: async () => {} }
 
     await assert.rejects(
-      startCredentialProcess('codex', where, async () => undefined, unreachable, retry),
+      startCredentialProcess('codex', where, async () => undefined, unreachable, startedAt, retry),
       /keeper_retire_closed/,
     )
     // Tried once and after each delay, then the start failed without serving or reporting ready.
