@@ -426,7 +426,7 @@ The new rollup, run on the base's real shard reports with the current collection
 - **A child process in an integration file.** A probe in the real `integration` project writes beside itself (allowed) and starts a child inside a `try` (refused, and the file fails). Passes.
 - **The sweep.** The same probe shows the setup runs before the file, and does not with the switch set. With `vitestProjects` ignoring the switch the probe fails; restored from a copy and compared.
 - **A shard run twice, a shard left out, another tier's file, no case list, no collection list, lists that differ between shards, unreadable lists.** Each fails the rollup, with a test. With the duplicate check off, and separately with the missing-file check off, the tests fail; restored from a copy and compared.
-- **A commit from before `--list`.** The shard step skips the list, and the rollup then fails with "No shard uploaded a collection list". That is the intended answer for a tier baseline of an old commit: its reports are still uploaded, and `tier_reports.py` reuses a run that failed.
+- **A commit from before `--list`.** The shard step skips the list, and the rollup then failed with "No shard uploaded a collection list". I took that as acceptable for a tier baseline of an old commit. Round 1 did not: see below.
 - **Both report names set on every shard.** A built-in tier reads `INTAKE_TEST_*` and a Vitest tier `TEST_*`. Nothing in either tier starts the other runner, so neither writes the file twice.
 - **The seeded group cases.** Labels come from the generator at load, so a name filter still finds one case; a filtered run reports the cases that started, as before (#727). A failing case no longer stops at a shared parent deadline.
 - **`{ after: own }`.** `testCleanup` gives `own` the hook unchanged; `own` awaits it. `match.integration.test.ts`, which uses it six times, passes.
@@ -435,6 +435,24 @@ The new rollup, run on the base's real shard reports with the current collection
 Found and fixed in the pass: my first version of the `TestHooks` change wrapped each hook in an async function, which the test kit's own test of the built-in path refuses (it holds that each hook is registered itself). It is now a type change only.
 
 Not covered: the full tier, which runs in CI only; the shard split, which the rollup's new check proves in CI; the deep workflow's integration jobs, dispatched on the PR's head under task 4.5.
+
+#### Round 1 (PR-D)
+
+2026-12-16T03:43:40+11:00, PR-D, task 4. gpt-6.2-sol on `211a72a52`. One blocking finding, two low ones. All three fixed.
+
+1. **Blocking: a tier baseline of an older commit went red though every shard passed.** I had seen this in the pass and wrongly accepted it; `TESTING.md` promises a baseline run that succeeds when its tests do. Each shard now records `collection: uploaded` or `unsupported` in `shard.json`. The rollup skips the file check, and says so in the summary, only for a baseline run in which every shard says `unsupported` and none uploaded a list. Outside a baseline the workflow measures its own commit, which has the list, so a missing one still fails.
+2. Low: a case-list row holding only a file counted as evidence the file ran. A row must now have the reporters' shape: a file, a name path, a type and an outcome. Anything else makes the shard's list unreadable.
+3. Low: a baseline of a commit whose integration tier wrote JUnit alone lost its speed table. The speed step takes each shard's Vitest JSON, or its JUnit when there is none.
+
+Impact check of the fixes:
+
+- **Readers of `shard.json`**, by `grep -rn "shard.json" .github tooling`: `shard_report.py` (name, and now `collection`), `tier_baseline.py` (`sha` only) and `tier_reports.py` (copies the file). A new key breaks none.
+- **Siblings.** Both rollups get `BASELINE`; the functional one has the same exemption through the same function. The speed step exists only for the integration tier; the functional tier has none.
+- **What the exemption lets through.** Tried: a baseline in which one shard says `uploaded` and lost its list (fails), a baseline in which a shard says `unsupported` and a list is there (held to the list), a shard with no `shard.json` (already an error of its own, and not counted as unsupported), a non-baseline run with every shard `unsupported` (fails). Each has a test except the third, which the existing missing-metadata test covers.
+- **Row validation.** The real base reports for both tiers still reconcile, so the built-in reporter's rows pass it; the Vitest reporter's rows are held by the launcher runs. Skipped rows count, as before: a file whose cases all skip was still run.
+- **Order.** The list is now written before `shard.json`, so the metadata can say whether it was. Nothing reads either between the two.
+
+Mutations of the exemption (applied outside a baseline; one unsupported shard enough) each fail a test. On real reports: the base's four integration shards with the list removed and marked unsupported pass as a baseline and fail otherwise.
 
 ## Plan review
 

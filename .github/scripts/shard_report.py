@@ -73,7 +73,14 @@ def main() -> int:
         print("TIER_KINDS must name the tier's kinds of test file", file=sys.stderr)
         return 2
 
-    markdown, code = publish(report_dir, shard_result, title, int(raw_expected), kinds)
+    markdown, code = publish(
+        report_dir,
+        shard_result,
+        title,
+        int(raw_expected),
+        kinds,
+        baseline=os.environ.get("BASELINE") == "true",
+    )
     sys.stdout.write(markdown)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
@@ -88,6 +95,7 @@ def publish(
     title: str,
     expected: int | None = None,
     kinds: tuple[str, ...] | None = None,
+    baseline: bool = False,
 ) -> tuple[str, int]:
     """`expected` is the number of shards that must each have uploaded a report.
 
@@ -95,8 +103,34 @@ def publish(
     are held to.
     """
     shards = load_reports(report_dir)
-    file_problems = [] if kinds is None else tier_file_problems(report_dir, kinds)
-    return render(title, shard_result, shards, expected, file_problems)
+    file_problems: list[str] = []
+    file_note = None
+    if kinds is not None and baseline and predates_collection_list(report_dir):
+        file_note = (
+            "The measured commit predates the collection list, "
+            "so the files its shards ran are not checked."
+        )
+    elif kinds is not None:
+        file_problems = tier_file_problems(report_dir, kinds)
+    return render(title, shard_result, shards, expected, file_problems, file_note)
+
+
+def predates_collection_list(report_dir: Path) -> bool:
+    """Whether every shard says its checkout cannot write a collection list.
+
+    Only a tier baseline measures a commit other than the workflow's own, so
+    only there can the list be rightly absent.
+    """
+    directories = [
+        directory
+        for directory in shard_directories(report_dir)
+        if (directory / "shard.json").is_file()
+    ]
+    return bool(directories) and all(
+        shard_metadata(directory).get("collection") == "unsupported"
+        and not (directory / "collection.json").exists()
+        for directory in directories
+    )
 
 
 def shard_directories(report_dir: Path) -> list[Path]:
@@ -203,10 +237,25 @@ def inventory_files(path: Path) -> set[str] | None:
             entry = json.loads(line)
         except json.JSONDecodeError:
             return None
-        if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
+        if not is_case_list_row(entry):
             return None
         files.add(entry["file"])
     return files
+
+
+def is_case_list_row(entry: object) -> bool:
+    """A row as the inventory reporters write it: a file, a name path, a type, an outcome."""
+    if not isinstance(entry, dict):
+        return False
+    names = entry.get("names")
+    return (
+        isinstance(entry.get("file"), str)
+        and isinstance(names, list)
+        and bool(names)
+        and all(isinstance(name, str) for name in names)
+        and entry.get("type") in ("suite", "case")
+        and entry.get("outcome") in ("pass", "fail", "skip", "todo")
+    )
 
 
 def load_reports(report_dir: Path) -> list[ShardReport]:
@@ -238,15 +287,17 @@ def load_shard(directory: Path) -> ShardReport:
     return ShardReport(name, tests, failed, skipped, duration, tuple(failures), None)
 
 
-def shard_name(directory: Path) -> str:
-    metadata = directory / "shard.json"
-    if not metadata.is_file():
-        return directory.name
+def shard_metadata(directory: Path) -> dict:
+    """What the shard job recorded about itself, or nothing if unreadable."""
     try:
-        payload = json.loads(metadata.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return directory.name
-    name = payload.get("name") if isinstance(payload, dict) else None
+        payload = json.loads((directory / "shard.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def shard_name(directory: Path) -> str:
+    name = shard_metadata(directory).get("name")
     if isinstance(name, str) and name.strip():
         return name.strip()
     return directory.name
@@ -330,12 +381,16 @@ def render(
     shards: list[ShardReport],
     expected: int | None = None,
     file_problems: list[str] | None = None,
+    file_note: str | None = None,
 ) -> tuple[str, int]:
     file_problems = file_problems or []
     code = report_status(shard_result, shards, expected)
     if file_problems:
         code = 1
     lines = [f"# {title}", "", status_line(shard_result, code), ""]
+    if file_note:
+        lines.append(file_note)
+        lines.append("")
     if file_problems:
         lines.append("## Files the shards ran")
         lines.append("")

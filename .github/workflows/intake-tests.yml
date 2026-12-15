@@ -170,6 +170,14 @@ jobs:
           mkdir -p "$REPORT_DIR"
           TESTED_SHA=$(git rev-parse HEAD)
           export TESTED_SHA
+          # The measured commit's own list of test files, which the rollup holds the shards to.
+          # A tier baseline may measure a commit from before the list existed, and says so.
+          if grep -q -- "'--list'" tooling/test-placement/node-collection.cjs 2>/dev/null; then
+            node tooling/test-placement/node-collection.cjs --list "$REPORT_DIR/collection.json"
+            export COLLECTION_LIST=uploaded
+          else
+            export COLLECTION_LIST=unsupported
+          fi
           python3 - <<'PY'
           import json
           import os
@@ -183,6 +191,7 @@ jobs:
                       "script": os.environ["TIER_SCRIPT"],
                       "shard": os.environ["SHARD_KEY"],
                       "sha": os.environ["TESTED_SHA"],
+                      "collection": os.environ["COLLECTION_LIST"],
                   },
                   indent=2,
               )
@@ -190,11 +199,6 @@ jobs:
               encoding="utf-8",
           )
           PY
-          # The measured commit's own list of test files, which the rollup holds the shards to.
-          # A commit from before the list existed uploads none.
-          if grep -q -- "'--list'" tooling/test-placement/node-collection.cjs 2>/dev/null; then
-            node tooling/test-placement/node-collection.cjs --list "$REPORT_DIR/collection.json"
-          fi
       - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
         id: tests
         env:
@@ -265,6 +269,7 @@ jobs:
           REPORT_TITLE: Intake integration
           EXPECTED_SHARDS: 4
           TIER_KINDS: integration
+          BASELINE: ${{ inputs.baseline }}
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
@@ -274,8 +279,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           args=()
-          for report in .temp/ci-shard-reports/*/vitest.json; do
-            args+=(--vitest "intake-server=$report")
+          # A tier baseline may measure a commit whose integration tier wrote JUnit alone.
+          for shard in .temp/ci-shard-reports/*/; do
+            if [ -f "${shard}vitest.json" ]; then
+              args+=(--vitest "intake-server=${shard}vitest.json")
+            else
+              args+=(--junit "intake-server=${shard}junit.xml")
+            fi
           done
           node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake integration speed" \
             --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
@@ -312,6 +322,7 @@ jobs:
           REPORT_TITLE: Intake functional
           EXPECTED_SHARDS: 5
           TIER_KINDS: functional serial
+          BASELINE: ${{ inputs.baseline }}
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}

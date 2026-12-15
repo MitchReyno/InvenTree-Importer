@@ -89,15 +89,29 @@ def write_files(
     shard = root / directory
     if ran is not None:
         lines = [
-            json.dumps({"file": file, "names": ["suite", "case"], "outcome": "pass"})
+            json.dumps(
+                {
+                    "file": file,
+                    "names": ["suite", name],
+                    "type": "case",
+                    "outcome": outcome,
+                }
+            )
             for file in ran
-            for _ in range(2)
+            for name, outcome in (("holds", "pass"), ("needs a service", "skip"))
         ]
         (shard / "inventory.jsonl").write_text(
             "\n".join(lines) + "\n", encoding="utf-8"
         )
     if collection is not None:
         (shard / "collection.json").write_text(json.dumps(collection), encoding="utf-8")
+
+
+def mark_collection(root: Path, directory: str, value: str) -> None:
+    """What the shard job recorded about its checkout's collection list."""
+    path = root / directory / "shard.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**payload, "collection": value}), encoding="utf-8")
 
 
 def two_shards(root: Path, first: list[str] | None, second: list[str] | None) -> None:
@@ -233,6 +247,77 @@ class TierFilesTests(unittest.TestCase):
 
         self.assertEqual(code, 1)
         self.assertIn("its collection list differs from another shard's", markdown)
+
+    def test_a_row_that_is_not_a_case_list_row_is_no_evidence_of_a_file(self) -> None:
+        row = {
+            "file": TIER[2],
+            "names": ["suite", "case"],
+            "type": "case",
+            "outcome": "pass",
+        }
+        for broken in (
+            {"file": TIER[2]},
+            {**row, "names": []},
+            {**row, "names": ["suite", 3]},
+            {**row, "type": "file"},
+            {**row, "outcome": "ran"},
+        ):
+            with self.subTest(broken=broken), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                two_shards(root, TIER[:2], TIER[2:])
+                (root / "pg-1" / "inventory.jsonl").write_text(
+                    json.dumps(broken) + "\n", encoding="utf-8"
+                )
+                markdown, code = self.rollup(root)
+                self.assertEqual(code, 1)
+                self.assertIn("Integration (2/2): no readable case list", markdown)
+
+    def test_a_baseline_of_a_commit_from_before_the_list_is_not_held_to_it(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:2], TIER[:2])
+            for directory in ("pg-0", "pg-1"):
+                (root / directory / "collection.json").unlink()
+                mark_collection(root, directory, "unsupported")
+            markdown, code = publish(
+                root,
+                "success",
+                "Intake integration",
+                2,
+                ("integration",),
+                baseline=True,
+            )
+            # Outside a baseline the workflow measures its own commit, which has the list.
+            _markdown, own_commit = self.rollup(root)
+
+        self.assertEqual(code, 0)
+        self.assertIn("Every shard succeeded.", markdown)
+        self.assertIn("predates the collection list", markdown)
+        self.assertEqual(own_commit, 1)
+
+    def test_a_baseline_is_held_to_a_list_any_shard_could_write(self) -> None:
+        for change in ("one shard supports it", "a list was uploaded"):
+            with self.subTest(change=change), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                two_shards(root, TIER[:2], TIER[:2])
+                for directory in ("pg-0", "pg-1"):
+                    mark_collection(root, directory, "unsupported")
+                (root / "pg-0" / "collection.json").unlink()
+                if change == "one shard supports it":
+                    (root / "pg-1" / "collection.json").unlink()
+                    mark_collection(root, "pg-1", "uploaded")
+                markdown, code = publish(
+                    root,
+                    "success",
+                    "Intake integration",
+                    2,
+                    ("integration",),
+                    baseline=True,
+                )
+                self.assertEqual(code, 1)
+                self.assertNotIn("predates the collection list", markdown)
 
     def test_a_long_list_of_files_is_cut(self) -> None:
         files = [f"src/f{index:02}.integration.test.ts" for index in range(30)]
@@ -413,6 +498,7 @@ class ShardReportTests(unittest.TestCase):
                     "REPORT_TITLE": "Intake PostgreSQL",
                     "EXPECTED_SHARDS": "1",
                     "TIER_KINDS": "integration",
+                    "BASELINE": "false",
                     "GITHUB_STEP_SUMMARY": str(summary),
                 },
                 clear=False,

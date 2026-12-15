@@ -60,6 +60,10 @@ class ShardRollupTests(unittest.TestCase):
             'node tooling/test-placement/node-collection.cjs --list "$REPORT_DIR/collection.json"',
             workflow,
         )
+        # The shard says whether its checkout could write the list, for a baseline's rollup.
+        self.assertIn('"collection": os.environ["COLLECTION_LIST"],', workflow)
+        for value in ("uploaded", "unsupported"):
+            self.assertIn(f"export COLLECTION_LIST={value}\n", workflow)
         self.assertIn(
             "name: intake-shard-${{ matrix.tier.group }}-${{ strategy.job-index }}",
             workflow,
@@ -105,6 +109,7 @@ class ShardRollupTests(unittest.TestCase):
                     f"          REPORT_TITLE: Intake {shard_job}\n"
                     f"          EXPECTED_SHARDS: {rows}\n"
                     f"          TIER_KINDS: {kinds}\n"
+                    "          BASELINE: ${{ inputs.baseline }}\n"
                     "        run: python3 .github/scripts/shard_report.py",
                 )
                 # Nothing before the verdict can stop it from running.
