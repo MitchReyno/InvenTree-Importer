@@ -1326,3 +1326,27 @@ Impact check of the fixes:
 - Readers of the rewritten check: `analyse` only; the real tree still has no `written-value` failure, so no repository changed for it.
 - Siblings: the other map-driven ESLint allowance (fragment consumers) is built the same way and unchanged; the new rule covers `db/schema.ts` too, whose constants the joined entries already name.
 - `DISPATCH_QUEUE`: searched `intake-server/src` for `'bench-apply'`: `review` has only the constant's definition left. Execution's `APPLY_QUEUE` is a separate constant with the same value, for the apply command its own service writes and checks.
+
+### PR-I: review round 2 (2026-12-15, GPT-6.2 Sol, `dd5ce6abc`)
+
+The code moves were confirmed again: SQL, bindings and order preserved, including both command rows, the authority lock and stream step, the live guard, delivery and research. Seven findings in the written-values check, and one Low.
+
+1. An `INSERT` wrapped across lines, or with two spaces before `INTO`, skipped the check. Fixed.
+2. A value computed inside an `sql` interpolation (`${new Date()}`, `${p.revision + 1}`), or a literal interpolated into a tagged statement, passed. Fixed: an interpolation the repository computed is a distinct token that no shape accepts.
+3. A literal behind a local, a shorthand property, a member of a local row or a local upsert options object passed. Fixed.
+4. A counter stepped from another row's alias passed. Not fixed: #908.
+5. Some exception shapes were loose (a function used as arithmetic, a delay with no cap, a `CASE` that does not read the row, a watermark not tied to its delete). Not fixed: #908.
+6. Drizzle's copy-and-clear was refused. Fixed.
+7. Quoted identifiers, `CAST(x AS type)` and grouping parentheses were refused. Fixed.
+8. Low: a scheduler fixture cited `src/workers/delivery.ts`. Fixed; the rename pass had not matched paths with a `src/` prefix, and this was the only one.
+
+**The loop was not converging, and the cause was the bar I gave the reviewer.** Rounds 1 and 2 found twelve gaps of one class: a form of write the new check misreads. The briefs told the reviewer to block on any forbidden shape the check passes. The agreed bar for tooling is narrower: a finding blocks only if a file in the repository today, or a planned task, hits it, and a hypothetical form is a Low known issue. No repository in the tree uses any of the twelve forms, so under the agreed bar neither round had a blocking finding.
+
+Decision: keep the fixes already made, since each was cheap and has a case, stop patching forms one at a time, and record the rest in #908 with a `TODO` at the check. #908 also lists one form I found myself: a literal in a raw statement's bound-value array. A scan of the 114 raw write statements that bind an array found none that passes a repository-decided value. The rule the cases share is that the check recognises forbidden forms instead of failing closed; #908's direction is the design that removes the class (strict shapes in code, every other written expression listed in the map by exact text, and values traced to a function parameter). Round 3's brief states the tooling bar.
+
+Impact check of the fixes:
+
+- Readers: `analyse` only. The real tree still has no `written-value` failure after each fix, so no repository changed.
+- Siblings: the raw and Drizzle paths share `sqlTokens` and `storageShape`, so the tokeniser fixes (quoted identifiers, `CAST`, parentheses, the computed-value token) apply to both. The entry filter was the only place matching `insert into` as text.
+- Order and state: none; the check holds no state between files.
+- Gates on the fixes: tsc and ESLint clean, ownership, shrink and clock checks pass, tooling 47 of 47 files, policy, root lints, and the fast suite 1266/1266 on its second run. Its first run had one failure in `agents/raw-output.test.ts`, a file this change does not touch, which then passed 5 of 5 alone: the existing flake #777, where this occurrence is recorded.

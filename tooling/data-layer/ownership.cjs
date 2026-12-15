@@ -1662,13 +1662,15 @@ const COUNTER = /(version|revision|count|attempts?|seq|sequence|generation|head)
 function sqlTokens(text) {
   const tokens = []
   const pattern =
-    /\s+|(\$\d+|\$\{\})|('(?:[^']|'')*')|(\d+(?:\.\d+)?)|([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)|(::|=>|<>|<=|>=|\|\||[()=,;+\-*/<>])|(.)/giy
+    /\s+|(\$\{!\})|(\$\d+|\$\{\})|('(?:[^']|'')*')|(\d+(?:\.\d+)?)|((?:"[^"]+"|[a-z_][a-z0-9_]*)(?:\.(?:"[^"]+"|[a-z_][a-z0-9_]*))*)|(::|=>|<>|<=|>=|\|\||[()=,;+\-*/<>])|(.)/giy
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
-    const [, param, string, number, word, op, other] = match
-    if (param) tokens.push({ kind: 'param', text: param })
+    const [, computed, param, string, number, word, op, other] = match
+    // A value the repository computed and bound: never a parameter.
+    if (computed) tokens.push({ kind: 'computed', text: computed })
+    else if (param) tokens.push({ kind: 'param', text: param })
     else if (string) tokens.push({ kind: 'string', text: string })
     else if (number) tokens.push({ kind: 'number', text: number })
-    else if (word) tokens.push({ kind: 'word', text: word.toLowerCase() })
+    else if (word) tokens.push({ kind: 'word', text: word.replaceAll('"', '').toLowerCase() })
     else if (op ?? other) tokens.push({ kind: 'op', text: op ?? other })
   }
   // Fold each cast into the value it follows: `::`, a type name and an optional `[]` or `(n)`.
@@ -1720,15 +1722,30 @@ function group(tokens, start) {
 /** Drops parentheses that wrap the whole expression. */
 function unwrapped(tokens) {
   let current = tokens
-  while (is(current[0], '(') && group(current, 0).end === current.length)
-    current = current.slice(1, -1)
-  return current
+  for (;;) {
+    if (is(current[0], '(') && group(current, 0).end === current.length) {
+      current = current.slice(1, -1)
+      continue
+    }
+    // `CAST(x AS type)` is `x::type`.
+    const cast =
+      is(current[0], 'cast') && is(current[1], '(') && group(current, 1).end === current.length
+        ? group(current, 1).inner
+        : undefined
+    const as = cast?.findIndex((token) => is(token, 'as')) ?? -1
+    if (as !== 1) return current
+    current = [{ ...cast[0], cast: true }]
+  }
 }
 
 const columnName = (token) => token.text.split('.').pop()
-const isParameter = (tokens) => tokens.length === 1 && tokens[0].kind === 'param'
-const isNull = (tokens) => tokens.length === 1 && is(tokens[0], 'null')
-const isColumn = (tokens) => tokens.length === 1 && tokens[0].kind === 'word' && !tokens[0].cast
+const single = (tokens) => {
+  const plain = unwrapped(tokens)
+  return plain.length === 1 ? plain[0] : undefined
+}
+const isParameter = (tokens) => single(tokens)?.kind === 'param'
+const isNull = (tokens) => is(single(tokens), 'null')
+const isColumn = (tokens) => single(tokens)?.kind === 'word' && !single(tokens).cast
 const isCall = (tokens, name) =>
   tokens[0]?.kind === 'word' &&
   (name === undefined || tokens[0].text === name) &&
@@ -1759,7 +1776,7 @@ function storageShape(value, { column: written, cleared, statement }) {
     )
   if (isCall(tokens, 'coalesce')) {
     const parts = tokenList(group(tokens, 1).inner)
-    const keeps = (kept, given) => isColumn(kept) && own(kept[0]) && isParameter(given)
+    const keeps = (kept, given) => isColumn(kept) && own(single(kept)) && isParameter(given)
     return parts.length === 2 && (keeps(parts[0], parts[1]) || keeps(parts[1], parts[0]))
   }
   if (is(tokens[0], 'case') && is(tokens[tokens.length - 1], 'end')) {
@@ -1779,7 +1796,9 @@ function storageShape(value, { column: written, cleared, statement }) {
     // A `CASE` on the row that picks between parameters, or clears or keeps the column.
     return (
       results.length > 0 &&
-      results.every((part) => isParameter(part) || isNull(part) || (isColumn(part) && own(part[0])))
+      results.every(
+        (part) => isParameter(part) || isNull(part) || (isColumn(part) && own(single(part))),
+      )
     )
   }
   // A watermark from the rows the same statement deletes.
@@ -1789,7 +1808,7 @@ function storageShape(value, { column: written, cleared, statement }) {
     return (
       parts.length === 2 &&
       isColumn(parts[0]) &&
-      own(parts[0][0]) &&
+      own(single(parts[0])) &&
       is(subquery[0], 'select') &&
       subquery.every((token) => token.kind === 'word' || token.kind === 'op') &&
       statement.some((token) => is(token, 'delete'))
@@ -1905,8 +1924,11 @@ function rawWrittenValues(text) {
   return found
 }
 
-/** What a Drizzle `sql` template writes, as SQL text: a schema column by name, anything else `${}`. */
-function drizzleSqlText(template, schemaNames, refuse) {
+/**
+ * An `sql` template as SQL text: a schema column by name, a value the repository computed as
+ * `${!}`, and any other bound value as `${}`.
+ */
+function sqlTemplateText(template, schemaNames) {
   if (ts.isNoSubstitutionTemplateLiteral(template)) return template.text
   let text = template.head.text
   for (const span of template.templateSpans) {
@@ -1915,8 +1937,8 @@ function drizzleSqlText(template, schemaNames, refuse) {
       ts.isPropertyAccessExpression(value) &&
       ts.isIdentifier(value.expression) &&
       schemaNames.has(value.expression.text)
-    if (!column && isLiteralNode(value)) refuse('literal', value)
-    text += (column ? value.name.text : '${}') + span.literal.text
+    const computed = !column && drizzleWrittenValues(value, schemaNames).length > 0
+    text += (column ? value.name.text : computed ? '${!}' : '${}') + span.literal.text
   }
   return text
 }
@@ -1949,10 +1971,18 @@ function localInitializer(name) {
 }
 
 /** Why a Drizzle written value is refused, for each refused part of it. */
-function drizzleWrittenValues(node, schemaNames, column, found = [], seen = new Set()) {
+function drizzleWrittenValues(
+  node,
+  schemaNames,
+  column,
+  found = [],
+  seen = new Set(),
+  cleared = new Set(),
+) {
   const refuse = (why, at = node) =>
     found.push(`${why}: ${at.getText().replace(/\s+/g, ' ').slice(0, 60)}`)
-  const inside = (child, key = column) => drizzleWrittenValues(child, schemaNames, key, found, seen)
+  const inside = (child, key = column, nulled = cleared) =>
+    drizzleWrittenValues(child, schemaNames, key, found, seen, nulled)
   if (
     ts.isParenthesizedExpression(node) ||
     ts.isAsExpression(node) ||
@@ -1961,8 +1991,21 @@ function drizzleWrittenValues(node, schemaNames, column, found = [], seen = new 
   ) {
     inside(node.expression)
   } else if (ts.isObjectLiteralExpression(node)) {
+    // The columns this assignment clears, for a copy made in the same statement.
+    const nulled = new Set(
+      node.properties
+        .filter(
+          (property) =>
+            ts.isPropertyAssignment(property) &&
+            property.initializer.kind === ts.SyntaxKind.NullKeyword,
+        )
+        .map((property) => property.name.getText().toLowerCase()),
+    )
     for (const property of node.properties)
-      if (ts.isPropertyAssignment(property)) inside(property.initializer, property.name.getText())
+      if (ts.isPropertyAssignment(property))
+        inside(property.initializer, property.name.getText(), nulled)
+      else if (ts.isShorthandPropertyAssignment(property))
+        inside(property.name, property.name.text, nulled)
       else if (ts.isSpreadAssignment(property)) inside(property.expression)
   } else if (ts.isArrayLiteralExpression(node)) {
     node.elements.forEach((element) => inside(element))
@@ -1982,10 +2025,19 @@ function drizzleWrittenValues(node, schemaNames, column, found = [], seen = new 
     )
     if (mapper) inside(mapper)
   } else if (ts.isIdentifier(node)) {
-    // A row built in the repository is checked where it is built; a parameter is the service's.
-    const initializer = seen.has(node.text) ? undefined : localInitializer(node)
-    seen.add(node.text)
-    if (initializer) inside(initializer)
+    // A value built in the repository is checked where it is built; a parameter is the service's.
+    const initializer = localInitializer(node)
+    if (initializer && !seen.has(initializer)) {
+      seen.add(initializer)
+      inside(initializer)
+    }
+  } else if (
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    !schemaNames.has(node.expression.text)
+  ) {
+    // A member of a row built in the repository.
+    inside(node.expression)
   } else if (ts.isConditionalExpression(node)) {
     inside(node.whenTrue)
     inside(node.whenFalse)
@@ -1996,15 +2048,15 @@ function drizzleWrittenValues(node, schemaNames, column, found = [], seen = new 
       inside(node.right)
     } else refuse('arithmetic')
   } else if (ts.isTaggedTemplateExpression(node)) {
-    const text = drizzleSqlText(node.template, schemaNames, refuse)
-    const value = sqlTokens(text)
-    if (!storageShape(value, { column, cleared: new Set(), statement: value })) refuse('sql')
+    const value = sqlTokens(sqlTemplateText(node.template, schemaNames))
+    if (!storageShape(value, { column, cleared, statement: value })) refuse('sql')
   } else if (isLiteralNode(node)) refuse('literal')
   else if (ts.isNewExpression(node)) refuse('new value')
   return found
 }
 
 /** A failure for each value a repository writes that is no parameter and no named storage shape. */
+// TODO(#908): misses a decided value in a bound-value array, a step from another row, and some loose shapes.
 function writtenValueFailures(tree, fail) {
   for (const [file, parsed] of tree.parsed) {
     if (!isRepository(file)) continue
@@ -2028,8 +2080,12 @@ function writtenValueFailures(tree, fail) {
         const [first] = node.arguments
         if ((method === 'values' || method === 'set') && first)
           report(first, drizzleWrittenValues(first, schemaNames))
-        if (method === 'onConflictDoUpdate' && first && ts.isObjectLiteralExpression(first)) {
-          const set = first.properties.find(
+        const options =
+          method === 'onConflictDoUpdate' && first && ts.isIdentifier(first)
+            ? localInitializer(first)
+            : first
+        if (method === 'onConflictDoUpdate' && options && ts.isObjectLiteralExpression(options)) {
+          const set = options.properties.find(
             (property) => ts.isPropertyAssignment(property) && property.name.getText() === 'set',
           )
           if (set) report(set, drizzleWrittenValues(set.initializer, schemaNames))
@@ -2044,11 +2100,14 @@ function writtenValueFailures(tree, fail) {
         !ts.isTaggedTemplateExpression(node.parent)
       if (literal || (tagged && node.tag.getText() === 'sql')) {
         const template = tagged ? node.template : node
-        const text = ts.isTemplateExpression(template)
-          ? template.head.text +
-            template.templateSpans.map((span) => `\${}${span.literal.text}`).join('')
-          : template.text
-        if (/\b(?:update|insert into)\b/i.test(text)) report(node, rawWrittenValues(text))
+        // A tagged template binds its interpolations; a plain one splices SQL text.
+        const text = tagged
+          ? sqlTemplateText(template, schemaNames)
+          : ts.isTemplateExpression(template)
+            ? template.head.text +
+              template.templateSpans.map((span) => `\${}${span.literal.text}`).join('')
+            : template.text
+        if (/\b(?:update|insert\s+into)\b/i.test(text)) report(node, rawWrittenValues(text))
       }
       ts.forEachChild(node, visit)
     }

@@ -746,6 +746,37 @@ export function f(db: any, p: any) {
     ]) {
       assert.deepEqual(written(refused), ['written-value'], refused)
     }
+    const code = (body: string) => `import { sql } from 'drizzle-orm'
+import { notes } from './schema.ts'
+export function f(db: any, p: any) {
+${body}
+}
+`
+    for (const allowed of [
+      raw('UPDATE review_note SET "revision" = "revision" + 1 WHERE id=$1'),
+      raw('UPDATE review_note SET revision = CAST($2 AS integer) WHERE id=$1'),
+      raw('UPDATE review_note SET title = coalesce(($2), title) WHERE id=$1'),
+      drizzle('{ priorRevision: sql`${notes.revision}`, revision: null }'),
+      code('  const row = { id: p.id, state: p.state }\n  return db.insert(notes).values(row)'),
+      code('  return db.execute(sql`UPDATE review_note SET state=${p.state} WHERE id=${p.id}`)'),
+    ]) {
+      assert.deepEqual(written(allowed), [], allowed)
+    }
+    for (const refused of [
+      raw("INSERT\n  INTO review_note(id, state) VALUES ($1, 'done')"),
+      raw("INSERT  INTO review_note(id, state) VALUES ($1, 'done')"),
+      drizzle('{ at: sql`${new Date()}::timestamptz` }'),
+      drizzle('{ revision: sql`${p.revision + 1}` }'),
+      drizzle('{ priorRevision: sql`${notes.revision}` }'),
+      code("  return db.execute(sql`UPDATE review_note SET state=${'done'} WHERE id=${p.id}`)"),
+      code("  const state = 'done'\n  return db.update(notes).set({ state })"),
+      code("  const row = { state: 'done' }\n  return db.update(notes).set({ state: row.state })"),
+      code(
+        "  const conflict = { target: notes.id, set: { state: 'done' } }\n  return db.insert(notes).values(p).onConflictDoUpdate(conflict)",
+      ),
+    ]) {
+      assert.deepEqual(written(refused), ['written-value'], refused)
+    }
     // Only repositories are held to it: a service holds no SQL at all, by the other rules.
     assert.deepEqual(
       kinds(
