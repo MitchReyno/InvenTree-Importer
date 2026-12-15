@@ -177,3 +177,23 @@ Non-blocking, fixed: four more bare file names in the agents architecture now ca
 No blocking finding. Two notes, fixed: `guest-turn.claim.functional.test.ts` has one subject, `turns/guest-turn.ts`, and uses `frames.ts` and `pair.ts` only to build its peer, so it moves beside its subject; and the remaining bare names of moved files in the live docs carry their folders.
 
 That test loads the `vm-hops` and `vm-pairing` support modules, which round 1's sibling search would have flagged. The difference is what it asserts on: only `serveGuestTurn`'s `onClaimed` callback, with the support modules building the test peer; it does not drive the coordinator.
+
+### PR-B merged
+
+#914 merged as `eac5b4782` on 2026-12-15. Its final commit `2b3557475` (round 3's two notes) was not re-reviewed. Evidence for tasks 2.2 and 2.4, which could only be shown once CI had run: `pnpm tier:reports` fetched nine shard reports for base `eca4ab329` and nine for head `2b3557475`, each manifest on its commit. Combined by tier and with moved paths mapped, both sides hold 2,243 cases, 2,224 passed and 19 skipped, equal as a multiset of tier, file, suite, name and outcome. Every CI check on the head passed.
+
+## PR-C: audit before the move (2026-12-15, on `eac5b4782`)
+
+BI-052 was archived as `fbff98f71`, and PR-B has merged, so task 3's prerequisites hold. The `inject-the-clock` session asked for PR-C to open after its #919 merges, because #919 adds a line to about 95 test files in these folders. PR-C waits for that, and the lists below are redone on that base.
+
+Paths an older image is asked for, which stay:
+
+- By a smoke script: `media/decoder-runner.ts` and `media/decoder-admission.ts` (`decoder-dispatch.sh`).
+- By the VM-mounted tests' support modules: `agents/raw-output-storage.service.ts` and `agents/raw-output-events.ts` (`vm-smoke-world.ts`, `processing.ts`), `media/blob-store.service.ts` (`processing.ts`) and `processing/session-input.ts` (`sessions.ts`).
+
+Effect on the groups the design lists:
+
+- `agents/raw-output`, `media/blobs` and `media/decoder` each lose a central file to that rule, so they are left for later, as the design says. They can move once the smoke tests stop loading those paths from an older image.
+- Planned for PR-C: in `agents`, `credentials` (5 source files), `failures` (3) and `providers` (4); in `media`, `image-selections` (4), `removal` (4) and `figure-renders` (3); in `processing`, `questions` (8), `attempts` (5), `brief` (4), `jobs` (5) and `sessions` (6, with `session-input.ts` left at the top level).
+
+Other readers found: `clock-rule.json` lists five of the `agents` files to move; `table-ownership.json` names eleven repositories to move, in `joined` and `fragments` entries; `scripts/native-session-probe/codex.cjs` names `agents/codex.ts`. One file to move, `media/local-launcher.ts`, works out a path from its own location, and it is in the `decoder` group that stays.
