@@ -68,8 +68,9 @@ export function lockCatalogGenerations(client: PoolClient, keyParams: string[]) 
   return client.query<{
     latest_generation: string | null
     sign_in_generation: string | null
+    stale_sign_in: boolean
   }>(
-    `SELECT latest_generation, sign_in_generation FROM agent_model_catalog
+    `SELECT latest_generation, sign_in_generation, stale_sign_in FROM agent_model_catalog
       WHERE ${KEY_SQL} FOR UPDATE`,
     keyParams,
   )
@@ -87,7 +88,7 @@ export function updateCatalogGeneration(
   return client.query(
     `UPDATE agent_model_catalog SET
         latest_generation=$6,
-        stale_sign_in=stale_sign_in OR $7,
+        stale_sign_in=$7,
         refresh_requested_at=CASE WHEN $8 THEN coalesce(refresh_requested_at,$9)
           ELSE refresh_requested_at END,
         refresh_seq=refresh_seq + CASE WHEN $8 THEN 1 ELSE 0 END,

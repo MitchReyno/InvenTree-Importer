@@ -14,7 +14,6 @@ import {
   lockStrandedSession,
   selectBatchHold,
   selectDrainFence,
-  selectDrainFenceX,
   selectRetainedVmWork,
   selectSessionParked,
   selectStrandedAttempts,
@@ -284,6 +283,6 @@ export async function refuseFenceWithoutDrain(pool: Pool, actorId: string, enabl
 
 /** Whether the actor's fence is set, for the worker's drain passes. */
 export async function drainFenceSet(pool: Pool, actorId: string) {
-  const rows = await selectDrainFenceX(pool, actorId)
+  const rows = await selectDrainFence(pool, actorId)
   return rows.rowCount === 1
 }

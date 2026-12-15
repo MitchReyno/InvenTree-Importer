@@ -145,7 +145,11 @@ async function observeGenerationOn(
 ): Promise<boolean> {
   await insertCatalogRow(client, keyParams(scope, key))
   const prior = await lockCatalogGenerations(client, keyParams(scope, key))
-  const { latest_generation: latest, sign_in_generation: signedIn } = prior.rows[0]
+  const {
+    latest_generation: latest,
+    sign_in_generation: signedIn,
+    stale_sign_in: stale,
+  } = prior.rows[0]
   const moved = latest !== generation
   const changed = latest !== null && moved
   const otherSignIn = signedIn !== null && signedIn !== generation
@@ -153,7 +157,8 @@ async function observeGenerationOn(
     client,
     keyParams(scope, key),
     generation,
-    changed || otherSignIn,
+    // Read under the row lock above, so the flag only ever turns on here.
+    stale || changed || otherSignIn,
     changed,
     now,
     moved,

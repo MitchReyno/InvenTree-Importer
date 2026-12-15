@@ -2,7 +2,7 @@ import { sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import type { FenceSetter, ParkReason, StrandedCandidate } from './model.ts'
 
-export function selectDrainFence(client: PoolClient, actorId: string) {
+export function selectDrainFence(client: PoolClient | Pool, actorId: string) {
   return client.query('SELECT 1 FROM public.agent_vm_drain_fence WHERE actor_id=$1', [actorId])
 }
 
@@ -151,10 +151,6 @@ export function lockStrandedSession(client: PoolClient, candidateAttemptId: stri
      FOR UPDATE OF s`,
     [candidateAttemptId],
   )
-}
-
-export function selectDrainFenceX(pool: Pool, actorId: string) {
-  return pool.query('SELECT 1 FROM public.agent_vm_drain_fence WHERE actor_id=$1', [actorId])
 }
 
 /** A query condition: the attempt in `attemptId` is not parked. */

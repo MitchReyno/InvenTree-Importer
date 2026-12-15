@@ -29,7 +29,7 @@ import {
   selectScopedSessionJob,
   selectSessionBrief,
 } from './history.repository.ts'
-import { selectAckedSeqsX, selectAckedSeqText } from './inbox.repository.ts'
+import { selectAckedSeqs, selectAckedSeqText } from './inbox.repository.ts'
 import {
   INBOX_ORDER_ATTEMPT,
   INBOX_STREAM,
@@ -236,7 +236,7 @@ async function inboxCursors(client: PoolClient, lineageIds: readonly string[]) {
   if (!lineageIds.length) {
     return []
   }
-  const rows = await selectAckedSeqsX(client, lineageIds)
+  const rows = await selectAckedSeqs(client, lineageIds)
   const acked = new Map(rows.rows.map((row) => [row.session_lineage_id, BigInt(row.acked_seq)]))
   return lineageIds.map((id) => [id, acked.get(id) ?? 0n] as const)
 }
