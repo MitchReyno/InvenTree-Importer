@@ -1,8 +1,7 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { researchInventoryReadAdapter } from '#/research/inventory.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'
-import { describe } from 'node:test'
 
 describe('research-inventory-adapter', () => {
   test('widened catalogue operations cannot reach the unchanged research transport', async () => {

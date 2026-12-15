@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,7 +12,6 @@ import {
   type LeadEvent,
   type LeadState,
 } from '#/agents/session/synthetic-lead-state.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead-state', () => {
   const OPENING = { revision: '1', originals: ['v1', 'v2'] }
@@ -155,7 +154,7 @@ describe('synthetic-lead-state', () => {
   })
 
   /** Applies `events` to today's checkpoint and returns the state. */
-  function after(...events: LeadEvent[]) {
+  function afterAll(...events: LeadEvent[]) {
     const state = today()
     for (const event of events) {
       applyLeadEvent(state, event)
@@ -164,12 +163,12 @@ describe('synthetic-lead-state', () => {
   }
 
   test('revisionSeen and lotForgotten change only the revision and the marking cache', () => {
-    assert.equal(after({ kind: 'revisionSeen', revision: '12' }).revision, '12')
-    assert.deepEqual(after({ kind: 'lotForgotten', key: 'led 0603 red' }).lots, {})
+    assert.equal(afterAll({ kind: 'revisionSeen', revision: '12' }).revision, '12')
+    assert.deepEqual(afterAll({ kind: 'lotForgotten', key: 'led 0603 red' }).lots, {})
   })
 
   test('itemsRead keeps the items, text and source of a photo version', () => {
-    const state = after({
+    const state = afterAll({
       kind: 'itemsRead',
       versionId: 'v3',
       items: [{ marking: 'Crystal' }],
@@ -182,7 +181,7 @@ describe('synthetic-lead-state', () => {
   })
 
   test('observationRefused and observationRecorded fill an empty slot', () => {
-    const state = after(
+    const state = afterAll(
       { kind: 'observationRefused', at: 'v3#0' },
       { kind: 'observationRecorded', at: 'v3#1', observation: recorded('o9') },
     )
@@ -192,7 +191,7 @@ describe('synthetic-lead-state', () => {
   })
 
   test('operatorEditSeen marks each status it reaches, and leaves the status', () => {
-    const state = after({ kind: 'operatorEditSeen', ats: ['v1#0', 'v2#0', 'v2#2'] })
+    const state = afterAll({ kind: 'operatorEditSeen', ats: ['v1#0', 'v2#0', 'v2#2'] })
     for (const at of ['v1#0', 'v2#0', 'v2#2']) {
       assert.equal(state.observations[at]?.operatorEdited, true, at)
     }
@@ -201,7 +200,7 @@ describe('synthetic-lead-state', () => {
   })
 
   test('groupPlaced places recorded readings, caches the lot and makes it pending once', () => {
-    const state = after(
+    const state = afterAll(
       { kind: 'groupPlaced', key: 'crystal', lotId: 'lot2', ats: ['v2#2'] },
       { kind: 'groupPlaced', key: 'crystal', lotId: 'lot2', ats: ['v2#2'] },
     )
@@ -211,24 +210,23 @@ describe('synthetic-lead-state', () => {
   })
 
   test('groupUnformed leaves a recorded reading out of every lot', () => {
-    assert.deepEqual(statusOf(after({ kind: 'groupUnformed', ats: ['v2#2'] }), 'v2#2'), {
+    assert.deepEqual(statusOf(afterAll({ kind: 'groupUnformed', ats: ['v2#2'] }), 'v2#2'), {
       kind: 'unformed',
     })
   })
 
   test('photosExamined replaces the examined list, and noticesApplied changes nothing', () => {
-    assert.deepEqual(after({ kind: 'photosExamined', versionIds: ['v2', 'v1', 'v3'] }).examined, [
-      'v2',
-      'v1',
-      'v3',
-    ])
-    assert.deepEqual(encodeCheckpoint(after({ kind: 'noticesApplied' })), TODAY)
+    assert.deepEqual(
+      afterAll({ kind: 'photosExamined', versionIds: ['v2', 'v1', 'v3'] }).examined,
+      ['v2', 'v1', 'v3'],
+    )
+    assert.deepEqual(encodeCheckpoint(afterAll({ kind: 'noticesApplied' })), TODAY)
   })
 
   test('lotRequeued makes a lot pending once; proposalStale forgets its identity too', () => {
-    assert.deepEqual(after({ kind: 'lotRequeued', lotId: 'lot1' }).pending, ['lot1'])
-    assert.deepEqual(after({ kind: 'lotRequeued', lotId: 'lot2' }).pending, ['lot1', 'lot2'])
-    const stale = after(
+    assert.deepEqual(afterAll({ kind: 'lotRequeued', lotId: 'lot1' }).pending, ['lot1'])
+    assert.deepEqual(afterAll({ kind: 'lotRequeued', lotId: 'lot2' }).pending, ['lot1', 'lot2'])
+    const stale = afterAll(
       { kind: 'lotSettled', lotId: 'lot1', hidden: [], held: false },
       {
         kind: 'proposalStale',
@@ -241,23 +239,23 @@ describe('synthetic-lead-state', () => {
   })
 
   test('lotSettled settles placed readings and leaves the lot pending only for hidden or held', () => {
-    const settled = after({ kind: 'lotSettled', lotId: 'lot1', hidden: [], held: false })
+    const settled = afterAll({ kind: 'lotSettled', lotId: 'lot1', hidden: [], held: false })
     assert.deepEqual(statusOf(settled, 'v2#0'), { kind: 'settled', lotId: 'lot1' })
     assert.deepEqual(settled.pending, [])
     // The settled lot keeps its stated identity.
     assert.deepEqual(settled.identityPublished, TODAY.identityPublished)
 
-    const hidden = after({ kind: 'lotSettled', lotId: 'lot1', hidden: ['v2#0'], held: false })
+    const hidden = afterAll({ kind: 'lotSettled', lotId: 'lot1', hidden: ['v2#0'], held: false })
     assert.deepEqual(statusOf(hidden, 'v2#0'), { kind: 'placed', lotId: 'lot1' })
     assert.deepEqual(hidden.pending, ['lot1'])
 
-    const held = after({ kind: 'lotSettled', lotId: 'lot1', hidden: [], held: true })
+    const held = afterAll({ kind: 'lotSettled', lotId: 'lot1', hidden: [], held: true })
     assert.deepEqual(statusOf(held, 'v2#0'), { kind: 'settled', lotId: 'lot1' })
     assert.deepEqual(held.pending, ['lot1'])
   })
 
   test('lotDropped settles the lot in full and clears its identity, proposal, estimate and selection', () => {
-    const state = after({ kind: 'lotDropped', lotId: 'lot1' })
+    const state = afterAll({ kind: 'lotDropped', lotId: 'lot1' })
     assert.deepEqual(statusOf(state, 'v2#0'), { kind: 'settled', lotId: 'lot1' })
     assert.deepEqual(state.pending, [])
     assert.deepEqual(state.identityPublished, [])
@@ -267,26 +265,26 @@ describe('synthetic-lead-state', () => {
   })
 
   test('identityForgotten and estimateWithdrawn each clear one thing', () => {
-    const forgotten = after({ kind: 'identityForgotten', lotId: 'lot1' })
+    const forgotten = afterAll({ kind: 'identityForgotten', lotId: 'lot1' })
     assert.deepEqual(forgotten.identityPublished, [])
     assert.deepEqual(forgotten.estimateSent, TODAY.estimateSent)
-    const withdrawn = after({ kind: 'estimateWithdrawn', lotId: 'lot1' })
+    const withdrawn = afterAll({ kind: 'estimateWithdrawn', lotId: 'lot1' })
     assert.deepEqual(withdrawn.estimateSent, {})
     assert.deepEqual(withdrawn.identityPublished, TODAY.identityPublished)
   })
 
   test('proposalOwned maps only the lot current proposal, and a missing id only unmaps', () => {
     assert.deepEqual(
-      after({ kind: 'proposalOwned', lotId: 'lot1', proposalId: 'p2' }).proposalLots,
+      afterAll({ kind: 'proposalOwned', lotId: 'lot1', proposalId: 'p2' }).proposalLots,
       {
         p2: 'lot1',
       },
     )
-    assert.deepEqual(after({ kind: 'proposalOwned', lotId: 'lot1' }).proposalLots, {})
+    assert.deepEqual(afterAll({ kind: 'proposalOwned', lotId: 'lot1' }).proposalLots, {})
   })
 
   test('identityStated replaces the lot key and selection and settles nothing', () => {
-    const state = after({
+    const state = afterAll({
       kind: 'identityStated',
       lotId: 'lot1',
       key: 'lot1@3@o1,o2@n1:abc',
@@ -299,7 +297,7 @@ describe('synthetic-lead-state', () => {
   })
 
   test('identityPublished owns the proposal, replaces the key and selection, and settles the lot', () => {
-    const state = after({
+    const state = afterAll({
       kind: 'identityPublished',
       lotId: 'lot1',
       proposalId: 'p2',
@@ -316,7 +314,7 @@ describe('synthetic-lead-state', () => {
 
   test('estimateSent records the reading and key of the lot estimate', () => {
     assert.deepEqual(
-      after({ kind: 'estimateSent', lotId: 'lot1', from: 'o2', key: 'lot1@3@o2@n1:abc' })
+      afterAll({ kind: 'estimateSent', lotId: 'lot1', from: 'o2', key: 'lot1@3@o2@n1:abc' })
         .estimateSent,
       { lot1: { from: 'o2', key: 'lot1@3@o2@n1:abc' } },
     )

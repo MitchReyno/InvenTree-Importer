@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
@@ -9,7 +9,6 @@ import {
   type ReadOperation,
 } from '#/inventory/transport.ts'
 import { decimalText, matchReader } from '#/inventory/match-reads.ts'
-import { describe } from 'node:test'
 
 describe('inventory-match-reads', () => {
   const CONTEXT = '7d2e5b3f-0c4a-4f6e-9b8c-1d2e3f4a5b6c'

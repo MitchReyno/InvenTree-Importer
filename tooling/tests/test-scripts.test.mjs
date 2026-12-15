@@ -97,10 +97,10 @@ function expectedNames(name) {
     .sort()
 }
 
+// The built-in runner's globs. The unit and policy scripts select through Vitest projects, below.
+const INTAKE_VITEST_SCRIPTS = ['test', 'test:unit', 'test:policy']
+
 for (const [name, pattern] of Object.entries({
-  test: '!(*.integration|*.functional|*.functional.serial)',
-  'test:unit': '!(*.policy|*.integration|*.functional|*.functional.serial)',
-  'test:policy': '*.policy',
   'test:pg': '*.integration',
   'test:process:parallel': '*.functional',
   'test:process:serial': '*.functional.serial',
@@ -113,12 +113,18 @@ for (const [name, pattern] of Object.entries({
 
 const EXPECTED = {
   'intake-server': Object.fromEntries(
-    Object.keys(namedExpected).map((name) => [name, expectedNames(name)]),
+    Object.keys(namedExpected)
+      .filter((name) => !INTAKE_VITEST_SCRIPTS.includes(name))
+      .map((name) => [name, expectedNames(name)]),
   ),
 }
 
-// Vitest packages: what each script's projects select from the same fixture tier.
+// Vitest packages: what each script's projects select from the same fixture tier. Intake's
+// projects select by suffix, so its fixture is the named one.
 const VITEST_EXPECTED = {
+  'intake-server': Object.fromEntries(
+    INTAKE_VITEST_SCRIPTS.map((name) => [name, expectedNames(name)]),
+  ),
   contracts: {
     test: local('/local/').filter((path) => !path.endsWith('.deep.test.ts')),
     'test:deep': local('.deep.test.ts'),
@@ -141,7 +147,7 @@ const VITEST_EXPECTED = {
 for (const [pkg, scripts] of Object.entries(VITEST_EXPECTED)) {
   for (const [name, expected] of Object.entries(scripts)) {
     test(`${pkg} ${name} collects its projects' tests at any depth and nothing else`, () => {
-      const directory = tierFixture(false)
+      const directory = tierFixture(pkg === 'intake-server')
       const manifest = JSON.parse(readFileSync(join(root, pkg, 'package.json'), 'utf8'))
       const packages = new Map([
         [

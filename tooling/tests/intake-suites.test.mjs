@@ -18,16 +18,18 @@ for (const [label, source] of Object.entries({
   helper: "import {register} from './helper.ts';register()",
   wrapped: imports + wrapped,
 })) {
-  test('suite reporter checks ' + label + ' through the real intake script', (t) => {
+  // The integration script is still on the built-in runner, which is the suite reporter's runner.
+  test('suite reporter checks ' + label + ' through a real intake script', (t) => {
     const base = mkdtempSync(join(tmpdir(), 'intake-suites-'))
     t.after(() => rmSync(base, { recursive: true, force: true }))
     const cwd = join(base, 'intake-server')
     mkdirSync(join(cwd, 'src'), { recursive: true })
-    mkdirSync(join(cwd, 'tests'))
+    mkdirSync(join(cwd, 'tests/support'), { recursive: true })
+    writeFileSync(join(cwd, 'tests/support/global-setup.ts'), '')
     symlinkSync(join(root, 'tooling'), join(base, 'tooling'), 'dir')
     symlinkSync(join(root, 'intake-server/node_modules'), join(cwd, 'node_modules'), 'dir')
     writeFileSync(join(cwd, 'package.json'), '{"type":"module"}')
-    writeFileSync(join(cwd, 'src/probe.test.ts'), source)
+    writeFileSync(join(cwd, 'src/probe.integration.test.ts'), source)
     writeFileSync(join(cwd, 'src/helper.ts'), imports + 'export function register(){' + bare + '}')
     const env = {
       ...process.env,
@@ -36,7 +38,7 @@ for (const [label, source] of Object.entries({
       INTAKE_TEST_INVENTORY: join(base, 'inventory.jsonl'),
     }
     delete env.NODE_TEST_CONTEXT
-    const result = spawnSync('sh', ['-c', scripts.test], {
+    const result = spawnSync('sh', ['-c', scripts['test:pg']], {
       cwd,
       env,
       encoding: 'utf8',
@@ -45,7 +47,7 @@ for (const [label, source] of Object.entries({
     assert.ifError(result.error)
     assert.equal(result.status, label === 'wrapped' ? 0 : 1, result.stdout + result.stderr)
     if (label !== 'wrapped') {
-      assert.match(result.stderr, /probe\.test\.ts|helper\.ts/)
+      assert.match(result.stderr, /probe\.integration\.test\.ts|helper\.ts/)
     }
     if (label !== 'wrapped') {
       assert.match(result.stderr, /outside/)

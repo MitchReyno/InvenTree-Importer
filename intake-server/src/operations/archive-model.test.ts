@@ -1,9 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { decodeArchiveManifest, MAX_MANIFEST_BYTES } from '#/operations/archive-model.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -1,7 +1,8 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe, vi } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import {
   open,
@@ -22,14 +23,13 @@ import {
   VersionStore,
   contentHash,
 } from './credential-versions.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('credential-versions', () => {
   async function kindDirectory(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'versions-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     return join(root, 'claude-versions', 'token')
   }
 
@@ -79,7 +79,7 @@ describe('credential-versions', () => {
       await handle.close()
       const sync = prototype.sync
       const secret = 'fixture-key-sync-failure'
-      t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+      vi.spyOn(prototype, 'sync').mockImplementation(async function (this: FileHandle) {
         const info = await this.stat()
         const staging = (await readdir(directory)).find((name) => name.startsWith('.incoming-'))
         if (staging) {

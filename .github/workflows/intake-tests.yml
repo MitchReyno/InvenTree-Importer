@@ -46,12 +46,12 @@ jobs:
       - name: Run intake unit tests
         run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
         env:
-          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-unit.xml
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
           node tooling/test-budgets/report.cjs
-          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-unit.xml"
+          --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-unit.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
@@ -87,12 +87,12 @@ jobs:
       - name: Run intake policy tests
         run: pnpm --filter @invimport/intake-server test:policy
         env:
-          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-policy.xml
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-policy.json
       - name: Test speed report
         if: ${{ !cancelled() }}
         run: >-
           node tooling/test-budgets/report.cjs
-          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-policy.xml"
+          --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-policy.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the test speed data

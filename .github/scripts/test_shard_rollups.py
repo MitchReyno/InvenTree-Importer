@@ -127,17 +127,18 @@ class ShardRollupTests(unittest.TestCase):
 
     def test_shard_scripts_can_write_a_junit_report(self) -> None:
         scripts = json.loads(PACKAGE.read_text(encoding="utf-8"))["scripts"]
-        for script in (
-            "test",
-            "test:unit",
-            "test:policy",
-            "test:pg",
-            "test:process:parallel",
-            "test:process:serial",
-        ):
+        for script in ("test:pg", "test:process:parallel", "test:process:serial"):
             with self.subTest(script=script):
                 self.assertIn("INTAKE_TEST_JUNIT", scripts[script])
                 self.assertIn("--test-reporter=junit", scripts[script])
+        # A Vitest script takes its reporters from the shared list, which reads this name.
+        reporting = (
+            ROOT / "tooling" / "test-placement" / "node-projects.cjs"
+        ).read_text(encoding="utf-8")
+        self.assertIn("env.TEST_VITEST_JUNIT", reporting)
+        for script in ("test", "test:unit", "test:policy"):
+            with self.subTest(script=script):
+                self.assertTrue(scripts[script].startswith("vitest run "))
 
     def test_intake_tests_are_their_own_actions_group(self) -> None:
         # The Actions list collapses only a workflow ci.yml calls. A call inside

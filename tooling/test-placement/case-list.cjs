@@ -25,9 +25,12 @@
 // case and each `t.test` beneath it. It is a reviewed file, per test file, of entries:
 //   { "from": [names], "to": [names] }                  an old row, carried by this new row
 //   { "from": [names], "to": null, "reason": "..." }    an old row with no new row
+//   { "from": [names], "to": null, "reason": "...", "rows": n }
+//                                                       n old rows of one name, none with a new row
 //   { "from": null, "to": [names], "reason": "..." }    a new row the change adds
-// `from` must match exactly one case row of the old list, and an added `to` exactly one case row of
-// the new list that the old list, once mapped, does not carry. An old row keeps its outcome.
+// `from` must match exactly one case row of the old list, or exactly `rows` of them, and an added
+// `to` exactly one case row of the new list that the old list, once mapped, does not carry. An old
+// row keeps its outcome.
 
 const { readFileSync } = require('node:fs')
 
@@ -124,6 +127,11 @@ function mappingShapeError(mapping) {
       if (!wellFormed) {
         return `${file}: entry ${index + 1} needs "from" and "to", each a list of names or null, and not both null`
       }
+      const rows = entry.rows
+      const dropsSeveral = from !== null && to === null && Number.isInteger(rows) && rows >= 2
+      if (rows !== undefined && !dropsSeveral) {
+        return `${file}: entry ${index + 1} has "rows", which is a whole number of 2 or more on an entry that drops old rows`
+      }
     }
   }
   return null
@@ -147,6 +155,23 @@ function claimRow(cases, claimed, file, names, list) {
   return { row: matches[0] }
 }
 
+/** The `count` unclaimed old case rows a dropping entry names, or the error that there are not `count`. */
+function claimRows(cases, claimed, file, names, count) {
+  const matches = cases.filter((row) => row.file === file && sameNames(row.names, names))
+  if (matches.length !== count) {
+    return {
+      error: `${shown(file, names)}: matches ${plural(matches.length, 'row')} of the old list, not the ${count} its entry drops`,
+    }
+  }
+  if (matches.some((row) => claimed.has(row))) {
+    return { error: `${shown(file, names)}: mapped by more than one entry` }
+  }
+  for (const row of matches) {
+    claimed.add(row)
+  }
+  return { rows: matches }
+}
+
 /**
  * Applies a mapping to both lists' case rows: old rows renamed or dropped, declared new rows
  * taken out of the new list. Every entry is checked against the lists as they were read.
@@ -160,6 +185,7 @@ function applyMapping(beforeCases, afterCases, mapping) {
   const claimed = new Set()
   const renamed = new Map()
   const added = []
+  let applied = 0
   for (const [file, entries] of Object.entries(mapping)) {
     for (const entry of entries) {
       const named = shown(file, entry.from ?? entry.to)
@@ -173,6 +199,7 @@ function applyMapping(beforeCases, afterCases, mapping) {
           errors.push(error)
         } else {
           added.push(row)
+          applied += 1
         }
         continue
       }
@@ -180,11 +207,24 @@ function applyMapping(beforeCases, afterCases, mapping) {
         errors.push(`${named}: "to": null needs a "reason"`)
         continue
       }
+      if (entry.rows !== undefined) {
+        const { rows, error } = claimRows(beforeCases, claimed, file, entry.from, entry.rows)
+        if (error) {
+          errors.push(error)
+          continue
+        }
+        for (const row of rows) {
+          renamed.set(row, null)
+        }
+        applied += 1
+        continue
+      }
       const { row, error } = claimRow(beforeCases, claimed, file, entry.from, 'old')
       if (error) {
         errors.push(error)
       } else {
         renamed.set(row, entry.to)
+        applied += 1
       }
     }
   }
@@ -197,7 +237,7 @@ function applyMapping(beforeCases, afterCases, mapping) {
     }
   }
   const after = afterCases.filter((row) => !added.includes(row))
-  return { before, after, errors, applied: renamed.size + added.length }
+  return { before, after, errors, applied }
 }
 
 function tally(rows) {

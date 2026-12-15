@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaInputManifestDto } from '@invimport/contracts'
@@ -15,7 +15,6 @@ import {
 import { catalogueSources, validateProposalSources } from '#/processing/provenance.ts'
 import { AUTOMATION_NOTE_TEXT, automationNoteId } from '#/capture/context-input.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

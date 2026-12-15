@@ -1,7 +1,6 @@
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { ShutdownStarted, startupOwner } from '#test/support/startup-owner.ts'
-import { describe } from 'node:test'
 
 describe('startup-owner', () => {
   /** The fixture's acquisition deadline, advanced on a fake clock. */
@@ -53,8 +52,8 @@ describe('startup-owner', () => {
     )
   })
 
-  test('an acquisition unsettled at the deadline is a problem, and the rest is still released', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+  test('an acquisition unsettled at the deadline is a problem, and the rest is still released', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
     const owner = startupOwner()
     const { released, release } = recorder()
     void owner.acquire(async () => {
@@ -62,7 +61,7 @@ describe('startup-owner', () => {
       await new Promise(() => {})
     })
     const stopping = owner.shutdown(DEADLINE_MS)
-    t.mock.timers.tick(DEADLINE_MS)
+    vi.advanceTimersByTime(DEADLINE_MS)
     const problems = await stopping
     assert.deepEqual(
       problems.map((problem) => (problem as Error).message),
@@ -71,8 +70,8 @@ describe('startup-owner', () => {
     assert.deepEqual(released, ['database'])
   })
 
-  test('a registration after the deadline and drain is released at once', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+  test('a registration after the deadline and drain is released at once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
     const owner = startupOwner()
     const { released, release } = recorder()
     let finish!: () => void
@@ -84,7 +83,7 @@ describe('startup-owner', () => {
       owner.own(release('clone'))
     })
     const stopping = owner.shutdown(DEADLINE_MS)
-    t.mock.timers.tick(DEADLINE_MS)
+    vi.advanceTimersByTime(DEADLINE_MS)
     const problems = await stopping
     assert.deepEqual(
       problems.map((problem) => (problem as Error).message),

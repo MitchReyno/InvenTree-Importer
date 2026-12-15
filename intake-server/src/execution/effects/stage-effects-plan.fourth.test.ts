@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
@@ -13,7 +13,6 @@ import {
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

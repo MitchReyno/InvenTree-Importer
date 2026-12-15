@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import {
   CAPABILITY_GATES,
@@ -6,7 +6,6 @@ import {
   capabilityHeldBy,
   type CapabilityKind,
 } from '#/execution/effects/effects-capability.ts'
-import { describe } from 'node:test'
 
 describe('effects-capability', () => {
   const BASE: CapabilityKind[] = [

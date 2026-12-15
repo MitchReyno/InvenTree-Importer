@@ -66,14 +66,14 @@ Complete and verify a checkbox action, then check it before committing the work,
 ## 3. Intake unit and policy
 
 - PR delivery: PR-C.
-- Outcome: The 135 unit files and the policy files run under Vitest; the integration and functional files still run under the built-in runner.
+- Outcome: The unit files (143 when the work was done) and the policy files run under Vitest; the integration and functional files still run under the built-in runner.
 - Prerequisites: PR-A merged; BI-052 archived; BI-063's intake moves merged; BI-055's test changes merged.
 - Verification: `pnpm test:intake`, `pnpm lint`, `pnpm lint:tests`, `pnpm typecheck:intake`, `pnpm test:tooling`.
 
-- [ ] 3.1 Confirm the prerequisites and tell the three other changes' sessions the PR is opening.
-- [ ] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping. Give `ui-events-channel.test.ts`'s cases their own deadline if its 5-second suite timeout was relied on.
-- [ ] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point. Show through the launcher that a Vitest file a name filter leaves with no case still gets its result line.
-- [ ] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names. Run the aggregate `test` script with the fast baseline's report destinations and show both suites in the artifacts.
+- [x] 3.1 Confirm the prerequisites and tell the three other changes' sessions the PR is opening.
+- [x] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping. Give `ui-events-channel.test.ts`'s cases their own deadline if its 5-second suite timeout was relied on.
+- [x] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point. Show through the launcher that a Vitest file a name filter leaves with no case still gets its result line.
+- [x] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names. Run the aggregate `test` script with the fast baseline's report destinations and show both suites in the artifacts.
 - [ ] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
 
 ## 4. Intake integration

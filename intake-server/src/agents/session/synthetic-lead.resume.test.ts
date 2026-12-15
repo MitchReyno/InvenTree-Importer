@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
@@ -20,7 +20,6 @@ import {
   type Photo,
   type Reply,
 } from '#test/support/synthetic-lead-batch.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

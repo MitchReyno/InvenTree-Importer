@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
-import { describe } from 'node:test'
 
 describe('complete-list', () => {
   const row = (pk: string, model_type = 'part', model_id = '144') => ({ pk, model_type, model_id })

@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { SessionInputDto } from '@invimport/contracts'
 import { devConfig, processingConfig } from '#/config.ts'
@@ -9,7 +9,6 @@ import { turnPolicy } from '#/agents/shared-vm/turns/turn-policy.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { catalogRoute } from '#/agents/model-catalog/readers.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -15,6 +15,7 @@ const {
   PROJECTS,
   keptOnNodeTest,
   projectOf,
+  reporting,
   runnerOf,
   vitestProjects,
 } = require('../test-placement/node-projects.cjs')
@@ -121,11 +122,32 @@ test('every listed file has one runner, and a kept file is not a project file', 
   assert.equal(runnerOf('media-decoder', 'tests/policy/local/logo-match.test.ts'), 'vitest')
   assert.equal(projectOf('contracts', 'tests/contract/local/schema.test.ts'), 'contract')
   assert.equal(projectOf('contracts', 'tests/contract/local/area/all.deep.test.ts'), 'deep')
-  assert.equal(runnerOf('intake-server', 'src/batches/batches.test.ts'), 'node:test')
+  assert.equal(projectOf('intake-server', 'src/batches/batches.test.ts'), 'unit')
+  assert.equal(projectOf('intake-server', 'tests/db/table-ownership.policy.test.ts'), 'policy')
+  for (const kind of ['integration', 'functional', 'functional.serial']) {
+    assert.equal(runnerOf('intake-server', `src/header/routes.${kind}.test.ts`), 'node:test')
+    assert.equal(runnerOf('intake-server', `tests/app/world.${kind}.test.ts`), 'node:test')
+  }
   for (const kept of keptOnNodeTest('test-kit')) {
     assert.equal(runnerOf('test-kit', kept), 'node:test')
   }
   assert.throws(() => runnerOf('frontend', 'src/a.test.ts'), /no test projects/)
+})
+
+test('a run reports to the files its environment names, and to the terminal alone without one', () => {
+  assert.deepEqual(reporting({}), { reporters: ['default'], outputFile: {} })
+  const all = reporting({
+    TEST_VITEST_JSON: 'report.json',
+    TEST_VITEST_JUNIT: 'junit.xml',
+    TEST_INVENTORY: 'inventory.jsonl',
+  })
+  assert.deepEqual(all.outputFile, { json: 'report.json', junit: 'junit.xml' })
+  assert.deepEqual(all.reporters.slice(0, 3), ['default', 'json', 'junit'])
+  assert.match(all.reporters[3], /vitest-inventory-reporter\.mjs$/)
+  assert.deepEqual(reporting({ TEST_VITEST_JUNIT: 'junit.xml' }), {
+    reporters: ['default', 'junit'],
+    outputFile: { junit: 'junit.xml' },
+  })
 })
 
 test('the tooling and the frontend load one copy of Vitest', () => {
@@ -354,6 +376,48 @@ test('stray', () => {})
 `,
   )
   assert.equal(off.status, 0, off.output)
+})
+
+test("intake's own projects take unit and policy files by suffix, guarded, and no other kind", () => {
+  const suite = (name) => `
+import { describe, test } from 'vitest'
+import { writeFileSync } from 'node:fs'
+
+describe(${JSON.stringify(name)}, () => {
+  test('writes beside itself', () => {
+    try {
+      writeFileSync(new URL('./written-' + ${JSON.stringify(name)}, import.meta.url), 'x')
+    } catch {
+      // swallowed on purpose
+    }
+  })
+})
+`
+  const files = {
+    'src/a/unit.test.ts': suite('unit'),
+    'tests/b/audit.policy.test.ts': suite('policy'),
+    'src/a/routes.integration.test.ts': suite('integration'),
+    'tests/b/child.functional.test.ts': suite('functional'),
+    'tests/b/host.functional.serial.test.ts': suite('serial'),
+  }
+  const configuration =
+    "export default { test: { projects: projects.vitestProjects('intake-server') } }"
+  for (const [project, collected] of [
+    ['unit', 'src/a/unit.test.ts'],
+    ['policy', 'tests/b/audit.policy.test.ts'],
+  ]) {
+    const { status, report, output } = runInStandIn('intake-server', files, configuration, [
+      '--project',
+      project,
+    ])
+    assert.deepEqual(
+      report.testResults.map((result) => result.name.split('/intake-server/')[1]),
+      [collected],
+      output,
+    )
+    assert.notEqual(status, 0, output)
+    assert.match(output, /test_placement_guard: fs-write/)
+  }
 })
 
 test('an intake unit file may write temporary files and nowhere else', () => {

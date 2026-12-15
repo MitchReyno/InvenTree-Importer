@@ -274,6 +274,64 @@ Two non-blocking notes, both fixed in the commit that adds this entry, which cha
 
 A correction to the check behind `50f031ea6`: the impact note for that commit says the speed report passed over this PR's CI reports with the new gate. The run made before the commit had exited 1, because CI's reports name files by the runner's absolute paths, which a local checkout cannot match, so every file read as missing. Run again with those paths rewritten to the checkout, it passes: 29.67 s against 60 s, with the one unit file over its budget allowed under #643.
 
+### PR-C: intake unit and policy
+
+2026-12-16T00:43:26+11:00, PR-C, task 3. Base `5d4106922`. BI-052, BI-055 and BI-063 are archived on `main`. The sessions that own inject-the-clock, log-through-pino, the import sorting in #886, the intake query organisation and the folder grouping were told the PR is opening. inject-the-clock answered that it has no open branch on intake tests, that draft #901 is superseded by #903 and left for Mitch to close, and asked that its three `TODO(#931)` and `TODO(#902)` comments survive; the two in unit files are unchanged.
+
+The codemod converted all 150 files: 143 unit and 7 policy. By hand afterwards:
+
+- Four files with subtests, below.
+- 17 test callbacks lost a context parameter nothing reads once `t.mock` became `vi`, in `credential-command-channel.test.ts`, `shared-vm-startup.test.ts`, `connection-status.test.ts`, `clock.test.ts`, `clocks.test.ts` and `startup-owner.test.ts`.
+- `claude-transcripts.test.ts` types its helper's context as `TestHooks`, since the Vitest context has no `after`.
+
+Case lists, base against converted, under the `quick` profile. Policy is equal at 62 cases in 7 files. Unit is equal with the mapping at 1,334 cases in 143 files, 466 entries applied; the base has 2,356 rows. The 139 files without subtests are equal with no mapping.
+
+| File | Old rows | New rows | What the mapping says |
+| --- | --- | --- | --- |
+| `src/inventory/transport.test.ts` | 36 | 35 | One parent dropped. It bound a listener, looped over its subtests and closed the listener. The subtests are cases of a `describe` with its name; the listener is bound in `beforeAll` and closed in `afterAll`. |
+| `src/research/research-protocol.test.ts` | 18 | 16 | Two parents dropped. Each only looped over its subtests, which are cases of a `describe` with its name. |
+| `src/agents/shared-vm/credentials/shared-vm-credential-intent.test.ts` | 119 | 26 | One looping parent dropped, as above. 92 `stopped after step N` rows dropped: `everyStop` started one subtest per step until the change finished. Each step now runs in a `cleanupScope` inside its parent case, which keeps the step's own guest directory and its removal, and a failed step throws `the invariants failed after a stop at step N` with the assertion as its cause. The four rollback parents become `stopped at every step of the import`, beside `stopped before the import started`, and keep the parent's check of how many steps ran. |
+| `tests/app/clocks.test.ts` | 1,145 | 219 | Four parents become `after it ends`: each ran one subtest and then asserted what its end put back, so the subtest is the case `inside` and the parent's assertion is the next case. The sequence parent becomes `after the last seed ends`. Each seed is a real case, and the checks the parent made after a seed's subtest ended run at the start of the next case. 926 `sub` rows dropped, in 361 entries: a nested stretch is a `cleanupScope` inside its seed, checked by the same `endSub` step. |
+
+Departures from the plan:
+
+- **`cleanupScope` is new in `test-kit`.** The plan folded every subtest into a case. A subtest started while its parent runs cannot be one, because Vitest collects before it runs. Two files need the same thing, so it is one helper with its own tests. `design.md` now says so.
+- **A mapping entry can drop several rows of one name.** The seeded clock sequence lists `sub` up to nine times under one path. An entry with `"rows": n` drops exactly `n`; any other count is an error, and so is `rows` on an entry that does not drop. The comparator's tests cover each.
+- **The clock helpers' nesting test no longer nests real tests.** Its top level is still a real test, whose end the next case checks. Below that, a stretch ends when its cleanup scope does. `testCleanup` is what turns either into the helper's `after`, and it has its own tests under both runners.
+- **`ui-events-channel.test.ts` needed no change.** Its suite's 5-second timeout is each case's deadline under Vitest, which is what the suite relied on.
+- **The collection check needed no change.** PR-A already follows intake's scripts by owner. Three mutations show it: the unit project taking policy files (`runs a file more than once`), the policy project without `tests/` (`none of ... runs`), and `test:unit` naming the policy project (`more than one of ... runs`).
+- **The fast baseline sets two pairs of report names**, as `design.md` now says. `reporting()` reads `TEST_VITEST_JUNIT` for Vitest's JUnit reporter. Run locally with all four set, the aggregate `test` wrote a JUnit file of 150 suites and 1,411 cases and a case list of 150 files, 7 of them policy, with no invalid row.
+- **Six tooling tests read intake's unit scripts as built-in-runner scripts.** `intake-suites.test.mjs` drives the suite reporter through `test:pg`, which is still on that runner. `intake-placement.test.mjs` expects three built-in scripts and checks the two projects' deadline, guard and one-suite rule. `test-scripts.test.mjs` reads the unit and policy scripts through their projects. `test-placement.test.mjs` runs every built-in guard control through the test kit's command, the one package script that still runs unit files under that runner. `node-packages-vitest.test.mjs` and `run-test-files.test.mjs` expect the new owners, and the first gains a run of intake's real projects over one file of each kind.
+- **Two workflow script tests read the same scripts.** `test_ci_paths.py` finds the files a Vitest script collects by asking the ownership list which project owns each test file, so the check that `test:policy` keeps the three required source audits still reads real files, and it now also shows a script on the wrong project missing all three. `test_shard_rollups.py` expects the JUnit names only on the built-in-runner scripts.
+
+Launcher, on converted files: three files give three `test-file pass ... runner=vitest` lines. With a name pattern that matches one case of one file, the other file still gets its line with `passed=0`, and the run passes. A pattern that matches nothing fails with `the name pattern ran no case`. One integration file through `pnpm db:intake test:files` still passes under `runner=node:test`.
+
+Mutations, each restored from a backup copy and compared byte for byte:
+
+- Mock: with ordinary reads given the extended deadline in `src/inventory/transport.ts`, `only the active credential health reads receive the extended transport deadline` fails on the values its `AbortSignal.timeout` spy recorded.
+- Fake timers: with the probe deadline doubled in `src/header/connection.ts`, the two cases that advance a fake `setTimeout` by the deadline time out.
+
+Coverage: `pnpm coverage intake-server` passes and its covered-file list equals `main`'s, 494 files (the `coverage-intake` artifact of run 49531160620 on `5d4106922`).
+
+Timing, locally on a busy machine: the unit tier took 45 s under the built-in runner and 34 s under Vitest with the `quick` profile, and 55 s under Vitest with the `ci` profile against a 168 s gate. The speed report on the `ci` run names two files over the 2.6 s file budget, `credential-versions.test.ts` and `credential-command.claude-versions.test.ts`. Both are slower still in the base run's JUnit on this machine, so CI's own run decides. The executed-tuple lines the deep workflow reads from the log come through Vitest unchanged: 15 lines before and after.
+
+Deep profile, locally: 1,508 of 1,511 unit cases pass in 539 s. The three that fail are the `fast-check: sequences of Review events` cases of `synthetic-lead.sequence.test.ts`, each stopped at the 60-second deadline. The deadline is the one the built-in runner had, and `main`'s deep run passes them in 38 to 46 s (run 49534968447). On this machine, at a load of 11 to 33 from other work, one of them took 59.7 s under the built-in runner alone. A profile of the file's seeded cases under each runner, guard included, shows the worker busy for 9.1 s under Vitest and 13.2 s under the built-in runner, so the conversion does not slow them. Most of that time is the placement guard resolving the real path of each file call. The pull request changes `test-kit`, so the Deep workflow runs on it and decides.
+
+#### Adversarial pass before round 1 (PR-C)
+
+2026-12-16T00:43:26+11:00, PR-C, task 3. Made on the working tree that became the PR's first commit.
+
+- **A clock helper that never restores.** With `useClock` registering nothing, 177 of the rewritten file's 219 cases fail, three of the four `after it ends` cases among them. The fourth passes, rightly: its clock ended with the `withClock` around it, which is what it tests.
+- **A cleanup scope that runs nothing.** 174 clock cases fail at `endSub`, and the helper's own four tests fail.
+- **A file under two projects, under none, or a script on the wrong project.** The three collection mutations above; each fails the check.
+- **A unit or policy file that writes beside itself, in intake's real projects.** Refused in both, and neither project collects an integration or functional file.
+- **A failed step that hides its assertion.** A probe file shows Vitest printing the step's error and `Caused by:` the assertion.
+- **A pair run alone.** An `after it ends` case selected by a name filter fails with `clock_not_installed`, since nothing installed a clock before it. It cannot pass wrongly. Left as it is, as `test-kit`'s pairs are.
+- **A mapping that hides a lost case.** `rows` drops only rows of one exact name, and only that many.
+- **An old commit measured by the new fast job.** A commit whose fast suite is on the built-in runner reads only its own two names.
+
+Found and fixed during the pass: nothing beyond the items above.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

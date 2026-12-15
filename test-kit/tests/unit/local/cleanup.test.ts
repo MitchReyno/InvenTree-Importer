@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'vitest'
+
+import { cleanupScope } from '../../../src/index.ts'
+
+describe('cleanupScope', () => {
+  test('runs the cleanup in registration order once the work returns, and answers its result', async () => {
+    const order: string[] = []
+
+    const result = await cleanupScope(async (t) => {
+      t.after(() => order.push('first'))
+      t.after(async () => {
+        await Promise.resolve()
+        order.push('second')
+      })
+      order.push('work')
+      return 7
+    })
+
+    assert.equal(result, 7)
+    assert.deepEqual(order, ['work', 'first', 'second'])
+  })
+
+  test('runs the cleanup when the work throws, and throws what the work threw', async () => {
+    const order: string[] = []
+
+    const work = cleanupScope(async (t) => {
+      t.after(() => order.push('cleaned'))
+      throw new Error('work failed')
+    })
+
+    await assert.rejects(work, /work failed/)
+    assert.deepEqual(order, ['cleaned'])
+  })
+
+  test('a cleanup that throws stops the rest, as a test end does', async () => {
+    const order: string[] = []
+
+    const work = cleanupScope(async (t) => {
+      t.after(() => {
+        throw new Error('cleanup failed')
+      })
+      t.after(() => order.push('never'))
+    })
+
+    await assert.rejects(work, /cleanup failed/)
+    assert.deepEqual(order, [])
+  })
+
+  test('each scope runs only its own cleanup, an inner one first', async () => {
+    const order: string[] = []
+
+    await cleanupScope(async (outer) => {
+      outer.after(() => order.push('outer'))
+      await cleanupScope(async (inner) => {
+        inner.after(() => order.push('inner'))
+      })
+      order.push('between')
+    })
+
+    assert.deepEqual(order, ['inner', 'between', 'outer'])
+  })
+})

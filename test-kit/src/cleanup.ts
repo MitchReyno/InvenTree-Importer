@@ -45,3 +45,23 @@ export function testCleanup(t: TestHooks): TestCleanup {
     },
   }
 }
+
+/**
+ * Runs `work` with somewhere to register cleanup, then runs that cleanup in the order it was
+ * registered, whether `work` returned or threw. For a step inside one test that owns resources of
+ * its own, where the built-in runner had a subtest; Vitest cannot start a test from a running one.
+ */
+export async function cleanupScope<T>(work: (t: TestCleanup) => Promise<T>): Promise<T> {
+  const hooks: Cleanup[] = []
+  try {
+    return await work({
+      after(fn) {
+        hooks.push(fn)
+      },
+    })
+  } finally {
+    for (const hook of hooks) {
+      await hook()
+    }
+  }
+}

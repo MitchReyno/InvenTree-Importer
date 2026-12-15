@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { materialize } from '#/review/model.ts'
 import type { CaptureReviewContext } from '#/capture/review-context.service.ts'
@@ -9,7 +9,6 @@ import {
   VECTOR_MEDIA_DIGESTS,
   VECTOR_PART,
 } from '#test/support/review-vectors.ts'
-import { describe } from 'node:test'
 
 describe('review-vectors', () => {
   // Produced by the pre-T08 materialize at be3be4c for the same fixture.

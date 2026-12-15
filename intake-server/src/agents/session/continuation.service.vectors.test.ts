@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { CONTINUATION_VECTORS, type ContinuationVectorView } from '@invimport/contracts/testing'
 import {
@@ -7,7 +7,6 @@ import {
   type ContinuationFacts,
   type ContinuationGates,
 } from '#/agents/session/continuation.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

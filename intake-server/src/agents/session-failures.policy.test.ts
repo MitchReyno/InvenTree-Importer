@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type SessionFailureDto, type SessionStateDto } from '@invimport/contracts'
@@ -16,7 +16,6 @@ import {
 } from './failures/failure-model.ts'
 import { decideContinuation } from '#/agents/session/continuation.service.ts'
 import { nativeTurnOutcome } from './shared-vm/turns/native-outcome.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

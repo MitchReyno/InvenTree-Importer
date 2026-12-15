@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import type {
   ExamineIdentityV1Dto,
   MatchPartCandidateDto,
@@ -35,7 +35,6 @@ import {
 } from '#/processing/match/outcome.ts'
 import { questionOptions } from '#/processing/match/questions.ts'
 import { jobsAfter } from './jobs/job-queue.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

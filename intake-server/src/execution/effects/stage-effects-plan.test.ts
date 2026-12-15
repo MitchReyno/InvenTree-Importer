@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
@@ -27,7 +27,6 @@ import {
   type ParameterFill,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
-import { describe } from 'node:test'
 
 describe('stage-effects-plan', () => {
   const ORIGINAL = '10000000-0000-4000-8000-000000000031'
