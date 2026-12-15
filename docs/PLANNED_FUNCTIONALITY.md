@@ -659,6 +659,16 @@ Several source folders hold 50 to 125 files directly, which makes one feature's 
 - Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/intake-services-and-repositories/).
 - OpenSpec: [group-source-folders](../openspec/changes/group-source-folders/)
 
+#### BI-064 — Node packages' tests on Vitest
+
+The intake server, contracts, media decoder and test kit run their tests on Node's built-in runner, while the frontend uses Vitest, so mocking, fake timers, the placement guard and the CI reports exist twice. This change moves those four packages to Vitest with assertions unchanged. A trial on 2026-12-15 converted 153 files, all passing, and ran the intake unit files in 31–39 s against 48–65 s. The nine tests that run inside app images stay on the built-in runner.
+
+- Change: `node-tests-on-vitest`
+- Status: Planned
+- Size: L — about 450 test files by codemod, 11 by hand, and the CI shard, report, budget and coverage tooling.
+- Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/group-source-folders/) and the test changes of [BI-055](../openspec/changes/inject-the-clock/).
+- OpenSpec: [node-tests-on-vitest](../openspec/changes/node-tests-on-vitest/)
+
 ### Unassessed
 
 #### BI-053 — Module public surfaces
