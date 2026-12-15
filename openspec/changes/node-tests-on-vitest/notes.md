@@ -250,7 +250,7 @@ Speed report, simulated locally as the packages job runs it: with both of contra
 2026-12-15T21:49:47+11:00, PR-B, task 2. Made on the working tree that became the PR's first commit.
 
 - **A file routed differently by the list and by Vitest.** The project globs use an extended pattern to leave deep files out of `contract`. Asked the ownership list about nested, deep and oddly named paths, and put a nested plain file and a nested deep file in the package for `vitest list`: both gave the same project each time. The collection check also compares its list with what Vitest collects.
-- **A deep file outside `tests/contract/local/`.** The built-in runner's globs took a `*.deep.test.ts` of any kind into `test:deep`. The projects take one only from `tests/contract/local/`; elsewhere it would run with its kind in `test`. No such file exists, none is lost if one is added, and `contracts/TESTING.md` now says where a deep file goes. Left as it is.
+- **A deep file outside `tests/contract/local/`.** The built-in runner's globs took a `*.deep.test.ts` of any kind into `test:deep`. The projects take one only from `tests/contract/local/`; elsewhere it would run with its kind in `test`. No such file exists, none is lost if one is added, and `pnpm lint:tests` refuses one (`wrong-tier-script`), as a probe file showed. `contracts/TESTING.md` now says where a deep file goes. Left as it is.
 - **The deep report missing in CI.** The speed report fails and names the deep file when only the normal run's report is given.
 - **An empty policy run.** `test:policy` exits 0 with no file; `test` names the empty project beside the others and passes.
 - **The guard after the move.** A swallowed write still fails a file in contracts' `unit` and `policy` projects, and a file with an allowance in its leading comment passes. Contract and integration files were not guarded under the built-in runner and are not now.
@@ -258,6 +258,15 @@ Speed report, simulated locally as the packages job runs it: with both of contra
 - **A frozen install** succeeds with the lockfile after `tsx` left `contracts`.
 
 Found and fixed during the pass: nothing beyond the items above.
+
+#### Round 1 (PR-B, commit 30f64233d, 2026-12-15)
+
+2026-12-15T21:54:17+11:00, PR-B, task 2. Reviewer: gpt-6.2-sol, read-only, with the scope, the bar and the checks already run. No blocking finding. It read the converted diffs for a change of meaning and found none: the assertions, the captured original methods and the explicit restores are as they were, and the four spies that the test context used to undo are undone by the shared runner.
+
+Two non-blocking notes, both fixed in the commit that adds this entry, which changes docs only and was not reviewed again:
+
+- `contracts/TESTING.md` said a deep file of another kind would run in `test`, without saying that `pnpm lint:tests` refuses it. It now says both.
+- `contracts/README.md` read as if dropping the flag slowed the other tests. They were slower with it, and it says so.
 
 ## Plan review
 
