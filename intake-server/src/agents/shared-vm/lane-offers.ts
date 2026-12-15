@@ -140,7 +140,8 @@ export class LaneOffers {
    * has none starting; undefined otherwise. The caller writes `laneStart` and admits it.
    */
   next(waiter: LaneWaiter) {
-    if (waiter.left || this.startingFor(waiter) || clock.epochMs() < this.holdUntil) {
+    const now = clock.epochMs()
+    if (waiter.left || this.startingFor(waiter) || now < this.holdUntil) {
       return undefined
     }
     const offer = this.offers.get(waiter.route)?.values().next()

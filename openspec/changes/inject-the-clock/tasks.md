@@ -235,7 +235,7 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under the child lifecycle and differential harnesses.
 - Verification: the conversion checks; the child lifecycle, child differential and shared-VM unit and functional files individually; `node intake-server/scripts/build-guest.cjs`; a real-VM smoke run on `bench-agent-m1-local` if Mitch gives the go-ahead, otherwise state that guest evidence is the bundle build and in-process tests.
-- Risks and decisions: #481 stays open: `close()`'s reap deadline keeps its wall reading and its `TODO(#481)`. `child-differential.functional` mocks `Date.now`, `performance.now` and a global at once; it installs `systemClock` and keeps all three. The guest bundle's entry points import `time/install.ts` first, from task 6; this task proves the bundle runs with it.
+- Risks and decisions: #481 stays open: `close()`'s reap deadline keeps its wall reading and its `TODO(#481)`. `child-differential.functional` mocks `Date.now`, `performance.now` and a global at once; it installs `systemClock` and keeps all three. The guest bundle's entry points import `time/install.ts` first, from task 6; this task builds the bundle with it and runs the guest code in process; a run inside the VM is 10.9.
 
 - [x] 10.1 Convert `child.ts`.
 - [x] 10.2 Convert `lane-offers.ts` and `coordinator.ts` together. `startSessionBridge` keeps its signature.
