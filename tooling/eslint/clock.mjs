@@ -41,7 +41,6 @@ const CLOCK_SPECIFIER_IN_SELECTOR = CLOCK_SPECIFIER.replaceAll('/', '\\u002f')
 
 // `#/time/install.ts`, or a relative path that ends in `time/install.ts`.
 const INSTALL_SPECIFIER = '(?:^#/|^(?:\\.\\.?/)+(?:[^/]+/)*)time/install\\.ts$'
-const INSTALL_SPECIFIER_IN_SELECTOR = INSTALL_SPECIFIER.replaceAll('/', '\\u002f')
 
 const realClockImport = (specifier) => ({
   regex: specifier,
@@ -139,29 +138,64 @@ export default function clockConfig(root, { imports, syntax, withoutThem }) {
     }
     blocks.push(block({ files: [file], existing: false, realClock: entryPoints.includes(file) }))
   }
-  // A test file installs a clock only through the helpers, which restore it.
-  blocks.push({
-    files: [ALL_TESTS],
-    ignores: [inPackage(CLOCK_TEST)],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: `${CLOCK_SPECIFIER}|^\\./clock\\.ts$`,
-              importNames: ['installClock'],
-              message: TEST_INSTALL_MESSAGE,
-            },
-            { regex: INSTALL_SPECIFIER, message: TEST_INSTALL_MESSAGE },
-          ],
-        },
-      ],
-      'no-restricted-syntax': [
-        'error',
-        dynamicImport(INSTALL_SPECIFIER_IN_SELECTOR, TEST_INSTALL_MESSAGE),
-      ],
-    },
-  })
+  // A file still on the list may bridge with `systemClock`, and may not install a clock.
+  const installOnly = (files, ignores, sibling) => {
+    const install = sibling ? `${INSTALL_SPECIFIER}|^\\./install\\.ts$` : INSTALL_SPECIFIER
+    const clockModule = sibling ? `${CLOCK_SPECIFIER}|^\\./clock\\.ts$` : CLOCK_SPECIFIER
+    return {
+      files,
+      ignores,
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            patterns: [
+              ...(exempt.has(files[0]) ? [] : imports.patterns),
+              { regex: clockModule, importNames: ['installClock'], message: IMPORT_MESSAGE },
+              installImport(install),
+            ],
+          },
+        ],
+        'no-restricted-syntax': [
+          'error',
+          ...(exempt.has(files[0]) ? [] : syntax),
+          dynamicImport(install.replaceAll('/', '\\u002f')),
+        ],
+      },
+    }
+  }
+  const legacyLibraries = legacy.filter((file) => !entryPoints.includes(file))
+  for (const file of legacyLibraries) {
+    blocks.push(installOnly([file], [], file.startsWith(`${PACKAGE}/src/time/`)))
+  }
+  // A test file installs a clock only through the helpers, which restore it. A dynamic import of
+  // the clock module could reach `installClock` unseen, so tests import it statically.
+  const testBlock = (files, ignores, sibling) => {
+    const install = sibling ? `${INSTALL_SPECIFIER}|^\\./install\\.ts$` : INSTALL_SPECIFIER
+    const clockModule = sibling ? `${CLOCK_SPECIFIER}|^\\./clock\\.ts$` : CLOCK_SPECIFIER
+    return {
+      files,
+      ignores,
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            patterns: [
+              { regex: clockModule, importNames: ['installClock'], message: TEST_INSTALL_MESSAGE },
+              { regex: install, message: TEST_INSTALL_MESSAGE },
+            ],
+          },
+        ],
+        'no-restricted-syntax': [
+          'error',
+          dynamicImport(install.replaceAll('/', '\\u002f'), TEST_INSTALL_MESSAGE),
+          dynamicImport(clockModule.replaceAll('/', '\\u002f'), TEST_INSTALL_MESSAGE),
+        ],
+      },
+    }
+  }
+  const timeTests = `${PACKAGE}/src/time/*.test.ts`
+  blocks.push(testBlock([ALL_TESTS], [inPackage(CLOCK_TEST), timeTests], false))
+  blocks.push(testBlock([timeTests], [inPackage(CLOCK_TEST)], true))
   return blocks
 }

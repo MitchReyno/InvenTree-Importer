@@ -138,7 +138,16 @@ function disableFailures(root, realTime) {
   return failures
 }
 
-const INSTALL_IMPORT = /^import '(?:#\/|(?:\.\.?\/)+(?:[^/']+\/)*)time\/install\.ts';?$/
+const INSTALL_MODULE = `${PACKAGE}/src/time/install.ts`
+
+/** The module a source's first import or re-export loads, with comments taken out first. */
+function firstLoaded(text) {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  const bare = /^\s*import\s+['"]([^'"]+)['"]/m.exec(code)
+  const any = /^\s*(?:import|export)\b[^'"]*?['"]([^'"]+)['"]/m.exec(code)
+  // Only a bare import counts: a binding import says the file uses something from the module.
+  return any && bare && any.index === bare.index ? bare[1] : null
+}
 
 /** Entry points whose first import does not install the clock, so a later import may read it first. */
 function installFailures(root, entryPoints) {
@@ -149,8 +158,14 @@ function installFailures(root, entryPoints) {
       failures.push(`entry point ${file}: no such file`)
       continue
     }
-    const first = /^import\b[^\n]*/m.exec(fs.readFileSync(source, 'utf8'))?.[0].trim()
-    if (!first || !INSTALL_IMPORT.test(first)) {
+    const specifier = firstLoaded(fs.readFileSync(source, 'utf8'))
+    const loaded =
+      specifier?.startsWith('#/') === true
+        ? `${PACKAGE}/src/${specifier.slice(2)}`
+        : specifier?.startsWith('.') === true
+          ? path.relative(root, path.resolve(path.dirname(source), specifier)).replaceAll('\\', '/')
+          : null
+    if (loaded !== INSTALL_MODULE) {
       failures.push(`entry point ${file}: its first import must be '#/time/install.ts'`)
     }
   }

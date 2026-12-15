@@ -26,7 +26,7 @@ export const systemClock: Clock = {
   },
 }
 
-let installed: Clock | undefined
+let installed: { clock: Clock } | undefined
 
 /**
  * Installs the process's clock and returns the function that removes it. There is no default: a
@@ -36,9 +36,10 @@ export function installClock(next: Clock): () => void {
   if (installed) {
     throw new Error('clock_already_installed')
   }
-  installed = next
+  const mine = { clock: next }
+  installed = mine
   return () => {
-    if (installed === next) {
+    if (installed === mine) {
       installed = undefined
     }
   }
@@ -48,7 +49,7 @@ function current(): Clock {
   if (!installed) {
     throw new Error('clock_not_installed')
   }
-  return installed
+  return installed.clock
 }
 
 /** The process's clock. Each member reads whichever clock is installed when it is called. */

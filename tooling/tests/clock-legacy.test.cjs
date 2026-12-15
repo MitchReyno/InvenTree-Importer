@@ -174,6 +174,13 @@ test('an entry point installs the clock in its first import', (t) => {
   write('intake-server/src/late-main.ts', `${other}import '#/time/install.ts'\n`)
   write('intake-server/src/bare-main.ts', other)
   write('intake-server/src/other-main.ts', "import '#/overtime/install.ts'\n")
+  write('intake-server/src/commented-main.ts', `/*\nimport '#/time/install.ts'\n*/\n${other}`)
+  write('intake-server/src/lined-main.ts', `// import '#/time/install.ts'\n${other}`)
+  write('intake-server/src/nested-main.ts', "import './other/time/install.ts'\n")
+  write(
+    'intake-server/src/exporting-main.ts',
+    "export { start } from './start.ts'\nimport '#/time/install.ts'\n",
+  )
 
   const failures = installFailures(cwd, [
     'src/main.ts',
@@ -181,6 +188,10 @@ test('an entry point installs the clock in its first import', (t) => {
     'src/late-main.ts',
     'src/bare-main.ts',
     'src/other-main.ts',
+    'src/commented-main.ts',
+    'src/lined-main.ts',
+    'src/nested-main.ts',
+    'src/exporting-main.ts',
     'src/gone-main.ts',
   ])
 
@@ -188,6 +199,10 @@ test('an entry point installs the clock in its first import', (t) => {
     "entry point src/late-main.ts: its first import must be '#/time/install.ts'",
     "entry point src/bare-main.ts: its first import must be '#/time/install.ts'",
     "entry point src/other-main.ts: its first import must be '#/time/install.ts'",
+    "entry point src/commented-main.ts: its first import must be '#/time/install.ts'",
+    "entry point src/lined-main.ts: its first import must be '#/time/install.ts'",
+    "entry point src/nested-main.ts: its first import must be '#/time/install.ts'",
+    "entry point src/exporting-main.ts: its first import must be '#/time/install.ts'",
     'entry point src/gone-main.ts: no such file',
   ])
 })

@@ -8,6 +8,7 @@ import {
   manualClock,
   useClock,
   useSystemClock,
+  withClock,
 } from '#test/support/clocks.ts'
 import { clock } from '#/time/clock.ts'
 
@@ -156,5 +157,28 @@ describe('installing a clock in a test', () => {
     })
 
     assert.ok(clock.epochMs() > 2_000)
+  })
+
+  it('puts the earlier clock back after one awaited call', async () => {
+    useSystemClock()
+
+    const inside = await withClock(manualClock(0, 3_000).clock, async () => clock.epochMs())
+
+    assert.equal(inside, 3_000)
+    assert.ok(clock.epochMs() > 3_000)
+  })
+
+  it('does not bring back a clock from a call that has ended', async (t) => {
+    useSystemClock()
+
+    await t.test('inside', async (inner) => {
+      await withClock(manualClock(0, 4_000).clock, async () => {
+        useClock(inner, manualClock(0, 5_000).clock)
+        assert.equal(clock.epochMs(), 5_000)
+      })
+      assert.ok(clock.epochMs() > 5_000)
+    })
+
+    assert.ok(clock.epochMs() > 5_000)
   })
 })

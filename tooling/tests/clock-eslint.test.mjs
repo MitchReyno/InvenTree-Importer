@@ -60,12 +60,22 @@ const FILES = {
   ],
   'time/install.ts': ["import { installClock, systemClock } from './clock.ts'"],
   'time/clock.test.ts': ["import { installClock, systemClock } from './clock.ts'"],
+  'time/other.test.ts': [
+    "import './install.ts'",
+    "export const install = () => import('./install.ts')",
+    "export const module = () => import('./clock.ts')",
+    "import { installClock } from './clock.ts'",
+    "import { clock } from './clock.ts'",
+  ],
   'agents/legacy.ts': [
     ...READS,
     "import { systemClock } from '#/time/clock.ts'",
     "export const later = () => import('#/time/clock.ts')",
     "import { helper } from '#test/support/clocks.ts'",
     TEST_SUPPORT,
+    "import { installClock } from '#/time/clock.ts'",
+    "import '#/time/install.ts'",
+    "export const install = () => import('../time/install.ts')",
   ],
   'agents/slicer.ts': [
     '// eslint-disable-next-line no-restricted-properties -- real time: measures real work',
@@ -77,6 +87,7 @@ const FILES = {
     "import { systemClock } from '#/time/clock.ts'",
     "import { installClock } from '#/time/clock.ts'",
     "import '#/time/install.ts'",
+    "export const module = () => import('#/time/clock.ts')",
   ],
   'main.ts': [
     ...READS,
@@ -99,8 +110,9 @@ const FILES = {
 const REFUSED = {
   'time/deadline.ts': [1, 3, 4, 5],
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
-  'agents/library.test.ts': [11, 12],
-  'agents/legacy.ts': [12, 13],
+  'agents/library.test.ts': [11, 12, 13],
+  'time/other.test.ts': [1, 2, 3, 4],
+  'agents/legacy.ts': [12, 13, 14, 15, 16],
   'agents/slicer.ts': [3],
   'main.ts': [...READ_LINES, 12],
   'legacy-main.ts': [11],

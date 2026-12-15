@@ -81,6 +81,17 @@ describe('the process-wide clock', () => {
     assert.equal(clock.epochMs(), 2)
   })
 
+  it('leaves the clock in place when a stale remove follows a second install of the same clock', (t) => {
+    const same = fixed(3)
+    const removeFirst = installClock(same)
+    removeFirst()
+    t.after(installClock(same))
+
+    removeFirst()
+
+    assert.equal(clock.epochMs(), 3)
+  })
+
   it('passes a timer to the installed clock and returns its cancel', (t) => {
     const calls: number[] = []
     t.after(

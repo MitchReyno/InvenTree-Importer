@@ -58,6 +58,8 @@ Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.m
 - **`useClock(t, clock)`** installs `clock` until the test ends, then puts back the clock from before the test. Call it again in the same test to change the clock between steps.
 - **`withClock(clock, work)`** installs `clock` for one awaited call. Use it where one step of a test runs at another time.
 
+The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it.
+
 The clocks to install:
 
 - **`manualClock()`** moves only when the test calls `advance`. `stepWall` moves its wall readings alone, as a clock change does. Prefer it in new tests.
