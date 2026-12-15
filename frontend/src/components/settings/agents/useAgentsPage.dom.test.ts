@@ -1,12 +1,16 @@
 import { act, renderHook } from '@testing-library/react'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { expect, test, vi } from 'vitest'
-import type { AgentSettingsDto, AgentSettingsUpdateDto } from '@invimport/contracts'
+import type {
+  AgentSettingsDto,
+  AgentSettingsUpdateDto,
+  CredentialFacts,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { agentSettings } from '#/test/agent-settings'
 import { agentSettingsServer } from '#/test/agent-settings-server'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
-import { FIELD_KEYS } from './page-draft'
+import { FIELD_KEYS, pageProblems } from './page-draft'
 import { fieldValue, sameField } from './settings-fields'
 import { useAgentsPage } from './useAgentsPage'
 
@@ -34,7 +38,12 @@ const EDITS = {
   session_concurrency: [1, 2, 3, 4, 5],
   auto_tags_default: [true, false],
   new_batch_instructions: ['', 'Datasheets first.', 'Count twice.'],
+  // The agent VM holds no Claude API key, so a save that chooses it is refused.
+  'providers.claude.authentication': ['subscription', 'api_key'],
 } as const
+
+const PRESENCE: CredentialFacts['presence'] = (_provider, method) =>
+  method === 'api_key' ? 'missing' : 'present'
 
 type Edited = keyof typeof EDITS
 
@@ -65,6 +74,7 @@ async function run(seed: number, steps: number) {
     agentSettings('7', claude, { stage_selections: { research: STEPS[1] } }),
   )
   // What the server held at each revision, to check what a save was built on.
+  server.credentials({ presence: PRESENCE })
   const history = new Map<string, AgentSettingsDto>([[server.saved.revision, server.saved]])
 
   const record = () => history.set(server.saved.revision, server.saved)
@@ -78,27 +88,32 @@ async function run(seed: number, steps: number) {
   let frozenAt = 0
   let clock = 0
   let lastAction = ''
+  // What a request broke, noted where it was seen and asserted outside the client the hook calls.
+  const broken: string[] = []
+  // Saves the browser gave up on, which the server may still apply.
+  const late: string[] = []
 
   const inner = server.client.saveSettings.getMockImplementation()!
   server.client.saveSettings.mockImplementation(async (request: AgentSettingsUpdateDto) => {
     const fresh = !seen.includes(request.save_id)
     if (fresh) {
       // Rule 1: no new save while an earlier one applied without the page knowing.
-      for (const earlier of seen) {
-        expect(applied.has(earlier) && !learned.has(earlier), 'new save over an unknown one').toBe(
-          false,
-        )
+      if (seen.some((earlier) => applied.has(earlier) && !learned.has(earlier))) {
+        broken.push('new save over one that applied unknown to the page')
       }
-      // Rule 2: each field is the operator's value, or the one the server held at that revision.
+      // Rule 2: each field is the operator's own value, or else what the server held then.
       const base = history.get(request.expected_revision)
-      expect(base, 'save built on a revision the server never held').toBeDefined()
-      for (const key of FIELD_KEYS) {
-        const sent = fieldValue(request, key)
+      if (!base) {
+        broken.push('save built on a revision the server never held')
+      }
+      for (const key of base ? FIELD_KEYS : []) {
         const own = mine.get(key as Edited)
-        const ok =
-          sameField(request, fieldsOf(base!), key) ||
-          (own !== undefined && JSON.stringify(own.value) === JSON.stringify(sent))
-        expect(ok, `save carries a value nobody set for ${key}`).toBe(true)
+        const ok = own
+          ? JSON.stringify(own.value) === JSON.stringify(fieldValue(request, key))
+          : sameField(request, fieldsOf(base!), key)
+        if (!ok) {
+          broken.push(`save carries a value nobody set for ${key}`)
+        }
       }
       seen.push(request.save_id)
       frozenAt = clock
@@ -109,6 +124,11 @@ async function run(seed: number, steps: number) {
       learned.add(request.save_id)
 
       return answer
+    } catch (caught) {
+      if (caught instanceof DOMException) {
+        late.push(request.save_id)
+      }
+      throw caught
     } finally {
       if (server.saved !== before) {
         applied.add(request.save_id)
@@ -128,7 +148,8 @@ async function run(seed: number, steps: number) {
       useAgentsPage({
         client,
         loaded,
-        presence: () => 'present',
+        // As the page has it before it reads the agent VM: the server's check decides.
+        presence: () => 'unknown',
         publish: (settings) => {
           queueMicrotask(() => act(() => hook.rerender({ loaded: settings })))
         },
@@ -157,11 +178,18 @@ async function run(seed: number, steps: number) {
   }
 
   function check() {
-    const { status, changes, both, announced, unsettled, leaving } = page()
+    const { status, changes, both, announced, unsettled, leaving, problems, values } = page()
     const where = `seed ${seed} after: ${log.join(' → ')}`
     const changed = new Set(changes.map((change) => change.key))
     const last = seen.at(-1)
     const unknown = last !== undefined && applied.has(last) && !learned.has(last)
+    expect(broken, where).toEqual([])
+    // Rule 2: every problem shown is a problem of the draft as it is now.
+    const real = pageProblems(values, PRESENCE).map((problem) => problem.key)
+    expect(
+      problems.filter((problem) => !real.includes(problem.key)),
+      `stale problem; ${where}`,
+    ).toEqual([])
     // Rule 2: marks and the conflict message describe fields still changed.
     expect(
       both.every((key) => changed.has(key)),
@@ -184,8 +212,12 @@ async function run(seed: number, steps: number) {
     if (status.kind === 'idle' && !unsettled) {
       expect(unknown, `settled over an unknown save; ${where}`).toBe(false)
     }
+    if (leaving) {
+      expect(dirty, `prompt over nothing to lose; ${where}`).toBe(true)
+    }
     if (leaving?.sent === 'none') {
       expect(unknown, `prompt offers to discard a sent save; ${where}`).toBe(false)
+      expect(leaving.count, `prompt discards nothing; ${where}`).toBeGreaterThan(0)
     }
   }
 
@@ -195,11 +227,35 @@ async function run(seed: number, steps: number) {
     log.push(`edit ${key}=${JSON.stringify(value)}`)
     lastAction = 'edit'
     clock += 1
-    mine.set(key, { value, at: clock })
+    // Setting a field to what is saved is no edit: the field then follows newer settings.
+    if (JSON.stringify(fieldValue(page().saved, key)) === JSON.stringify(value)) {
+      mine.delete(key)
+    } else {
+      mine.set(key, { value, at: clock })
+    }
     act(() => {
-      page().form.setValue(key, value as never, { shouldDirty: true })
+      page().form.setValue(key as never, value as never, { shouldDirty: true })
       page().edited()
     })
+  }
+
+  /** A save the browser gave up on reaches the server after all. */
+  function commitLate() {
+    const id = late.shift()
+    if (!id) {
+      return
+    }
+    log.push('late save lands')
+    const before = server.saved
+    try {
+      server.commitLate()
+    } catch {
+      // Refused by then: it applied nothing.
+    }
+    if (server.saved !== before) {
+      applied.add(id)
+      record()
+    }
   }
 
   function otherTab() {
@@ -215,9 +271,16 @@ async function run(seed: number, steps: number) {
 
   /** How the next save is answered, as the operator's network and server would. */
   function arrange() {
-    const how = pick(['answer', 'answer', 'lost-before-commit', 'lost-after-commit', 'denied'])
+    const how = pick([
+      'answer',
+      'answer',
+      'lost-before-commit',
+      'lost-after-commit',
+      'late-commit',
+      'denied',
+    ])
     if (how === 'denied') {
-      // `guardRequest` in intake-server/src/api/server.ts refuses before the route's handler.
+      // The `onRequest` hook in intake-server/src/api/server.ts refuses before the route's handler.
       server.client.saveSettings.mockImplementationOnce(async (request) => {
         if (!seen.includes(request.save_id)) {
           seen.push(request.save_id)
@@ -259,8 +322,22 @@ async function run(seed: number, steps: number) {
       edit()
       lastAction = 'save'
     }
+    // The operator follows a link while the save is on its way, and the prompt waits.
+    const asked = how && leave && random() < 0.25 ? leave() : undefined
     await settle()
     await settle()
+    if (asked) {
+      log.push('asked to leave meanwhile')
+      if (!page().leaving) {
+        // Everything was saved, so the prompt let the navigation go.
+        await expect(asked).resolves.toBe(true)
+        expect(dirty, `left with unsaved work; seed ${seed}: ${log.join(' → ')}`).toBe(false)
+      } else {
+        check()
+        act(() => page().leaving?.answer(false))
+        await expect(asked).resolves.toBe('stay')
+      }
+    }
     const request = server.sent().at(-1)
     if (action === 'discard') {
       mine.clear()
@@ -299,7 +376,7 @@ async function run(seed: number, steps: number) {
     for (let step = 0; step < steps; step += 1) {
       reached = step + 1
       const { status, changes, unsettled } = page()
-      const offered: (() => Promise<unknown> | void)[] = [edit, edit, otherTab]
+      const offered: (() => Promise<unknown> | void)[] = [edit, edit, otherTab, commitLate]
       if (status.kind === 'unconfirmed') {
         offered.push(
           () => press('try again'),

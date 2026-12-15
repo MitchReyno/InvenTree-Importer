@@ -175,6 +175,10 @@ export function useAgentsPage({
   const [savedTimes, setSavedTimes] = useState(0)
   // Whether the last thing that happened on the page was a confirmed save.
   const [announced, setAnnounced] = useState(false)
+  // The unsettled save is known to have applied; only the read of what it left is missing.
+  const [appliedUnread, setAppliedUnread] = useState(false)
+  // The navigation waiting on the leave prompt, so a save that settles everything can let it go.
+  const departure = useRef<((answer: true | 'stay') => void) | null>(null)
   // Holds a later edit dropped while an unsettled save still names them.
   const deferredReleases = useRef(new Set<string>())
   // The save in flight or unsettled, from the press that sends it until its outcome is known:
@@ -206,8 +210,10 @@ export function useAgentsPage({
 
   function confirmLeave() {
     return new Promise<boolean | 'stay'>((resolve) => {
+      departure.current = resolve
       setLeaving({
         answer: (leave) => {
+          departure.current = null
           setLeaving(null)
           if (leave) {
             discardDraft({ abandon: true })
@@ -225,7 +231,7 @@ export function useAgentsPage({
     }
 
     return {
-      sent: status.kind === 'savedUnread' ? 'applied' : 'unknown',
+      sent: appliedUnread ? 'applied' : 'unknown',
       count: changesSince(values, frozen.values).length,
       answer,
     }
@@ -235,6 +241,13 @@ export function useAgentsPage({
   function report(next: PageValues, against: AgentSettingsDto, unsettled: boolean) {
     const dirty = unsettled || pageChanges(next, fieldsOf(against)).length > 0
     latest.current.onDirtyChange(dirty, dirty ? confirmLeave : undefined)
+    const go = departure.current
+    if (!dirty && go) {
+      // The prompt asked about work that has since been saved: nothing is left to ask about.
+      departure.current = null
+      setLeaving(null)
+      go(true)
+    }
   }
 
   /** Called by every control after it changes the form. */
@@ -304,6 +317,7 @@ export function useAgentsPage({
     if (abandon) {
       pending.current = null
       setFrozen(null)
+      setAppliedUnread(false)
       deferredReleases.current.clear()
     }
     setStatus({ kind: 'idle' })
@@ -462,18 +476,25 @@ export function useAgentsPage({
     }
     if (outcome.kind === 'unprovable' || outcome.kind === 'savedUnread') {
       // Still unsettled for the guard until Reload reads what is saved.
+      setAppliedUnread(outcome.kind === 'savedUnread')
       setStatus({ kind: outcome.kind })
 
       return
     }
     pending.current = null
     setFrozen(null)
+    setAppliedUnread(false)
     settleDeferred(outcome.kind === 'saved')
     if (outcome.kind === 'saved') {
       afterSaved(outcome.settings, sent)
     } else if (outcome.kind === 'conflict') {
       await afterConflict()
-    } else if (outcome.kind === 'invalid' && outcome.problems.length > 0) {
+    } else if (
+      outcome.kind === 'invalid' &&
+      outcome.problems.length > 0 &&
+      // The refusal is of the draft as sent; a draft edited since is checked at its own Save.
+      changesSince(form.getValues(), sent.values).length === 0
+    ) {
       afterInvalid(outcome.problems, sent.values)
       report(form.getValues(), latest.current.base, false)
     } else {
@@ -564,11 +585,12 @@ export function useAgentsPage({
     }
     pending.current = null
     setFrozen(null)
+    setAppliedUnread(false)
     // Whether its holds were taken is unknown: they are neither released nor kept in the draft.
     deferredReleases.current.clear()
     if (sent) {
       // Only a replayed save is known to have applied; the other may never have reached the server.
-      afterSaved(settings, sent, before.kind === 'savedUnread')
+      afterSaved(settings, sent, appliedUnread)
 
       return
     }

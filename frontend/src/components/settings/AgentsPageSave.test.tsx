@@ -313,6 +313,29 @@ describe('a page the server refuses', () => {
     expect(server.saved).toMatchObject({ session_concurrency: 4 })
     expect(noBar()).toBe(true)
   })
+
+  test('a refusal of a resent save marks nothing on a draft that was fixed meanwhile', async () => {
+    const { server } = await renderAgents(bothOn)
+    server.credentials({
+      presence: (provider, method) =>
+        provider === 'codex' && method === 'api_key' ? 'missing' : 'present',
+    })
+    moreSessions()
+    server.deliver('lost-before-commit')
+    press('Save changes')
+    await wait()
+    // The operator fixes the draft, then settles the save as it was sent.
+    fireEvent.click(providerSwitch('Codex'))
+    press('Try again')
+    await wait()
+
+    expect(bar().getByText('Couldn’t save. Nothing was changed.')).toBeVisible()
+    expect(screen.queryByText('On, but no key')).toBeNull()
+    press('Try again')
+    await wait()
+    expect(server.saved).toMatchObject({ session_concurrency: 4 })
+    expect(noBar()).toBe(true)
+  })
 })
 
 describe('settings changed elsewhere', () => {
@@ -696,6 +719,26 @@ describe('leaving with unsaved changes', () => {
     await wait()
     expect(server.saved.session_concurrency).toBe(4)
     expect(bar().getByText('1 unsaved change')).toBeVisible()
+  })
+
+  test('a save that succeeds while the prompt is open lets the navigation go', async () => {
+    const { server, leave, dirty } = await renderAgents()
+    moreSessions()
+    const answerSave = server.hold()
+    press('Save changes')
+    await wait()
+    const answer = leave()
+    await wait()
+    expect(
+      screen.getByRole('dialog', { name: 'Leave before this save is confirmed?' }),
+    ).toBeVisible()
+    answerSave()
+    await wait()
+
+    await expect(answer).resolves.toBe(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(dirty()).toBe(false)
+    expect(server.saved.session_concurrency).toBe(4)
   })
 
   test('leaving after a save that applied but couldn’t be read back says it was applied', async () => {

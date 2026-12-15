@@ -1950,3 +1950,12 @@ Findings and fixes: (1) `access_denied` on Try again cleared a save that may hav
 `useAgentsPage.dom.test.ts` (harness `frontend/agents-page`, 300 seeds in CI) drives random sequences of edits, saves with lost, refused and late answers, other tabs' saves, pruned receipts, Reload, Discard and leave prompts, with an edit injected while a save is in flight. It was checked by reverting five fixes, one per class; each is caught.
 
 **Left for PR-D2 (a limit of behaviour not built yet).** Once dialogs can add holds, replacing a hold that ran out leaves the bar on its "wasn't saved in time" state, because that state is stored, not derived from the held credentials. Task 8 owns it.
+
+**PR-D1 review round 3 (`281bf2cb7`).** Independent read-only review: BLOCKING, two Important findings, both further cases of the two rules that the sequence test's generator could not reach. Fixed, and the generator extended so it reaches them.
+
+1. A save that succeeded while the leave prompt was open left the prompt saying "Discard 0 unsaved changes?". When a save leaves nothing unsaved, the prompt now closes and the navigation goes on.
+2. A resent save refused for a problem (such as "On, but no key") marked it on a draft the operator had fixed since. A refusal is of the draft as sent: when the draft has changed since, the bar says "Couldn’t save" and marks nothing, and the next Save checks the draft as it is.
+
+Non-blocking, fixed: a save known to have applied stays "applied" in the leave prompt while Reload reads; the sequence test now records what a request broke and asserts it outside the client the hook calls, requires a pending edit to be carried (not just the base value), generates late commits, a leave prompt held open across a save's answer, and a sign-in method change with a missing credential, and checks that every problem shown is a problem of the current draft. Reverting either round 3 fix is caught.
+
+Non-blocking, left as they are (test fidelity, Low): the fake settings server compares a resend's payload as text where the server hashes canonical fields, and its `prune()` moves the watermark even when no receipt was deleted. Neither affects a resend of the same request, which is all the page sends. The leave prompt naming a held credential a sent save already carries is PR-D2's, with task 8.0a.
