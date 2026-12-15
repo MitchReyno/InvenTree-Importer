@@ -6,11 +6,11 @@ import { drainMedia } from '#/media/drain.ts'
 import { localSlots } from '#/media/local-launcher.ts'
 import { stopReport, stopSummary } from '#/media/stop-report.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import { writeWhole, type EventLog } from '#/events/log.ts'
+import { log, writeWhole, type EventLog } from '#/events/log.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 import { readDevState } from './state.ts'
 
-async function main(log: EventLog) {
+async function main(_log: EventLog) {
   const state = await readDevState(process.env.INTAKE_APP_STATE!)
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
   if (!image || !/^sha256:[a-f0-9]{64}$/.test(image)) {
@@ -31,7 +31,7 @@ async function main(log: EventLog) {
       targetId: state.identity.target,
       targetContextId: state.identity.context,
     }
-    await drainMedia(db.pool, store, binding, image, await localSlots(), stop.signal, log)
+    await drainMedia(db.pool, store, binding, image, await localSlots(), stop.signal, _log)
   } catch (error) {
     stopped = error
   }
@@ -41,7 +41,7 @@ async function main(log: EventLog) {
     if (stopped === undefined) {
       stopped = error
     } else {
-      log.write('media_database_close_failed', { error })
+      log.warn({ event: 'media_database_close_failed', error })
     }
   }
   if (stopped !== undefined) {

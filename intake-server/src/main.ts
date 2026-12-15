@@ -78,6 +78,7 @@ import {
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { exitAfterDrainDeadline } from '#/drain-deadline.ts'
+import { log } from '#/events/log.ts'
 
 /** The built browser app, served as static files; secrets must never live under it. */
 const FRONTEND_ASSETS = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))
@@ -156,7 +157,7 @@ function bindReadOnlyTarget(
   }
 }
 
-async function main(log: EventLog) {
+async function main(_log: EventLog) {
   // Raw output's events are discarded in this process.
   rawOutputEvents.attach(discardLog())
   const config = devConfig(process.env)
@@ -235,7 +236,7 @@ async function main(log: EventLog) {
         noDatabase: db === undefined,
         historyId,
       },
-      log,
+      _log,
     )
     server.addHook('onClose', releaseStore)
     registerReadiness(
@@ -247,7 +248,7 @@ async function main(log: EventLog) {
       process.env.INTAKE_DEPLOYMENT_ID,
     )
     if (db) {
-      registerLive(server, projectionDb!.pool, config, historyId, log)
+      registerLive(server, projectionDb!.pool, config, historyId, _log)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
@@ -258,13 +259,13 @@ async function main(log: EventLog) {
             contextId: config.targetContextId,
           })
         : undefined
-      const read = targetReads ? captureRead(targetReads.read, log) : undefined
+      const read = targetReads ? captureRead(targetReads.read, _log) : undefined
       const catalogue = targetReads
         ? catalogueReader({
             list: targetReads.list,
             read: targetReads.read,
             targetContextId: config.targetContextId,
-            log,
+            log: _log,
           })
         : undefined
       const processing = processingConfig(config, process.env)
@@ -285,7 +286,7 @@ async function main(log: EventLog) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, log, clock)
+      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, _log, clock)
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
@@ -303,7 +304,7 @@ async function main(log: EventLog) {
         targetReads?.probe,
         targetReads?.serverVersion,
         readTarget?.holder,
-        targetHealthReport(log),
+        targetHealthReport(_log),
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
@@ -315,7 +316,7 @@ async function main(log: EventLog) {
         target: readTarget,
         fence: () => requireCurrentTargetContext(db.pool, config),
         changed: () => connection.reset(),
-        log,
+        log: _log,
       })
       if (mediaStore) {
         // Region crops are cached privately beside, never inside, the blob store.
@@ -357,7 +358,7 @@ async function main(log: EventLog) {
         targetReads?.attachments,
         processing,
         { reader },
-        log,
+        _log,
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {
@@ -365,8 +366,8 @@ async function main(log: EventLog) {
     }
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
-        log.write('web_draining')
-        exitAfterDrainDeadline(log)
+        log.info({ event: 'web_draining' })
+        exitAfterDrainDeadline(_log)
         void server!.close()
       })
     }
@@ -400,18 +401,17 @@ function rootLog(): EventLog | undefined {
     return processLogFromEnvironment('web', process.env)
   } catch (error) {
     // No minimum level exists yet; lifecycle records are written at any level.
-    processLog({ role: 'web', level: 'error' }).write('web_startup_refused', {
-      code: startupFailureCode(error),
-    })
+    processLog({ role: 'web', level: 'error' })
+    log.error({ event: 'web_startup_refused', code: startupFailureCode(error) })
     process.exitCode = 1
     return undefined
   }
 }
 
-const log = rootLog()
-if (log) {
-  main(log).catch((error: unknown) => {
-    log.write('web_startup_refused', { code: startupFailureCode(error), error })
+const webLog = rootLog()
+if (webLog) {
+  main(webLog).catch((error: unknown) => {
+    log.error({ event: 'web_startup_refused', code: startupFailureCode(error), error })
     process.exitCode = 1
   })
 }

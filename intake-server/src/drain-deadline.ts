@@ -1,4 +1,5 @@
 import type { EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 
 /** How long a stopping web process may drain before it exits anyway. */
 export const WEB_DRAIN_DEADLINE_MS = 10_000
@@ -10,12 +11,12 @@ export const WEB_DRAIN_DEADLINE_MS = 10_000
  * that finishes lets the process exit without waiting for it.
  */
 export function exitAfterDrainDeadline(
-  log: EventLog,
+  _log: EventLog,
   ms = WEB_DRAIN_DEADLINE_MS,
   exit: (code: number) => void = (code) => process.exit(code),
 ) {
   const timer = setTimeout(() => {
-    log.write('web_drain_timed_out', { deadline_ms: ms })
+    log.error({ event: 'web_drain_timed_out', deadline_ms: ms })
     exit(1)
   }, ms)
   timer.unref()

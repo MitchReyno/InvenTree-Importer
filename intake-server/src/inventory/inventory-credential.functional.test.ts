@@ -27,7 +27,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
-import { recordingLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
@@ -738,10 +738,9 @@ describe('inventory-credential', () => {
 
   test('a candidate token its probe error quotes is redacted from the probe failure record', async (t) => {
     const candidate = 'candidate-quoted-by-probe-0123456789'
-    const log = recordingLog()
+    const log = captureLogs(t)
     const server = await credentialServer({
       secretsDir: await secretsDir(t),
-      log,
       probeWith: async (token) => {
         throw new Error(`connect ECONNREFUSED while checking ${token}`)
       },
@@ -787,10 +786,9 @@ describe('inventory-credential', () => {
       ],
     ]
     for (const [label, answer, context] of answers) {
-      const log = recordingLog()
+      const log = captureLogs(t)
       const server = await credentialServer({
         secretsDir: await secretsDir(t),
-        log,
         probeWith: async () => answer(),
       })
       const response = await server.replace(PLANTED)
@@ -804,10 +802,9 @@ describe('inventory-credential', () => {
   })
 
   test('a check answer that is not valid UTF-8 keeps the decoder error as its cause', async (t) => {
-    const log = recordingLog()
+    const log = captureLogs(t)
     const server = await credentialServer({
       secretsDir: await secretsDir(t),
-      log,
       probeWith: async () =>
         new Response(new Uint8Array([0x7b, 0xff, 0x7d]), {
           status: 200,

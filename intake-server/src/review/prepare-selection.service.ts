@@ -86,6 +86,7 @@ import {
 import type { ValidationStanding } from '#/processing/match/validation.service.ts'
 import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
+import { log } from '#/events/log.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
 export function planCapacityIssue(plan: ExecutablePlan) {
@@ -160,7 +161,7 @@ async function observePreparation(
   read: CaptureRead | undefined,
   context: PreparationContext,
   deadline: number,
-  log: EventLog,
+  _log: EventLog,
 ) {
   const requests = new Map<
     string,
@@ -277,7 +278,8 @@ async function observePreparation(
           }
         } catch (error) {
           // The issue carries none of this, so the cause is logged here.
-          log.write('prepare_target_read_failed', {
+          log.warn({
+            event: 'prepare_target_read_failed',
             issue_code: 'inventory_read_unavailable',
             error,
           })
