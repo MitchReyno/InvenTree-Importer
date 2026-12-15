@@ -2,10 +2,10 @@
 
 ## Problem and intended outcome
 
-The intake server's SQL is spread through its logic files, and modules query each other's tables directly. The [architecture](../../../intake-server/ARCHITECTURE.md) says modules "must coordinate … rather than query each other's SQL internals" and that "consumers do not query sibling catalogue SQL", but nothing checks it and the code has drifted:
+The intake server's SQL is spread through its logic files, and modules query each other's tables directly. The [architecture](../../../../intake-server/ARCHITECTURE.md) says modules "must coordinate … rather than query each other's SQL internals" and that "consumers do not query sibling catalogue SQL", but nothing checks it and the code has drifted:
 
 - A schema change to one module's table can need edits in several other modules, and a reviewer cannot find every statement that touches a table without searching the whole server.
-- Rules sit inside SQL-heavy files, so they can only be tested through PostgreSQL. That works against the [test kinds](../archive/2026-12-12-test-kinds-and-test-kit/) rule of testing each rule at the lowest kind that can observe it.
+- Rules sit inside SQL-heavy files, so they can only be tested through PostgreSQL. That works against the [test kinds](../2026-12-12-test-kinds-and-test-kit/) rule of testing each rule at the lowest kind that can observe it.
 - The file named `repository.ts` holds use cases (validation, revision checks, locks, events), not data access, which is the opposite of what the name means in most TypeScript projects.
 
 The outcome sought is the common service and repository convention, with table ownership enforced by a check:
@@ -20,7 +20,7 @@ Product behaviour does not change. The SQL text of every statement is kept, so t
 ## Change identity and linked items
 
 - Change name: `intake-services-and-repositories`. Branches and subjects use it, for example `refactor/intake-services-and-repositories-capture` and `refactor(intake-services-and-repositories): split capture into services and repositories`.
-- Linked item: BI-052 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked item: BI-052 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Known issues: none fixed. The change finds and moves code; it does not fix a defect.
 
 ## Current behavior and evidence
@@ -105,7 +105,7 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 ## Impact and dependencies
 
 - `intake-server/src`: every module that touches a table. About 186 files change, and `capture/repository.ts`, `review/repository.ts`, `operator-review/repository.ts`, `media/repository.ts`, `processing/repository.ts`, `media/commands.ts`, `processing/commands.ts`, `review/commands.ts` and `processing/match/commands.ts` are replaced.
-- Intake-server tests: import paths change; tests named after a moved module move with it, under the [intake tests-by-name layout](../archive/2026-12-13-intake-tests-by-name/design.md#location-rules). One new policy test with fixtures.
+- Intake-server tests: import paths change; tests named after a moved module move with it, under the [intake tests-by-name layout](../2026-12-13-intake-tests-by-name/design.md#location-rules). One new policy test with fixtures.
 - Root `eslint.config.mjs`, a new ownership map in `intake-server`, and `intake-server/package.json`'s `test:policy`.
 - Documentation: `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, the module architecture files (`processing`, `agents`, `execution`, `research`), `docs/agent-sessions.md`, and the active plans that cite moved paths.
 - **Prerequisites** (satisfied: BI-041 is Done, and BI-060, `intake-tests-by-name`, then moved every intake test next to its code). BI-041 (`test-kinds-and-test-kit`):
