@@ -93,7 +93,7 @@ None. The change declares `skip_specs: true`: it adds test tooling and CI jobs a
 
 - Package manifests: one dev dependency in `frontend`, a coverage clause in four `test` scripts, a `test:coverage` script in `frontend`, and a root `coverage` script.
 - `frontend/vite.config.ts` gains a `coverage` block.
-- New `tooling/coverage/` runner with tests under `tooling/tests/`.
+- New `tooling/test-coverage/` runner with tests under `tooling/tests/`.
 - New `.github/workflows/coverage.yml`, called from `ci.yml`. `ci_paths.py` learns the new tooling path.
 - `.gitignore` ignores the `coverage/` output directory.
 - [TESTING.md](../../../TESTING.md) documents the command and the limits.

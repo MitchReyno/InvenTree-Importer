@@ -30,7 +30,7 @@ Accepted cost: each covered suite runs twice in CI. The repository is public, so
 
 ### A coverage run tolerates failing tests in CI
 
-`pnpm coverage` runs every selected suite even when one fails, writes whatever reports were produced, and exits non-zero if any suite failed. With `--tolerate-test-failures` it exits zero and names the failed suites in its output and summary. CI passes that flag.
+`pnpm coverage` runs every selected suite even when one fails, writes whatever reports were produced, and exits non-zero if any suite failed. With `--tolerate-test-failures` it exits zero when every suite wrote a report, and names the failed suites in its output and summary. A suite that wrote no report, or an empty one, fails the command with or without the flag. CI passes that flag.
 
 The required test jobs remain the judge of whether tests pass. A coverage job that went red on a timing failure would teach readers to ignore it. A suite that fails under coverage still reports what ran. Its figures are incomplete for that run, lower or higher than a passing run's, and the summary names the suite.
 
@@ -54,7 +54,7 @@ The placement check reads test scripts. It drops `${VAR:+…}` clauses and ignor
 
 ### One small runner owns orchestration
 
-`tooling/coverage/run.cjs`, run as `pnpm coverage [suite…]`:
+`tooling/test-coverage/run.cjs`, run as `pnpm coverage [suite…]`:
 
 1. Takes suite names from a fixed table: `frontend`, `contracts`, `test-kit`, `media-decoder`, `intake-server`. No names means all.
 2. Clears and creates `coverage/<suite>/` at the repository root, and sets `COVERAGE_DIR` to `../coverage`. Each script runs in its package directory, so the relative path reaches the root directory without the checkout path passing through the shell.
@@ -84,7 +84,7 @@ The pure parts (argument parsing, the lcov totals, the table) are separate funct
 
 A test in `tooling/tests/coverage.test.cjs` reads `coverage.yml` and checks that the flags uploaded and the `carryforward` list are the same set, and that every suite in the runner's table is uploaded. A flag missing from the list would silently drop out of project coverage on any run that skipped its job.
 
-`ci_paths.py` adds `tooling/coverage/` to the paths that select the intake checks, so a change to the runner runs its tests. A workflow change already selects every check.
+`ci_paths.py` adds `tooling/test-coverage/` to the paths that select the intake checks, so a change to the runner runs its tests. A workflow change already selects every check.
 
 ### Integration and functional tiers follow as a second step
 
@@ -104,7 +104,7 @@ No persisted application state changes. The only new files are reports under the
 Failure behavior:
 
 - A suite that fails: the runner continues, reports it, and exits non-zero unless told to tolerate it.
-- A suite that writes no report: its row says so and the command fails even when test failures are tolerated, so the coverage job fails. That job is not a required check. The other suites' uploads still run, the missing suite's upload finds no file and does not fail its step, and the flag is carried forward.
+- A suite that writes no report, or one with no source file: its row says so and the command fails even when test failures are tolerated, so the coverage job fails. That job is not a required check. The other suites' uploads still run, the missing suite's upload finds no file and does not fail its step, and the flag is carried forward.
 - Coveralls unreachable or the repository not enabled there: uploads fail quietly. The job summary and the artifact still hold the figures.
 - A failed coverage job: the Report job still closes the build, and the missing flags are carried forward. A cancelled run closes nothing; the run that replaced it does.
 
@@ -132,7 +132,7 @@ No migration. Rollout is the merge of the first pull request, after the owner en
 ## Risks and open decisions
 
 - **Coveralls unknowns.** Its documentation does not say what the comment contains, how far back a carry-forward looks, or whether the free tier withholds a feature. The first real runs answer these. If project coverage or carry-forward does not work, the fallback is the in-repo script from the proposal, and the collection work stands.
-- **Node packages report only files a test loads.** A source file no test imports is absent from the report, so a package's figure is higher than it would be with every file counted. The frontend counts every file. This is recorded in `TESTING.md`. The integration and functional tiers load most of the server, which narrows the gap for `intake-server`.
+- **Node packages report only files a test run loads.** A source file nothing loads, directly or through another module, is absent from the report, so a package's figure is higher than it would be with every file counted. The frontend counts every source file except tests and test support. This is recorded in `TESTING.md`. The integration and functional tiers load most of the server, which narrows the gap for `intake-server`.
 - **Killed children are not counted.** A process a test stops with `SIGKILL`, or with a `SIGTERM` it does not handle, writes no coverage. This affects the second step's functional tier and is recorded there.
 - **No HTML report for the Node packages locally.** They write lcov, which editor coverage extensions read, and the terminal table lists uncovered lines. Coveralls gives the per-line view for CI runs.
 - **Experimental flag.** `--experimental-test-coverage` may change in a later Node major. The pinned `.node-version` controls when that is met.

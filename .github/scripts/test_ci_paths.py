@@ -321,9 +321,9 @@ class SelectionTests(unittest.TestCase):
     def test_the_coverage_runner_selects_both_test_jobs(self):
         # Both coverage jobs call the runner, and its tests run with the tooling suite.
         self.assert_checks(
-            ["tooling/coverage/run.cjs"], "frontend", "intake", "formatting"
+            ["tooling/test-coverage/run.cjs"], "frontend", "intake", "formatting"
         )
-        self.assert_checks(["tooling/coverage/README.md"], "markdown")
+        self.assert_checks(["tooling/test-coverage/README.md"], "markdown")
 
     def test_the_test_kit_selects_both_test_jobs(self):
         for path in (

@@ -13,7 +13,7 @@ const {
   parseArguments,
   readTotals,
   renderSummary,
-} = require('../coverage/run.cjs')
+} = require('../test-coverage/run.cjs')
 
 const ROOT = join(__dirname, '../..')
 
@@ -58,7 +58,7 @@ test('an empty report has no files and zero counts', () => {
   })
 })
 
-test('a suite’s totals are read from its report, and a missing report is null', (t) => {
+test('a suite’s totals are read from its report; a missing or empty report is null', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'coverage-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   mkdirSync(join(directory, 'contracts'))
@@ -66,6 +66,11 @@ test('a suite’s totals are read from its report, and a missing report is null'
 
   assert.equal(readTotals(directory, 'contracts').lines.hit, 3)
   assert.equal(readTotals(directory, 'frontend'), null)
+
+  // What Node's lcov reporter leaves when a run collected nothing.
+  mkdirSync(join(directory, 'test-kit'))
+  writeFileSync(join(directory, 'test-kit/lcov.info'), 'TN:\n')
+  assert.equal(readTotals(directory, 'test-kit'), null)
 })
 
 test('no suite names selects every suite, and named suites keep the table’s order', () => {

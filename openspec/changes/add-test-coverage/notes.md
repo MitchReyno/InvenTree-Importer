@@ -8,6 +8,8 @@ None.
 
 ## Unexpected challenges
 
+- **2026-12-15T13:10+11:00, task 1 (PR-A):** `.prettierignore` has `**/coverage/**`, meant for report output, which also skipped the runner's first directory, `tooling/coverage/`. A local `prettier --check` on it reported success because the file was ignored. The runner lives in `tooling/test-coverage/` instead.
+
 - **2026-12-15T12:16+11:00, task 1 (PR-A):** `tooling/tests/test-scripts.test.mjs` reads every quoted token that starts with `src/` or `tests/` in a test script as a test-file glob, so `--test-coverage-include='src/**'` made it import the `src` directory. The script clauses quote each glob flag whole instead, and the design says so.
 - **2026-12-15T12:24+11:00, task 1 (PR-A):** Vitest's `lcov` reporter also writes an HTML report, which duplicated the `html` reporter's. The config uses `lcovonly`.
 
@@ -21,6 +23,8 @@ None.
 ## Review rounds
 
 - **2026-12-15T12:52+11:00, PR-A round 1 (GPT-6.2 Sol, `e0d986c75`):** three blocking findings, all documentation that did not match the code (a missing report fails the job; coverage runs only for path-selected groups; figures from a failed run are incomplete, not merely low), and one Low finding (an unquoted `$COVERAGE_DIR` splits on a space in the checkout path). All four fixed; the first also changed the Report job's condition as recorded above. Impact check of the fixes: the four Node `test` scripts are the only readers of `COVERAGE_DIR`, and each runs in its package directory under `pnpm --filter`, checked by running two suites; the Report condition is read by `test_changes_code.py`, updated to three `!inputs.draft` uses; searched `coverage.yml`, `TESTING.md` and the design for every statement about a failed or missing suite and aligned each.
+
+- **2026-12-15T13:10+11:00, PR-A round 2 (GPT-6.2 Sol, `d6c35d2d2`):** three blocking findings and one Low. `.prettierignore` skips every `coverage` directory, so the runner in `tooling/coverage/` was never format-checked: the directory is now `tooling/test-coverage/`, and the file was formatted. The design still said the tolerate flag always exits zero, and `TESTING.md` overstated which files each runner counts: both reworded. Low: a report with no source file passed as a report; `readTotals` now treats it as missing. Impact check of the fixes: searched every tracked file for the old directory path and for `../coverage/run` (none left); `ci_paths.py`, its test, the root `coverage` script, the test's `require` and the plan files follow the rename; `readTotals` is read by `main` and the test only, and an empty report now takes the existing no-report path in the table and the exit code.
 
 ## Open items
 

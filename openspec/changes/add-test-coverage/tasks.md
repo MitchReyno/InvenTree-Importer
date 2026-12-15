@@ -32,7 +32,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - Outcome: `pnpm coverage [suite…]` runs the chosen suites with coverage, leaves an lcov report per suite under `coverage/`, and prints one table of totals.
 
-- Scope and approach: `tooling/coverage/run.cjs` and its tests; the `COVERAGE_DIR` clause in the `test` scripts of `contracts`, `media-decoder`, `test-kit` and `intake-server`; `test:coverage` and the `coverage` block in the frontend; the root `coverage` script; `.gitignore`. See the design's script and runner decisions.
+- Scope and approach: `tooling/test-coverage/run.cjs` and its tests; the `COVERAGE_DIR` clause in the `test` scripts of `contracts`, `media-decoder`, `test-kit` and `intake-server`; `test:coverage` and the `coverage` block in the frontend; the root `coverage` script; `.gitignore`. See the design's script and runner decisions.
 
 - Prerequisites: None.
 
@@ -48,7 +48,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - [x] 1.2 RED: write `tooling/tests/coverage.test.cjs` for argument parsing, lcov totals and the table, and see it fail without the runner.
 
-- [x] 1.3 GREEN: write `tooling/coverage/run.cjs` and pass those tests.
+- [x] 1.3 GREEN: write `tooling/test-coverage/run.cjs` and pass those tests.
 
 - [x] 1.4 Add the `COVERAGE_DIR` clause to the four Node `test` scripts, the frontend's `test:coverage` script and `coverage` config, the root `coverage` script and the `coverage/` ignore entry.
 
@@ -62,7 +62,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - Outcome: a ready pull request and each push to `main` run coverage for the suites their paths select, upload each suite to Coveralls under its own flag, close the build with every flag carried forward, and show the totals on the job summary.
 
-- Scope and approach: `.github/workflows/coverage.yml`, its call in `ci.yml`, the `tooling/coverage/` path in `ci_paths.py`, and the flag test. See the design's Coveralls decision.
+- Scope and approach: `.github/workflows/coverage.yml`, its call in `ci.yml`, the `tooling/test-coverage/` path in `ci_paths.py`, and the flag test. See the design's Coveralls decision.
 
 - Prerequisites: Task 1.
 
@@ -78,7 +78,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - [x] 2.2 GREEN: write `coverage.yml` and call it from `ci.yml`.
 
-- [x] 2.3 Add `tooling/coverage/` to the intake path selection in `ci_paths.py`, with a case in its tests.
+- [x] 2.3 Add `tooling/test-coverage/` to the intake path selection in `ci_paths.py`, with a case in its tests.
 
 - [x] 2.4 Run the workflow, path-selection and tooling tests.
 

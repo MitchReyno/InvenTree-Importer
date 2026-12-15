@@ -32,7 +32,7 @@
     "hooks:install": "uv run --project backend pre-commit install",
     "hooks:check": "uv run --project backend pre-commit run --all-files",
     "impact": "node tooling/impact-analysis/cli.cjs",
-    "coverage": "node tooling/coverage/run.cjs",
+    "coverage": "node tooling/test-coverage/run.cjs",
     "test:formatting": "node --test tooling/tests/formatting.test.mjs",
     "test:tooling": "node tooling/tests/run.cjs",
     "test": "pnpm run test:frontend && pnpm run test:intake && pnpm run test:backend",

@@ -4,7 +4,7 @@
 // `coverage/<suite>/lcov.info`, and prints one table of totals. Every suite runs even when an
 // earlier one fails. See TESTING.md, "Coverage".
 //
-// Usage: node tooling/coverage/run.cjs [--tolerate-test-failures] [--summary-file <path>] [suite...]
+// Usage: node tooling/test-coverage/run.cjs [--tolerate-test-failures] [--summary-file <path>] [suite...]
 
 const { spawnSync } = require('node:child_process')
 const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } = require('node:fs')
@@ -110,14 +110,18 @@ function lcovTotals(text) {
   return totals
 }
 
-/** A suite's totals from its report under `directory`, or null when it wrote none. */
+/**
+ * A suite's totals from its report under `directory`. Null when it wrote none, or one with no
+ * source file: a run that collected nothing still leaves the reporter's empty file.
+ */
 function readTotals(directory, suite) {
   const report = join(directory, suite, 'lcov.info')
   if (!existsSync(report)) {
     return null
   }
+  const totals = lcovTotals(readFileSync(report, 'utf8'))
 
-  return lcovTotals(readFileSync(report, 'utf8'))
+  return totals.files === 0 ? null : totals
 }
 
 function share({ found, hit }) {
@@ -162,7 +166,10 @@ function renderSummary(results) {
   ]
   const failed = results.filter((result) => !result.passed).map((result) => result.suite)
   if (failed.length > 0) {
-    lines.push(`Tests failed under coverage in ${failed.join(', ')}; those figures are incomplete.`, '')
+    lines.push(
+      `Tests failed under coverage in ${failed.join(', ')}; those figures are incomplete.`,
+      '',
+    )
   }
   const missing = results.filter((result) => result.totals === null).map((result) => result.suite)
   if (missing.length > 0) {
