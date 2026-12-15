@@ -530,6 +530,18 @@ Local runs, on the working tree before the commit, against `bench-intake-test-pg
 - **The no-sweep assignment.** Read only as the first word and only with the value `1`; any other assignment stops the check, and the same word later in the command is an argument it refuses.
 - **Sharding.** Vitest splits files by its own order, not by duration, so a functional shard may run longer than the built-in runner's did. CI's timing will show it; the job limit is 20 minutes.
 
+2026-12-16T07:24:52+11:00, PR-E, task 5.4. The case lists from CI, base against head. The base is `main` at `d77690e4b`, from its own CI run (49628737202); the head is `ecaf16c5d`, from a baseline run on this branch's workflow (49635721874).
+
+- **Functional.** Equal with the 19 reviewed mapping entries: the base's 1,248 cases in 118 files are the head's 1,229, the difference being the 5 looping parents that became `describe` groups and the 14 subtests that became steps. 19 cases skip on both sides. Every file is in exactly one shard. The nine mounted files were spread over the four parallel shards on the base and are all in the serial job on the head, joined to its report.
+- **Integration.** The same 1,134 cases in 123 files. One outcome differs: `provider-status.service.integration.test.ts` failed its deadline case in shard 3, which is [#659](https://github.com/MitchReyno/InvenTree-Importer/issues/659). This PR does not touch that file.
+- **Timing**, job wall time in seconds. Parallel shards 1 to 4: 571, 389, 667, 576 on the base and 387, 446, 620, 337 on the head. Serial: 248 on the base and 278 on the head, now with the nine mounted files, against a 20-minute limit.
+
+2026-12-16T07:24:52+11:00, PR-E, task 5.5.
+
+- **Deep** on `ecaf16c5d` (run 49635705190): all ten jobs passed, the two functional ones through the launcher on Vitest.
+- **Contention check**, this checkout at `ecaf16c5d` against a checkout of `9f6d56d63`. `inbox.functional.test.ts` ran on Vitest here and `media-executor.functional.test.ts` on the built-in runner there; each case arrived on its own socket and the check exited 0.
+- **Replay** of `3c1f73726`, from before the conversion, through this branch's baseline workflow (run 49627145789): passed, with 1,245 cases in 118 files, the same list its own run on `main` gave, and each of the nine files in exactly one shard. The head's replay is the run under task 5.4.
+
 **Round 1 (PR-E, commit `897115c47`).** 2026-12-16T06:19:01+11:00. gpt-6.2-sol, read-only. One blocking finding, two not.
 
 1. Blocking, fixed. A `testStep` whose test times out never returns, so `cleanupScope` never ran the step's cleanup; the built-in runner ran a cancelled subtest's. Reached when a step stalls past its case's deadline, as the malformed-opening case in `shared-vm-policy` would with its listener and two sockets. `cleanupScope` now takes the test's context and registers the step's cleanup with the runner as well. The cleanup takes its hooks as it starts, so it runs once whichever end comes first. Under Vitest the hook goes straight to `onTestFinished`, which runs last-registered first, so it runs before what the test registered earlier, as a subtest's cleanup ran before its parent's. `testStep` takes the context first: `testStep(t, name, work)`.
