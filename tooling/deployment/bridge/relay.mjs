@@ -120,7 +120,7 @@ const relayTurns = Number(relayTurnsSetting)
 
 // A subscription relay also carries its provider's status connection, its credential command
 // connection and its model catalogue connections. The credential service is the TLS client on
-// each (see intake-server/src/agents/shared-vm/provider-status.ts, credential-command.ts and
+// each (see intake-server/src/agents/shared-vm/provider-status.ts, credentials/credential-command.ts and
 // model-catalog.ts, which also name the sockets); this end only moves bytes.
 // `INTAKE_VM_STATUS_FORWARDING=0` carries turns only, and starts nothing in the credential and
 // catalogue services.

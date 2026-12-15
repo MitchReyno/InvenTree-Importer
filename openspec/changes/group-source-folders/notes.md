@@ -125,7 +125,7 @@ Reviewed on `eecb3b7b4` (2026-12-15): no blocking finding; one wording note on t
 
 ## PR-B: agents shared-vm
 
-Base `eca4ab329` (after #903). 39 of the folder's 86 files moved: `credentials` 23 (14 source, 9 tests), `turns` 13 (9 source, 4 tests), `evidence` 3 (source only). 47 stay at the top level.
+Base `eca4ab329` (after #903). 38 of the folder's 86 files moved: `credentials` 23 (14 source, 9 tests), `turns` 12 (9 source, 3 tests), `evidence` 3 (source only). 48 stay at the top level. (39 as first committed; round 1 moved one test back.)
 
 Task 2.1's lists:
 
@@ -150,3 +150,15 @@ Checks on `9ee1e869c`: intake typecheck, `lint:readability`, `lint:tests`, `lint
 - Readers outside TypeScript: `clock-rule.json`, `tooling/test-budgets/allow.json`, `knip.json` and `build-guest.cjs` (entry points, unmoved), `runner.Dockerfile` (copies a fixture into the folder's top level, unaffected), `check-launches.test.cjs` (`tool-worker.ts`, unmoved), `table-ownership.json` and `placement.json` (no shared-vm source path).
 - An older image: only `journal.ts` and `coordinator.ts` are asked for by path, and neither moved.
 - The fixture `tests/fixtures/claude-store-stall.ts` imports a moved file by relative path; its test passes after the move.
+
+### Round 1 (PR-B, commit 8c5eff393, 2026-12-15)
+
+One blocking finding: `shared-vm-lane-sequence.functional.test.ts` imports only `native-turn.ts` from the folder, but drives the real coordinator through the `vm-lanes` support module and asserts on its dispatch and reaping. It is back at the top level. The import-only test rule missed a subject reached through a support module.
+
+Non-blocking, fixed: bare file names in `docs/tech-debt.md` and one relay comment now carry their new folders.
+
+Impact check: one test moved back with its one import; three doc lines and one comment changed. Siblings, by `grep -ln "#test/support/\(vm-\|guest-turn\|fake-vm\)" credentials/*.test.ts turns/*.test.ts`: no other moved test loads a support module that drives the coordinator or a guest (the only other support import is `paths`).
+
+### Adversarial pass before round 2 (PR-B)
+
+Checked each of the twelve moved tests for a second subject reached outside its imports: support modules (above), spawned fixtures (`claude-token-reader.functional.test.ts` spawns a fixture that imports only `claude-token-reader.ts`), and sockets to a process outside the group (`shared-vm-api-key.functional.test.ts` imports only `credentials` modules). Nothing further found.
