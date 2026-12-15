@@ -155,7 +155,7 @@ function buildIdentity() {
 
 const DOM_SETUP = './src/test-setup.ts'
 const PLACEMENT_GUARD = '../tooling/test-placement/vitest-guard.mjs'
-const RUNNER = './scripts/vitest-runner.mjs'
+const RUNNER = '../tooling/test-placement/vitest-runner.mjs'
 // Installs the guard's patches at worker start, before jsdom saves references to them.
 const GUARD_PRELOAD = [
   '--import',

@@ -8,9 +8,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test --import ../tooling/test-placement/guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${TEST_JUNIT:+--test-reporter=junit --test-reporter-destination=$TEST_JUNIT} ${COVERAGE_DIR:+--experimental-test-coverage '--test-coverage-include=src/**' '--test-coverage-exclude=**/*.test.ts' --test-reporter=lcov --test-reporter-destination=$COVERAGE_DIR/media-decoder/lcov.info} 'tests/*/local/**/*.test.ts'",
-    "test:policy": "tsx --test --import ../tooling/test-placement/guard.mjs 'tests/policy/**/*.test.ts'",
-    "test:unit": "tsx --test --import ../tooling/test-placement/guard.mjs 'tests/unit/**/*.test.ts' 'tests/policy/**/*.test.ts'"
+    "test": "vitest run ${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/media-decoder}",
+    "test:policy": "vitest run --project policy",
+    "test:unit": "vitest run --project unit --project policy"
   },
   "dependencies": {
     "@invimport/contracts": "workspace:*",
@@ -21,7 +21,6 @@
   "devDependencies": {
     "@invimport/test-kit": "workspace:*",
     "@types/node": "24.19.2",
-    "tsx": "4.23.15",
     "typescript": "6.0.3"
   }
 }

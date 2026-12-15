@@ -1,0 +1,130 @@
+'use strict'
+
+// Which runner owns each test file of the Node packages. A package's `vitest.config.ts` builds its
+// projects from this list, and the placement checks and the named-file launcher read the same
+// list, so none of them can disagree about a file's runner.
+
+const { join, matchesGlob } = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+const RUNNER = join(__dirname, 'vitest-runner.mjs')
+const PLACEMENT_GUARD = join(__dirname, 'vitest-guard.mjs')
+const INVENTORY_REPORTER = join(__dirname, 'vitest-inventory-reporter.mjs')
+const GUARD_PRELOAD = ['--import', pathToFileURL(join(__dirname, 'install.mjs')).href]
+
+const TIMEOUT_MS = 60_000
+
+const VITEST = 'vitest'
+const NODE_TEST = 'node:test'
+
+/**
+ * Each package's Vitest projects, as globs over package-relative paths. `guarded` projects load
+ * the placement guard. A package with no projects runs every file under the built-in runner.
+ */
+const PROJECTS = {
+  'test-kit': [
+    { name: 'unit', include: ['tests/unit/local/**/*.test.ts'], guarded: true },
+    { name: 'integration', include: ['tests/integration/local/**/*.test.ts'] },
+  ],
+  'media-decoder': [
+    { name: 'unit', include: ['tests/unit/local/**/*.test.ts'], guarded: true },
+    { name: 'policy', include: ['tests/policy/local/**/*.test.ts'], guarded: true },
+    { name: 'functional', include: ['tests/functional/local/**/*.test.ts'] },
+  ],
+  contracts: [],
+  'intake-server': [],
+}
+
+/**
+ * Files inside a project's globs that stay on the built-in runner. The test kit's is the test of
+ * `ownedResources` under that runner, which the VM-mounted intake tests still use it with.
+ */
+const KEPT_ON_NODE_TEST = {
+  'test-kit': ['tests/unit/local/owned.test.ts'],
+}
+
+function projectsOf(packageName) {
+  const projects = PROJECTS[packageName]
+  if (!projects) {
+    throw new Error(`no test projects are listed for package ${packageName}`)
+  }
+  return projects
+}
+
+function keptOnNodeTest(packageName) {
+  return KEPT_ON_NODE_TEST[packageName] ?? []
+}
+
+/** The Vitest project that collects a package-relative file, or null. */
+function projectOf(packageName, file) {
+  if (keptOnNodeTest(packageName).includes(file)) {
+    return null
+  }
+  const owner = projectsOf(packageName).find((project) =>
+    project.include.some((glob) => matchesGlob(file, glob)),
+  )
+  return owner?.name ?? null
+}
+
+/** The runner that owns a package-relative test file: `vitest` or `node:test`. */
+function runnerOf(packageName, file) {
+  return projectOf(packageName, file) === null ? NODE_TEST : VITEST
+}
+
+/** One `test.projects` entry for a Node package: a forked process per file, with the shared runner. */
+function projectConfig({ name, include, exclude = [], guarded = false, env = {} }) {
+  return {
+    extends: true,
+    test: {
+      name,
+      include,
+      exclude,
+      environment: 'node',
+      // These tests change the working directory and signal handlers, and start children.
+      pool: 'forks',
+      testTimeout: TIMEOUT_MS,
+      hookTimeout: TIMEOUT_MS,
+      runner: RUNNER,
+      env: { TEST_RUNNER_NODE_PACKAGE: '1', ...env },
+      setupFiles: guarded ? [PLACEMENT_GUARD] : [],
+      execArgv: guarded ? GUARD_PRELOAD : [],
+    },
+  }
+}
+
+/** The `test.projects` entries of a package's Vitest configuration. */
+function vitestProjects(packageName) {
+  const exclude = keptOnNodeTest(packageName)
+  return projectsOf(packageName).map((project) => projectConfig({ ...project, exclude }))
+}
+
+/**
+ * The reporters of a package's run. CI asks for the JSON report the speed budgets read through
+ * `TEST_VITEST_JSON`, and for the case list through `TEST_INVENTORY`, which the reporter reads.
+ */
+function reporting(env = process.env) {
+  const reporters = ['default']
+  const outputFile = {}
+  if (env.TEST_VITEST_JSON) {
+    reporters.push('json')
+    outputFile.json = env.TEST_VITEST_JSON
+  }
+  if (env.TEST_INVENTORY) {
+    reporters.push(INVENTORY_REPORTER)
+  }
+  return { reporters, outputFile }
+}
+
+module.exports = {
+  KEPT_ON_NODE_TEST,
+  NODE_TEST,
+  PROJECTS,
+  VITEST,
+  keptOnNodeTest,
+  projectConfig,
+  projectOf,
+  projectsOf,
+  reporting,
+  runnerOf,
+  vitestProjects,
+}

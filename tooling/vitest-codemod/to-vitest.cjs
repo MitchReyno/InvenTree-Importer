@@ -1,0 +1,161 @@
+'use strict'
+
+// Rewrites a `node:test` file for Vitest, one conversion-table row at a time (see the
+// node-tests-on-vitest design). It leaves subtests and anything else it does not know for a
+// person, and names those files. Temporary: the last conversion deletes it.
+//
+// Usage: node tooling/vitest-codemod/to-vitest.cjs <file>...
+
+const { readFileSync, writeFileSync } = require('node:fs')
+
+const IMPORT = /^import (.+) from 'node:test'$/m
+
+const RENAMED_IMPORTS = { before: 'beforeAll', after: 'afterAll' }
+
+/** The arguments of the call whose opening parenthesis ends at `start`, and where it closes. */
+function callArguments(source, start) {
+  const parts = []
+  let depth = 0
+  let quote = null
+  let from = start
+  for (let index = start; index < source.length; index += 1) {
+    const char = source[index]
+    if (quote) {
+      if (char === '\\') {
+        index += 1
+      } else if (char === quote) {
+        quote = null
+      }
+    } else if (char === "'" || char === '"' || char === '`') {
+      quote = char
+    } else if (char === '(' || char === '[' || char === '{') {
+      depth += 1
+    } else if (char === ')' || char === ']' || char === '}') {
+      if (depth === 0) {
+        parts.push(source.slice(from, index))
+        return { parts: parts.map((part) => part.trim()).filter(Boolean), end: index }
+      }
+      depth -= 1
+    } else if (char === ',' && depth === 0) {
+      parts.push(source.slice(from, index))
+      from = index + 1
+    }
+  }
+  throw new Error('unbalanced call')
+}
+
+function importedNames(clause) {
+  const names = []
+  const braces = /\{([^}]*)\}/.exec(clause)
+  const defaultName = clause
+    .replace(/\{[^}]*\}/, '')
+    .replace(',', '')
+    .trim()
+  if (defaultName) {
+    names.push(defaultName)
+  }
+  for (const name of (braces?.[1] ?? '').split(',')) {
+    if (name.trim()) {
+      names.push(name.trim())
+    }
+  }
+  return names
+}
+
+/** `mock.method(object, name, implementation?, { times: 1 }?)` as a Vitest spy. */
+function spyCalls(source) {
+  const call = /\b(?:t\.)?mock\.method\(/g
+  let result = source
+  for (let match = call.exec(result); match; match = call.exec(result)) {
+    const { parts, end } = callArguments(result, match.index + match[0].length)
+    const [target, name, implementation, options] = parts
+    let spy = `vi.spyOn(${target}, ${name})`
+    if (implementation && /^\{\s*times:\s*1\s*\}$/.test(options ?? '')) {
+      spy += `.mockImplementationOnce(${implementation})`
+    } else if (implementation && !options) {
+      spy += `.mockImplementation(${implementation})`
+    } else if (implementation) {
+      // Other options have no Vitest form; left for a person.
+      continue
+    }
+    result = result.slice(0, match.index) + spy + result.slice(end + 1)
+    call.lastIndex = match.index + spy.length
+  }
+  return result
+}
+
+function suiteOptions(source) {
+  return source
+    .replace(/,\s*\{\s*concurrency:\s*[^,}\s]+\s*\}/g, '')
+    .replace(/\bconcurrency:\s*[^,}\s]+,\s*/g, '')
+    .replace(/,\s*concurrency:\s*[^,}\s]+(?=\s*\})/g, '')
+    .replace(/\bskip:\s*('[^']*'|"[^"]*")/g, 'skip: true /* $1 */')
+}
+
+/** Converts one file's source. `notes` lists what is left for a person. */
+function convert(source) {
+  const found = IMPORT.exec(source)
+  if (!found) {
+    return { source, notes: ['no single-line import from node:test'] }
+  }
+  const names = importedNames(found[1])
+    .filter((name) => name !== 'mock')
+    .map((name) => RENAMED_IMPORTS[name] ?? name)
+
+  let result = spyCalls(source)
+    .replace(/\b(?:t\.)?mock\.fn\(/g, 'vi.fn(')
+    .replace(/\b(?:t\.)?mock\.timers\.enable\(\{\s*apis:/g, 'vi.useFakeTimers({ toFake:')
+    .replace(/\b(?:t\.)?mock\.timers\.enable\(/g, 'vi.useFakeTimers(')
+    .replace(/\b(?:t\.)?mock\.timers\.tick\(/g, 'vi.advanceTimersByTime(')
+    .replace(/\b(?:t\.)?mock\.timers\.setTime\(/g, 'vi.setSystemTime(')
+    .replace(/\b(?:t\.)?mock\.timers\.reset\(\)/g, 'vi.useRealTimers()')
+    .replace(/\.mock\.restore\(\)/g, '.mockRestore()')
+    .replace(/\.mock\.calls\[([^\]]+)\]\.arguments\b/g, '.mock.calls[$1]')
+    .replace(/\.mock\.callCount\(\)/g, '.mock.calls.length')
+    .replace(/\bt\.after\(/g, 't.onTestFinished(')
+    .replace(/(?<![.\w])before\(/g, 'beforeAll(')
+    .replace(/(?<![.\w])after\(/g, 'afterAll(')
+  result = suiteOptions(result)
+
+  if (/\bvi\./.test(result) && !names.includes('vi')) {
+    names.push('vi')
+  }
+  result = result.replace(found[0], `import { ${names.join(', ')} } from 'vitest'`)
+
+  const notes = []
+  if (/\bt\.test\(/.test(result)) {
+    notes.push('subtests')
+  }
+  if (/\b(?:t\.)?mock\.(?:method|timers|module|getter|setter|property)\b/.test(result)) {
+    notes.push('a mock call with no table row')
+  }
+  if (
+    /\.mock\.calls\b[^\n]*\.arguments\b|\.mock\.(?:resetCalls|mockImplementation)\(/.test(result)
+  ) {
+    notes.push('a mock-call record with no table row')
+  }
+  if (
+    /\bt\.(?:diagnostic|plan|runOnly|todo|skip|signal|name|fullName|assert|waitFor)\b/.test(result)
+  ) {
+    notes.push('a test-context member with no table row')
+  }
+  return { source: result, notes }
+}
+
+function main(files) {
+  const byHand = {}
+  for (const file of files) {
+    const { source, notes } = convert(readFileSync(file, 'utf8'))
+    writeFileSync(file, source)
+    if (notes.length > 0) {
+      byHand[file] = notes
+    }
+  }
+  console.log(JSON.stringify({ converted: files.length, byHand }, null, 2))
+}
+
+module.exports = { convert }
+
+if (require.main === module) {
+  main(process.argv.slice(2))
+}

@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'vitest'
+
+import { testCleanup } from '../../../src/cleanup.ts'
+import { deferred } from '../../../src/helpers.ts'
+import { ownedResources, ownedTask } from '../../../src/owned.ts'
+
+// Each pair's first case acquires and ends; its second checks what that end released.
+
+describe('a fixture registered before its user is released after it', () => {
+  const events: string[] = []
+  let disposed = false
+
+  test('acquires the fixture, then a user of it', (t) => {
+    const own = ownedResources(t)
+    own(async () => {
+      disposed = true
+      events.push('fixture disposed')
+    })
+    // The user still holds the fixture until it is stopped, as a turn or tool server does.
+    own(async () => {
+      events.push(disposed ? 'user stopped after its fixture was gone' : 'user stopped')
+    })
+  })
+
+  test('the user stopped first', () => {
+    assert.deepEqual(events, ['user stopped', 'fixture disposed'])
+  })
+})
+
+describe('an owned task still running when its test ends is aborted and joined before its fixture goes', () => {
+  const events: string[] = []
+  let task: Promise<string> | undefined
+
+  test('acquires a fixture and starts a task on it', (t) => {
+    const own = ownedResources(t)
+    own(async () => {
+      events.push('fixture disposed')
+    })
+    task = ownedTask(own, (signal) => {
+      const settled = deferred<string>()
+      signal.addEventListener('abort', () => {
+        setTimeout(() => {
+          events.push('task settled')
+          settled.reject(new Error('aborted'))
+        }, 20)
+      })
+      return settled.promise
+    })
+  })
+
+  test('the task settled before the fixture went', async () => {
+    assert.deepEqual(events, ['task settled', 'fixture disposed'])
+    await assert.rejects(task!, /aborted/)
+  })
+})
+
+describe('cleanup registered through testCleanup', () => {
+  const order: string[] = []
+
+  test('registers hooks through two adapters and one directly', (t) => {
+    testCleanup(t).after(() => {
+      order.push('first')
+    })
+    t.onTestFinished(() => {
+      order.push('direct')
+    })
+    testCleanup(t).after(async () => {
+      order.push('second')
+    })
+  })
+
+  test('ran the adapters’ hooks in registration order, as one Vitest hook', () => {
+    assert.deepEqual(order, ['direct', 'first', 'second'])
+  })
+
+  test('a hook that throws stops the hooks registered after it', async () => {
+    const finished: (() => void | Promise<void>)[] = []
+    const context = {
+      onTestFinished: (fn: () => void | Promise<void>) => void finished.push(fn),
+    }
+    const ran: string[] = []
+    testCleanup(context).after(() => {
+      ran.push('first')
+    })
+    testCleanup(context).after(() => {
+      throw new Error('second failed')
+    })
+    testCleanup(context).after(() => {
+      ran.push('third')
+    })
+    assert.equal(finished.length, 1)
+    await assert.rejects(async () => finished[0](), /second failed/)
+    assert.deepEqual(ran, ['first'])
+  })
+
+  test('a built-in runner context registers each hook itself', () => {
+    const hooks: (() => unknown)[] = []
+    const context = { after: (fn: () => unknown) => void hooks.push(fn) }
+    const first = () => 1
+    const second = () => 2
+    testCleanup(context).after(first)
+    testCleanup(context).after(second)
+    assert.deepEqual(hooks, [first, second])
+  })
+
+  test('a context of neither runner is refused', () => {
+    assert.throws(() => testCleanup({}), /test_cleanup_context/)
+  })
+})

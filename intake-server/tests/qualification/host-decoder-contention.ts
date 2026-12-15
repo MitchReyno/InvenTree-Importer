@@ -9,12 +9,15 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { findTest, caseSelector } from './decoder-selector.ts'
+import launcher from '../../scripts/run-test-files.cjs'
 import { killProcessGroup } from '../support/process-group.ts'
 
 /** Bounds the whole check, including both runs' PostgreSQL setup on a loaded host. */
 const OUTER_BOUND_MS = 10 * 60_000
 /** How long killed runs may take to close their pipes before the check reports them left behind. */
 const CLOSE_BOUND_MS = 10_000
+
+const LAUNCHER = fileURLToPath(new URL('../../scripts/run-test-files.cjs', import.meta.url))
 
 const otherCheckout = process.argv[2]
 assert.ok(otherCheckout, 'usage: host-decoder-contention.ts OTHER_CHECKOUT')
@@ -34,21 +37,22 @@ const runs = [
   },
 ].map((run) => ({ ...run, file: findTest(run.checkout, run.stem) }))
 
-/** Starts one case in its checkout as the leader of its own process group. */
+/**
+ * Starts one case in its checkout as the leader of its own process group. This checkout's launcher
+ * drives both, so the other checkout may run its files under another runner or have no launcher.
+ */
 function startCase(run: (typeof runs)[number], rendezvous: string) {
   const child = spawn(
-    'pnpm',
+    process.execPath,
     [
-      'exec',
-      'tsx',
-      '--test',
-      '--test-reporter=spec',
-      '--test-global-setup=tests/support/global-setup.ts',
-      `--test-name-pattern=${caseSelector(run.name)}`,
+      LAUNCHER,
+      `--checkout=${run.checkout}`,
+      '--timeout=none',
+      `--name-pattern=${caseSelector(run.name)}`,
+      '--',
       run.file,
     ],
     {
-      cwd: join(run.checkout, 'intake-server'),
       detached: true,
       env: { ...process.env, INTAKE_TEST_DECODER_RENDEZVOUS: rendezvous },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -83,7 +87,8 @@ try {
   const results = await Promise.race([Promise.all(started.map((run) => run.exited)), expired])
   for (const [index, result] of results.entries()) {
     assert.equal(result.code, 0, `${runs[index].file} failed:\n${result.output}`)
-    assert.match(result.output, /ℹ pass 1\b/, `${runs[index].file} ran no case`)
+    const [file] = launcher.parseResultLines(result.output)
+    assert.equal(file?.passed, 1, `${runs[index].file} did not run exactly one case`)
   }
   const names = await readdir(rendezvous)
   const arrivals = await Promise.all(

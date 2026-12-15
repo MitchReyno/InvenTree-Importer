@@ -6,14 +6,20 @@
 // Usage:
 //   node tooling/test-budgets/report.cjs
 //     [--junit <package>=<junit.xml>]...        node:test reports; a file's time is its summed case time
-//     [--vitest <report.json> --vitest-projects <list.json>]
-//                                               Vitest JSON report and `vitest list --filesOnly --json`
+//     [--vitest <package>=<report.json>]...     Vitest JSON reports. A Node package's file takes its
+//                                               kind from its path, as its JUnit rows do
+//     [--vitest-projects <package>=<list.json>] `vitest list --filesOnly --json`, for a package whose
+//                                               kinds are its Vitest projects: the frontend
+//     [--collection <list.json> --package <package>...]
+//                                               every file the list gives a named package must have
+//                                               a row in that package's report from its own runner;
+//                                               the list is node-collection.cjs's
 //     [--elapsed <gate>=<seconds>]...           a whole run, start to finish (import and setup included)
 //     [--elapsed-file <elapsed.json>]           the same, as a { gate: seconds } file
 //     [--budgets <budgets.json>] [--allow <allow.json>]
 //
-// Prints Markdown for the job summary. Fails only for an enforced budget a file or gate exceeds
-// without an allow entry.
+// Prints Markdown for the job summary. Fails for an enforced budget a file or gate exceeds without
+// an allow entry, and for a collected file of a named package that no report of its runner lists.
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join, relative, sep } = require('node:path')
@@ -42,6 +48,19 @@ const PROJECT_KIND = {
 }
 
 const SLOWEST_SHOWN = 15
+
+const {
+  NODE_TEST,
+  PROJECTS: NODE_PACKAGE_PROJECTS,
+  VITEST,
+} = require('../test-placement/node-projects.cjs')
+
+const REPORT_NAME = { [VITEST]: 'Vitest', [NODE_TEST]: 'node:test JUnit' }
+
+/** Whether a package's test files are placed by path, whichever runner runs them. */
+function placedByPath(packageName) {
+  return Object.hasOwn(NODE_PACKAGE_PROJECTS, packageName)
+}
 
 function repositoryPath(file) {
   const path = file.startsWith('/') ? relative(ROOT, file) : file
@@ -117,6 +136,7 @@ function readJunit(xml, packageName) {
     const entry = files.get(path) ?? {
       file: path,
       package: packageName,
+      runner: NODE_TEST,
       kind: nodeTestKind(path),
       seconds: 0,
       tests: [],
@@ -128,27 +148,33 @@ function readJunit(xml, packageName) {
   return [...files.values()]
 }
 
-/** Per-file execution time from a Vitest JSON report; the list gives each file's project. */
-function readVitest(report, projectList, frontend = 'frontend') {
-  // The collection list's paths are relative to the frontend; the report's are absolute.
+/**
+ * Per-file execution time from a package's Vitest JSON report. With a project list, a file's kind
+ * is its project's; without one it is read from the file's path.
+ */
+function readVitest(report, packageName, projectList = null) {
+  // The collection list's paths are relative to the package; the report's are absolute.
   const projects = new Map(
-    projectList.map(({ file, projectName }) => [
-      repositoryPath(file.startsWith('/') ? file : join(ROOT, frontend, file)),
+    (projectList ?? []).map(({ file, projectName }) => [
+      repositoryPath(file.startsWith('/') ? file : join(ROOT, packageName, file)),
       projectName,
     ]),
   )
   return report.testResults.map((result) => {
     const path = repositoryPath(result.name)
-    const project = projects.get(path)
     const tests = result.assertionResults.map((assertion) => ({
       name: assertion.fullName,
       seconds: (assertion.duration ?? 0) / 1000,
     }))
+    const project = projects.get(path)
+    const placement = projectList
+      ? { project: project ?? 'unknown', kind: PROJECT_KIND[project] ?? 'unclassified' }
+      : { kind: nodeTestKind(path) }
     return {
       file: path,
-      package: frontend,
-      project: project ?? 'unknown',
-      kind: PROJECT_KIND[project] ?? 'unclassified',
+      package: packageName,
+      runner: VITEST,
+      ...placement,
       // TODO(#639): a case that skips itself while running has no start time, so its work is left out.
       seconds: Math.max(0, (result.endTime - result.startTime) / 1000),
       tests,
@@ -278,6 +304,53 @@ function evaluate(files, elapsed, budgets, allow) {
   return { violations, notices, summary, runSpeed }
 }
 
+/**
+ * What the collection list expects of the named packages and the reports do not show: a package
+ * with no collected file, a runner's report that was not read, and a collected file with no row
+ * in its package's report from the runner that owns it.
+ */
+function unreportedFiles(collection, packages, files, reportsRead) {
+  const reported = new Set(files.map((file) => `${file.package} ${file.runner} ${file.file}`))
+  const problems = []
+  for (const packageName of packages) {
+    const collected = collection.filter((entry) => entry.package === packageName)
+    if (collected.length === 0) {
+      problems.push(`${packageName}: no file in the collection list`)
+    }
+    for (const runner of [VITEST, NODE_TEST]) {
+      const owned = collected.filter((entry) => entry.runner === runner)
+      if (owned.length > 0 && !reportsRead.has(`${packageName} ${runner}`)) {
+        const count = `${owned.length} collected file${owned.length === 1 ? '' : 's'}`
+        problems.push(`${packageName}: no ${REPORT_NAME[runner]} report, for ${count}`)
+        continue
+      }
+      for (const entry of owned) {
+        const path = `${packageName}/${entry.file}`
+        if (!reported.has(`${packageName} ${runner} ${path}`)) {
+          problems.push(`${path}: no row in ${packageName}’s ${REPORT_NAME[runner]} report`)
+        }
+      }
+    }
+  }
+  return problems
+}
+
+function readCollection(path) {
+  const collection = readJson(path)
+  const valid =
+    Array.isArray(collection) &&
+    collection.every(
+      (entry) =>
+        typeof entry?.package === 'string' &&
+        typeof entry.file === 'string' &&
+        Object.hasOwn(REPORT_NAME, entry.runner),
+    )
+  if (!valid) {
+    throw new Error(`${path} is not a list of { package, file, runner } entries`)
+  }
+  return collection
+}
+
 function formatSeconds(value) {
   return value == null ? '–' : value.toFixed(2)
 }
@@ -321,6 +394,7 @@ function markdown(files, elapsed, budgets, result, title = 'Test speed') {
   for (const [title, entries] of [
     ['Over budget (fails)', result.violations],
     ['Over budget (not failing)', result.notices],
+    ['Not in the reports (fails)', result.unreported ?? []],
   ]) {
     if (entries.length > 0) {
       lines.push('', `${title}:`, '', ...entries.map((entry) => `- ${entry}`))
@@ -332,6 +406,9 @@ function markdown(files, elapsed, budgets, result, title = 'Test speed') {
 function parseArguments(argv) {
   const options = {
     junit: [],
+    vitest: [],
+    vitestProjects: {},
+    packages: [],
     elapsed: {},
     budgets: DEFAULT_BUDGETS,
     allow: DEFAULT_ALLOW,
@@ -345,9 +422,15 @@ function parseArguments(argv) {
       const [packageName, path] = value.split(/=(.*)/s)
       options.junit.push({ packageName, path })
     } else if (flag === '--vitest') {
-      options.vitest = value
+      const [packageName, path] = labelled(value, '--vitest needs <package>=<report.json>')
+      options.vitest.push({ packageName, path })
     } else if (flag === '--vitest-projects') {
-      options.vitestProjects = value
+      const [packageName, path] = labelled(value, '--vitest-projects needs <package>=<list.json>')
+      options.vitestProjects[packageName] = path
+    } else if (flag === '--collection') {
+      options.collection = value
+    } else if (flag === '--package') {
+      options.packages.push(value)
     } else if (flag === '--elapsed') {
       const [gate, seconds] = value.split(/=(?=[^=]*$)/)
       options.elapsed[gate] = Number(seconds)
@@ -368,10 +451,28 @@ function parseArguments(argv) {
       throw new Error(`unknown argument: ${flag}`)
     }
   }
-  if (options.vitest && !options.vitestProjects) {
-    throw new Error('--vitest needs --vitest-projects, to know each file’s project')
+  for (const { packageName } of options.vitest) {
+    if (!placedByPath(packageName) && !options.vitestProjects[packageName]) {
+      throw new Error(
+        `--vitest ${packageName}=… needs --vitest-projects ${packageName}=…, to know each file’s project`,
+      )
+    }
+  }
+  if (options.packages.length > 0 && !options.collection) {
+    throw new Error('--package needs --collection, the list of files each package runs')
+  }
+  if (options.collection && options.packages.length === 0) {
+    throw new Error('--collection needs --package, for each package these reports cover')
   }
   return options
+}
+
+function labelled(value, usage) {
+  const [label, path] = (value ?? '').split(/=(.*)/s)
+  if (!label || !path) {
+    throw new Error(usage)
+  }
+  return [label, path]
 }
 
 function readJson(path) {
@@ -384,30 +485,45 @@ function run(argv) {
   // A test step that failed before writing its report leaves nothing to read; say so.
   const missing = [
     ...options.junit.map(({ path }) => path),
-    options.vitest,
-    options.vitestProjects,
+    ...options.vitest.map(({ path }) => path),
+    ...Object.values(options.vitestProjects),
     options.elapsedFile,
   ]
     .filter(Boolean)
     .filter((path) => !existsSync(path))
+  const reportsRead = new Set()
   for (const { packageName, path } of options.junit) {
     if (existsSync(path)) {
       files.push(...readJunit(readFileSync(path, 'utf8'), packageName))
+      reportsRead.add(`${packageName} ${NODE_TEST}`)
     }
   }
-  if (options.vitest && existsSync(options.vitest) && existsSync(options.vitestProjects)) {
-    files.push(...readVitest(readJson(options.vitest), readJson(options.vitestProjects)))
+  for (const { packageName, path } of options.vitest) {
+    const projects = options.vitestProjects[packageName]
+    if (existsSync(path) && (!projects || existsSync(projects))) {
+      files.push(...readVitest(readJson(path), packageName, projects ? readJson(projects) : null))
+      reportsRead.add(`${packageName} ${VITEST}`)
+    }
   }
   const budgets = readJson(options.budgets)
   const allow = readJson(options.allow)
   const result = evaluate(files, options.elapsed, budgets, allow)
+  result.unreported = options.collection
+    ? unreportedFiles(readCollection(options.collection), options.packages, files, reportsRead)
+    : []
   const notes = missing.map((path) => `- Missing report: \`${path}\``)
   const text = markdown(files, options.elapsed, budgets, result, options.title)
   return {
     text: notes.length > 0 ? `${text}\n${notes.join('\n')}\n` : text,
-    failed: result.violations.length > 0,
+    failed: result.violations.length > 0 || result.unreported.length > 0,
     // Every file and test, for the retained artifact; the summary shows only the slowest.
-    data: { files, elapsed: options.elapsed, summary: result.summary, missing },
+    data: {
+      files,
+      elapsed: options.elapsed,
+      summary: result.summary,
+      missing,
+      unreported: result.unreported,
+    },
     json: options.json,
   }
 }

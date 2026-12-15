@@ -86,4 +86,25 @@ test('intake lint checks the suite and case bindings', async () => {
   ]) {
     assert.deepEqual(await lint(source), [], source)
   }
+
+  // The same rule for a file on Vitest.
+  const vitest = "import {describe,test,vi} from 'vitest';"
+  for (const source of [
+    vitest + bare,
+    vitest + 'const check=test',
+    "import {test as check} from 'vitest'",
+    "import * as runner from 'vitest'",
+    "import('vitest')",
+    "import {test} from 'vitest'; const describe=()=>{};describe('x',()=>{" + bare + '})',
+    "import {describe} from 'vitest';import {test} from 'node:test';describe('x',()=>{})",
+  ]) {
+    assert.ok((await lint(source)).length, source)
+  }
+  for (const source of [
+    vitest + wrapped,
+    vitest + "describe('owner',()=>{test.skip('n',()=>{vi.useFakeTimers()})})",
+    "import {beforeAll,describe,it} from 'vitest';describe('x',()=>{beforeAll(()=>{});it.todo('later')})",
+  ]) {
+    assert.deepEqual(await lint(source), [], source)
+  }
 })

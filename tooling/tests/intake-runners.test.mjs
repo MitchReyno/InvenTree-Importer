@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -14,6 +15,8 @@ const contention = 'intake-server/tests/qualification/host-decoder-contention.ts
 const deep = '.github/workflows/deep.yml'
 const media = 'intake-server/scripts/run-media-pg.cjs'
 const services = 'intake-server/scripts/dev-services.cjs'
+const launcher = 'intake-server/scripts/run-test-files.cjs'
+const { parseArguments } = createRequire(import.meta.url)(join(root, launcher))
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), 'intake-selector-'))
@@ -125,18 +128,24 @@ test('contention resolves each checkout and runs exactly one case with and witho
   }
 })
 
-function deepArguments(source, timeout) {
-  const command = source.match(/npx tsx --test [^\n]+/)[0]
-  return execFileSync('bash', ['-c', 'npx() { printf "%s\\n" "$@"; }; ' + command], {
+/** The options the deep workflow's command gives the launcher for one matrix entry. */
+function deepOptions(source, timeout) {
+  const command = source.match(/node scripts\/run-test-files\.cjs [^\n]+/)[0]
+  const args = execFileSync('bash', ['-c', 'node() { printf "%s\\n" "$@"; }; ' + command], {
     encoding: 'utf8',
     env: { CASE_TIMEOUT: timeout, FILE: 'sample.test.ts' },
   })
     .trim()
     .split('\n')
+  assert.equal(args[0], 'scripts/run-test-files.cjs')
+  return parseArguments(args.slice(1))
 }
 
 test('every intake runner has a deadline decision and Deep keeps the fast timeout only on moved harnesses', () => {
-  const paths = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
+  const paths = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
+    cwd: root,
+    encoding: 'utf8',
+  })
     .trim()
     .split('\n')
   const runners = paths
@@ -144,7 +153,10 @@ test('every intake runner has a deadline decision and Deep keeps the fast timeou
       (file) =>
         /\.(?:[cm]?js|ts|sh|ya?ml)$/.test(file) &&
         !file.includes('.test.') &&
-        !file.startsWith('openspec/'),
+        !file.startsWith('openspec/') &&
+        // Reads the package scripts to check them; it starts no runner.
+        file !== 'tooling/test-placement/node-collection.cjs' &&
+        existsSync(join(root, file)),
     )
     .filter((file) => {
       const code = read(file).replace(/--test tooling\/tests\/[^\n]+/g, '')
@@ -155,18 +167,15 @@ test('every intake runner has a deadline decision and Deep keeps the fast timeou
     })
   assert.deepEqual(
     runners.sort(),
-    [
-      deep,
-      media,
-      smoke,
-      contention,
-      services,
-      'tooling/deployment/tests/dispatch/live-tools.sh',
-    ].sort(),
+    [launcher, smoke, 'tooling/deployment/tests/dispatch/live-tools.sh'].sort(),
   )
-  for (const runner of [media, services]) {
-    assert.match(read(runner), /'--test',\s*'--test-timeout=60000'/, runner)
+  // The launcher's default is the 60-second case deadline; these callers leave it in place.
+  assert.equal(parseArguments(['sample.test.ts']).timeoutMs, 60_000)
+  for (const caller of [media, services]) {
+    assert.match(read(caller), /run-test-files\.cjs/, caller)
+    assert.doesNotMatch(read(caller), /--timeout=/, caller)
   }
+  assert.match(read(contention), /'--timeout=none'/)
   const workflow = read(deep)
   const entries = [...workflow.matchAll(/- file: (\S+\.test\.ts)(?:\s+timeout: (\d+))?/g)]
   assert.equal(entries.length, 5)
@@ -174,12 +183,10 @@ test('every intake runner has a deadline decision and Deep keeps the fast timeou
     assert.ok(existsSync(join(root, 'intake-server', file)), file + ' is missing')
     const moved = file.endsWith('/child-differential.functional.test.ts')
     assert.equal(timeout, moved ? '60000' : undefined)
-    assert.equal(deepArguments(workflow, timeout ?? '').includes('--test-timeout=60000'), moved)
+    const options = deepOptions(workflow, timeout ?? '')
+    assert.equal(options.timeoutMs, moved ? 60_000 : null)
+    assert.deepEqual(options.files, ['sample.test.ts'])
+    assert.equal(options.sweep, true)
   }
-  assert.equal(
-    deepArguments(workflow.replace('--test-timeout=', '--dropped='), '60000').includes(
-      '--test-timeout=60000',
-    ),
-    false,
-  )
+  assert.throws(() => deepOptions(workflow.replace('--timeout=', '--dropped='), '60000'))
 })

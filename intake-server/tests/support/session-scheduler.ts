@@ -1,4 +1,4 @@
-import type { TestContext } from 'node:test'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { ownedTask, type Own } from '@invimport/test-kit/owned'
 import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.service.ts'
@@ -109,11 +109,11 @@ export class ScriptedScheduler {
 }
 
 /** `Date.now` stepped forward on demand, so the sweep's one-minute wake bucket can turn over. */
-export function steppedClock(t: TestContext) {
+export function steppedClock(t: TestHooks) {
   const realNow = Date.now
   let offset = 0
   Date.now = () => realNow() + offset
-  t.after(() => {
+  testCleanup(t).after(() => {
     Date.now = realNow
   })
   return {

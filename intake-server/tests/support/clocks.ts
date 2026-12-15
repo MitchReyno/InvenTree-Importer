@@ -1,4 +1,4 @@
-import type { TestContext } from 'node:test'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import type { Clock } from '../../src/time/clock.ts'
 import * as time from '../../src/time/clock.ts'
 
@@ -161,13 +161,13 @@ const testScopes = new WeakMap<object, Scope>()
  * Installs `clock` until the test ends, then puts back whichever clock was installed before the
  * test's first call. Call it again within a test to change the clock between steps.
  */
-export function useClock(t: Pick<TestContext, 'after'>, clock: Clock) {
+export function useClock(t: TestHooks, clock: Clock) {
   const live = testScopes.get(t)
   // A scope that ended with an outer `withClock` no longer restores anything; start another.
   if (!live || !scopes.includes(live)) {
     const scope = open()
     testScopes.set(t, scope)
-    t.after(() => close(scope))
+    testCleanup(t).after(() => close(scope))
   }
   install(clock)
 }

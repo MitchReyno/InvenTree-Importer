@@ -1,6 +1,10 @@
 const suites = new Set(['describe', 'suite'])
 const cases = new Set(['test', 'it'])
 const modifiers = new Set(['skip', 'only', 'todo'])
+/** A file is on one runner; while packages move to Vitest, either may be the one. */
+function isRunner(source) {
+  return source === 'node:test' || source === 'vitest'
+}
 
 function callOf(id) {
   let target = id
@@ -32,7 +36,7 @@ export default {
     schema: [],
     messages: {
       binding:
-        'Use unrenamed named imports from node:test. Reserve describe, suite, test and it for those imports.',
+        'Use unrenamed named imports from one test runner, node:test or vitest. Reserve describe, suite, test and it for those imports.',
       outside: 'Call test or it directly inside a describe or suite callback.',
     },
   },
@@ -40,10 +44,15 @@ export default {
     const callbacks = new Set()
     const caseUses = []
     const binding = (node) => context.report({ node, messageId: 'binding' })
+    const imported = new Set()
     return {
       ImportDeclaration(node) {
-        if (node.source.value !== 'node:test') {
+        if (!isRunner(node.source.value)) {
           return
+        }
+        imported.add(node.source.value)
+        if (imported.size > 1) {
+          binding(node)
         }
         for (const specifier of node.specifiers) {
           if (
@@ -72,12 +81,12 @@ export default {
         }
       },
       ImportExpression(node) {
-        if (node.source.value === 'node:test') {
+        if (isRunner(node.source.value)) {
           binding(node)
         }
       },
       CallExpression(node) {
-        if (node.callee.name === 'require' && node.arguments[0]?.value === 'node:test') {
+        if (node.callee.name === 'require' && isRunner(node.arguments[0]?.value)) {
           binding(node)
         }
       },
@@ -88,7 +97,7 @@ export default {
               continue
             }
             for (const def of variable.defs) {
-              if (def.type !== 'ImportBinding' || def.parent.source.value !== 'node:test') {
+              if (def.type !== 'ImportBinding' || !isRunner(def.parent.source.value)) {
                 binding(def.name)
               }
             }

@@ -87,8 +87,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: >-
           node tooling/test-budgets/report.cjs
-          --vitest "$RUNNER_TEMP/test-reports/vitest.json"
-          --vitest-projects "$RUNNER_TEMP/test-reports/vitest-projects.json"
+          --vitest "frontend=$RUNNER_TEMP/test-reports/vitest.json"
+          --vitest-projects "frontend=$RUNNER_TEMP/test-reports/vitest-projects.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"
@@ -151,15 +151,20 @@ jobs:
         run: pnpm test:openspec
       - name: Test guest egress policy
         run: pnpm test:deployment
+      # Every test file runs once, under the runner that owns it; the speed report reads the list.
+      - name: Test file collection
+        run: node tooling/test-placement/node-collection.cjs --write "$RUNNER_TEMP/test-reports/node-collection.json"
+      # The test kit keeps one file on the built-in runner, so it has a report from each runner.
       - name: Test the test kit
         run: pnpm --filter @invimport/test-kit test
         env:
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/test-kit.json
           TEST_JUNIT: ${{ runner.temp }}/test-reports/test-kit.xml
       - name: Test media decoder
         run: pnpm --filter @invimport/media-decoder test
         env:
-          TEST_JUNIT: ${{ runner.temp }}/test-reports/media-decoder.xml
-      # JUnit times cases only; each unit run is timed whole for its elapsed gate.
+          TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/media-decoder.json
+      # The reports time cases only; each unit run is timed whole for its elapsed gate.
       - name: Time each package's unit run
         run: >-
           node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json"
@@ -172,8 +177,12 @@ jobs:
           node tooling/test-budgets/report.cjs
           --junit "contracts=$RUNNER_TEMP/test-reports/contracts.xml"
           --junit "contracts=$RUNNER_TEMP/test-reports/contracts-deep.xml"
-          --junit "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.xml"
+          --vitest "media-decoder=$RUNNER_TEMP/test-reports/media-decoder.json"
+          --vitest "test-kit=$RUNNER_TEMP/test-reports/test-kit.json"
           --junit "test-kit=$RUNNER_TEMP/test-reports/test-kit.xml"
+          --collection "$RUNNER_TEMP/test-reports/node-collection.json"
+          --package media-decoder
+          --package test-kit
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
           --json "$RUNNER_TEMP/test-reports/speed.json"
           >> "$GITHUB_STEP_SUMMARY"

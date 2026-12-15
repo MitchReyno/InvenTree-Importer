@@ -8,6 +8,7 @@ const { developmentAdmin } = require('#/dev/pg-identity.ts')
 const { developmentEnvironment } = require('../../tooling/dev/environment.cjs')
 
 const PACKAGE = resolve(__dirname, '..')
+const LAUNCHER = resolve(__dirname, 'run-test-files.cjs')
 
 // These database journeys still belong to all-pg even though they also launch processes.
 const formerPg = new Set([
@@ -122,22 +123,17 @@ async function main() {
   }
   const suite = process.argv[3] ?? 'retention'
   const selectedPattern = process.argv[2]
-  const testOptions = selectedPattern ? ['--test-name-pattern', selectedPattern] : []
+  const filter = selectedPattern ? [`--name-pattern=${selectedPattern}`] : []
   const browserSuite = suite === 'browser' || suite === 'processing-browser'
   const files = await suiteFiles(suite)
   if (files.length === 0) {
     throw new Error('owned_pg_test_suite_empty')
   }
+  // Test files go through the launcher: one at a time, and with no database sweep on the shared
+  // development server.
   const childArguments = browserSuite
     ? [require.resolve('tsx/cli'), ...files]
-    : [
-        require.resolve('tsx/cli'),
-        '--test',
-        '--test-timeout=60000',
-        '--test-concurrency=1',
-        ...testOptions,
-        ...files,
-      ]
+    : [LAUNCHER, '--no-sweep', '--concurrency=1', ...filter, '--', ...files]
   const child = spawn(process.execPath, childArguments, {
     cwd: PACKAGE,
     env: environment,

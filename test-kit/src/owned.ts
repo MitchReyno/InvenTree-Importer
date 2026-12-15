@@ -1,12 +1,15 @@
 import type { ChildProcess } from 'node:child_process'
 
+import { testCleanup, type TestHooks } from './cleanup.ts'
+
 /** Releases a test's resources once it ends. */
 export type Own = (release: () => Promise<void>) => void
 
 /**
  * Releases each owned resource in reverse order of acquisition once the test ends, so a worker
- * stops before the database it uses is dropped. `t.after` hooks run in registration order, so a
- * fixture registered with its own hook is disposed before anything acquired after it.
+ * stops before the database it uses is dropped. Takes either runner's test context. Cleanup
+ * registered through `testCleanup` runs in registration order, so a fixture registered with its
+ * own hook is disposed before anything acquired after it.
  *
  * By default a release that fails (a worker whose exit isn't confirmed) keeps everything acquired
  * before it, such as the database that worker may still use, and the test reports it. With
@@ -14,11 +17,15 @@ export type Own = (release: () => Promise<void>) => void
  * and the failures are reported together.
  */
 export function ownedResources(
-  t: { after: (fn: () => Promise<void>) => void },
+  t: {
+    after?: (fn: () => Promise<void>) => void
+    onTestFinished?: (fn: () => Promise<void>) => void
+  },
   options: { continuePastFailure?: boolean } = {},
 ): Own {
   const releases: (() => Promise<void>)[] = []
-  t.after(async () => {
+  // The one hook registered here is async, so a context that takes only async hooks fits.
+  testCleanup(t as TestHooks).after(async () => {
     const ordered = releases.reverse()
     const failures: unknown[] = []
     for (const [index, release] of ordered.entries()) {

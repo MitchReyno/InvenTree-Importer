@@ -215,8 +215,13 @@ test('each suite’s script exists in its package and writes to the suite’s re
     const script = manifest.scripts[suite.script]
     assert.ok(script, `${name} has no ${suite.script} script`)
     if (name !== 'frontend') {
+      // The built-in runner's lcov reporter, or Vitest's report directory.
+      const destinations = [
+        `--test-reporter-destination=$COVERAGE_DIR/${name}/lcov.info`,
+        `--coverage.reportsDirectory=$COVERAGE_DIR/${name}`,
+      ]
       assert.ok(
-        script.includes(`--test-reporter-destination=$COVERAGE_DIR/${name}/lcov.info`),
+        destinations.some((destination) => script.includes(destination)),
         `${name} ${suite.script} does not write coverage/${name}/lcov.info`,
       )
     }

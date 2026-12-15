@@ -5,6 +5,48 @@
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
 - The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
 
+## Implementation
+
+### PR-A, task 1
+
+- 2026-12-15T18:07:28+11:00, task 1.2. Departure: real timers are put back by the shared runner, not a setup file. A setup file's `afterEach` runs before a test's `onTestFinished` hooks, and the leak fixture has a hook that still reads the fake clock. A Node package's project opts in with `TEST_RUNNER_NODE_PACKAGE` in `test.env`, so the frontend keeps its timing. `design.md` now says so.
+- 2026-12-15T18:07:28+11:00, task 1.3. A forked Vitest worker does not run `process.on('exit')` listeners. The plan expected a launch from one to be refused; it never happens. The fixture is now a characterisation of that, and a second fixture launches from a timer that outlives the file. That one passed unrefused while the runner deactivated the guard after the verdict, so a Node package's project now keeps the guard on (`seal`).
+- 2026-12-15T18:07:28+11:00, task 1.3. The functional rule's verdict needs the case count PR-E builds. Until then the intake policy fails a functional file run under Vitest, so one cannot pass unchecked. No intake file is in a Vitest project yet.
+- 2026-12-15T18:07:28+11:00, task 1.3. The collection check is a new file, `tooling/test-placement/node-collection.cjs`; the frontend's `vitest-collection.cjs` is unchanged. It follows the package scripts by reading them, and compares the result with `vitest list`. `vitest list` ignores `--shard`, so the shard proof in task 1.8 reads the files from real runs.
+- 2026-12-15T18:07:28+11:00, task 1.5. Departure: under Vitest `testCleanup` registers one `onTestFinished` hook per context and runs the helper's hooks in registration order. Calling `onTestFinished` once per hook would reverse `vm-hops.ts` and `vm-lanes.ts`, which register several. Search for tests that register several cleanup hooks in one test: `grep -n "onTestFinished\|afterAll\|afterEach" test-kit/tests/*/local/*.test.ts media-decoder/tests/*/local/*.test.ts`. Matches: `io.test.ts:11`, `integration/local/owned.test.ts:16`, `owned-cleanup.test.ts:65` and `:80`. Each test registers one hook, so none depends on order.
+- 2026-12-15T18:07:28+11:00, task 1.8. Vitest gives a `describe`'s timeout to each case; the built-in runner bounds the suite. The fixture's two cases exceed it only in sum and both pass. One suite in the repository sets one, `intake-server/src/processing/match/ui-events-channel.test.ts`; task 3.2 now owns it.
+- 2026-12-15T18:07:28+11:00, task 1.9. The kept `tests/unit/local/owned.test.ts` is byte-identical, and the Vitest pair is a new file, `owned-cleanup.test.ts`. The comparison's mapping therefore lists nine added rows and no folded ones. Case lists: `test-kit` 39 cases in 7 files with those nine entries, `media-decoder` 114 cases in 8 files, both equal to the base at `eca4ab329`.
+- 2026-12-15T18:07:28+11:00, task 1.9. Coverage measures the Vitest run only, so the kept file adds nothing to `test-kit`'s figure. It adds no covered file: `src/owned.ts` is loaded by the Vitest tests too. Covered source files, against a run of the base at `eca4ab329`: `test-kit` has the base's seven plus the new `src/cleanup.ts`; `media-decoder` has twelve of the base's thirteen. The one lost is `src/decoder-main.ts`, which the functional test runs as a child process: the built-in runner's coverage follows children and Vitest's does not. The figures also count differently (the decoder's lines went from 3,207 to 1,159 counted), so they are not comparable across the change. Coverage has no threshold and is not a required check; `TESTING.md` names the limit. Vitest's coverage needed `exclude: ['tests/**']` with no `include`: `include: ['src/**']` counted every file under `src`, loaded or not, and the decoder's 483 logo images with them.
+- 2026-12-15T18:07:28+11:00, task 1.9. Neither package has a mock or fake-timer test, so the two mutations were source lines the converted tests assert on: `sha256Hex` returning base64 failed 1 test, and `roundHalfEven` always rounding down failed 5. Both restored from copies. The runner's own leak and teardown tests cover mocks and timers. A third mutation, `fraction >= 0.5`, passed: nothing tests the tie. That gap is in merged code and predates this change.
+- 2026-12-15T18:07:28+11:00, task 1.10. The launcher resolved `vitest/vitest.mjs`, which the package does not export, so its Vitest path would have thrown on first use. It now finds the binary through the package's manifest, and a test runs it.
+- 2026-12-15T18:07:28+11:00, task 1.10. Callers the launcher changes: a filter that runs no case fails, where `run-media-pg.cjs` passed with none; `run-media-pg.cjs`, the deep workflow and the contention check now load the placement guard; `test:files` with a serial file runs the others two at a time first. PR-D's `globalSetup` must skip the sweep under `INTAKE_TEST_NO_SWEEP`; task 4.2 says so.
+
+- 2026-12-15T19:05:00+11:00, task 1.10. The contention check ran from this branch against a checkout of `eca4ab329`, which has no launcher: both cases arrived on their own sockets and the check exited 0. `pnpm db:intake test:files` ran one integration and one functional file through the launcher, 6 and 16 cases passed. The deep workflow dispatch waits for the pushed head.
+- 2026-12-15T19:05:00+11:00, task 1.3. The runner probes first wrote into the real package test directories. The collection check, run in parallel by `pnpm test:tooling`, saw one and failed. They now run in a stand-in directory under `.temp/`, built from the same project definitions.
+- 2026-12-15T19:05:00+11:00, task 1.9. `media-decoder` no longer uses `tsx`; the unused-code check refused the leftover dependency, so it and its lockfile entry are removed.
+
+### PR-A review
+
+#### Adversarial pass before round 1 (2026-12-15)
+
+What the change does: one Vitest runner for every project; a guard that applies the intake policy and the `execve` wrapper under either runner; an ownership list that the configs, the static checker, the collection check and the launcher read; `testCleanup`; the codemod; the report's package-labelled inputs and the comparator; the launcher and its four callers; two packages converted.
+
+Tried, and what each found:
+
+- A launch after the file's verdict, from a timer. Passed unrefused; fixed by keeping the guard on (`seal`). Replacing `seal` with `deactivate` fails the fixture.
+- A helper that registers three hooks under Vitest. Ran in reverse; fixed in `testCleanup`.
+- Removing the timer reset from the runner. The leak and teardown-order fixtures fail.
+- The collection check against a script that calls another twice, a root script that reaches a package twice, a file under the wrong runner, a file in no script, a command it cannot follow, a script that calls itself and a workflow naming a script it does not follow. Each is reported. A `--project=<name>` spelling or a file argument is read as the whole package, so it over-counts and fails rather than passes.
+- The collection check while probes are written. Found the race above.
+- The launcher's Vitest path with the real binary. Found the unexported path above.
+- A name filter that matches nothing, a functional file filtered to a case that starts nothing, and a filtered integration case that spawns. Fails, passes and refused, as intended.
+- The test kit's `test` script when Vitest fails: the kept file does not run and its report is missing. The job is already failing, so nothing passes that should not.
+- Coverage with `include: ['src/**']`. Counted every file under `src`; fixed. The child-process limit is recorded above.
+- `Set(['node:test', 'vitest'])` in the lint rule matched the policy test's argument-list pattern. Rewritten as a predicate; the policy test's detector is textual and stays so.
+- The executed lines under Vitest's default reporter. They still start their line, so `executed-summary.cjs` reads them.
+
+Not run locally: the full PostgreSQL and process tiers, `run-media-pg.cjs` for real, and the deep workflow. CI and the dispatch cover them.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
