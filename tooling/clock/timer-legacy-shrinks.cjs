@@ -9,6 +9,8 @@
 const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
+const { parser: tsParser } = require('typescript-eslint')
+const { classifyReceiver, staticPropertyName, unwrapExpression } = require('./ast-helpers.cjs')
 
 const RULE_FILE = 'intake-server/clock-rule.json'
 const PACKAGE = 'intake-server'
@@ -130,32 +132,18 @@ async function staleFailures(root, legacyTimers, lint) {
   return failures
 }
 
+function parseForAudit(file, text) {
+  return tsParser.parseForESLint(text, {
+    filePath: file,
+    comment: true,
+    range: true,
+    loc: true,
+    sourceType: 'module',
+  })
+}
+
 function parsedComments(file, text) {
-  const ts = require('typescript')
-  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
-  const seen = new Set()
-  const comments = []
-  const collect = (ranges) => {
-    if (!ranges) return
-    for (const range of ranges) {
-      if (seen.has(range.pos)) continue
-      seen.add(range.pos)
-      const raw = text.slice(range.pos, range.end)
-      if (range.kind === ts.SyntaxKind.SingleLineCommentTrivia) {
-        comments.push(raw.slice(2))
-      } else {
-        comments.push(raw.slice(2, raw.endsWith('*/') ? -2 : undefined))
-      }
-    }
-  }
-  const visit = (node) => {
-    collect(ts.getLeadingCommentRanges(text, node.pos))
-    collect(ts.getTrailingCommentRanges(text, node.end))
-    ts.forEachChild(node, visit)
-  }
-  visit(sourceFile)
-  collect(ts.getLeadingCommentRanges(text, sourceFile.endOfFileToken.pos))
-  return comments
+  return (parseForAudit(file, text).ast.comments ?? []).map((comment) => comment.value)
 }
 
 function unquoteRuleName(name) {
@@ -226,43 +214,43 @@ function timerDisableFailures(root, realTimeTimers) {
 }
 
 /**
- * Counts member `.setTimeout(...)` calls across `intake-server/src` (excluding `src/time/clock.ts`,
- * `*.test.ts`, and `globalThis.setTimeout`), and verifies them against `socketTimeouts`.
+ * Counts member `.setTimeout(...)` calls (dot or bracket form) across `intake-server/src`
+ * (excluding `src/time/clock.ts`, `*.test.ts`, and unshadowed global receivers), using the same
+ * `@typescript-eslint/parser` AST, scope manager, and `classifyReceiver` helper as ESLint, and
+ * verifies them against `socketTimeouts`.
  */
 function socketTimeoutFailures(root, socketTimeouts) {
-  const ts = require('typescript')
   const failures = []
   const expected = new Map(socketTimeouts.map((entry) => [`${PACKAGE}/${entry.file}`, entry]))
   const counted = new Map()
   for (const file of sourceFiles(root)) {
     if (file === CLOCK_MODULE) continue
     const text = fs.readFileSync(path.join(root, file), 'utf8')
-    const parsed = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false)
+    const { ast, scopeManager, visitorKeys } = parseForAudit(file, text)
     let count = 0
-    const isGlobalReceiver = (expr) =>
-      ts.isIdentifier(expr) && (expr.text === 'globalThis' || expr.text === 'global')
-    const visit = (node) => {
-      if (ts.isCallExpression(node)) {
+    const visit = (node, currentScope) => {
+      if (!node || typeof node !== 'object') return
+      const nextScope = scopeManager?.acquire(node) ?? currentScope
+      if (node.type === 'CallExpression') {
+        const callee = unwrapExpression(node.callee)
         if (
-          ts.isPropertyAccessExpression(node.expression) &&
-          node.expression.name.text === 'setTimeout' &&
-          !isGlobalReceiver(node.expression.expression)
-        ) {
-          count += 1
-        } else if (
-          ts.isElementAccessExpression(node.expression) &&
-          node.expression.argumentExpression &&
-          (ts.isStringLiteral(node.expression.argumentExpression) ||
-            ts.isNoSubstitutionTemplateLiteral(node.expression.argumentExpression)) &&
-          node.expression.argumentExpression.text === 'setTimeout' &&
-          !isGlobalReceiver(node.expression.expression)
+          callee?.type === 'MemberExpression' &&
+          staticPropertyName(callee) === 'setTimeout' &&
+          classifyReceiver(nextScope, callee.object) !== 'global'
         ) {
           count += 1
         }
       }
-      ts.forEachChild(node, visit)
+      for (const key of visitorKeys[node.type] ?? []) {
+        const child = node[key]
+        if (Array.isArray(child)) {
+          for (const item of child) visit(item, nextScope)
+        } else if (child && typeof child.type === 'string') {
+          visit(child, nextScope)
+        }
+      }
     }
-    visit(parsed)
+    visit(ast, scopeManager?.globalScope ?? null)
     if (count > 0) counted.set(file, count)
   }
   for (const [file, count] of counted) {

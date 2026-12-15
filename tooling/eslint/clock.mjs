@@ -3,6 +3,9 @@
 // intake-server/CODE_GUIDELINES.md.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import astHelpers from '../clock/ast-helpers.cjs'
+
+const { classifyReceiver, staticPatternKey, staticPropertyName } = astHelpers
 
 const RULE_FILE = 'intake-server/clock-rule.json'
 const PACKAGE = 'intake-server'
@@ -25,58 +28,12 @@ const TEST_INSTALL_MESSAGE =
 const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval'])
 const TIMER_MODULES = /^(?:node:)?timers(?:\/promises)?$/
 
-function staticPropertyName(node) {
-  if (!node.computed && node.property.type === 'Identifier') return node.property.name
-  if (node.property.type === 'Literal' && typeof node.property.value === 'string')
-    return node.property.value
-  if (node.property.type === 'TemplateLiteral' && node.property.expressions.length === 0)
-    return node.property.quasis[0]?.value?.cooked ?? null
-  return null
-}
-
-function staticPatternKey(prop) {
-  if (!prop.computed && prop.key.type === 'Identifier') return prop.key.name
-  if (prop.key.type === 'Literal' && typeof prop.key.value === 'string') return prop.key.value
-  if (prop.key.type === 'TemplateLiteral' && prop.key.expressions.length === 0)
-    return prop.key.quasis[0]?.value?.cooked ?? null
-  return null
-}
-
-function isUnshadowedGlobal(scope, node, name) {
-  if (!node || node.type !== 'Identifier' || node.name !== name) return false
-  for (let current = scope; current; current = current.upper) {
-    const variable = current.set.get(name)
-    if (variable) return variable.defs.length === 0
-  }
-  return true
-}
-
-function isGlobalObject(scope, node) {
-  if (isUnshadowedGlobal(scope, node, 'globalThis') || isUnshadowedGlobal(scope, node, 'global')) {
-    return true
-  }
-  if (node?.type === 'MemberExpression') {
-    const prop = staticPropertyName(node)
-    return (prop === 'globalThis' || prop === 'global') && isGlobalObject(scope, node.object)
-  }
-  return false
-}
-
-function isGlobalAbortSignal(scope, node) {
-  if (isUnshadowedGlobal(scope, node, 'AbortSignal')) return true
-  return (
-    node?.type === 'MemberExpression' &&
-    staticPropertyName(node) === 'AbortSignal' &&
-    isGlobalObject(scope, node.object)
-  )
-}
-
 /**
  * Local ESLint rule (`clock/no-direct-timers`) refusing direct `setTimeout`, `setInterval`,
- * `globalThis.setTimeout`/`setInterval`, `AbortSignal.timeout`, destructuring from those globals,
- * and runtime timer imports/re-exports from `node:timers`/`timers` (including `/promises`), while
- * allowing `setImmediate`, type-only imports/exports, shadowed local bindings, and member
- * `.setTimeout()` calls (tracked separately in `socketTimeouts`).
+ * `globalThis.setTimeout`/`setInterval`, `AbortSignal.timeout`, destructuring (including nested)
+ * from those globals, and runtime timer imports/re-exports from `node:timers`/`timers` (including
+ * `/promises`), while allowing `setImmediate`, type-only imports/exports, shadowed local bindings,
+ * and member `.setTimeout()` calls (tracked separately in `socketTimeouts`).
  */
 export const noDirectTimersRule = {
   meta: { type: 'problem', schema: [] },
@@ -89,19 +46,29 @@ export const noDirectTimersRule = {
       reported.add(id)
       context.report({ node: id, message: TIMER_MESSAGE })
     }
-    const checkDestructuring = (pattern, source) => {
-      if (!pattern || pattern.type !== 'ObjectPattern' || !source) return
-      const scope = context.sourceCode.getScope(pattern)
-      const isGlobalObj = isGlobalObject(scope, source)
-      const isAbortSignal = isGlobalAbortSignal(scope, source)
-      if (!isGlobalObj && !isAbortSignal) return
+    const walkObjectPattern = (pattern, receiverKind) => {
+      if (!pattern || pattern.type !== 'ObjectPattern' || receiverKind === 'other') return
       for (const prop of pattern.properties) {
         if (prop.type !== 'Property') continue
         const key = staticPatternKey(prop)
-        if ((isGlobalObj && TIMER_GLOBALS.has(key)) || (isAbortSignal && key === 'timeout')) {
+        if (
+          (receiverKind === 'global' && TIMER_GLOBALS.has(key)) ||
+          (receiverKind === 'abortSignal' && key === 'timeout')
+        ) {
           context.report({ node: prop, message: TIMER_MESSAGE })
+          continue
+        }
+        const value = prop.value?.type === 'AssignmentPattern' ? prop.value.left : prop.value
+        if (value?.type === 'ObjectPattern' && receiverKind === 'global') {
+          if (key === 'globalThis' || key === 'global') walkObjectPattern(value, 'global')
+          else if (key === 'AbortSignal') walkObjectPattern(value, 'abortSignal')
         }
       }
+    }
+    const checkDestructuring = (pattern, source) => {
+      if (!pattern || pattern.type !== 'ObjectPattern' || !source) return
+      const scope = context.sourceCode.getScope(pattern)
+      walkObjectPattern(pattern, classifyReceiver(scope, source))
     }
     return {
       'Program:exit'(program) {
@@ -118,9 +85,10 @@ export const noDirectTimersRule = {
       MemberExpression(node) {
         const prop = staticPropertyName(node)
         const scope = context.sourceCode.getScope(node)
+        const receiver = classifyReceiver(scope, node.object)
         if (
-          (isGlobalObject(scope, node.object) && TIMER_GLOBALS.has(prop)) ||
-          (isGlobalAbortSignal(scope, node.object) && prop === 'timeout')
+          (receiver === 'global' && TIMER_GLOBALS.has(prop)) ||
+          (receiver === 'abortSignal' && prop === 'timeout')
         ) {
           context.report({ node, message: TIMER_MESSAGE })
         }

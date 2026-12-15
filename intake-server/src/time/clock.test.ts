@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { manualClock } from '#test/support/clocks.ts'
 
 import {
   clock,
@@ -134,57 +135,23 @@ describe('the process-wide clock', () => {
 
 describe('clock timer helpers', () => {
   function fakeClock() {
-    let now = 0
-    let seq = 0
-    const timers = new Map<
-      number,
-      { at: number; fire: () => void; unref: boolean; delay: number }
-    >()
+    const manual = manualClock(0, 0)
     const recorded: { ms: number; unref: boolean }[] = []
-
-    const nextDue = (until: number) => {
-      let found:
-        [number, { at: number; fire: () => void; unref: boolean; delay: number }] | undefined
-      for (const entry of timers) {
-        if (entry[1].at <= until && (!found || entry[1].at < found[1].at)) {
-          found = entry
-        }
-      }
-      return found
-    }
-
-    const fake: Clock = {
-      now: () => now,
-      wallNow: () => new Date(now),
-      epochMs: () => Math.floor(now),
+    const wrapped: Clock = {
+      now: manual.clock.now,
+      wallNow: manual.clock.wallNow,
+      epochMs: manual.clock.epochMs,
       after(ms, fire, options) {
-        seq += 1
-        const id = seq
-        const unref = Boolean(options?.unref)
-        recorded.push({ ms, unref })
-        timers.set(id, { at: now + Math.max(0, ms), fire, unref, delay: ms })
-        return () => {
-          timers.delete(id)
-        }
+        recorded.push({ ms, unref: Boolean(options?.unref) })
+        return manual.clock.after(ms, fire, options)
       },
     }
-
     return {
-      clock: fake,
+      clock: wrapped,
       recorded,
-      pending: () => timers.size,
-      stepNow(ms: number) {
-        now += ms
-      },
-      advance(ms: number) {
-        const until = now + ms
-        for (let due = nextDue(until); due; due = nextDue(until)) {
-          timers.delete(due[0])
-          now = Math.max(now, due[1].at)
-          due[1].fire()
-        }
-        now = Math.max(now, until)
-      },
+      pending: () => manual.pendingTimers().length,
+      stepNow: manual.stepNow,
+      advance: manual.advance,
     }
   }
 

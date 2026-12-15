@@ -139,3 +139,12 @@
   3. Important: `socketTimeoutFailures` only counted dot-property `.setTimeout()` and missed bracket-form `sock["setTimeout"](100)`. Extended walker to count static string/no-substitution-template element-access calls too.
   4. Minor: Updated Task 2 acceptance and 2.1 in `tasks.md` to reflect the post-BI-055 configuration (no `legacy` list).
 - **Pre-review impact check (Round 3):** Verified `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:markdown`, and `format:check` on the updated tree.
+
+### 2026-12-16 — PR-A Review Round 3 (Codex `gpt-6.2-sol`, reviewed `875ad17fe`)
+
+- **Findings (0 Critical, 3 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `timerDisableFailures` missed comments attached to punctuation (`{`, `(`) via TS AST ranges. Unified `timerDisableFailures` and `socketTimeoutFailures` onto `typescript-eslint`'s `parser.parseForESLint` (`ast.comments` and `scopeManager`) — the exact parser ESLint runs — and added `{`/`(` directive regressions.
+  2. Important: `clock/no-direct-timers` missed TS wrappers (`(AbortSignal!).timeout(10)`) and nested destructuring (`const { AbortSignal: { timeout } } = globalThis`). Extracted shared `tooling/clock/ast-helpers.cjs` (`unwrapExpression`, `classifyReceiver`) and recursive `walkObjectPattern`, with shadowed controls.
+  3. Important: `socketTimeoutFailures` disagreed with ESLint on `globalThis.globalThis.setTimeout` and shadowed `globalThis['setTimeout']`. Switched `socketTimeoutFailures` to use the exact same `parseForESLint` scope manager and `classifyReceiver` from `ast-helpers.cjs`, with paired regressions.
+  4. Minor: Replaced the duplicated scheduler in `intake-server/src/time/clock.test.ts` with `manualClock()` from `#test/support/clocks.ts` wrapped with a thin call recorder.
+- **Pre-review impact check (Round 4):** Added `tooling/clock/ast-helpers.cjs` to `tooling/tests/formatting.test.mjs` fixture copies; verified `clock.test.ts`, `clocks.test.ts`, `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `formatting.test.mjs`, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:tests`, `lint:markdown`, `typecheck:intake`, and `format:check`.

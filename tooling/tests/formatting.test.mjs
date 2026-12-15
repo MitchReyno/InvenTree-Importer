@@ -37,6 +37,7 @@ function fixture(t, { impactGate = false } = {}) {
     'tooling/eslint/data-layer.mjs',
     'intake-server/table-ownership.json',
     // The clock rules read their lists when ESLint loads.
+    'tooling/clock/ast-helpers.cjs',
     'tooling/eslint/clock.mjs',
     'intake-server/clock-rule.json',
     'tooling/test-placement/eslint.mjs',
