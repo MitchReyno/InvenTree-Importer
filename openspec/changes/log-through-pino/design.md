@@ -4,7 +4,7 @@
 
 `intake-server` logs through its own `EventLog` (`src/events/log.ts`), a declared event catalogue (`catalogue.ts`) and a Fastify adapter (`fastify-logger.ts`). Each process builds one root logger and passes it down through 68 source files. The [proposal](proposal.md) records the evidence and the probes that tested each Pino mechanism this design relies on.
 
-Complexity: moderate. No stored state or contract changes. The work is one new module, a mechanical conversion of every call site and its tests, and the removal of about 780 lines. The risk is in the conversion's breadth and in a few Pino and Fastify details, which the decisions below pin down.
+Complexity: moderate. No stored state or contract changes. The work is one new module, a mechanical conversion of every call site and its tests, and the removal of about 765 lines. The risk is in the conversion's breadth and in a few Pino and Fastify details, which the decisions below pin down.
 
 ## Goals and constraints
 
@@ -167,7 +167,7 @@ Two review rounds each found a caller left broken between PRs by a removed param
 
 **PR-A, the foundation.** The new module is added, and the old names work on top of it:
 
-- **`processLog` and `EventLog`** write through the module, so every logger an entry point builds is already the root logger behind the old interface. `runEntrypoint` keeps handing one to `main`. `processLog`'s `fd`, `redactor` and `clock` options are no longer honoured. Only tests pass them, and those tests move to the stream factory below.
+- **`processLog` and `EventLog`** write through the module, so every logger an entry point builds is already the root logger behind the old interface. `runEntrypoint` keeps handing one to `main`. `processLog`'s `fd` and `redactor` options are no longer honoured. Only tests pass them, and those tests move to the stream factory below.
 - **The output stream is built by an exported factory** taking a file descriptor and a redactor. The root logger uses it on stderr. The existing file-backed and closed-stream tests in `event-log.test.ts` build one on a real descriptor, so the synchronous write and the failed-write behaviour stay tested against a real sink.
 - **`discardLog`** still writes nothing, and **`recordingLog`** stays an independent recorder with its own options, backed by its own Pino instance.
 - **`rawOutputEvents.attach`** keeps working.

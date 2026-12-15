@@ -15,18 +15,18 @@ Mitch asked for this after comparing the current logging with typical practice (
 
 ## Current behavior and evidence
 
-Observed on `main` at `eac5b4782`:
+Observed on `main` at `14a6196c6`:
 
-- **The logger is custom.** `intake-server/src/events/log.ts` (443 lines) formats, clips, redacts and writes each record synchronously to stderr. `catalogue.ts` (264 lines) declares each event's level, fields and `always` flag (11 events). `fastify-logger.ts` adapts it to Fastify's logger interface.
+- **The logger is custom.** `intake-server/src/events/log.ts` (431 lines) formats, clips, redacts and writes each record synchronously to stderr. `catalogue.ts` (264 lines) declares each event's level, fields and `always` flag (11 events). `fastify-logger.ts` adapts it to Fastify's logger interface.
 - **Loggers are passed down.** `EventLog` appears in 68 non-test source files, 28 of them under `agents/`. Entry points build one with `runEntrypoint` (`events/entrypoint.ts`) or `rootLog()` (`main.ts`).
-- **A forgotten logger is silent.** `discardLog(` is a default or fallback at 15 production sites, such as `media/decoder-dispatcher.ts:43` and `agents/session/session-runner.service.ts:422`.
+- **A forgotten logger is silent.** `discardLog(` is a default or fallback at 15 production sites, such as `media/decoder-dispatcher.ts:43` and `agents/session/session-runner.service.ts:421`.
 - **Only one binding is used.** The single production `child()` call is `media/worker.service.ts:235`, binding `batch_id`. Records written below a route carry no request ID.
 - **Raw-output events format off the event loop.** `agents/raw-output-events.ts` holds a logger set by `attach`, formats each line through `redirect`, and queues it to its own writer. The web process and `dev/setup.ts` attach a discard logger so those events are dropped there.
-- **The VM guest logs too.** `agents/shared-vm/guest-main.ts` and `guest-turn.ts` use `EventLog`. `scripts/build-guest.cjs:116–143` builds them with esbuild but leaves every third-party package external, to be loaded from the runner image (`tooling/deployment/images/runner.Dockerfile`).
+- **The VM guest logs too.** `agents/shared-vm/guest-main.ts` and `agents/shared-vm/turns/guest-turn.ts` use `EventLog`. `scripts/build-guest.cjs:120–147` builds them with esbuild but leaves every third-party package external, to be loaded from the runner image (`tooling/deployment/images/runner.Dockerfile`).
 - **The request recorder passes IDs itself.** `events/request-recorder.ts` writes `request.id` explicitly on its `finish`, `close` and upgrade paths, which run after the handler has returned.
 - **Some records are relied on by name.** `openspec/specs/operations-backup-restore/spec.md` requires `web_draining` on SIGTERM, and `docs/development.md:88` tells an operator to wait for `vm_agent_drain_complete`.
-- **Tests depend on the logger objects.** 43 test files call `recordingLog(` and 92 pass `discardLog(`.
-- **The launcher keys on `event`.** `tooling/dev/log-format.cjs:250` treats a line as a structured record only when `event`, `level` and `role` are all strings. `time` is optional.
+- **Tests depend on the logger objects.** 43 test files call `recordingLog(` and 76 pass `discardLog(`.
+- **The launcher keys on `event`.** `tooling/dev/log-format.cjs:251` treats a line as a structured record only when `event`, `level` and `role` are all strings. `time` is optional.
 - **The earlier plan rejected Pino.** The archived `structured-intake-logging` design gave three reasons: Fastify would apply its own serializers to any logger, Pino would have to be bundled into the guest, and a module-level singleton is a hidden global. It rejected `AsyncLocalStorage` as unproven across DBOS workflows.
 
 Throwaway probes on 2026-12-15 (Pino 10.4.0 and Fastify 5.12.7 from this workspace, not committed) tested those reasons and each mechanism the design uses:
@@ -67,7 +67,7 @@ Compatibility: no stored state changes. Interface lines (ready markers, the gues
 | Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
 | Pino 10.4.0 as the logger | The call shape asked for. Fastify's native logger, so `request.log` and `fastify.log` need no adapter. Provides levels, child loggers, `mixin` for context, serializers and a synchronous destination. MIT. Already in the lockfile through Fastify. | Becomes a direct dependency, which the guest loads from the runner image. Its `redact` option is by path, so value redaction stays ours, in the output stream. Its default `err` serializer is unbounded, so ours replaces it. | `pino/package.json` and `docs/api.md` in `node_modules` (10.4.0, the latest on npm, published 2026-10-02); `fastify/lib/logger-factory.js` and `logger-pino.js` (5.12.7); the probe above. Checked 2026-12-15. | Context across DBOS workflows. The built guest loading it in the runner image. |
-| Keep the custom logger, installed process-wide like the clock | Removes the threading and the silent defaults with the least change. Keeps the catalogue. | Not the call shape asked for. The project keeps about 780 lines of logger, catalogue and adapter. | `intake-server/CODE_GUIDELINES.md` (the process-wide clock), [#903](https://github.com/MitchReyno/InvenTree-Importer/pull/903). | None. |
+| Keep the custom logger, installed process-wide like the clock | Removes the threading and the silent defaults with the least change. Keeps the catalogue. | Not the call shape asked for. The project keeps about 765 lines of logger, catalogue and adapter. | `intake-server/CODE_GUIDELINES.md` (the process-wide clock), [#903](https://github.com/MitchReyno/InvenTree-Importer/pull/903). | None. |
 | Pino with the catalogue kept as types and a runtime field filter | Keeps declared fields and always-written lifecycle events. | Needs a typed wrapper, a second level-pinned logger and a lint rule. Mitch judged this too complex for what it protects (2026-12-15). | The probe showed a child logger with its own level is written below the parent's minimum. | None. |
 | Winston, Bunyan, LogTape, consola | Mature loggers. | None is Fastify's native logger, so each would need the adapter this change removes. | The archived `structured-intake-logging` proposal compared them on 2026-12-10. | Not re-examined. |
 
