@@ -1,174 +1,26 @@
 'use strict'
 
 const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
-const { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, resolve } = require('node:path')
 const { test } = require('node:test')
-const {
-  compare,
-  disableFailures,
-  installFailures,
-  main,
-  ownershipFailures,
-  staleFailures,
-} = require('../clock/legacy-shrinks.cjs')
+const { disableFailures, installFailures, ownershipFailures } = require('../clock/rule-checks.cjs')
 
 const ROOT = resolve(__dirname, '../..')
-const READS = 'export const stamp = () => Date.now()\n'
-// Long enough that git still sees a rename when the file moves.
-const LONG_READS = `${'// A file that reads the time.\n'.repeat(12)}${READS}`
 
-/** How many reports the clock's read rules give each repository path under `root`. */
-async function lintReads(root, files) {
-  const { ESLint } = await import('eslint')
-  const { default: tseslint } = await import('typescript-eslint')
-  const { readRules } = await import('../eslint/clock.mjs')
-  const eslint = new ESLint({
-    cwd: root,
-    overrideConfigFile: true,
-    overrideConfig: [
-      { files: ['**/*.ts'], languageOptions: { parser: tseslint.parser }, rules: readRules },
-    ],
-  })
-  const counts = new Map()
-  for (const result of files.length ? await eslint.lintFiles(files) : []) {
-    const file = result.filePath.slice(root.length + 1).replaceAll('\\', '/')
-    assert.equal(result.fatalErrorCount, 0, `${file} did not parse`)
-    counts.set(file, result.messages.length)
-  }
-  return counts
-}
-
-function repository(t) {
-  const cwd = mkdtempSync(join(tmpdir(), 'invimport-clock-legacy-'))
+function tree(t) {
+  const cwd = mkdtempSync(join(tmpdir(), 'invimport-clock-rule-checks-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
   const write = (file, text) => {
     mkdirSync(dirname(join(cwd, file)), { recursive: true })
     writeFileSync(join(cwd, file), text)
   }
-  const list = (legacy, realTime = []) =>
-    write('intake-server/clock-rule.json', JSON.stringify({ entryPoints: [], legacy, realTime }))
-  const commit = (message) => {
-    git('add', '-A')
-    git('commit', '--quiet', '-m', message)
-    return git('rev-parse', 'HEAD')
-  }
-  git('init', '--quiet')
-  git('config', 'user.name', 'Clock list test')
-  git('config', 'user.email', 'clock-list-test@example.invalid')
-  return { cwd, write, list, commit, stage: () => git('add', '-A') }
+  return { cwd, write }
 }
-
-function quiet(t) {
-  t.mock.method(console, 'log', () => undefined)
-}
-
-test('a list may lose paths and may not gain one', () => {
-  const check = (baseLegacy, headLegacy, renamedFrom = new Map()) =>
-    compare({ baseLegacy, headLegacy, renamedFrom, existsAtBase: () => true })
-
-  assert.deepEqual(check(['src/a.ts', 'src/b.ts'], ['src/a.ts', 'src/b.ts']), [])
-  assert.deepEqual(check(['src/a.ts', 'src/b.ts'], ['src/b.ts']), [])
-  assert.deepEqual(check(['src/a.ts'], ['src/a.ts', 'src/c.ts']), [
-    'legacy src/c.ts: not listed at the base commit',
-  ])
-})
-
-test('a renamed file takes its old entry once', () => {
-  const check = (headLegacy, renamedFrom) =>
-    compare({ baseLegacy: ['src/a.ts'], headLegacy, renamedFrom, existsAtBase: () => true })
-
-  assert.deepEqual(check(['src/moved.ts'], new Map([['src/moved.ts', 'src/a.ts']])), [])
-  // The old path is gone and nothing says the new file came from it.
-  assert.deepEqual(check(['src/other.ts'], new Map()), [
-    'legacy src/other.ts: not listed at the base commit',
-  ])
-  // Renamed from a file that was never listed.
-  assert.deepEqual(check(['src/moved.ts'], new Map([['src/moved.ts', 'src/z.ts']])), [
-    'legacy src/moved.ts: not listed at the base commit',
-  ])
-  // Two new paths cannot both claim one old entry, and a kept entry cannot be claimed at all.
-  const twice = new Map([
-    ['src/one.ts', 'src/a.ts'],
-    ['src/two.ts', 'src/a.ts'],
-  ])
-  assert.deepEqual(check(['src/one.ts', 'src/two.ts'], twice), [
-    'legacy src/two.ts: not listed at the base commit',
-  ])
-  assert.deepEqual(check(['src/a.ts', 'src/one.ts'], twice), [
-    'legacy src/one.ts: not listed at the base commit',
-  ])
-})
-
-test('with no list at the base, a path must already be a file there', () => {
-  const failures = compare({
-    baseLegacy: null,
-    headLegacy: ['src/old.ts', 'src/new.ts'],
-    renamedFrom: new Map(),
-    existsAtBase: (file) => file === 'src/old.ts',
-  })
-
-  assert.deepEqual(failures, ['legacy src/new.ts: not a file at the base commit'])
-})
-
-test('the shrink check reads its base and renames from git', (t) => {
-  quiet(t)
-  const { cwd, write, list, commit, stage } = repository(t)
-  write('intake-server/src/a.ts', LONG_READS)
-  write('intake-server/src/b.ts', READS)
-  const withoutList = commit('sources')
-  list(['src/a.ts'])
-  const withList = commit('list')
-
-  // The first list: both files were at the base; a file this change adds was not.
-  list(['src/a.ts', 'src/b.ts'])
-  assert.equal(main([withoutList], cwd), 0)
-  write('intake-server/src/c.ts', READS)
-  list(['src/a.ts', 'src/c.ts'])
-  assert.equal(main([withoutList], cwd), 1)
-
-  // Against a base with a list: the same list and a shorter one pass, a new path fails.
-  list(['src/a.ts'])
-  assert.equal(main([withList], cwd), 0)
-  list([])
-  assert.equal(main([withList], cwd), 0)
-  list(['src/a.ts', 'src/b.ts'])
-  assert.equal(main([withList], cwd), 1)
-
-  // A moved file keeps its place; an unrelated new file beside a deleted one does not.
-  renameSync(join(cwd, 'intake-server/src/a.ts'), join(cwd, 'intake-server/src/moved.ts'))
-  list(['src/moved.ts'])
-  // Git reports a rename only for a file it tracks, as a pull request's checkout always has.
-  stage()
-  assert.equal(main([withList], cwd), 0)
-  list(['src/c.ts'])
-  assert.equal(main([withList], cwd), 1)
-
-  assert.throws(() => main(['not-a-sha'], cwd), /not a commit SHA/)
-})
-
-test('a listed file must exist and still read time', async (t) => {
-  const { cwd, write } = repository(t)
-  write('intake-server/src/reads.ts', READS)
-  write('intake-server/src/converted.ts', 'export const stamp = (clock) => clock.epochMs()\n')
-
-  const failures = await staleFailures(
-    cwd,
-    ['src/reads.ts', 'src/converted.ts', 'src/gone.ts'],
-    (files) => lintReads(cwd, files),
-  )
-
-  assert.deepEqual(failures, [
-    'legacy src/gone.ts: no such file',
-    'legacy src/converted.ts: reads no time directly; remove it from the list',
-  ])
-})
 
 test('an entry point installs the clock in its first import', (t) => {
-  const { cwd, write } = repository(t)
+  const { cwd, write } = tree(t)
   const other = "import { start } from './start.ts'\n"
   write('intake-server/src/main.ts', `// The web process.\nimport '#/time/install.ts'\n${other}`)
   write('intake-server/src/media/gc-main.ts', `import '../time/install.ts'\n${other}`)
@@ -215,7 +67,7 @@ test('an entry point installs the clock in its first import', (t) => {
 })
 
 test('only entry points and the test helpers name the installer', (t) => {
-  const { cwd, write } = repository(t)
+  const { cwd, write } = tree(t)
   const install = "import '#/time/install.ts'\n"
   write('intake-server/src/time/clock.ts', 'export function installClock() {}\n')
   write('intake-server/src/time/install.ts', "import { installClock } from './clock.ts'\n")
@@ -263,7 +115,7 @@ test('only entry points and the test helpers name the installer', (t) => {
 })
 
 test('a disable comment for the clock rules needs a realTime entry that counts it', (t) => {
-  const { cwd, write } = repository(t)
+  const { cwd, write } = tree(t)
   const disabled = [
     '// eslint-disable-next-line no-restricted-properties -- real time: measures real work',
     'export const started = () => performance.now()',
@@ -307,17 +159,12 @@ test('a disable comment for the clock rules needs a realTime entry that counts i
   ])
 })
 
-test('the checked-in list is not stale, every disable is counted, and only entry points install, first', async () => {
+test('in the checked-in tree every disable is counted, and only entry points install, first', async () => {
   const { readRuleFile } = await import('../eslint/clock.mjs')
   const rule = readRuleFile(ROOT)
 
-  assert.deepEqual(await staleFailures(ROOT, rule.legacy, (files) => lintReads(ROOT, files)), [])
   assert.deepEqual(disableFailures(ROOT, rule.realTime), [])
   const entryPoints = [...rule.entryPoints, ...rule.testEntryPoints]
   assert.deepEqual(installFailures(ROOT, entryPoints), [])
   assert.deepEqual(ownershipFailures(ROOT, entryPoints), [])
-  assert.deepEqual(
-    rule.legacy.filter((file, index) => rule.legacy.indexOf(file) !== index),
-    [],
-  )
 })

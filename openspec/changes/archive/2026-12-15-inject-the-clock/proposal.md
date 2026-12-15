@@ -21,7 +21,7 @@ Product behaviour does not change: the same rows, responses and messages, with t
 ## Change identity and linked items
 
 - Change name: `inject-the-clock`. Branches and subjects use it, for example `refactor/inject-the-clock-rule` and `refactor(inject-the-clock): add the clock rule and legacy list`.
-- Linked item: BI-055 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked item: BI-055 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Known issues: none fixed. `Related: #481` (`AgentChild.close()` times its reap on the wall clock) and [#508](https://github.com/MitchReyno/InvenTree-Importer/issues/508) (a decoder reservation can outlast its bound) are in files this change converts and stay open. #481 is owned by BI-062.
 
 ## Current behavior and evidence

@@ -1883,3 +1883,18 @@ This is the readiness rule from round 10, the latest known outcome for the crede
 
 **Adversarial pass.** Through the real runner: a first turn held open, a second that finishes, then the first refused (refused decides, though it started first). By reading: two outcomes stored in one millisecond (the earlier ordering columns break the tie); a turn with no outcome between them (not selected). Found nothing further.
 
+### PR-C review 14 (0d8c6dfb9): clean, and the seventh merge (2026-12-15)
+
+Independent read-only review of `0d8c6dfb9` confirmed round 13's fix and returned `CLEAN`: no finding under the agreed bar. It reported two Minor items, both out of scope and Low, to file as known issues when PR-C merges:
+
+- Two overlapping turns on one version whose opposite outcomes settle in the same millisecond fall back to start order. Direction: a database sequence for the settlement order.
+- A versioned model-list read that fails is stored as a failure and then logged by the worker as a recovered read run, which affects diagnostics only. Direction: return a typed result from `readVersion` to the scheduler.
+
+`origin/main` then moved to `5c1dfe3b2`: the clock rule's emptied legacy list and its checks are removed (#934) and the clock change archived (#935). One conflict, the Time paragraph of `intake-server/ARCHITECTURE.md`, taken as main's, which no longer lists modules by name. With the merge, one change to PR-C's code after the clean round: `pnpm lint:unused` reported the six Drizzle table declarations PR-C had added to `src/agents/schema.ts`, which nothing imports because the repositories use SQL. They are removed, leaving that file as on main; typecheck and the fast suite pass without them. Nothing else of PR-C's code changed, so the reviewed behaviour is as reviewed.
+
+**Open items (all of PR-C).**
+
+- #932, Medium: a Claude token replaced while a turn holds it leaves the displaced version in the guest. On main.
+- #926, Low: the projection gate's elapsed-time test bound. On main.
+- To file when PR-C merges, each Low: the two items above; the catalogue sequence test's fake reader and zero poll interval (Testing); readiness's missing runner tests for the requeue paths and its API-key organisation-refusal fixture (Testing).
+
