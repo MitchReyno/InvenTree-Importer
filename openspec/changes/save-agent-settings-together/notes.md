@@ -1984,3 +1984,13 @@ Non-blocking, left for follow-up (to file as known issues when this merges): a s
 Non-blocking, fixed: a "Changed in both places" mark no longer returns on a fresh edit after the draft was undone to nothing.
 
 Non-blocking, left (Low): when a replayed save is confirmed, its read fails and the operator has edited since, the bar says "Saved" with Reload and does not count the later edits, though their fields are marked; Reload keeps them. Confirmed credentials still counting as unsaved in that state is PR-D2's, with task 8.0a.
+
+**PR-D1 review round 7 (`2b7fd30c8`).** Independent read-only review, same bar. BLOCKING, one finding: the round 6 case again, reached when the read after the conflict fails and the operator retries. Rounds 5 to 7 share one cause, so it is written as a third rule and the sequence test now checks it directly.
+
+**Rule 3 (edits).** A value the operator set is theirs until a save of it is confirmed, Reload reads past it, or they discard it. Comparing the draft with the saved settings cannot tell a field set back to its saved value after a send from an untouched one, so the page keeps what a save carried for as long as that question is open: while the save is unsettled (`frozen`), and after a conflict until the newer settings are read (`unrebased`, new). While `unrebased` is set the page counts as unsettled for the navigation guard, the bar stays, Try again sends again so the conflict is read again, and the leave prompt counts the values set back. Reload, a confirmed save, a successful conflict read and Discard clear it.
+
+State added (in memory only, not persisted): `unrebased`: the values a conflicted save carried. Set when the read after a conflict fails; cleared by a successful conflict read, a save, Reload and Discard; read by the conflict rebase, the bar's and guard's unsettled state, Save's nothing-to-send check and the leave prompt.
+
+The sequence test now holds every operator edit in its model until one of those three endings and asserts after every step that the draft still has it. Its generator sets a carried field back while a save is unconfirmed and has another tab change the same field. Reverting the round 6 fix or the round 7 fix fails it. Extending it found one more case in the round 7 fix before review (the leave prompt reading "Discard 0 unsaved changes?" after a failed conflict read), fixed in the same commit. This closes the model gap recorded in round 5.
+
+Non-blocking, fixed: a conflict mark no longer returns when a field set to the newer value is changed again. Left (Low, PR-D2): the frontend's fake settings server accepts a save carrying credentials, which the public route refuses until task 9.

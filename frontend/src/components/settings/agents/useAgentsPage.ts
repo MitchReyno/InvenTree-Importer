@@ -178,6 +178,10 @@ export function useAgentsPage({
   // The unsettled save is known to have applied; only the read of what it left is missing.
   const [appliedUnread, setAppliedUnread] = useState(false)
   // The navigation waiting on the leave prompt, so a save that settles everything can let it go.
+  // What a conflicted save carried, kept until the newer settings are read: until then the draft
+  // can't be told from the settings it started on, so the page stays unsettled.
+  const unrebased = useRef<PageValues | null>(null)
+  const [conflictUnread, setConflictUnread] = useState(false)
   const departure = useRef<((answer: true | 'stay') => void) | null>(null)
   // Holds a later edit dropped while an unsettled save still names them.
   const deferredReleases = useRef(new Set<string>())
@@ -200,7 +204,8 @@ export function useAgentsPage({
   // A field set to the newer value is no longer in conflict, and a draft with none left is settled.
   const stillBoth = both.filter((key) => changed.has(key))
   // What a save attempt left behind is about a draft: with no change and no save out, it is over.
-  const over = changes.length === 0 && frozen === null && status.kind !== 'saving'
+  const over =
+    changes.length === 0 && frozen === null && !conflictUnread && status.kind !== 'saving'
   const shown: SaveStatus = over ? { kind: 'idle' } : status
   const draftProblems = marking && !over ? pageProblems(values, presence, expired) : []
   const problems = over
@@ -231,7 +236,12 @@ export function useAgentsPage({
   /** What leaving now would do, said in the prompt as it stands when it is shown. */
   function leavePrompt(answer: LeavePrompt['answer']): LeavePrompt {
     if (!frozen) {
-      return { sent: 'none', count: changes.length, answer }
+      // A value set back since a conflicted save is still the operator's until the newer settings
+      // are read.
+      const setBack = unrebased.current ? changesSince(values, unrebased.current) : []
+      const keys = new Set([...changes.map((change) => change.key), ...setBack])
+
+      return { sent: 'none', count: keys.size, answer }
     }
 
     return {
@@ -265,13 +275,17 @@ export function useAgentsPage({
     // The server's refusal was of the draft as sent; the page's own check follows the edit.
     setServerProblems([])
     setAnnounced(false)
-    if (pending.current === null && pageChanges(form.getValues(), fieldsOf(against)).length === 0) {
+    const now = new Set(
+      pageChanges(form.getValues(), fieldsOf(against)).map((change) => change.key),
+    )
+    // A field set to the newer value is settled, and stays so if it is changed again.
+    setBoth((keys) => keys.filter((key) => now.has(key)))
+    if (pending.current === null && unrebased.current === null && now.size === 0) {
       // The draft a past attempt spoke of is gone; a new edit starts with nothing said.
       setStatus({ kind: 'idle' })
       setMarking(false)
-      setBoth([])
     }
-    report(form.getValues(), against, frozen !== null)
+    report(form.getValues(), against, frozen !== null || unrebased.current !== null)
   }
 
   function release(holdId: string) {
@@ -330,6 +344,8 @@ export function useAgentsPage({
       setAppliedUnread(false)
       deferredReleases.current.clear()
     }
+    unrebased.current = null
+    setConflictUnread(false)
     setStatus({ kind: 'idle' })
     setAnnounced(false)
     setBoth([])
@@ -391,6 +407,8 @@ export function useAgentsPage({
         }
       }
     }
+    unrebased.current = null
+    setConflictUnread(false)
     publish(settings)
     onSaved(sent.changes)
     setAnnounced(confirmed)
@@ -405,14 +423,17 @@ export function useAgentsPage({
   }
 
   async function afterConflict(sent: FrozenSave) {
+    const carried = unrebased.current ?? sent.values
     let newer: AgentSettingsDto
     try {
       newer = await client.settings()
     } catch {
       // Nothing was saved; the next Save meets the same conflict and reads again.
       if (mounted.current) {
+        unrebased.current = carried
+        setConflictUnread(true)
         setStatus({ kind: 'failed' })
-        report(form.getValues(), latest.current.base, false)
+        report(form.getValues(), latest.current.base, true)
       }
 
       return
@@ -424,8 +445,10 @@ export function useAgentsPage({
       form.getValues(),
       fieldsOf(latest.current.base),
       fieldsOf(newer),
-      draftFields(sent.values),
+      draftFields(carried),
     )
+    unrebased.current = null
+    setConflictUnread(false)
     publish(newer)
     // Edits the newer settings already hold leave nothing to check or save.
     const left = pageChanges(rebased.values, fieldsOf(newer)).length > 0
@@ -523,7 +546,7 @@ export function useAgentsPage({
     if (pending.current) {
       return
     }
-    if (pageChanges(draft, saved).length === 0) {
+    if (pageChanges(draft, saved).length === 0 && unrebased.current === null) {
       // Nothing to send: the draft was set back to what is saved.
       setStatus({ kind: 'idle' })
 
@@ -601,6 +624,9 @@ export function useAgentsPage({
     pending.current = null
     setFrozen(null)
     setAppliedUnread(false)
+    // Reload takes what is saved: no older conflict is left to read past.
+    unrebased.current = null
+    setConflictUnread(false)
     // Whether its holds were taken is unknown: they are neither released nor kept in the draft.
     deferredReleases.current.clear()
     if (sent) {
@@ -623,7 +649,7 @@ export function useAgentsPage({
     both: stillBoth,
     status: shown,
     /** Whether a save's outcome is still unknown, so no other save can be sent. */
-    unsettled: frozen !== null,
+    unsettled: frozen !== null || conflictUnread,
     busy: status.kind === 'saving',
     /** How many saves this visit confirmed, so the page can say so and take focus back. */
     savedTimes,

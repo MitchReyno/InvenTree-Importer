@@ -10,7 +10,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { agentSettings } from '#/test/agent-settings'
 import { agentSettingsServer } from '#/test/agent-settings-server'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
-import { FIELD_KEYS, pageProblems } from './page-draft'
+import { draftFields, FIELD_KEYS, pageProblems } from './page-draft'
 import { fieldValue, sameField } from './settings-fields'
 import { useAgentsPage } from './useAgentsPage'
 
@@ -225,6 +225,13 @@ async function run(seed: number, steps: number) {
         sinceSent,
       )
     }
+    // An edit is the operator's until a save of it is confirmed, Reload reads past it, or Discard.
+    const draft = draftFields(values)
+    for (const [key, own] of mine) {
+      expect(JSON.stringify(fieldValue(draft, key)), `edit to ${key} lost; ${where}`).toBe(
+        JSON.stringify(own.value),
+      )
+    }
     if (changes.length === 0 && !unsettled) {
       // Rule 2: with no change and no save out, nothing is left to report.
       expect(status.kind, `bar outlives the draft; ${where}`).toBe('idle')
@@ -236,17 +243,20 @@ async function run(seed: number, steps: number) {
     }
   }
 
-  function edit() {
-    const key = pick(Object.keys(EDITS) as Edited[])
-    const value = pick<unknown>(EDITS[key])
+  function edit(key = pick(Object.keys(EDITS) as Edited[]), value = pick<unknown>(EDITS[key])) {
     log.push(`edit ${key}=${JSON.stringify(value)}`)
     lastAction = 'edit'
     clock += 1
     // Setting a field to what is saved is no edit: the field then follows newer settings.
     const asSaved = JSON.stringify(fieldValue(page().saved, key)) === JSON.stringify(value)
-    if (asSaved && !page().unsettled) {
+    const held = JSON.stringify(fieldValue(draftFields(page().values), key))
+    const out = page().unsettled ? server.sent().at(-1) : undefined
+    // Back to what is saved, and to what the save that is out carries: no edit either way.
+    const asSent = !out || JSON.stringify(fieldValue(out, key)) === JSON.stringify(value)
+    if (asSaved && asSent) {
       mine.delete(key)
-    } else {
+    } else if (held !== JSON.stringify(value)) {
+      // Setting the value it already has is no new edit.
       mine.set(key, { value, at: clock, soft: asSaved })
     }
     act(() => {
@@ -270,6 +280,26 @@ async function run(seed: number, steps: number) {
     }
     if (server.saved !== before) {
       applied.add(id)
+      record()
+    }
+  }
+
+  /** While a save is out, a field it carries is set back, and another tab then changes it. */
+  function setBack() {
+    const key = (['session_concurrency', 'auto_tags_default'] as const).find(
+      (name) =>
+        mine.has(name) &&
+        JSON.stringify(mine.get(name)!.value) !== JSON.stringify(fieldValue(page().saved, name)),
+    )
+    if (!key || !page().unsettled) {
+      return
+    }
+    const saved = fieldValue(page().saved, key)
+    edit(key, saved)
+    const theirs = EDITS[key].find((value) => value !== saved && value !== mine.get(key)?.value)
+    if (theirs !== undefined) {
+      log.push(`other tab ${JSON.stringify({ [key]: theirs })}`)
+      server.otherTab({ [key]: theirs })
       record()
     }
   }
@@ -370,6 +400,25 @@ async function run(seed: number, steps: number) {
     } else if (request && learned.has(request.save_id) && (sentBefore < seen.length || how)) {
       forget(request, frozenAt)
     }
+    resolveSoft()
+    check()
+  }
+
+  /** Once nothing is out, a value set back during a save is an edit unless it is what is saved. */
+  function resolveSoft() {
+    if (page().unsettled) {
+      return
+    }
+    for (const [key, own] of mine) {
+      if (!own.soft) {
+        continue
+      }
+      if (JSON.stringify(fieldValue(page().saved, key)) === JSON.stringify(own.value)) {
+        mine.delete(key)
+      } else {
+        own.soft = false
+      }
+    }
   }
 
   async function askToLeave() {
@@ -395,6 +444,8 @@ async function run(seed: number, steps: number) {
       const offered: (() => Promise<unknown> | void)[] = [edit, edit, otherTab, commitLate]
       if (status.kind === 'unconfirmed') {
         offered.push(
+          setBack,
+          setBack,
           () => press('try again'),
           () => press('try again'),
         )

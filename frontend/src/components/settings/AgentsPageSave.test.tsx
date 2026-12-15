@@ -350,6 +350,28 @@ describe('a page the server refuses', () => {
     expect(server.saved.session_concurrency).toBe(3)
   })
 
+  test('a value set back after a lost save survives a conflict whose read fails', async () => {
+    const { server, dirty } = await renderAgents()
+    moreSessions()
+    server.deliver('lost-before-commit')
+    press('Save changes')
+    await wait()
+    fewerSessions()
+    server.otherTab({ session_concurrency: 2 })
+    server.client.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    press('Try again')
+    await wait()
+
+    expect(dirty()).toBe(true)
+    press('Try again')
+    await wait()
+    expect(stepper().getByRole('status')).toHaveTextContent('3')
+    expect(screen.getByText('Changed in both places')).toBeVisible()
+    press('Save changes')
+    await wait()
+    expect(server.saved.session_concurrency).toBe(3)
+  })
+
   test('a refusal of a resent save marks nothing on a draft that was fixed meanwhile', async () => {
     const { server } = await renderAgents(bothOn)
     server.credentials({
