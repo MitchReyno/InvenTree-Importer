@@ -23,8 +23,15 @@ OTHER = "b" * 40
 CASE = {"file": "x.test.ts", "names": ["a"], "type": "case", "outcome": "pass"}
 
 
-def run(identity: int, status: str = "completed", conclusion: str | None = "success"):
-    return Run(identity, status, conclusion, f"https://example.test/runs/{identity}")
+def run(
+    identity: int,
+    status: str = "completed",
+    conclusion: str | None = "success",
+    attempt: int = 1,
+):
+    return Run(
+        identity, attempt, status, conclusion, f"https://example.test/runs/{identity}"
+    )
 
 
 def write_reports(directory: Path, sha: str = SHA, shards=EXPECTED_SHARDS) -> None:
@@ -106,20 +113,20 @@ class FindReportsTests(unittest.TestCase):
     def test_a_finished_run_with_every_report_is_reused(self):
         github = FakeGithub([[run(1)]], {1: write_reports})
         found = self.find(github)
-        self.assertEqual(found, Path(self.directory) / "1")
+        self.assertEqual(found, Path(self.directory) / "1-1")
         self.assertTrue((found / "intake-shard-0" / "inventory.jsonl").is_file())
         self.assertEqual(github.dispatched, [])
         self.assertEqual(self.clock.sleeps, 0)
 
     def test_a_run_that_failed_a_case_is_still_reused(self):
         github = FakeGithub([[run(1, conclusion="failure")]], {1: write_reports})
-        self.assertEqual(self.find(github).name, "1")
+        self.assertEqual(self.find(github).name, "1-1")
         self.assertEqual(github.dispatched, [])
 
     def test_a_run_in_progress_is_waited_for_not_duplicated(self):
         listings = [[run(1, "queued", None)], [run(1, "in_progress", None)], [run(1)]]
         github = FakeGithub(listings, {1: write_reports})
-        self.assertEqual(self.find(github).name, "1")
+        self.assertEqual(self.find(github).name, "1-1")
         self.assertEqual(github.dispatched, [])
         self.assertEqual(self.clock.sleeps, 2)
         self.assertEqual(self.clock.now, 2 * POLL_SECONDS)
@@ -132,7 +139,7 @@ class FindReportsTests(unittest.TestCase):
             [run(2), run(1, conclusion="cancelled")],
         ]
         github = FakeGithub(listings, {2: write_reports}, after_dispatch=after)
-        self.assertEqual(self.find(github).name, "2")
+        self.assertEqual(self.find(github).name, "2-1")
         self.assertEqual(github.dispatched, [SHA])
         # The cancelled run is read once, not on every poll.
         self.assertEqual(github.downloaded, [1, 2])
@@ -146,7 +153,7 @@ class FindReportsTests(unittest.TestCase):
             {1: partial, 2: write_reports},
             after_dispatch=[[run(2), run(1)]],
         )
-        self.assertEqual(self.find(github).name, "2")
+        self.assertEqual(self.find(github).name, "2-1")
         self.assertEqual(github.dispatched, [SHA])
 
     def test_reports_from_another_commit_are_not_reused(self):
@@ -162,8 +169,31 @@ class FindReportsTests(unittest.TestCase):
         github = FakeGithub(
             [[run(3), run(2), run(1)]], {2: write_reports, 1: write_reports}
         )
-        self.assertEqual(self.find(github).name, "2")
+        self.assertEqual(self.find(github).name, "2-1")
         self.assertEqual(github.downloaded, [3, 2])
+
+    def test_a_rerun_of_a_rejected_run_is_read_again(self):
+        def partial(directory):
+            write_reports(directory, shards=EXPECTED_SHARDS[:-1])
+
+        class Rerun(FakeGithub):
+            def download(self, run_id, directory):
+                self.downloaded.append(directory.name)
+                (write_reports if directory.name == "1-2" else partial)(directory)
+
+        # Another run keeps the tool waiting while the rejected one is run again.
+        other = run(9, "in_progress", None)
+        listings = [[other, run(1)], [other, run(1, attempt=2)]]
+        github = Rerun(listings)
+        self.assertEqual(self.find(github).name, "1-2")
+        self.assertEqual(github.downloaded, ["1-1", "1-2"])
+        self.assertEqual(github.dispatched, [])
+
+    def test_the_last_sleep_stops_at_the_deadline(self):
+        github = FakeGithub([[run(1, "in_progress", None)]])
+        with self.assertRaises(NoReports):
+            self.find(github, wait_seconds=POLL_SECONDS + 7)
+        self.assertEqual(self.clock.now, POLL_SECONDS + 7)
 
     def test_without_dispatch_nothing_is_started(self):
         github = FakeGithub([[]])
@@ -199,6 +229,7 @@ class RunsFromApiTests(unittest.TestCase):
     def api_run(self, identity, **fields):
         base = {
             "id": identity,
+            "run_attempt": 1,
             "status": "completed",
             "conclusion": "success",
             "html_url": f"https://example.test/runs/{identity}",

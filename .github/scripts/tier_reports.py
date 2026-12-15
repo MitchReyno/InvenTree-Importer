@@ -26,6 +26,10 @@ POLL_SECONDS = 30
 APPEAR_SECONDS = 180
 # Longer than the tiers take, so a stuck run ends the wait.
 DEFAULT_WAIT_MINUTES = 90
+MAX_WAIT_MINUTES = 360
+# One stalled gh call must not outlast the wait.
+GH_SECONDS = 120
+DOWNLOAD_SECONDS = 900
 BASELINE_WORKFLOW = "tier-baseline.yml"
 CI_WORKFLOW = ".github/workflows/ci.yml"
 SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process)-\d+")
@@ -34,6 +38,8 @@ SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process)-\d+")
 @dataclass(frozen=True)
 class Run:
     id: int
+    # A re-run keeps the id and uploads again, so reports belong to one attempt.
+    attempt: int
     status: str
     conclusion: str | None
     url: str
@@ -73,9 +79,20 @@ def runs_from_api(
     ]
     measured = sorted(pushes + baselines, key=lambda entry: entry["id"], reverse=True)
     return [
-        Run(entry["id"], entry["status"], entry["conclusion"], entry["html_url"])
+        Run(
+            entry["id"],
+            entry["run_attempt"],
+            entry["status"],
+            entry["conclusion"],
+            entry["html_url"],
+        )
         for entry in measured
     ]
+
+
+def _say(line: str) -> None:
+    # Flushed, so progress shows while the output is piped to a file.
+    print(line, flush=True)
 
 
 def shard_artifacts(artifacts: list[dict]) -> list[str]:
@@ -97,32 +114,33 @@ def find_reports(
     sleep: Callable[[float], None] = time.sleep,
     wait_seconds: float = DEFAULT_WAIT_MINUTES * 60,
     dispatch: bool = True,
-    log: Callable[[str], None] = print,
+    log: Callable[[str], None] = _say,
 ) -> Path:
     """Returns a directory holding every shard's report for `sha`, or raises NoReports."""
     deadline = clock() + wait_seconds
-    rejected: dict[int, list[str]] = {}
-    waiting_on: set[int] = set()
+    rejected: dict[tuple[int, int], list[str]] = {}
+    waiting_on: set[tuple[int, int]] = set()
     dispatched_at: float | None = None
 
     while True:
         runs = github.runs(sha)
         for run in runs:
-            if run.status != "completed" or run.id in rejected:
+            key = (run.id, run.attempt)
+            if run.status != "completed" or key in rejected:
                 continue
-            directory = out / str(run.id)
+            directory = out / f"{run.id}-{run.attempt}"
             github.download(run.id, directory)
             issues = problems(directory, sha, inventory=True)
             if not issues:
                 log(f"Reports for {sha} from {run.url}")
                 return directory
-            rejected[run.id] = issues
+            rejected[key] = issues
             log(f"Not usable ({run.conclusion}): {run.url}: {'; '.join(issues)}")
 
         pending = [run for run in runs if run.status != "completed"]
         for run in pending:
-            if run.id not in waiting_on:
-                waiting_on.add(run.id)
+            if (run.id, run.attempt) not in waiting_on:
+                waiting_on.add((run.id, run.attempt))
                 log(f"Waiting for {run.url} ({run.status})")
         if clock() >= deadline:
             still = ", ".join(run.url for run in pending) or "none"
@@ -138,12 +156,13 @@ def find_reports(
                 log(f"No run to reuse. Started a tier baseline for {sha}")
             elif clock() - dispatched_at >= APPEAR_SECONDS:
                 raise NoReports(_summary(sha, rejected))
-        sleep(POLL_SECONDS)
+        sleep(min(POLL_SECONDS, deadline - clock()))
 
 
-def _summary(sha: str, rejected: dict[int, list[str]]) -> str:
+def _summary(sha: str, rejected: dict[tuple[int, int], list[str]]) -> str:
     reasons = [
-        f"run {run_id}: {'; '.join(issues)}" for run_id, issues in rejected.items()
+        f"run {run_id}: {'; '.join(issues)}"
+        for (run_id, _attempt), issues in rejected.items()
     ]
     return f"No usable reports for {sha}. " + (
         " | ".join(reasons) or "No run tested it."
@@ -158,7 +177,11 @@ class GithubCli:
 
     def _api(self, path: str) -> dict:
         result = subprocess.run(
-            ["gh", "api", path], check=True, capture_output=True, text=True
+            ["gh", "api", path],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=GH_SECONDS,
         )
         return json.loads(result.stdout)
 
@@ -190,8 +213,14 @@ class GithubCli:
         for name in names:
             command += ["--name", name]
         try:
-            subprocess.run(command, check=True, capture_output=True, text=True)
-        except subprocess.CalledProcessError:
+            subprocess.run(
+                command,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=DOWNLOAD_SECONDS,
+            )
+        except subprocess.SubprocessError:
             shutil.rmtree(partial)
             raise
         partial.replace(directory)
@@ -200,7 +229,9 @@ class GithubCli:
         command = ["gh", "workflow", "run", BASELINE_WORKFLOW, "-f", f"sha={sha}"]
         if self.workflow_ref:
             command += ["--ref", self.workflow_ref]
-        subprocess.run(command, check=True, capture_output=True, text=True)
+        subprocess.run(
+            command, check=True, capture_output=True, text=True, timeout=GH_SECONDS
+        )
 
 
 def main(argv: list[str]) -> int:
@@ -219,6 +250,8 @@ def main(argv: list[str]) -> int:
     options = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9a-f]{40}", options.sha):
         parser.error("sha must be a full 40-character commit SHA")
+    if not 0 <= options.wait_minutes <= MAX_WAIT_MINUTES:
+        parser.error(f"--wait-minutes must be between 0 and {MAX_WAIT_MINUTES}")
     out = options.out or Path(".temp") / "tier-reports" / options.sha
     try:
         directory = find_reports(
@@ -233,6 +266,9 @@ def main(argv: list[str]) -> int:
         return 1
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd)} failed: {error.stderr.strip()}", file=sys.stderr)
+        return 1
+    except subprocess.TimeoutExpired as error:
+        print(f"{' '.join(error.cmd)} timed out", file=sys.stderr)
         return 1
     print(directory)
     return 0
