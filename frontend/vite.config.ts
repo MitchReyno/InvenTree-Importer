@@ -196,6 +196,16 @@ export default defineConfig({
   },
   preview: { host: '127.0.0.1' },
   test: {
+    // Used by `test:coverage` only. Every source file counts, including those no test loads.
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/test-setup.ts'],
+      reporter: ['text-summary', 'lcovonly', 'html'],
+      reportsDirectory: join(frontend, '../coverage/frontend'),
+      // Slower runs fail time-sensitive tests; the passing tests' coverage is still reported.
+      reportOnFailure: true,
+    },
     projects: [
       {
         extends: true,

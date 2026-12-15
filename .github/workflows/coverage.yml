@@ -1,0 +1,139 @@
+name: Coverage
+
+on:
+  workflow_call:
+    inputs:
+      frontend:
+        type: boolean
+        required: true
+      intake:
+        type: boolean
+        required: true
+      # A draft pull request skips the coverage runs. The caller sets this from the event.
+      draft:
+        type: boolean
+        required: true
+
+# Coverage is measured by its own runs, so it never changes a test job's result or timing.
+# These jobs are not required checks: a test that fails only under coverage is named in the
+# summary and does not fail the job, and neither does a refused upload. See TESTING.md, "Coverage".
+jobs:
+  frontend:
+    name: Frontend
+    if: ${{ inputs.frontend && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Measure coverage
+        run: pnpm coverage --tolerate-test-failures --summary-file "$GITHUB_STEP_SUMMARY" frontend
+      - name: Upload frontend coverage to Coveralls
+        if: ${{ !cancelled() }}
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/frontend/lcov.info
+          format: lcov
+          base-path: frontend
+          flag-name: frontend
+          parallel: true
+          fail-on-error: false
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-frontend
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 14
+
+  intake:
+    name: Intake packages
+    if: ${{ inputs.intake && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Measure coverage
+        run: >-
+          pnpm coverage --tolerate-test-failures --summary-file "$GITHUB_STEP_SUMMARY"
+          contracts test-kit media-decoder intake-server
+      - name: Upload contracts coverage to Coveralls
+        if: ${{ !cancelled() }}
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/contracts/lcov.info
+          format: lcov
+          base-path: contracts
+          flag-name: contracts
+          parallel: true
+          fail-on-error: false
+      - name: Upload test kit coverage to Coveralls
+        if: ${{ !cancelled() }}
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/test-kit/lcov.info
+          format: lcov
+          base-path: test-kit
+          flag-name: test-kit
+          parallel: true
+          fail-on-error: false
+      - name: Upload media decoder coverage to Coveralls
+        if: ${{ !cancelled() }}
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/media-decoder/lcov.info
+          format: lcov
+          base-path: media-decoder
+          flag-name: media-decoder
+          parallel: true
+          fail-on-error: false
+      - name: Upload intake server unit coverage to Coveralls
+        if: ${{ !cancelled() }}
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/intake-server/lcov.info
+          format: lcov
+          base-path: intake-server
+          flag-name: intake-server-unit
+          parallel: true
+          fail-on-error: false
+      - name: Keep the coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-intake
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Closes the Coveralls build whenever a coverage job was selected, whatever its result. A suite
+  # this run skipped, or that uploaded nothing, keeps its figures from an earlier build.
+  report:
+    name: Report
+    needs: [frontend, intake]
+    if: ${{ !cancelled() && !inputs.draft && (inputs.frontend || inputs.intake) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Close the Coveralls build
+        uses: coverallsapp/github-action@v2
+        with:
+          parallel-finished: true
+          carryforward: "frontend,contracts,test-kit,media-decoder,intake-server-unit"
+          fail-on-error: false
