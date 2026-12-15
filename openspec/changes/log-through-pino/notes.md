@@ -276,3 +276,14 @@ No blocking findings; the three round 1 fixes were confirmed. One non-blocking w
 - **Order.** `main.ts` and the apply worker configure the logger at the same points as before, with `configureLog` in place of `processLog`.
 - **State.** None added. The raw-output `enabled` flag is unchanged.
 - **Tried to break.** An argument with an effect removed with its parameter (found: `failOnWarnings(t)`, fixed); a capture nested under a fixture's capture (found in the turn-end test, fixed); a helper that read a recorder parameter (three, restored with the capture type); a required parameter after a removed trailing argument (three, restored); failure-run levels against every pair in the old catalogue; raw-output levels against the old catalogue; the stop record when `INTAKE_LOG_LEVEL` is invalid (still written at `error` under the role).
+
+### PR-E round 1 (GPT-6.2 Sol, on `9f41342ff`): four blocking, one non-blocking
+
+- **Blocking, fixed: the mounted test files no longer fit an older app image.** `withLegacyClock` put the clock where an image built before this change expects a logger, so the first request failed. Any image old enough to need the clock also needs the logger, which these files can no longer pass, so the helpers served nothing. `withLegacyClock` and `legacyClockOption` are deleted with their seven uses, `intake-server/TESTING.md` says the smoke image must be built from the same checkout as the tests, and BI-055's follow-up note about the helpers is removed from the index.
+- **Blocking, fixed: the failure-run tests no longer checked levels.** Both tests assert the level of each record. Mutation: writing recoveries at `warn` fails both (restored from a backup copy).
+- **Blocking in part, fixed: leftover names.** The sweep test's alias `processLog` is renamed and `tests/placement.json` no longer names `recordingLog`. Not changed: `tests/support/log-contract.ts` takes a `Logger` on purpose, because the contract suite runs the same calls against the root logger, a child and Fastify's.
+- **Blocking, fixed: the guidelines said a failure run writes `info` when it ends.** It writes it when the work next succeeds; `gone` forgets the run silently.
+- **Non-blocking, fixed:** the architecture section names the byte-limit cut-down as the other way a field is removed.
+
+Impact check of the fixes: the helpers' only users were the three mounted files (search `withLegacyClock|legacyClockOption` over the repository: none left outside archived plans). A current build ignored the extra argument, so removing it changes nothing for a current image; typecheck, the two unit files and six integration and functional files that use `tests/support/processing.ts` pass.
+

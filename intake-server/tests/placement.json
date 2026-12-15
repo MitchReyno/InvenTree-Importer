@@ -222,7 +222,7 @@
     "file": "tests/api/web-process-logging.functional.test.ts",
     "reason": "cross-area",
     "areas": [".", "events", "redaction"],
-    "why": "three cases spawn the web process and assert its startup and shutdown log records and exit code; the last writes an error through recordingLog with a LogRedactor and asserts the password is redacted"
+    "why": "three cases spawn the web process and assert its startup and shutdown log records and exit code; the last writes an error through the logger under a capture with a LogRedactor and asserts the password is redacted"
   },
   {
     "file": "tests/app/cutover-phase.test.ts",

@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test, describe } from 'vitest'
 import type { Pool } from 'pg'
-import { log as processLog, type LogRecord } from '#/events/log.ts'
+import { log as serverLog, type LogRecord } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
@@ -259,7 +259,7 @@ describe('sweep-failures', () => {
       () => assert.fail('the pass failed'),
       (failure: unknown) => failure,
     )
-    processLog.warn({ event: 'identity_work_retrying', error })
+    serverLog.warn({ event: 'identity_work_retrying', error })
 
     const recorded = log.records[0].error as {
       type: string

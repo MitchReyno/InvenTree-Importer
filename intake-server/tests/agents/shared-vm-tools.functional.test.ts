@@ -1,4 +1,4 @@
-import { legacyClockOption, useSystemClock } from '#test/support/clocks.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -187,7 +187,6 @@ describe('shared-vm-tools', () => {
         const stateRoot = await mkdtemp(join(tmpdir(), 'bench-tool-test-'))
         own(() => rm(stateRoot, { recursive: true, force: true }))
         const server = await startSessionToolServer({
-          ...legacyClockOption,
           pool: fixture.runner.pool,
           config: fixture.config,
           statusIntervalMs: 0,

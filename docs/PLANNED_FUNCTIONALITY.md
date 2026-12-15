@@ -646,7 +646,7 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 - Change: `remove-unused-legacy-code`
 - Status: Proposed
 - Size: Unknown
-- Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work. From BI-055: `withLegacyClock` and `legacyClockOption` in `intake-server/tests/support/clocks.ts`, and their uses in the files the VM smoke tests mount, go once no smoke-tested app image predates #919.
+- Prerequisites: Unknown — not assessed. Running it after BI-008's styling uplift (PR-K), which retires the legacy UI primitives itself, would avoid overlapping that work.
 - OpenSpec: [remove-unused-legacy-code](../openspec/changes/remove-unused-legacy-code/)
 
 #### BI-063 — Large source folders grouped into subfolders

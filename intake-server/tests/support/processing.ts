@@ -1,4 +1,3 @@
-import { withLegacyClock } from './clocks.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { systemClock } from '#/time/clock.ts'
@@ -193,7 +192,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       }
       // Read as the web role, as `main.ts` does.
       historyId = await readHistoryId(api.pool)
-      app = withLegacyClock(createServer, config, {
+      app = createServer(config, {
         mediaEnabled: web.mediaStore !== undefined,
         historyId,
       })
@@ -205,35 +204,20 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           return payload
         })
       }
-      withLegacyClock(
-        registerCapture,
-        app,
-        api.pool,
-        config,
-        undefined,
-        undefined,
-        matchCaptureHooks(config),
-      )
-      withLegacyClock(registerProcessing, app, api.pool, config, lockCaptureForEdit)
+      registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
+      registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
         registerMatchSweep(app, api.url, config, web.matchSweep.reader, systemClock)
       }
       registerAgents(app, api.pool, config)
       if (web.live) {
-        withLegacyClock(registerLive, app, api.pool, config, historyId)
+        registerLive(app, api.pool, config, historyId)
       }
       if (web.mediaStore) {
         registerMediaRoutes(app, api.pool, config, web.mediaStore)
       }
       if (web.readOnlyInventoryActivity) {
-        const inventory = withLegacyClock(
-          manualService,
-          db.pool,
-          config,
-          undefined,
-          undefined,
-          undefined,
-        )
+        const inventory = manualService(db.pool, config, undefined, undefined, undefined)
         app.get('/api/v1/activity', { schema: { response: { 200: schemas.ManualActivity } } }, () =>
           inventory.activity(),
         )

@@ -1,4 +1,3 @@
-import { legacyClockOption } from './clocks.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import type { Pool } from 'pg'
@@ -210,7 +209,6 @@ export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
     }),
   )
   const server = await startSessionToolServer({
-    ...legacyClockOption,
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,

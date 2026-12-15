@@ -393,8 +393,12 @@ describe('event-log', () => {
     run.succeeded()
     run.failed({ error: new TestFailure('d') })
     assert.deepEqual(
-      captured.records.map((record) => record.event),
-      ['match_scan_failed', 'match_scan_recovered', 'match_scan_failed'],
+      captured.records.map((record) => [record.level, record.event]),
+      [
+        ['warn', 'match_scan_failed'],
+        ['info', 'match_scan_recovered'],
+        ['warn', 'match_scan_failed'],
+      ],
     )
   })
 
@@ -416,14 +420,15 @@ describe('event-log', () => {
     run.failed('b', { error: new TestFailure('b again') })
     assert.deepEqual(
       captured.records.map((record) => [
+        record.level,
         record.event,
         (record.error as { message?: string } | undefined)?.message ?? record.stage,
       ]),
       [
-        ['lot_claim_retrying', 'a'],
-        ['lot_claim_retrying', 'b'],
-        ['lot_claim_recovered', 'a'],
-        ['lot_claim_retrying', 'b again'],
+        ['warn', 'lot_claim_retrying', 'a'],
+        ['warn', 'lot_claim_retrying', 'b'],
+        ['info', 'lot_claim_recovered', 'a'],
+        ['warn', 'lot_claim_retrying', 'b again'],
       ],
     )
   })
