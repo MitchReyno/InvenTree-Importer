@@ -75,7 +75,7 @@ const created: CaptureStep[] = [
 
 /**
  * Each attempt's sealed input digest. The manifest seals the subject and its facts
- * (`processing/model.ts:181-193`, `createAttempt` in `processing/attempts.service.ts`), so every distinct input has its own.
+ * (`processing/model.ts:181-193`, `createAttempt` in `processing/attempts/attempts.service.ts`), so every distinct input has its own.
  */
 const INPUT = {
   estimated: 'a'.repeat(64),
@@ -98,7 +98,7 @@ const jobBase = {
 
 // Review acceptance: a Research job queued, run and finished with a candidate for Reel A.
 
-// Queue (`startProcessing` in `processing/jobs.service.ts`), claim (`claimProcessingCommand` in
+// Queue (`startProcessing` in `processing/jobs/jobs.service.ts`), claim (`claimProcessingCommand` in
 // `runner.service.ts`) and each runner message (`acceptEnvelope` in `messages.service.ts`) commit
 // one event each.
 const estimatedBatch = captureFrom(origin, [
@@ -234,7 +234,7 @@ const question: ProcessingSnapshotDto['jobs'][number]['questions'][number] = {
   subject_id: lotId,
   spec: { kind: 'quantity', prompt: PROMPT, reason: 'Label is torn.' },
   asked_at: timeOf(origin, reviewedHistory, 'question'),
-  // A runner job has no session history (`answeredQuestionFacts` in `processing/answered-questions.service.ts`).
+  // A runner job has no session history (`answeredQuestionFacts` in `processing/questions/answered-questions.service.ts`).
   session_history: false,
 }
 
@@ -259,7 +259,7 @@ const asking: ProcessingSnapshotDto = {
 
 /**
  * The server after an answer, from what was sent: the answer edits the lot's quantity through
- * Capture (`answerEdit` in `processing/answers.service.ts`), then publishes `processing_changed`
+ * Capture (`answerEdit` in `processing/questions/answers.service.ts`), then publishes `processing_changed`
  * (`answerQuestion`); the question is answered at revision 2 and the job queued on a numbered-on
  * attempt at revision 4 (`answerQuestion`); the summary reads "value · basis"
  * (`answer-summary.ts:76-79,111-127`, `answeredQuestionFacts` in `answered-questions.service.ts`);
@@ -442,7 +442,7 @@ const renamedReels = captureFrom(origin, [
 
 /**
  * Processing after the rename: Reel B's sealed input holds its old lot, so its job now reads as
- * superseded and can't be cancelled (`inputCurrency` in `processing/job-state.service.ts`,
+ * superseded and can't be cancelled (`inputCurrency` in `processing/jobs/job-state.service.ts`,
  * `canCancelProcessingAttempt` in `processing/state.service.ts`); Reel A's input is unchanged
  * (`processingInputIsCurrent` in `processing/authority.service.ts`).
  */
@@ -623,7 +623,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
       if (!COMMAND_KEY.test(key)) {
         throw new Error('idempotency_key_required')
       }
-      // The server checks the answer's shape (`answerQuestion` in `processing/answers.service.ts`),
+      // The server checks the answer's shape (`answerQuestion` in `processing/questions/answers.service.ts`),
       // then takes a runner answer only for this batch's open question of the waiting attempt, on
       // its sealed input and Capture revision (`lockCurrentQuestion`, `answerEdit`, `answerQuestion`).
       validate('ProcessingAnswer', body)

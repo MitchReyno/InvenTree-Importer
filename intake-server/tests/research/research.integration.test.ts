@@ -24,7 +24,7 @@ import { researchAttemptAccess } from '#/processing/research.service.ts'
 import { researchReceiptStore } from '#/research/receipts.service.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { channelToken } from '#/processing/attempts.service.ts'
+import { channelToken } from '#/processing/attempts/attempts.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

@@ -1,7 +1,7 @@
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { readReadiness } from './agent-readiness.service.ts'
-import { observeDefault } from './credential-default.service.ts'
+import { observeDefault } from './credentials/credential-default.service.ts'
 import { saveAgentSettings, saveAgentPage } from './settings.service.ts'
 import type { PoolClient } from 'pg'
 import { test } from 'node:test'
@@ -18,14 +18,14 @@ import { type Own, ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
-import { NativeSessionError, type ProviderErrorDto } from '#/agents/failure-model.ts'
+import { NativeSessionError, type ProviderErrorDto } from './failures/failure-model.ts'
 import {
   requestProviderStatus,
   serveProviderStatusRequests,
   STATUS_REPLY_CHANNEL,
   STATUS_REQUEST_CHANNEL,
-} from '#/agents/provider-status-channel.ts'
-import { readProviderStatus, workerStatusSource } from '#/agents/provider-status.service.ts'
+} from './providers/provider-status-channel.ts'
+import { readProviderStatus, workerStatusSource } from './providers/provider-status.service.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
 

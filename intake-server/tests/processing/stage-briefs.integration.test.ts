@@ -43,7 +43,7 @@ import {
 } from '#/agents/tools/brief-read.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput, briefScope } from '#/processing/session-input.ts'
-import { assembleBrief } from '#/processing/brief.service.ts'
+import { assembleBrief } from '#/processing/brief/brief.service.ts'
 import {
   BRIEF_OPENING_MAX_BYTES,
   BRIEF_VIEWS_PER_ATTEMPT,
@@ -51,10 +51,10 @@ import {
   keepCurrentView,
   keptCurrentView,
   pageToken,
-} from '#/processing/brief-pages.service.ts'
+} from '#/processing/brief/brief-pages.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
+import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
 import {
   closeWithin,
   openingManifest,

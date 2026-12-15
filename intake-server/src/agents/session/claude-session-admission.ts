@@ -1,4 +1,4 @@
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { AgentChild, record } from '#/agents/child.ts'

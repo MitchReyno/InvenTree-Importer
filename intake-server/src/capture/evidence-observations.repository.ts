@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { EvidenceReadingsDto, EvidenceRegionDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { versionRemovedSql } from '#/media/removals.repository.ts'
+import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
 import { captureEvidenceObservations, captureLotEvidenceObservations } from './schema.ts'
 
 type EvidenceObservationChange = Partial<typeof captureEvidenceObservations.$inferInsert>

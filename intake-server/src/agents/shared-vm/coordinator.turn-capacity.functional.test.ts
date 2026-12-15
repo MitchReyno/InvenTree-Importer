@@ -18,7 +18,7 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import type { TurnChild } from '#/agents/session/slots.service.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { describe } from 'node:test'
 import { recordingLog, type RecordingLog } from '#/events/log.ts'
 

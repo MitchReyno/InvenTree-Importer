@@ -3,7 +3,7 @@ import {
   CLEANUP_CHANNEL,
   cleanCredentials,
   scheduleCleanup,
-} from '../credential-cleanup.service.ts'
+} from '../credentials/credential-cleanup.service.ts'
 import {
   RAW_OUTPUT_RETENTION,
   RAW_OUTPUT_STORE_DEADLINE_MS,
@@ -15,8 +15,8 @@ import {
   type RawOutputWriter,
 } from '#/agents/raw-output-storage.service.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import { dispatchVersion, nextObserver } from '#/agents/credential-holds.repository.ts'
-import { observeDefault } from '#/agents/credential-default.service.ts'
+import { dispatchVersion, nextObserver } from '#/agents/credentials/credential-holds.repository.ts'
+import { observeDefault } from '#/agents/credentials/credential-default.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
@@ -31,7 +31,7 @@ import {
   restoreIdleExpiry,
 } from '#/db/database.ts'
 import { cutoverPhase, devConfig, processingConfig } from '#/config.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import {
   DRAINED_PROFILE,
@@ -43,8 +43,8 @@ import {
   admitSwitchedChild,
 } from '#/agents/vm-drain.service.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import { processingApplication } from '#/processing/queue.ts'
@@ -53,7 +53,7 @@ import {
   sessionCommandQueue,
   sessionHandlerVersion,
   vmAgentProfile,
-} from '#/processing/session-policy.ts'
+} from '#/processing/sessions/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import {
@@ -87,12 +87,12 @@ import {
 } from './session-execution.service.ts'
 import { deliverMissingInstructions } from '#/agents/instructions.service.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import { serveProviderStatusRequests } from '#/agents/providers/provider-status-channel.ts'
 import {
   COMMAND_REQUEST_CHANNEL,
   credentialCommandServer,
   type WorkerCommandAnswer,
-} from '#/agents/credential-command-channel.ts'
+} from '#/agents/credentials/credential-command-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'

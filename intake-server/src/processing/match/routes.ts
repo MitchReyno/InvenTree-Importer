@@ -8,7 +8,7 @@ import {
   type MatchCheckDto,
 } from '@invimport/contracts'
 import { commandKey } from '#/api/request.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { answerMatchBatch, answerMatchQuestion } from './answers.service.ts'
 import { checkMatches, reopenMatch } from './match.service.ts'

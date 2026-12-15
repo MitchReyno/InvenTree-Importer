@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import type { AgentCatalogFailure, AgentCatalogModelDto } from '@invimport/contracts'
-import type { CredentialKind } from '../credential-holds.repository.ts'
+import type { CredentialKind } from '../credentials/credential-holds.repository.ts'
 
 export interface VersionKey extends CredentialKind {
   version_id: string

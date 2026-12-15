@@ -1,12 +1,15 @@
 import '#/time/install.ts'
 import { drainMedia } from './drain.ts'
 import { decoderSlots, localSlots } from './local-launcher.ts'
-import { readMediaStoreIdentity } from './store-identity.service.ts'
+import { readMediaStoreIdentity } from './blobs/store-identity.service.ts'
 import { mediaRuntimeConfig } from './runtime-config.ts'
 import { database } from '#/db/database.ts'
 import { id } from '#/execution/plan.ts'
-import { BlobStore } from './blob-store.service.ts'
-import { isolatedViewRenderer, runFigureRenderConsumer } from './figure-render-consumer.ts'
+import { BlobStore } from './blobs/blob-store.service.ts'
+import {
+  isolatedViewRenderer,
+  runFigureRenderConsumer,
+} from './figure-renders/figure-render-consumer.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
 import { writeMarker } from '#/events/interface-lines.ts'

@@ -1,5 +1,9 @@
-import { failureCauseCode, NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { retainSessionFailure } from '#/agents/failures.service.ts'
+import {
+  failureCauseCode,
+  NativeSessionError,
+  sessionFailure,
+} from '#/agents/failures/failure-model.ts'
+import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
 import type {
   AgentSelectionDto,
   RawOutputCaptureDto,
@@ -11,7 +15,7 @@ import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from './claim-gate.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.service.ts'
-import { supersedeJobAttempts } from '#/processing/job-queue.service.ts'
+import { supersedeJobAttempts } from '#/processing/jobs/job-queue.service.ts'
 import {
   LIVE_ATTEMPT_STATES,
   lotGroupOf,
@@ -45,7 +49,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import type { ProcessingInputV7Dto, SessionInputDto, SessionStateDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type { EventKind } from '#/live/topics.ts'
 import {
   drainFenced,
@@ -54,11 +58,11 @@ import {
   withholdTurnInbox,
 } from '#/agents/vm-drain.service.ts'
 import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.service.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { webAccess } from '#/processing/session-policy.ts'
+import { webAccess } from '#/processing/sessions/session-policy.ts'
 import { expectedToolProfile } from '#/processing/stage-policy.service.ts'
-import { openingBrief, pageToken } from '#/processing/brief-pages.service.ts'
+import { openingBrief, pageToken } from '#/processing/brief/brief-pages.service.ts'
 import { fail } from '#/processing/model.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'

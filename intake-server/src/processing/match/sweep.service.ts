@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { matchSearch } from './search.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   departedRequests,
   MatchDeferFailed,

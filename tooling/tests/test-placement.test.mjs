@@ -46,7 +46,7 @@ const GUARD_CONTROLS = {
 import test from 'node:test'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BlobStore } from ${intakeSource('media/blob-store.service.ts')}
+import { BlobStore } from ${intakeSource('media/blobs/blob-store.service.ts')}
 
 test('opens a blob store', async () => {
   await BlobStore.initialize(join(tmpdir(), 'placement-blob-root'), 'store')

@@ -13,8 +13,8 @@ import {
   runSessionTurn,
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.service.ts'
-import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { readSessionFailure } from '#/agents/failures.service.ts'
+import { NativeSessionError, sessionFailure } from './failures/failure-model.ts'
+import { readSessionFailure } from './failures/failures.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'

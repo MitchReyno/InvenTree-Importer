@@ -11,7 +11,7 @@ import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import { lotsPerSession, readAgentSettings } from '#/agents/settings.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
 import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
 import { ProcessingError, processingSubjectScope } from './model.ts'
@@ -21,12 +21,12 @@ import { pinsOf } from './match/queue.service.ts'
 import { decodeIdentity, lockMatch, sameBinding } from './match/state.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import { configuredInputVersion } from './stage-policy.service.ts'
-import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
+import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
 import {
   createLotGroupAttempt,
   prepareSessionAttempt,
   type GroupMemberInput,
-} from './session-attempts.service.ts'
+} from './sessions/session-attempts.service.ts'
 import { endUnclaimedLot, settleFailedGroup } from './lot-work.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -36,12 +36,12 @@ import {
   selectAnyUnclaimedJob,
   selectUnclaimedBatchStages,
   tryLockLotClaim,
-} from './lot-jobs.repository.ts'
+} from './jobs/lot-jobs.repository.ts'
 import {
   selectLatestMemberInput,
   selectClaimableJobs,
   selectFailedGroups,
-} from './attempts.repository.ts'
+} from './attempts/attempts.repository.ts'
 import { type LotGroupStage, QueuedLot } from './model.ts'
 
 /** A claim pass, or one batch stage's claim in it, failed; the next pass retries it. */

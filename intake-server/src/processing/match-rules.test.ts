@@ -34,7 +34,7 @@ import {
   type MatchStanding,
 } from '#/processing/match/outcome.ts'
 import { questionOptions } from '#/processing/match/questions.ts'
-import { jobsAfter } from '#/processing/job-queue.service.ts'
+import { jobsAfter } from './jobs/job-queue.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

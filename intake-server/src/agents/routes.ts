@@ -1,8 +1,8 @@
-import { requestCleanup } from './credential-cleanup.service.ts'
+import { requestCleanup } from './credentials/credential-cleanup.service.ts'
 import { readReadiness } from './agent-readiness.service.ts'
 import { InvalidAgentPage } from './agent-page.service.ts'
 import { forReadLevel } from '#/api/read-level.ts'
-import { readSessionFailure } from './failures.service.ts'
+import { readSessionFailure } from './failures/failures.service.ts'
 import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.service.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
@@ -17,21 +17,21 @@ import {
   type ProviderStatusQueryDto,
   validInt64,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { readAgentSettings, saveAgentSettings } from './settings.service.ts'
 import { listAgentSessions } from './session/sessions.service.ts'
 import { setAllPause, setBatchPause } from './pause.service.ts'
-import { lastSignInFailures } from './sign-in-failures.service.ts'
+import { lastSignInFailures } from './failures/sign-in-failures.service.ts'
 import { deliverInstructions } from './instructions.service.ts'
 import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.service.ts'
 import {
   readProviderStatus,
   workerStatusSource,
   type GuestStatusSource,
-} from './provider-status.service.ts'
-import { registerCredentialRoutes } from './credential-routes.ts'
-import type { CredentialCommandContext } from './credential-commands.service.ts'
+} from './providers/provider-status.service.ts'
+import { registerCredentialRoutes } from './credentials/credential-routes.ts'
+import type { CredentialCommandContext } from './credentials/credential-commands.service.ts'
 
 /** Refusals a reload of what is saved resolves: a conflict, or a save whose outcome is unknown. */
 const RELOAD_RECOVERY = new Set([

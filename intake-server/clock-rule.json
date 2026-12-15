@@ -49,11 +49,11 @@
     "tests/support/workers/processing-worker.ts"
   ],
   "legacy": [
-    "src/agents/credential-command-channel.ts",
-    "src/agents/failure-model.ts",
+    "src/agents/credentials/credential-command-channel.ts",
+    "src/agents/failures/failure-model.ts",
     "src/agents/model-catalog/worker.service.ts",
-    "src/agents/provider-status-channel.ts",
-    "src/agents/provider-status.service.ts",
+    "src/agents/providers/provider-status-channel.ts",
+    "src/agents/providers/provider-status.service.ts",
     "src/agents/raw-output-storage.service.ts",
     "src/agents/raw-output.ts",
     "src/agents/session/session-execution.service.ts",

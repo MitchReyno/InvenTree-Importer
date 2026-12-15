@@ -7,8 +7,11 @@ import { registerAgents } from './agents/routes.ts'
 import {
   credentialCommandClient,
   type CredentialCommandClient,
-} from './agents/credential-command-channel.ts'
-import { commandLocks, type CommandLocks } from './agents/credential-commands.service.ts'
+} from './agents/credentials/credential-command-channel.ts'
+import {
+  commandLocks,
+  type CommandLocks,
+} from './agents/credentials/credential-commands.service.ts'
 import { devListenPort } from './dev/listen.ts'
 import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
@@ -24,10 +27,10 @@ import {
   refuseFenceWithoutDrain,
   admitSwitchedChild,
 } from './agents/vm-drain.service.ts'
-import { webAccess } from './processing/session-policy.ts'
+import { webAccess } from './processing/sessions/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
-import { readMediaStoreIdentity } from './media/store-identity.service.ts'
+import { readMediaStoreIdentity } from './media/blobs/store-identity.service.ts'
 import { registerCapture } from './capture/routes.ts'
 import { lockCaptureForEdit } from './capture/capture.service.ts'
 import { matchCaptureHooks } from './processing/match/match.service.ts'
@@ -35,7 +38,7 @@ import { registerMatchSweep } from './processing/match/sweep.service.ts'
 import { clock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
 import { registerProcessing } from './processing/routes.ts'
-import { BlobStore } from './media/blob-store.service.ts'
+import { BlobStore } from './media/blobs/blob-store.service.ts'
 import { registerMediaRoutes } from './media/routes.ts'
 import { captureRead } from './capture/read.ts'
 import { catalogueReader } from './capture/catalogue.ts'

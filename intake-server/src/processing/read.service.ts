@@ -16,7 +16,7 @@ import {
   type ProcessingActivityDto,
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { readProcessingMediaScopes } from './media.service.ts'
 import { fail } from './model.ts'
 import {
@@ -45,9 +45,12 @@ import { canCancelProcessingAttempt } from './state.service.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 import { pausedAmong } from '#/agents/pause.service.ts'
 import { batchInputVersion } from './stage-policy.service.ts'
-import { answeredQuestionFacts } from './answered-questions.service.ts'
-import { budgetAnswers } from './answer-summary.ts'
-import { questionFigureStatesForQuestions, type FigureStates } from './question-figures.service.ts'
+import { answeredQuestionFacts } from './questions/answered-questions.service.ts'
+import { budgetAnswers } from './questions/answer-summary.ts'
+import {
+  questionFigureStatesForQuestions,
+  type FigureStates,
+} from './questions/question-figures.service.ts'
 import { onBrokenBasis } from './identity-basis.service.ts'
 import {
   currentJobState,
@@ -60,7 +63,7 @@ import {
   unclaimedJobs,
   type InputCurrency,
   type SelectedJob,
-} from './job-state.service.ts'
+} from './jobs/job-state.service.ts'
 import {
   selectOwnedAttemptJob,
   selectProposalsMovedOnMatch,
@@ -68,11 +71,11 @@ import {
   selectProposalCurrentnessFacts,
   selectCurrentProposalsByJob,
   selectQuestionsByJob,
-} from './attempts.repository.ts'
+} from './attempts/attempts.repository.ts'
 import { selectActorLanes } from './lanes.repository.ts'
-import { selectAnyBatchJob } from './jobs.repository.ts'
-import { selectEarlierSessionCounts } from './attempt-lots.repository.ts'
-import { selectAttemptOpenCounts } from './questions.repository.ts'
+import { selectAnyBatchJob } from './jobs/jobs.repository.ts'
+import { selectEarlierSessionCounts } from './attempts/attempt-lots.repository.ts'
+import { selectAttemptOpenCounts } from './questions/questions.repository.ts'
 import { Currentness, ProposalCurrentnessFacts } from './model.ts'
 
 const JOB_BATCH_CHUNK_SIZE = 50

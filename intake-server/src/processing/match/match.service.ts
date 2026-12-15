@@ -11,7 +11,7 @@ import {
 import { transaction } from '#/db/database.ts'
 import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
 import { lockCaptureForInputs } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'

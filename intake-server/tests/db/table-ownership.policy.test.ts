@@ -149,11 +149,11 @@ export type Batch = typeof captureBatches.$inferSelect
   })
 
   test("a value import of another module's repository fails; a type-only import passes", () => {
-    const valueImport = `import { lockBatch } from '../capture/batches.repository.ts'
+    const valueImport = `import { lockBatch } from '#/media/batches.repository.ts'
 export const lock = lockBatch
 `
     assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: valueImport } })), ['foreign-repository'])
-    const typeImport = `import type { lockBatch } from '../capture/batches.repository.ts'
+    const typeImport = `import type { lockBatch } from '#/media/batches.repository.ts'
 export type Lock = typeof lockBatch
 `
     assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: typeImport } })), [])
@@ -554,15 +554,15 @@ export async function f(client: any) {
   })
 
   test("an import of only inline types from another module's repository passes", () => {
-    const types = `import { type Batch, lockBatch as _ } from '../capture/batches.repository.ts'\n`
+    const types = `import { type Batch, lockBatch as _ } from '#/media/batches.repository.ts'\n`
     assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: types } })), ['foreign-repository'])
-    const inline = `import { type Batch } from '../capture/batches.repository.ts'\nexport type B = Batch\n`
+    const inline = `import { type Batch } from '#/media/batches.repository.ts'\nexport type B = Batch\n`
     assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: inline } })), [])
   })
 
   test('a literal dynamic import is held to the same import rules', () => {
     const lazy = `export async function f() {
-  const { lockBatch } = await import('../capture/batches.repository.ts')
+  const { lockBatch } = await import('#/media/batches.repository.ts')
   return lockBatch
 }
 `

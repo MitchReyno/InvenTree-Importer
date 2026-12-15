@@ -10,8 +10,11 @@ import type {
   AgentSettingsUpdateDto,
   SessionInputDto,
 } from '@invimport/contracts'
-import { dispatchVersion, credentialResolutions } from '#/agents/credential-holds.repository.ts'
-import { observeDefault } from '#/agents/credential-default.service.ts'
+import {
+  dispatchVersion,
+  credentialResolutions,
+} from '#/agents/credentials/credential-holds.repository.ts'
+import { observeDefault } from '#/agents/credentials/credential-default.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
@@ -26,13 +29,13 @@ import {
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
-import { createSessionAttempt } from '#/processing/session-attempts.service.ts'
+import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { sessionProfiles } from '#/processing/session-policy.ts'
+import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { discardLog, recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'

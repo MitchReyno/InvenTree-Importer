@@ -207,7 +207,7 @@ test('ESLint refuses the server and register names in an intake unit file', asyn
   for (const source of [
     SERVER,
     "import { registerA } from '#/a/routes.ts'",
-    "import { registerCredentials } from '#/agents/credential-routes.ts'",
+    "import { registerCredentials } from '#/agents/credentials/credential-routes.ts'",
     "import * as routes from '#/a/routes.ts'",
   ]) {
     assert.deepEqual(await lint(source, intakeAppAssemblyRule), refused, source)

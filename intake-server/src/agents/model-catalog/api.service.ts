@@ -1,6 +1,6 @@
 import { requestVersionRead } from './vm-catalog.repository.ts'
 import { vmCatalogRows, withDiscovery } from './vm-catalog.service.ts'
-import { vmAgentProfile } from '#/processing/session-policy.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 // `GET /api/v1/agents/models` and `POST /api/v1/agents/models/refresh`. The API reads the rows the
 // worker wrote and may only request a read; the catalogue never changes a saved setting.
 import type { Pool } from 'pg'
@@ -11,7 +11,7 @@ import {
   type AgentModelCatalogRefreshReceiptDto,
   type AgentProviderCatalogDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import { catalogRoute, type CatalogAuthentication, type CatalogProvider } from './readers.ts'
 import { readCatalogRows, requestCatalogRefresh, type CatalogRow } from './model-catalog.service.ts'

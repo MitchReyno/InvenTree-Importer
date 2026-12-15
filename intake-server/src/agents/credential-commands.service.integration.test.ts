@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '#test/support/processing.ts'
 import { database } from '#/db/database.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import { serveProviderStatusRequests } from './providers/provider-status-channel.ts'
 import {
   COMMAND_REPLY_CHANNEL,
   COMMAND_REQUEST_CHANNEL,
@@ -14,7 +14,7 @@ import {
   credentialCommandServer,
   type CommandRunner,
   type WorkerCommandAnswer,
-} from '#/agents/credential-command-channel.ts'
+} from './credentials/credential-command-channel.ts'
 import {
   changeClaudeCredential,
   changeCodexSignIn,
@@ -22,7 +22,7 @@ import {
   pollCodexSignIn,
   readClaudeCredential,
   type CredentialCommandContext,
-} from '#/agents/credential-commands.service.ts'
+} from './credentials/credential-commands.service.ts'
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'

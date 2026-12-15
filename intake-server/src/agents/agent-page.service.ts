@@ -16,7 +16,7 @@ import {
   credentialResolutions,
   holdStates,
   type CredentialResolution,
-} from './credential-holds.repository.ts'
+} from './credentials/credential-holds.repository.ts'
 
 export class InvalidAgentPage extends IntakeError {
   readonly code = 'invalid_agent_settings'

@@ -7,7 +7,7 @@ import {
   type RawOutputTurnListDto,
   type RawOutputTurnSummaryDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { transaction } from '#/db/database.ts'
 import { fail } from '#/processing/model.ts'
 import {
@@ -19,7 +19,7 @@ import {
 } from './raw-output-storage.service.ts'
 import { selectScopedTurnCount } from './session/session-reads.repository.ts'
 import { selectRawOutputList, selectRawOutputTurn } from './raw-output.repository.ts'
-import { selectFailureTurn } from './failures.repository.ts'
+import { selectFailureTurn } from './failures/failures.repository.ts'
 import { RecordRow } from './model.ts'
 
 const STORED_ROW_PARAMETERS = [RAW_OUTPUT_RETENTION_HOURS, STORED_LABEL_MAX_BYTES, META_MAX_BYTES]

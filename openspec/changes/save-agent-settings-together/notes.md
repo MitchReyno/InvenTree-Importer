@@ -1797,3 +1797,7 @@ Independent read-only review of `1b39087cc` confirmed round 8's fix and returned
 
 - Testing, Low: the catalogue sequence test uses a fake reader and a zero poll interval; it does not drive `guestReader`, a manual clock at the real interval, or assert the visible failure and requested version per step. To file as a known issue when PR-C merges.
 
+### Fifth merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `52c45ab57`: the agents, media and processing files are grouped into folders (#927, #929). Four files conflicted on import lines, the clock rule's file list and three bullets of the agents architecture. To follow the new grouping, PR-C's own files moved with it: the credential cleanup, default, holds, receipt and status modules and their tests, and the credential sequence test, into `src/agents/credentials/`; `provider-check.service.ts` into `src/agents/providers/`. The readiness and agent-page modules stay at the agents root, which has no group for them. Imports were repointed; no behaviour changed. File names in earlier sections of these notes are as they were when written.
+

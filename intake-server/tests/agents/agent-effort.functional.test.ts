@@ -20,9 +20,9 @@ import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
-import { createSessionAttempt } from '#/processing/session-attempts.service.ts'
+import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { describe } from 'node:test'
 

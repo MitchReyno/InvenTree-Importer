@@ -2,7 +2,7 @@
 // control request, and Codex app-server's `model/list`. Shared by the host worker and the guest.
 import { randomUUID } from 'node:crypto'
 import { AgentChild } from '#/agents/child.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { CatalogReadError } from './normalise.ts'
 
 /** What a CLI answered, before normalisation; the version is null when it didn't say. */

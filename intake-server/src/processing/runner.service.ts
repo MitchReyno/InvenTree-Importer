@@ -10,7 +10,7 @@ import { transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { lockLane } from './scope.service.ts'
-import { channelToken, type ProcessingConfig } from './attempts.service.ts'
+import { channelToken, type ProcessingConfig } from './attempts/attempts.service.ts'
 import {
   fail,
   mediaHandlerVersion,
@@ -26,7 +26,7 @@ import { lockProcessingAttempt, transitionAttempt, releaseProcessingLane } from 
 import { processingDependencyStatus } from './dependencies.service.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.service.ts'
 import { selectCommand } from '#/db/command.repository.ts'
-import { selectCommandAttempt } from './attempts.repository.ts'
+import { selectCommandAttempt } from './attempts/attempts.repository.ts'
 import { updateLaneAttempt } from './lanes.repository.ts'
 
 export interface ResearchInput {

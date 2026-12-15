@@ -1,6 +1,6 @@
-import { attemptProfileIn, attemptProfileNotIn } from './attempts.repository.ts'
+import { attemptProfileIn, attemptProfileNotIn } from './attempts/attempts.repository.ts'
 import { countAttemptProposals } from './proposals.repository.ts'
-import { countJobQuestions } from './questions.repository.ts'
+import { countJobQuestions } from './questions/questions.repository.ts'
 import { selectSessionInputVersion } from './inputs.repository.ts'
 import { selectLotProposals } from './proposals.repository.ts'
 import type { Pool, PoolClient } from 'pg'
@@ -14,8 +14,8 @@ import {
   selectJobMembership,
   selectMemberSealedBinding,
   selectMemberJobs,
-} from './attempt-lots.repository.ts'
-import { countOwnProposals } from './attempts.repository.ts'
+} from './attempts/attempt-lots.repository.ts'
+import { countOwnProposals } from './attempts/attempts.repository.ts'
 import { selectInputManifests } from './inputs.repository.ts'
 import {
   lockJob,
@@ -26,14 +26,14 @@ import {
   selectJobStages,
   selectBatchJobAttempts,
   selectBatchSessionSummaries,
-} from './jobs.repository.ts'
+} from './jobs/jobs.repository.ts'
 import { selectHeldLaneAttempts } from './lanes.repository.ts'
 import {
   lockGroupLineage,
   shareLineageNoWait,
   selectLineageBatchId,
 } from './lot-groups.repository.ts'
-import { selectJobSubject } from './lot-jobs.repository.ts'
+import { selectJobSubject } from './jobs/lot-jobs.repository.ts'
 import { selectAnyFreshProposal, selectProposalStaleRow } from './proposal-staleness.repository.ts'
 import {
   selectProposalSealedValue,
@@ -46,7 +46,7 @@ import {
   selectQuestionEvidence,
   selectJobOpenQuestion,
   selectJobOpenCounts,
-} from './questions.repository.ts'
+} from './questions/questions.repository.ts'
 import {
   shareAttemptState,
   selectAttemptJob,
@@ -59,7 +59,7 @@ import {
   selectAttemptLastSequence,
   selectAttemptJobId,
   selectRunningCurrentAttempt,
-} from './session-attempts.repository.ts'
+} from './sessions/session-attempts.repository.ts'
 import { selectStageGuide, selectStageInstructions } from './stage-config.repository.ts'
 
 export function heldLaneAttempts(client: PoolClient, actorId: string) {

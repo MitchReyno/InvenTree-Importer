@@ -13,7 +13,10 @@ import type { PoolClient } from 'pg'
 import { clock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { credentialResolutions, type CredentialResolution } from '../credential-holds.repository.ts'
+import {
+  credentialResolutions,
+  type CredentialResolution,
+} from '../credentials/credential-holds.repository.ts'
 import { versionRows, type VersionRow } from './vm-catalog.repository.ts'
 import type { CatalogRow } from './model-catalog.service.ts'
 

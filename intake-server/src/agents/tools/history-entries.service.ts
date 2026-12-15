@@ -16,11 +16,11 @@ import {
   type RegroupMoveDto,
 } from '@invimport/contracts'
 import { fail } from '#/processing/model.ts'
-import { answerEffects } from '#/processing/answer-summary.ts'
+import { answerEffects } from '#/processing/questions/answer-summary.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { removedEvidenceIds } from '#/media/removal.service.ts'
+import { removedEvidenceIds } from '#/media/removal/removal.service.ts'
 import { proposalCitations, type ProposalCitation } from '#/processing/provenance.ts'
 import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
 import { batchQuestionsById } from '#/processing/reads.service.ts'

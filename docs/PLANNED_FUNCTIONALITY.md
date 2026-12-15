@@ -654,10 +654,10 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 Several source folders hold 50 to 125 files directly, which makes one feature's files hard to find. This change groups them into subfolders by responsibility, starting with the frontend's processing components and the agents' shared-vm folder, then the intake server's agents, media and processing modules. Each move is a rename with import rewrites, and every test still runs with the same outcome.
 
 - Change: `group-source-folders`
-- Status: In progress — the frontend move (PR-A) and the shared-vm move (PR-B) merged on 2026-12-15; the intake module move (PR-C) waits for #919 of BI-055 to merge.
+- Status: Done — the frontend move (#907), the shared-vm move (#914) and the intake module move (#927) merged on 2026-12-15, each with its before-and-after test comparison. The `agents/raw-output` and `media/decoder` groups were left in place; the change's final notes say why.
 - Size: M — three move PRs, each a mapping, an import rewrite and a before-and-after test comparison.
 - Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/).
-- OpenSpec: [group-source-folders](../openspec/changes/group-source-folders/)
+- OpenSpec: [group-source-folders](../openspec/changes/archive/2026-12-15-group-source-folders/)
 
 #### BI-064 — Node packages' tests on Vitest
 
@@ -666,7 +666,7 @@ The intake server, contracts, media decoder and test kit run their tests on Node
 - Change: `node-tests-on-vitest`
 - Status: Planned
 - Size: L — about 450 test files by codemod, 11 by hand, and the CI shard, report, budget and coverage tooling.
-- Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/group-source-folders/) and the test changes of [BI-055](../openspec/changes/inject-the-clock/).
+- Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/) and the test changes of [BI-055](../openspec/changes/inject-the-clock/).
 - OpenSpec: [node-tests-on-vitest](../openspec/changes/node-tests-on-vitest/)
 
 ### Unassessed
@@ -718,5 +718,5 @@ Writing a log line in the intake server means being handed a logger, which is a 
 - Change: `log-through-pino`
 - Status: Planned — plan in review, with three decisions awaiting Mitch (timestamps, raw-output events in the web process, records with no event code).
 - Size: L — one logger module, then a codemod over about 68 source files and the tests that build or pass a logger, in five PRs after the plan.
-- Prerequisites: The archive of [BI-055](../openspec/changes/inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/node-tests-on-vitest/).
+- Prerequisites: The archive of [BI-055](../openspec/changes/inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/node-tests-on-vitest/).
 - OpenSpec: [log-through-pino](../openspec/changes/log-through-pino/)

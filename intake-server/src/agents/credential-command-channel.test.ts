@@ -17,8 +17,8 @@ import {
   type CommandHeader,
   type CommandRunner,
   type WorkerCommandAnswer,
-} from '#/agents/credential-command-channel.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+} from './credentials/credential-command-channel.ts'
+import { serveProviderStatusRequests } from './providers/provider-status-channel.ts'
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import { describe } from 'node:test'
 

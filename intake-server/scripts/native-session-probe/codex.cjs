@@ -36,7 +36,7 @@ async function main() {
     process.exit(1)
   }, 60000)
 
-  // The hardening keys of intake-server/src/agents/codex.ts (CODEX_CONFIG), plus the
+  // The hardening keys of intake-server/src/agents/providers/codex.ts (CODEX_CONFIG), plus the
   // `features.goals` switch the `/2` profile adds to drop the built-in goal tools.
   const HARDENING = {
     'features.goals': false,

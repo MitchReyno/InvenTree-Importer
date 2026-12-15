@@ -19,7 +19,7 @@ import {
 } from '#/capture/capture.service.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
 import { identitySources } from './identity.service.ts'

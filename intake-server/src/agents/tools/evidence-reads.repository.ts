@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import { replacedNoteSql } from '#/processing/inputs.repository.ts'
-import { versionRemovedSql } from '#/media/removals.repository.ts'
+import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
 
 export function selectRemovedSources(
   client: PoolClient,

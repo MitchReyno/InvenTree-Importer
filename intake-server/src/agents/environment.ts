@@ -1,4 +1,4 @@
-import { NativeSessionError } from './failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { isAbsolute, join, resolve } from 'node:path'
 import { lstat, mkdir } from 'node:fs/promises'
 import type { AgentSelectionDto } from '@invimport/contracts'

@@ -15,7 +15,7 @@ import {
 import { deliveredSourceCheck, proposalCitations, validateProposalSources } from './provenance.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { decodeProposal, decodeQuestionSpec, fail, unseal } from './model.ts'
-import { selectRetainedQuestion } from './attempts.repository.ts'
+import { selectRetainedQuestion } from './attempts/attempts.repository.ts'
 
 interface MessageSeal {
   attemptId: string

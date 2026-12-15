@@ -8,10 +8,10 @@ import {
   selectHoldingGroupAttempt,
   selectLineageBatchRevision,
 } from './lot-groups.repository.ts'
-import { selectAttemptMembers } from './attempts.repository.ts'
-import { countActivePeers, updateMembershipEnded } from './attempt-lots.repository.ts'
-import { updateMemberOpenQuestions } from './questions.repository.ts'
-import { selectLotSuccessorJobs } from './lot-jobs.repository.ts'
+import { selectAttemptMembers } from './attempts/attempts.repository.ts'
+import { countActivePeers, updateMembershipEnded } from './attempts/attempt-lots.repository.ts'
+import { updateMemberOpenQuestions } from './questions/questions.repository.ts'
+import { selectLotSuccessorJobs } from './jobs/lot-jobs.repository.ts'
 import { LotGroupStage, LotMember, MembershipEnd } from './model.ts'
 
 /** Attempt states in which an attempt can still hold its lots. */

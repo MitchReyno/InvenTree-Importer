@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { SessionFailureDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import type { CredentialKind } from './credential-holds.repository.ts'
+import type { CredentialKind } from './credentials/credential-holds.repository.ts'
 
 export async function recordCredentialTurn(
   client: PoolClient,

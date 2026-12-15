@@ -1,6 +1,6 @@
 import { registerSecret } from '#/redaction/secrets.ts'
 import { readFile, stat } from 'node:fs/promises'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { containerOomKills } from '#/agents/container-memory.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'

@@ -7,8 +7,8 @@ import type {
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { LockCapture } from './capture.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { startProcessing, cancelProcessing, answerQuestion } from './jobs.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
+import { startProcessing, cancelProcessing, answerQuestion } from './jobs/jobs.service.ts'
 import { processingActivity, processingSnapshot } from './read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 

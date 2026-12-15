@@ -20,7 +20,7 @@ import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { deliverablePayload } from '#/agents/tools/inbox.service.ts'
 import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { currentBinding } from '#/processing/match/state.service.ts'
 import type { PoolClient } from 'pg'
 import {

@@ -10,7 +10,7 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { inboxRefusal } from '#/agents/tools/inbox.service.ts'
 import { lotGroupOf } from '#/processing/lot-groups.service.ts'

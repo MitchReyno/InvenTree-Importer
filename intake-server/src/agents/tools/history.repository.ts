@@ -7,7 +7,10 @@ import {
   type HistoryJob,
   type StoredHistoryRow,
 } from '#/agents/model.ts'
-import { HAS_SESSION_HISTORY, SESSION_PEER_LOTS } from '#/processing/session-attempts.repository.ts'
+import {
+  HAS_SESSION_HISTORY,
+  SESSION_PEER_LOTS,
+} from '#/processing/sessions/session-attempts.repository.ts'
 import { ownItemInSession, sessionSpans } from './session-spans.repository.ts'
 
 export function selectActionRows(

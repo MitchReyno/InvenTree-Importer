@@ -23,7 +23,7 @@ import {
   validationSearch,
   type ValidationStanding,
 } from '#/processing/match/validation.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { journalledReader } from '#/review/match-gate.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'

@@ -13,7 +13,7 @@ import {
   runSessionTurn,
   type SessionDriverContext,
 } from '#/agents/session/session-runner.service.ts'
-import { cancelProcessing } from '#/processing/jobs.service.ts'
+import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { setTimeout as delay } from 'node:timers/promises'

@@ -20,11 +20,11 @@ import {
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { advanceMediaRevision, lockMediaBatch } from './batches.service.ts'
 import { mediaSnapshot, operatorMediaSnapshot } from './read.service.ts'
-import { requirePresentEvidence, requirePresentVersion } from './removal.service.ts'
-import { removeEvidence, restoreEvidence } from './removal-edit.service.ts'
+import { requirePresentEvidence, requirePresentVersion } from './removal/removal.service.ts'
+import { removeEvidence, restoreEvidence } from './removal/removal-edit.service.ts'
 import { DECODER_BUILD } from './media.service.ts'
 import { reservedVersionCount, requireActiveLot } from './edit-checks.ts'
-import { selectImages } from './image-selection-edit.service.ts'
+import { selectImages } from './image-selections/image-selection-edit.service.ts'
 import type { EventKind } from '#/live/topics.ts'
 
 type Change = MediaEditDto['change']

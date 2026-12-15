@@ -27,7 +27,7 @@ import {
   type SupervisorLock,
 } from '#/agents/worker.service.ts'
 import { claimProcessingCommand } from '#/processing/runner.service.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { describe } from 'node:test'

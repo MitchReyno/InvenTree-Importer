@@ -20,8 +20,8 @@ import {
 import { selectBatchDerivations } from './decode.repository.ts'
 import { selectApprovalTimes, selectEvidenceApprovalPins } from './pins.repository.ts'
 import { projectMediaSnapshot, type MediaRows } from './projection.ts'
-import { currentRemovals } from './removal.service.ts'
-import { combinedRemovalImpact, removalImpacts } from './removal-impact.ts'
+import { currentRemovals } from './removal/removal.service.ts'
+import { combinedRemovalImpact, removalImpacts } from './removal/removal-impact.ts'
 import { loadReviewContext } from '#/capture/review-context.service.ts'
 
 async function readMediaRows(client: PoolClient, batchId: string): Promise<MediaRows> {

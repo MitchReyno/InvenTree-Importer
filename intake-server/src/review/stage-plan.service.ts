@@ -10,7 +10,7 @@ import {
   type GapsFill,
   type PartImageBinding,
 } from '#/execution/effects/stage-effects-plan.ts'
-import { currentImageSelections } from '#/media/image-selections.service.ts'
+import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'

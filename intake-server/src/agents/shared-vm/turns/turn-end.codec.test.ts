@@ -5,7 +5,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // input no current sender produces (a newer or forged peer, or a mutated error).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {
   finalFrame,

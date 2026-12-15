@@ -3,7 +3,7 @@ import {
   BRIEF_OPENING_MAX_BYTES,
   openingBrief,
   pageToken,
-} from '#/processing/brief-pages.service.ts'
+} from '#/processing/brief/brief-pages.service.ts'
 
 export interface LotOpeningInput {
   lotId: string
