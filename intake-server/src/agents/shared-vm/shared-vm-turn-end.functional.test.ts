@@ -3,6 +3,7 @@
 // and the probe answer. Expected values are written out; none is computed by the code under test.
 // Each fixture row names its source: `produced` cites the code that sends it today, and
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -18,7 +19,7 @@ import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { discardLog, recordingLog, type EventLog, type RecordingLog } from '#/events/log.ts'
 import {
@@ -460,7 +461,7 @@ describe('shared-vm-turn-end', () => {
     t: TestContext,
     frame: Record<string, unknown>,
     provider: Provider = 'claude',
-    log: EventLog = discardLog(),
+    log: EventLog = discardLog(systemClock),
   ) {
     const root = await mkdtemp(join(tmpdir(), 'turn-end-worker-'))
     t.after(() => rm(root, { recursive: true, force: true }))
@@ -638,7 +639,7 @@ describe('shared-vm-turn-end', () => {
     const serving = serveGuestTurn(turn.socket, {
       ...guestOptions(root, 'codex'),
       isolated: true,
-      runNative: isolatedToolTurnAt(worker.socketPath, worker.credential),
+      runNative: isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog(systemClock)),
     })
     assert.equal((await turn.coordinator.frame()).ready, protocol)
     // A tool turn's command, as the coordinator sends it (coordinator.ts, `command`).
@@ -968,7 +969,7 @@ describe('shared-vm-turn-end', () => {
 
   test('each receiving hop logs a field it drops, and nothing for an ordinary frame', async (t) => {
     // Injected: a cause on a refusal, which no worker sends.
-    const workerLog = recordingLog()
+    const workerLog = recordingLog({ clock: systemClock })
     assert.deepEqual(
       await dropEvents(workerLog, () =>
         supervisorReads(

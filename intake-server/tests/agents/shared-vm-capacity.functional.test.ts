@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { smokeWorld, type SmokeSession } from '../support/vm-smoke-world.ts'
@@ -16,6 +17,8 @@ import {
   within,
 } from '../support/vm-smoke.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-capacity', () => {
   /**

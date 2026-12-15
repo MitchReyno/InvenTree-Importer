@@ -1,13 +1,18 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import type { ResearchReceiptDto } from '@invimport/contracts'
-import type { ResearchReceiptRepository, ResearchSourceBody } from '#/research/receipts.ts'
+import type { ResearchReceiptRepository, ResearchSourceBody } from '#/research/receipts.service.ts'
 import { stagedEvidenceReader } from '#/research/evidence.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
 import { researchInputFixture } from '#test/support/research-input.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('research-broker', () => {
   function memoryReceipts() {
@@ -44,6 +49,7 @@ describe('research-broker', () => {
     let inventoryReads = 0
     let sourceSends = 0
     const broker = researchBroker({
+      log: discardLog(systemClock),
       access: {
         manifest: fixture.manifest,
         scope: {

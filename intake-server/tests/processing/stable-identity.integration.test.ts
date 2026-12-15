@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -9,11 +11,13 @@ import { onLeadIdentity } from '#/processing/stable-identity.service.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { claimSessionSlot } from '#/agents/session/slots.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stable-identity', () => {
   test('a stable identity queues the lot’s Research and Images, pinned to it, as agent_writer', async (t) => {
@@ -46,7 +50,10 @@ describe('stable-identity', () => {
     const before = await successors(led.id)
     // A later photo of the same reel joins the LED lot: its observation set changes.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
 
@@ -85,7 +92,10 @@ describe('stable-identity', () => {
       [research.attempt_id],
     )
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
 

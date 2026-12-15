@@ -96,7 +96,7 @@ A rule the frontend copies from the server, such as how a session continues, is 
 - **Compute expected values independently.** Do not call the serializer, hash or arithmetic under test to produce the expected value.
 - **Prove a regression test detects its regression.** Reintroduce the defect once, see the test fail, and restore the code from a copy made beforehand.
 - **A skip is not a pass.** Report skipped and opt-in tests as skipped, and say what they leave unqualified.
-- **Use controlled clocks, data and owned resources.** Temporary files, ports, databases and children belong to the test that made them, and it releases them. The intake server passes a clock to the code under test; see [time in tests](intake-server/TESTING.md#time-in-tests).
+- **Use controlled clocks, data and owned resources.** Temporary files, ports, databases and children belong to the test that made them, and it releases them. An intake-server test installs the clock the code under test reads; see [time in tests](intake-server/TESTING.md#time-in-tests).
 - **Randomised sequence tests** print their seed and the event sequence on failure, so a failure replays.
 
 ## Coverage

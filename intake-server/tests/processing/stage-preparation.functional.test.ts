@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -38,6 +39,8 @@ import {
   type Original,
 } from '#test/support/stage-images.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-preparation', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>
@@ -88,7 +91,16 @@ describe('stage-preparation', () => {
       const settled = await settlePendingSearches(
         fixture.api.pool,
         processing(fixture),
-        matchSearch(fixture.api.pool, processing(fixture), fixture.matchReader),
+        matchSearch(
+          fixture.api.pool,
+          processing(fixture),
+          fixture.matchReader,
+          undefined,
+          systemClock,
+        ),
+        undefined,
+        undefined,
+        systemClock,
       )
       if (!settled.length && !scan.pageFilled) {
         return
@@ -830,7 +842,10 @@ describe('stage-preparation', () => {
     await settlePendingSearches(
       fixture.api.pool,
       processing(fixture),
-      matchSearch(fixture.api.pool, processing(fixture), undefined),
+      matchSearch(fixture.api.pool, processing(fixture), undefined, undefined, systemClock),
+      undefined,
+      undefined,
+      systemClock,
     )
     assert.equal(
       (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)?.state,

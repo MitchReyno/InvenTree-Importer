@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { discardLog, type EventLog } from '#/events/log.ts'
@@ -429,10 +430,9 @@ export async function renderFigureStep(
   store: BlobStore,
   binding: CaptureBinding,
   render: RenderView,
-  clock: () => Date = () => new Date(),
-  runs: FigureRenderRuns = figureRenderRuns(discardLog()),
+  runs: FigureRenderRuns = figureRenderRuns(discardLog(clock)),
 ): Promise<RenderStepOutcome> {
-  const claimed = await claimRender(pool, binding, clock())
+  const claimed = await claimRender(pool, binding, clock.wallNow())
   if (!claimed) {
     return 'idle'
   }
@@ -442,7 +442,7 @@ export async function renderFigureStep(
   const claim = claimed.render
   const page = await pagePreview(pool, claim.recipe)
   if (!page || page.width !== claim.recipe.page_width || page.height !== claim.recipe.page_height) {
-    await settleAttemptFailed(pool, binding, claim, true, clock())
+    await settleAttemptFailed(pool, binding, claim, true, clock.wallNow())
     return 'failed'
   }
   let rendered: RenderedView
@@ -458,19 +458,19 @@ export async function renderFigureStep(
   } catch (error) {
     // Another decode holds the dispatcher's slot: nothing ran, so no attempt is spent.
     if (error instanceof DecoderDispatcherBusyError) {
-      await deferClaim(pool, claim, clock())
+      await deferClaim(pool, claim, clock.wallNow())
       return 'retrying'
     }
     // An infrastructure failure doesn't prove the request bad, so it is retried.
     runs.failed(claim.id, { batch_id: claim.batch_id, render_id: claim.id, error })
-    const outcome = await settleAttemptFailed(pool, binding, claim, false, clock())
+    const outcome = await settleAttemptFailed(pool, binding, claim, false, clock.wallNow())
     if (outcome === 'failed') {
       runs.gone(claim.id)
     }
     return outcome
   }
   if (rendered.state !== 'ready' || (claim.purpose === 'preview' && !rendered.preview)) {
-    await settleAttemptFailed(pool, binding, claim, true, clock())
+    await settleAttemptFailed(pool, binding, claim, true, clock.wallNow())
     runs.gone(claim.id)
     return 'failed'
   }
@@ -590,9 +590,8 @@ export async function sweepFigureRenders(
   pool: Pool,
   store: BlobStore,
   binding: CaptureBinding,
-  clock: () => Date = () => new Date(),
 ): Promise<SweepOutcome> {
-  const now = clock()
+  const now = clock.wallNow()
   const deleted = await transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
     const removed = await deleteSweptFigureRenders(
@@ -647,7 +646,7 @@ export async function collectReleasedBlob(pool: Pool, store: BlobStore, released
       await clearRelease()
       return false
     }
-    const cutoff = new Date(Date.now() - MIN_GC_AGE_MS)
+    const cutoff = new Date(clock.epochMs() - MIN_GC_AGE_MS)
     const removedFile = await store.collect(client, released.digest, cutoff, blobReferenced)
     // A file too young to collect keeps its release for a later sweep; an absent one has none.
     if (removedFile || !(await store.has(released.digest))) {

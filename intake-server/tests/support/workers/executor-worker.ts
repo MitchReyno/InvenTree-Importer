@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { database } from '#/db/database.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import { executeRun, type Checkpoint } from '#/execution/apply.service.ts'

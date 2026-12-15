@@ -57,8 +57,8 @@ export async function recordTokenCheck(
   result: string,
 ) {
   await client.query(
-    `INSERT INTO agent_token_check AS previous(singleton,version_id,request_order,result)
-      VALUES(true,$1,$2,$3)
+    `INSERT INTO agent_token_check AS previous(version_id,request_order,result)
+      VALUES($1,$2,$3)
       ON CONFLICT(singleton) DO UPDATE SET version_id=excluded.version_id,
       request_order=excluded.request_order,result=excluded.result
       WHERE previous.request_order<excluded.request_order`,

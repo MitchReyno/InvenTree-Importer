@@ -1,10 +1,11 @@
+import type { EventLog } from '#/events/log.ts'
 import type { Pool } from 'pg'
 import type { BlobStore } from '#/media/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { researchAttemptAccess } from '#/processing/research.service.ts'
 import { researchBroker, type ResearchBrokerFactory } from './broker.ts'
-import { researchReceiptStore } from './receipts.ts'
+import { researchReceiptStore } from './receipts.service.ts'
 import type { ResearchInventoryRead } from './inventory.ts'
 import type { SourceResolver } from './source-policy.ts'
 import type { SourceTransport } from './source-fetch.ts'
@@ -15,6 +16,7 @@ export interface ResearchBrokerServices {
   config: ProcessingConfig
   mediaStore: BlobStore
   readInventory: ResearchInventoryRead
+  log: EventLog
   resolveSource?: SourceResolver
   sourceTransport?: SourceTransport
 }
@@ -34,6 +36,7 @@ export function createResearchBrokerFactory(
       receipts: researchReceiptStore(services.pool, access.scope),
       readEvidence: (versionId) => content.original(access.scope.batchId, versionId),
       readInventory: services.readInventory,
+      log: services.log,
       protectedOrigins: services.config.sourceProtectedOrigins ?? [],
       resolveSource: services.resolveSource,
       sourceTransport: services.sourceTransport,

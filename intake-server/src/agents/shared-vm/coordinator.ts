@@ -1,4 +1,5 @@
 import type { DefaultFact } from './credential-versions.ts'
+import { systemClock } from '#/time/clock.ts'
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence-release.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
@@ -7,7 +8,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTcpServer, type Socket } from 'node:net'
 import { once } from 'node:events'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import type { SessionDriver, SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type {
+  SessionDriver,
+  SessionDriverContext,
+} from '#/agents/session/session-runner.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
@@ -274,7 +278,7 @@ export async function startSessionBridge(
     throw new Error('invalid_bridge_port')
   }
   const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
-  const log = options?.log ?? discardLog()
+  const log = options?.log ?? discardLog(systemClock)
   const reportDrop = dropReporter(log)
   const idle = new Map<TLSSocket, Frames>()
   // Guests that send a turn's raw output record after its final frame when asked.

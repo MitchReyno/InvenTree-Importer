@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -12,9 +13,9 @@ import {
 } from '@invimport/contracts'
 import { commandKey } from '#/api/request.ts'
 import { replaceSession } from './session-replacement.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { readSessionBrief, readSessionHistory } from '#/agents/tools/history.ts'
-import { readBatchActivity } from '#/agents/tools/activity.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
+import { readSessionBrief, readSessionHistory } from '#/agents/tools/history.service.ts'
+import { readBatchActivity } from '#/agents/tools/activity.service.ts'
 import { readImagesReview } from './images-review.service.ts'
 import type { LockCapture } from './capture.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
@@ -57,6 +58,7 @@ export function registerProcessing(
   pool: Pool,
   config: ProcessingConfig,
   lockCapture: LockCapture,
+  clock: Pick<Clock, 'wallNow'>,
 ) {
   const repository = processingService(pool, config, lockCapture)
   app.register(async (scope) => {
@@ -100,7 +102,7 @@ export function registerProcessing(
           : {}),
       })
     })
-    registerMatchRoutes(scope, pool, config)
+    registerMatchRoutes(scope, pool, config, clock)
     scope.get(
       '/api/v1/processing-activity',
       { schema: { response: { 200: schemas.ProcessingActivity } } },

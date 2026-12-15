@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -39,7 +40,7 @@ export function createDecoderDispatcher(
   image: string | undefined,
   capacity: 1 | 2,
   launch: (image: string, packet: Buffer) => Promise<Buffer>,
-  log: EventLog = discardLog(),
+  log: EventLog = discardLog(clock),
 ) {
   type Lease = {
     token: string
@@ -49,7 +50,7 @@ export function createDecoderDispatcher(
     expiry?: NodeJS.Timeout
   }
   const leases = new Map<Socket, Lease>()
-  let lastRelease = performance.now()
+  let lastRelease = clock.now()
   let legacyRunning = 0
   let draining: Promise<void> | undefined
   let idle: (() => void) | undefined
@@ -59,7 +60,7 @@ export function createDecoderDispatcher(
   }
 
   function onReleased() {
-    lastRelease = performance.now()
+    lastRelease = clock.now()
     if (inUse() === 0) {
       idle?.()
     }
@@ -201,7 +202,7 @@ export function createDecoderDispatcher(
   })
   return Object.assign(server, {
     idleFor(ms: number) {
-      return !inUse() && performance.now() - lastRelease >= ms
+      return !inUse() && clock.now() - lastRelease >= ms
     },
     drain() {
       draining ??= (async () => {

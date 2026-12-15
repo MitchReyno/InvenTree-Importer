@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -8,8 +9,10 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { singleProvider } from '../support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm', () => {
   for (const route of [

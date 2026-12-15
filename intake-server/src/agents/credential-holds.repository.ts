@@ -33,7 +33,10 @@ export async function activeHolds(client: PoolClient) {
   return result.rows
 }
 
-export async function insertHold(client: PoolClient, hold: CredentialHoldDto) {
+/** A hold's stored state. The services decide each change; these functions only write it. */
+export type HoldState = 'held' | 'released' | 'adopted' | 'retired' | 'deleting' | 'deleted'
+
+export async function insertHold(client: PoolClient, hold: CredentialHoldDto, state: HoldState) {
   await client.query(
     `INSERT INTO agent_credential_hold
       (version_id, provider, authentication, checked_at, expires_at, checked, model_count, state)
@@ -46,16 +49,16 @@ export async function insertHold(client: PoolClient, hold: CredentialHoldDto) {
       hold.expires_at,
       hold.checked,
       hold.model_count,
-      'held',
+      state,
     ],
   )
 }
 
-export async function markReleased(client: PoolClient, id: string) {
+export async function releaseLiveHold(client: PoolClient, id: string, state: HoldState) {
   const result = await client.query(
     `UPDATE agent_credential_hold SET state=$2, changed_at=clock_timestamp()
      WHERE version_id=$1 AND state='held' AND expires_at > clock_timestamp()`,
-    [id, 'released'],
+    [id, state],
   )
   return result.rowCount === 1
 }
@@ -104,23 +107,32 @@ export async function holdStates(client: PoolClient, versions: string[]) {
   return result.rows
 }
 
-export async function adoptHold(client: PoolClient, kind: CredentialKind, id: string) {
+export async function adoptHold(
+  client: PoolClient,
+  kind: CredentialKind,
+  id: string,
+  state: HoldState,
+) {
   const result = await client.query(
     `UPDATE agent_credential_hold SET state=$4, changed_at=clock_timestamp()
      WHERE provider=$1 AND authentication=$2 AND version_id=$3
        AND state='held' AND expires_at > clock_timestamp()`,
-    [kind.provider, kind.authentication, id, 'adopted'],
+    [kind.provider, kind.authentication, id, state],
   )
   return result.rowCount === 1
 }
 
-export async function retireCredential(client: PoolClient, previous: CredentialResolution) {
+export async function retireCredential(
+  client: PoolClient,
+  previous: CredentialResolution,
+  state: HoldState,
+) {
   const result = await client.query(
     `UPDATE agent_credential_hold
      SET state = $4, changed_at = clock_timestamp()
      WHERE provider = $1 AND authentication = $2 AND version_id = $3
        AND state IN ('adopted', 'retired')`,
-    [previous.provider, previous.authentication, previous.version_id, 'retired'],
+    [previous.provider, previous.authentication, previous.version_id, state],
   )
   return result.rowCount === 1
 }
@@ -168,7 +180,9 @@ export async function observeDefault(
      VALUES ($1,$2,$3,$4,$5,$6)
      ON CONFLICT (provider,authentication) DO UPDATE SET
        version_id=excluded.version_id,epoch=excluded.epoch,generation=excluded.generation,
-       request_order=greatest(d.request_order,excluded.request_order),observed_at=clock_timestamp()
+       request_order=CASE WHEN d.request_order>excluded.request_order
+         THEN d.request_order ELSE excluded.request_order END,
+       observed_at=clock_timestamp()
      WHERE CASE WHEN excluded.epoch=d.epoch
        THEN excluded.generation>d.generation OR
          (excluded.generation=d.generation AND excluded.request_order>d.request_order)

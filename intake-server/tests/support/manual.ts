@@ -1,11 +1,13 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import type { EventLog } from '#/events/log.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerProcessing } from '#/processing/routes.ts'
 import { registerAttention } from '#/attention/routes.ts'
-import { attentionReader } from '#/attention/reader.ts'
+import { attentionReader } from '#/attention/reader.service.ts'
 import { registerRecords } from '#/records/routes.ts'
-import { recordsReader } from '#/records/reader.ts'
+import { recordsReader } from '#/records/reader.service.ts'
 import { stageEffectsDeployed } from '#/review/authority.service.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
@@ -303,10 +305,11 @@ export async function manualFixture(
     kind: 'protected-read-only',
     credential: readerToken,
   })
+  const log = options.log ?? discardLog(systemClock)
   const read = captureRead(
     (operation) =>
       transport.read({ targetId: identity.target, contextId: identity.context }, operation),
-    options.log,
+    log,
   )
   const targetBinding = { targetId: identity.target, contextId: identity.context }
   const matchReads = matchReader({
@@ -320,8 +323,8 @@ export async function manualFixture(
   async function start() {
     // Read as the web role, as `main.ts` does.
     historyId = await readHistoryId(api.pool)
-    app = createServer(config, { mediaEnabled: Boolean(store), historyId }, options.log)
-    registerLive(app, api.pool, config, historyId)
+    app = createServer(config, { mediaEnabled: Boolean(store), historyId }, log, systemClock)
+    registerLive(app, api.pool, config, historyId, discardLog(systemClock), systemClock)
     registerCapture(
       app,
       api.pool,
@@ -329,6 +332,7 @@ export async function manualFixture(
       read,
       undefined,
       options.match ? matchCaptureHooks(config as never) : undefined,
+      systemClock,
     )
     registerManual(
       app,
@@ -349,7 +353,8 @@ export async function manualFixture(
       },
       options.match ? (config as never) : undefined,
       options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
-      options.log,
+      log,
+      systemClock,
     )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)
@@ -363,6 +368,7 @@ export async function manualFixture(
     )
     registerRecords(app, config, readRecords, {
       read: existingValuesReader({
+        clock: systemClock,
         targetContextId: identity.context,
         read: (operation) =>
           transport.read({ targetId: identity.target, contextId: identity.context }, operation),
@@ -373,8 +379,18 @@ export async function manualFixture(
       registerAgents(app, api.pool, config as never)
     }
     if (options.processing) {
-      registerProcessing(app, api.pool, config as never, lockCaptureForEdit)
-      registerAttention(app, config, attentionReader(api.pool, config, readRecords.withProcessing))
+      registerProcessing(app, api.pool, config as never, lockCaptureForEdit, systemClock)
+      registerAttention(
+        app,
+        config,
+        attentionReader(
+          api.pool,
+          config,
+          readRecords.withProcessing,
+          discardLog(systemClock),
+          systemClock,
+        ),
+      )
     }
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     await authenticate()

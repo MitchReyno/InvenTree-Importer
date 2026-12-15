@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { sessionStatesOf } from '#/agents/reads.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
   validate,
@@ -36,13 +37,13 @@ import {
 } from './retained.service.ts'
 import { decodeJobInput, isSessionInput } from './session-input.ts'
 import { batchVersionBlobs } from '#/media/reads.service.ts'
-import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
+import { readContinuations, viewKey } from '#/agents/session/continuation.service.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import { verifyRetainedResearchSources } from './research-sources.service.ts'
 import { canCancelProcessingAttempt } from './state.service.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
-import { pausedAmong } from '#/agents/pause.ts'
+import { pausedAmong } from '#/agents/pause.service.ts'
 import { batchInputVersion } from './stage-policy.service.ts'
 import { answeredQuestionFacts } from './answered-questions.service.ts'
 import { budgetAnswers } from './answer-summary.ts'
@@ -67,8 +68,6 @@ import {
   selectProposalCurrentnessFacts,
   selectCurrentProposalsByJob,
   selectQuestionsByJob,
-  selectInterruptedSessionStates,
-  selectSessionStates,
 } from './attempts.repository.ts'
 import { selectActorLanes } from './lanes.repository.ts'
 import { selectAnyBatchJob } from './jobs.repository.ts'
@@ -298,7 +297,12 @@ export async function processingSnapshot(
   const batchSubjects = new Set([...batchLots, ...capture.parts.map((part) => part.id)])
   const sessionStates = new Map(
     sessions && retainedJobs.length
-      ? (await selectSessionStates(client, retainedJobs)).map((row) => [row.attemptId, row.state])
+      ? (
+          await sessionStatesOf(
+            client,
+            retainedJobs.map((job) => job.attemptId),
+          )
+        ).map((row) => [row.attemptId, row.state])
       : [],
   )
   const currentness = await proposalCurrentness(client, capture.id)
@@ -645,10 +649,12 @@ export async function processingSummary(
   const interrupted = evaluated.filter(({ state }) => state === 'interrupted')
   const interruptedSessions = new Map(
     interrupted.length
-      ? (await selectInterruptedSessionStates(client, interrupted)).map((row) => [
-          row.attemptId,
-          row.state,
-        ])
+      ? (
+          await sessionStatesOf(
+            client,
+            interrupted.map(({ job }) => job.attemptId),
+          )
+        ).map((row) => [row.attemptId, row.state])
       : [],
   )
   return {

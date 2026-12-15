@@ -4,7 +4,7 @@ import { vmAgentProfile } from '#/processing/session-policy.ts'
 import type { Pool } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import type { CommandRunner } from './credential-command-channel.ts'
 import {
   credentialOwnerId,
@@ -94,6 +94,9 @@ export async function cleanCredentialKind(
       client,
       kind,
       eligible.map((row) => row.version_id),
+      'deleting',
+      // A hold is claimed while still held only once it has expired (canRetire).
+      true,
     )
     const known = new Set(await knownHoldIds(client, kind))
     const orphans = list.versions
@@ -123,7 +126,7 @@ export async function cleanCredentialKind(
       answer.version_id === version_id
     ) {
       await transaction(pool, async (client) => {
-        await finishDeletion(client, kind, version_id)
+        await finishDeletion(client, kind, version_id, 'deleted')
         await pruneVersionRows(client, kind)
       })
     }
@@ -135,11 +138,7 @@ const MIN_PASS_MS = 60_000
 const PERIOD_MS = 10 * MIN_PASS_MS
 
 /** No overlap between passes. A reconnect inside the rate limit still gets its pass. */
-export function scheduleCleanup(
-  run: () => Promise<void>,
-  failed: (error: unknown) => void,
-  clock: Pick<Clock, 'now'>,
-) {
+export function scheduleCleanup(run: () => Promise<void>, failed: (error: unknown) => void) {
   let active: Promise<void> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let last = -Infinity
@@ -201,11 +200,7 @@ export async function cleanCredentials(pool: Pool, send: CommandRunner, signal: 
 }
 
 /** Best-effort wakeup. The worker also runs on its own schedule. */
-export function requestCleanup(
-  pool: Pool,
-  profile: string | undefined,
-  clock: Pick<Clock, 'epochMs'>,
-) {
+export function requestCleanup(pool: Pool, profile: string | undefined) {
   if (vmAgentProfile(profile)) {
     void notifyBefore(pool, CLEANUP_CHANNEL, '', clock.epochMs() + 1000).catch(() => {})
   }

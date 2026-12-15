@@ -1,29 +1,26 @@
+import { useSystemClock, withClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureService } from '#/capture/capture.service.ts'
-import { mediaService } from '#/media/media.service.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
 import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.service.ts'
 import { recordingLog } from '#/events/log.ts'
 import { database } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { mediaWorld } from '#test/support/media-world.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-backfill', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
@@ -47,33 +44,31 @@ describe('media-backfill', () => {
 
   /** Decoded media with its renditions removed, as if it were decoded before renditions existed. */
   async function retainedFixture() {
-    const db = await isolatedDatabase()
-    const identity = await seedAuthority(db.pool)
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-backfill-')))
-    const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const binding = {
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
+    const world = await mediaWorld({
+      directoryPrefix: 'intake-backfill-',
+      roles: [
+        {
+          purpose: 'decoder',
+          connectionLimit: 4,
+          before: ['projection', 'capture-read'],
+        },
+      ],
+    })
+    const { db, root, store, binding, identity } = world
+    const decoder = database(world.role(0).url)
+    const repository = world.media
+    const capture = world.capture
+    let batch: CaptureSnapshotDto
+    try {
+      batch = (await capture.create(randomUUID(), {
+        title: 'Retained',
+        note: '',
+      })) as CaptureSnapshotDto
+    } catch (error) {
+      await decoder.pool.end()
+      await world.close()
+      throw error
     }
-    const name = `intake_backfill_${randomUUID().replaceAll('-', '')}`
-    const password = randomUUID()
-    await db.pool.query(
-      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
-    )
-    await grantProjection(db.pool, name)
-    await grantCaptureRead(db.pool, name)
-    await grantMedia(db.pool, name, 'decoder')
-    const url = new URL(db.url)
-    url.username = name
-    url.password = password
-    const decoder = database(url.toString())
-    const repository = mediaService(db.pool, binding, store)
-    const capture = captureService(db.pool, binding)
-    const batch = (await capture.create(randomUUID(), {
-      title: 'Retained',
-      note: '',
-    })) as CaptureSnapshotDto
     let revision = 1
     async function upload(label: string, bytes: Buffer) {
       await repository.upload(batch.id, randomUUID(), String(revision++), label, bytes)
@@ -114,10 +109,7 @@ describe('media-backfill', () => {
     }
     async function dispose() {
       await decoder.pool.end()
-      await db.pool.query(`DROP OWNED BY ${name}`)
-      await db.pool.query(`DROP ROLE ${name}`)
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      await world.close()
     }
     return {
       db,
@@ -137,6 +129,9 @@ describe('media-backfill', () => {
   }
 
   const later = (minutes: number) => () => new Date(Date.now() + minutes * 60 * 1000)
+  /** Runs `work` with the wall date stepped, as a later pass sees it; other readings stay real. */
+  const steppedTo = <T>(wallNow: (() => Date) | undefined, work: () => Promise<T>) =>
+    wallNow ? withClock({ ...systemClock, wallNow }, work) : work()
 
   test(
     'a retained page gains its renditions without touching previews, versions or commands',
@@ -258,7 +253,9 @@ describe('media-backfill', () => {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
         const run = (target: string, now?: () => Date) =>
-          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now })
+          steppedTo(now, () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target),
+          )
         assert.equal(await run(missingImage), 'interrupted')
         // Repeated polling inside the backoff never re-claims the page.
         assert.equal(await run(image!), null)
@@ -291,10 +288,12 @@ describe('media-backfill', () => {
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const run = (target: string, now?: () => Date) =>
-          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now, runs })
+          steppedTo(now, () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { runs }),
+          )
         assert.equal(await run(missingImage), 'interrupted')
         const [interrupted] = log.records
         assert.equal(interrupted?.event, 'rendition_backfill_interrupted')
@@ -335,10 +334,12 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(store) : value
           },
         })
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const step = (store: BlobStore, now?: () => Date) =>
-          mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { now, runs })
+          steppedTo(now, () =>
+            mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { runs }),
+          )
         assert.equal(await step(failing), 'interrupted')
         // The claim waits out its expiry: these passes read cleanly but have recovered nothing.
         assert.equal(await step(fixture.store), 'idle')
@@ -388,7 +389,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         assert.equal(
           await mediaWorkerStep(refusing, fixture.store, fixture.binding, image!, {
@@ -460,16 +461,16 @@ describe('media-backfill', () => {
         )
         // Past expiry it is recovered as interrupted, then retried once its backoff passes.
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(3),
-          }),
+          await steppedTo(later(3), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          ),
           null,
         )
         assert.deepEqual(await fixture.attempts(), [{ outcome: 'interrupted', attempt: 1 }])
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(15),
-          }),
+          await steppedTo(later(15), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          ),
           'completed',
         )
         assert.deepEqual(
@@ -539,7 +540,7 @@ describe('media-backfill', () => {
         await chmod(path(corrupt), 0o600)
         await writeFile(path(corrupt), 'not the retained page')
         await chmod(path(unreadable), 0o000)
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 3; index++) {
@@ -552,17 +553,19 @@ describe('media-backfill', () => {
         assert.deepEqual(outcomes.sort(), ['interrupted', 'skipped_mismatch', null].sort())
         await chmod(path(unreadable), 0o400)
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(11),
-            runs,
-          }),
+          await steppedTo(later(11), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
+              runs,
+            }),
+          ),
           'completed',
         )
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(120),
-            runs,
-          }),
+          await steppedTo(later(120), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
+              runs,
+            }),
+          ),
           null,
         )
         // Both failures keep their cause; the corrupt page's skip is not something to recover from.
@@ -640,7 +643,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
             runs: backfillRuns(log),
@@ -702,7 +705,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
             runs: backfillRuns(log),
@@ -748,7 +751,7 @@ describe('media-backfill', () => {
           }
           return step === 'busy' ? busy : withDecoderAdmission(admitImage, kind, busy, action)
         }) as unknown as typeof withDecoderAdmission
-        const log = recordingLog()
+        const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 4; index++) {
@@ -833,9 +836,9 @@ describe('media-backfill', () => {
       }
       // A second worker, past the claim's expiry, recovers it as abandoned.
       assert.equal(
-        await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-          now: later(3),
-        }),
+        await steppedTo(later(3), () =>
+          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+        ),
         null,
       )
       release()
@@ -970,9 +973,9 @@ describe('media-backfill', () => {
           'skipped_mismatch',
         )
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(120),
-          }),
+          await steppedTo(later(120), () =>
+            backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          ),
           null,
         )
         assert.deepEqual(await fixture.attempts(), [{ outcome: 'skipped_mismatch', attempt: 1 }])

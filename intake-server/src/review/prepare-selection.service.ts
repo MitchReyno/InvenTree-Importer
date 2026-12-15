@@ -1,5 +1,6 @@
+import type { Clock } from '#/time/clock.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import {
   catalogueEffects,
   effectsCapable,
@@ -136,8 +137,9 @@ async function boundedRead(
   pk: string,
   deadline: number,
   includeTags = false,
+  clock: Pick<Clock, 'epochMs'>,
 ) {
-  const remaining = Math.min(10000, deadline - Date.now())
+  const remaining = Math.min(10000, deadline - clock.epochMs())
   if (remaining <= 0) {
     throw new Error('preparation_read_budget_exceeded')
   }
@@ -160,6 +162,7 @@ async function observePreparation(
   context: PreparationContext,
   deadline: number,
   log: EventLog,
+  clock: Pick<Clock, 'epochMs'>,
 ) {
   const requests = new Map<
     string,
@@ -227,7 +230,7 @@ async function observePreparation(
   for (let offset = 0; offset < bounded.length; offset += 3) {
     await Promise.all(
       bounded.slice(offset, offset + 3).map(async (request) => {
-        if (Date.now() >= deadline) {
+        if (clock.epochMs() >= deadline) {
           issues.push(
             issue(
               'inventory_read_unavailable',
@@ -254,6 +257,7 @@ async function observePreparation(
             request.pk,
             deadline,
             request.partIdentity?.tags !== undefined,
+            clock,
           )
           label = observed.label
           mapping = observed.mapping
@@ -390,9 +394,10 @@ export async function prepareSelection(
   batchId: string,
   key: string,
   input: ManualScopeDto,
-  attachmentRead?: ManualAttachmentRead,
+  attachmentRead: ManualAttachmentRead | undefined,
   match: MatchGateDeps = {},
-  log: EventLog = discardLog(),
+  log: EventLog,
+  clock: Pick<Clock, 'epochMs'>,
 ): Promise<ManualPreparationResultDto> {
   let context: PreparationContext | undefined
   const started = (await transaction(pool, (client) =>
@@ -494,8 +499,8 @@ export async function prepareSelection(
     fail('preparation_in_progress', 409)
   }
   const retained = context
-  const deadline = Date.now() + 30000
-  const readIssues = await observePreparation(pool, read, retained, deadline, log)
+  const deadline = clock.epochMs() + 30000
+  const readIssues = await observePreparation(pool, read, retained, deadline, log, clock)
   readIssues.push(
     ...(await observePartTransfers(
       pool,
@@ -509,6 +514,7 @@ export async function prepareSelection(
         transfers: retained.partTransfers,
       },
       deadline,
+      clock,
     )),
   )
   // Pass 3: Match's search rerun as preparation target reads, within the same read budget.
@@ -518,6 +524,7 @@ export async function prepareSelection(
     { batchId, commandId: retained.commandId },
     retained.matchStandings,
     deadline,
+    clock,
   )
   return transaction(pool, async (client) => {
     const capture = await lockedCapture(client, config, batchId)

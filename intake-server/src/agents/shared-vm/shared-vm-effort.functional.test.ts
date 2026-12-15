@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { guestTurn } from '#test/support/guest-turn.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-effort', () => {
   test(

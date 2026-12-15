@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -9,14 +10,16 @@ import { processingFixture } from '#test/support/processing.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { laneOffer, offerGuest, rawGuest, realGuest } from '#test/support/vm-lanes.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { ownedResources, type Own } from '@invimport/test-kit/owned'
 import { freePort } from '@invimport/test-kit/io'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stale-slots', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

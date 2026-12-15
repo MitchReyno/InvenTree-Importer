@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { saveAgentPage } from './settings.ts'
+import { saveAgentPage } from './settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'

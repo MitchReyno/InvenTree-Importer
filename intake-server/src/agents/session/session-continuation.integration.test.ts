@@ -1,19 +1,21 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { levelZeroIssues } from '#test/support/read-level-zero.ts'
 import { legacySessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
 import { type Fixture } from '#test/support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
-import { setBatchPause } from '#/agents/pause.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
-import { type SessionDriver } from '#/agents/session/session-runner.ts'
+import { type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { transaction } from '#/db/database.ts'
 import {
@@ -39,6 +41,8 @@ import {
 } from '#test/support/continuation.ts'
 import { executedTuples } from '@invimport/test-kit'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-continuation', () => {
   /** One-lot sessions' continuations against their gates; see `../../../support/continuation.ts`. */
@@ -381,7 +385,7 @@ describe('session-continuation', () => {
         const unresumable = outcome === 'resume_unavailable'
         // Inside the batch and from outside it, the job and its stage's counts agree.
         for (const open of [batchId, undefined]) {
-          const read = await headerWork(fixture.db.pool, config, open)
+          const read = await headerWork(fixture.db.pool, config, open, systemClock)
           const item = read.work.find((entry) => entry.kind === 'processing' && entry.id === job)
           assert.equal(
             item?.kind === 'processing' && item.state,

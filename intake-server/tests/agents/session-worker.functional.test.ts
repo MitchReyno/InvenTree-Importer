@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '../support/agent-settings.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -11,6 +12,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-worker', () => {
   type Job = {
@@ -216,7 +219,7 @@ describe('session-worker', () => {
         note: 'Fourth packet.',
         part_subject_id: null,
       })
-      const { saveAgentSettings } = await import('#/agents/settings.ts')
+      const { saveAgentSettings } = await import('#/agents/settings.service.ts')
       await saveAgentSettings(
         fixture.api.pool,
         fixture.config,

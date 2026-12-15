@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -11,11 +14,16 @@ import { processingFixture } from '#test/support/processing.ts'
 import { legacySessionQuestion, lotSession, oneStepAsk } from '#test/support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import {
+  issueSessionCapability,
+  revokeSessionCapability,
+} from '#/agents/tools/capability.service.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-tools', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -69,6 +77,8 @@ describe('session-tools', () => {
   ) {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 60_000,
@@ -625,7 +635,7 @@ describe('session-tools', () => {
   })
 
   test('the history, session list and header show the latest status line and the waiting state', async () => {
-    const { activeHeaderSessions } = await import('#/header/active-sessions.ts')
+    const { activeHeaderSessions } = await import('#/header/active-sessions.service.ts')
     await withSessions(async ({ fixture, url, a, capture }) => {
       const session = await connect(url, a.token)
       try {
@@ -813,7 +823,7 @@ describe('session-tools', () => {
   })
 
   test('the header keeps a cancelled attempt that still holds a slot', async () => {
-    const { activeHeaderSessions } = await import('#/header/active-sessions.ts')
+    const { activeHeaderSessions } = await import('#/header/active-sessions.service.ts')
     await withSessions(async ({ fixture, a, capture }) => {
       await fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
         a.attempt,
@@ -871,7 +881,7 @@ describe('session-tools', () => {
   })
 
   test('a claim needs the worker account and a live batch, and results stop at the snapshot limit', async () => {
-    const { runSessionTurn } = await import('#/agents/session/session-runner.ts')
+    const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
     await withSessions(async ({ fixture, url, b, capture }) => {
       const host = {
         codexExecutable: 'unused',
@@ -1098,10 +1108,10 @@ describe('session-tools', () => {
   })
 
   test('a paused batch keeps its sessions queued and their messages, and resuming lets them run', async () => {
-    const { runSessionTurn } = await import('#/agents/session/session-runner.ts')
+    const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
     const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
-    const { setBatchPause, setAllPause } = await import('#/agents/pause.ts')
-    const { listAgentSessions } = await import('#/agents/session/sessions.ts')
+    const { setBatchPause, setAllPause } = await import('#/agents/pause.service.ts')
+    const { listAgentSessions } = await import('#/agents/session/sessions.service.ts')
     await withSessions(async ({ fixture, url, a, b, capture }) => {
       const batchId = capture.batch.id
       await fixture.db.pool.query(
@@ -1203,7 +1213,7 @@ describe('session-tools', () => {
 
   test('a saved batch instruction reaches the running session and wakes the finished one, once', async () => {
     const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
-    const { deliverInstructions } = await import('#/agents/instructions.ts')
+    const { deliverInstructions } = await import('#/agents/instructions.service.ts')
     await withSessions(async ({ fixture, a, b, capture }) => {
       const batchId = capture.batch.id
       await fixture.db.pool.query(
@@ -1281,7 +1291,7 @@ describe('session-tools', () => {
   })
 
   test('the longest instruction, in four-byte characters, still reaches a session', async () => {
-    const { deliverInstructions } = await import('#/agents/instructions.ts')
+    const { deliverInstructions } = await import('#/agents/instructions.service.ts')
     await withSessions(async ({ fixture, capture }) => {
       const text = '🔧'.repeat(8192)
       await fixture.db.pool.query(
@@ -1301,8 +1311,8 @@ describe('session-tools', () => {
   })
 
   test('Pause all refuses rather than pausing only some batches, and an archived batch is not listed', async () => {
-    const { setAllPause, setBatchPause } = await import('#/agents/pause.ts')
-    const { listAgentSessions } = await import('#/agents/session/sessions.ts')
+    const { setAllPause, setBatchPause } = await import('#/agents/pause.service.ts')
+    const { listAgentSessions } = await import('#/agents/session/sessions.service.ts')
     await withSessions(async ({ fixture }) => {
       const other = await fixture.seedCapture()
       await assert.rejects(setAllPause(fixture.api.pool, fixture.config, true, 1), {
@@ -1322,7 +1332,7 @@ describe('session-tools', () => {
   })
 
   test('an instruction saved while delivery failed reaches the sessions on the next supervisor pass', async () => {
-    const { deliverMissingInstructions } = await import('#/agents/instructions.ts')
+    const { deliverMissingInstructions } = await import('#/agents/instructions.service.ts')
     await withSessions(async ({ fixture, capture }) => {
       await fixture.db.pool.query(
         `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
@@ -1339,7 +1349,7 @@ describe('session-tools', () => {
   })
 
   test("a batch's own processing read says it is paused", async () => {
-    const { setBatchPause } = await import('#/agents/pause.ts')
+    const { setBatchPause } = await import('#/agents/pause.service.ts')
     await withSessions(async ({ fixture, capture }) => {
       const read = async () =>
         ((await fixture.http(`/batches/${capture.batch.id}/processing`)).value as { paused?: true })
@@ -1353,7 +1363,7 @@ describe('session-tools', () => {
   })
 
   test('a relay pass waits for a save in progress and sends the newer instruction, not the one it replaced', async () => {
-    const { deliverMissingInstructions } = await import('#/agents/instructions.ts')
+    const { deliverMissingInstructions } = await import('#/agents/instructions.service.ts')
     await withSessions(async ({ fixture, capture }) => {
       const insert = (
         client: { query: typeof fixture.db.pool.query },

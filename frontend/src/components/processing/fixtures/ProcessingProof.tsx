@@ -434,7 +434,7 @@ const imagesCrash =
   imagesVariant === 'interrupted'
     ? {
         state: 'interrupted' as const,
-        // A host profile: `runsOn` and `sealedWeb` in `agents/tools/history.ts` give these.
+        // A host profile: `runsOn` and `sealedWeb` in `agents/tools/history.service.ts` give these.
         host: { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null },
       }
     : imagesVariant === 'vm-crash'

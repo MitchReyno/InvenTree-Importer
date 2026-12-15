@@ -1,26 +1,30 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentPage } from './settings.ts'
+import { saveAgentPage } from './settings.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import type { Pool } from 'pg'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
-import { systemClock } from '#/time/clock.ts'
 import { registerAgents } from '#/agents/routes.ts'
 import {
   commandLocks,
   pollCodexSignIn,
   readClaudeCredential,
-} from '#/agents/credential-commands.ts'
+} from '#/agents/credential-commands.service.ts'
 import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('credential-routes', () => {
   const config = devConfig({
@@ -66,7 +70,7 @@ describe('credential-routes', () => {
     profile: ProcessingConfig = processing,
     pool: Pool = noDatabase,
   ) {
-    const app = createServer(config)
+    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
     const sent: Sent[] = []
     const worker = {
       send: async (command: CredentialCommand, dispatchKey: string | null, budgetMs: number) => {
@@ -76,18 +80,11 @@ describe('credential-routes', () => {
         return answer(request)
       },
     }
-    const locks = commandLocks(pool, systemClock)
-    registerAgents(
-      app,
-      pool,
-      profile,
-      async () => ({ statuses: undefined, readAt: new Date() }),
-      {
-        worker,
-        locks,
-      },
-      systemClock,
-    )
+    const locks = commandLocks(pool)
+    registerAgents(app, pool, profile, async () => ({ statuses: undefined, readAt: new Date() }), {
+      worker,
+      locks,
+    })
     t.after(() => app.close())
     t.after(() => locks.close())
     return { app, sent }
@@ -628,8 +625,7 @@ describe('credential-routes', () => {
           return undefined
         },
       },
-      locks: commandLocks(noDatabase, systemClock),
-      clock: systemClock,
+      locks: commandLocks(noDatabase),
     }
     await assert.rejects(readClaudeCredential(context, performance.now() - 1), {
       code: 'credential_unavailable',

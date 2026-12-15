@@ -499,12 +499,13 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     lane_occupied: true,
   })
 
-  // A runner job keeps no session history (`agents/tools/activity.ts:113-146`), and the runner's
-  // profile runs no sessions (`agents/session/sessions.ts:46-48,602-620`).
+  // A runner job keeps no session history (`readBatchActivity` in `agents/tools/activity.service.ts`),
+  // and the runner's profile runs no sessions (`CLASSIFIED_SESSIONS` in
+  // `agents/session/session-list.repository.ts`).
   const activityReply = { entries: [] }
   const sessionsReply = sessionList({ paused_batch_ids: [], sessions_supported: false })
-  // No settings saved (`agents/settings.ts:51-65,116-118`), so each provider has its built-in list
-  // (`agents/model-catalog/api.ts:78-96,108-117`).
+  // No settings saved (`unsavedAgentSettings` in `agents/settings.service.ts`), so each provider has
+  // its built-in list (`providerCatalog` in `agents/model-catalog/api.service.ts`).
   const settingsReply = agentSettings('0', null)
   const modelsReply = builtinModelCatalog(settingsReply)
   validate('ConnectionStatus', connectionReply)

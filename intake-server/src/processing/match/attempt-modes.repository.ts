@@ -3,14 +3,6 @@ import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { processingAttemptModes } from './schema.ts'
 
-const MATCH_ITEMS = `SELECT i.id, i.seq::text AS seq, c.change
-  FROM public.agent_session_inbox i
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE WHEN jsonb_typeof(i.payload->'changes')='array' THEN i.payload->'changes' ELSE '[]'::jsonb END
-  ) AS c(change)
-  WHERE i.session_lineage_id=$1 AND i.kind='revision'
-    AND c.change->>'kind'='match' AND c.change ? 'mode'`
-
 export function selectAppliedMode(
   client: PoolClient,
   attemptId: string,
@@ -42,17 +34,6 @@ export function insertAttemptMode(
 ) {
   return executeDatabaseQuery(
     queryDatabase(client).insert(processingAttemptModes).values(row).onConflictDoNothing(),
-  )
-}
-
-export function selectPendingMatchItems(client: PoolClient, lineageId: string, lotId: string) {
-  return client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
-    `${MATCH_ITEMS} AND c.change->>'lot_id'=$2
-       AND i.seq > COALESCE((SELECT acked_seq FROM public.agent_session_cursor
-                             WHERE session_lineage_id=$1), 0)
-       AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)
-     ORDER BY i.seq`,
-    [lineageId, lotId],
   )
 }
 
@@ -92,17 +73,5 @@ export function updateModesContinued(
        AND ($2::uuid[] IS NULL OR inbox_item_id = ANY($2::uuid[]))
        AND ($3::uuid IS NULL OR lot_id=$3)`,
     [attemptId, inboxItemIds, lotId, continued],
-  )
-}
-
-export function selectAcknowledgedMatchItems(
-  client: PoolClient,
-  lineageId: string,
-  fromSeq: string,
-  toSeq: string,
-) {
-  return client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
-    `${MATCH_ITEMS} AND i.seq > $2 AND i.seq <= $3 ORDER BY i.seq`,
-    [lineageId, fromSeq, toSeq],
   )
 }

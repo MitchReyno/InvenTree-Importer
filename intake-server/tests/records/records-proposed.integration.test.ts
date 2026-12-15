@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -11,12 +13,12 @@ import type {
 } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
-import { recordsReader } from '#/records/reader.ts'
+import { recordsReader } from '#/records/reader.service.ts'
 import { transaction } from '#/db/database.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -29,6 +31,8 @@ import { manualFixture } from '#test/support/manual.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
 import { pinnedValidationRefusal } from '#/processing/match/validation.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('records-proposed', () => {
   /** A reel whose note names its MPN and maker, which Research's amendment merges. */
@@ -271,9 +275,16 @@ describe('records-proposed', () => {
       [reel.id],
     )
     await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     await settleMatch(fixture, manual.matchReader)
     // The operator adds the reel's stock to 3104, which Match found under its MPN.
     const question = (await matchOf(fixture, batchId)).questions.find(
@@ -434,9 +445,16 @@ describe('records-proposed', () => {
       [reel.id],
     )
     await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     await settleMatch(fixture, manual.matchReader)
     const refs = await observeCompany(fixture, batchId)
     const spec = (manufacturer: unknown) => ({
@@ -500,9 +518,16 @@ describe('records-proposed', () => {
     assert.equal(answered.status, 200, JSON.stringify(answered.value))
     const choice = revisionOf(await matchOf(fixture, batchId), reel.id)
     await publishBatchCode(batch, reel.id)
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     await settleMatch(fixture, manual.matchReader)
     const noted = revisionOf(await matchOf(fixture, batchId), reel.id)
     assert.deepEqual(noted.outcome, choice.outcome)
@@ -553,9 +578,16 @@ describe('records-proposed', () => {
       await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal),
       'failed',
     )
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     await settleMatch(fixture, reader)
 
     const refs = await observeCompany(fixture, batchId)
@@ -701,7 +733,13 @@ describe('records-proposed', () => {
       [reel.id],
     )
     await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     await settleMatch(fixture, reader)
     const refs = await observeCompany(fixture, batchId)
     const before = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
@@ -739,7 +777,13 @@ describe('records-proposed', () => {
       [reel.id],
     )
     await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     await settleMatch(fixture, reader)
     const refs = await observeCompany(fixture, batchId)
     const supplier = randomUUID()
@@ -811,9 +855,16 @@ describe('records-proposed', () => {
     }
     // Research identifies the reel; once its keys clear, it researches the reel in full.
     await runSessionTurn(batch.deps, await researchAttempt(), new AbortController().signal)
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     await settleMatch(fixture, reader)
     await wakePendingSessions(fixture.runner.pool, fixture.config, {
       getWorkflow: async () => ({ status: 'SUCCESS' }),

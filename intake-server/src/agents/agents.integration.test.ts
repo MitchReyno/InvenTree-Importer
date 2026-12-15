@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -5,16 +8,22 @@ import { randomUUID } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { readAgentSettings, saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
-import { listAgentSessions } from '#/agents/session/sessions.ts'
+import {
+  readAgentSettings,
+  saveAgentSettings,
+  unsavedAgentSettings,
+} from '#/agents/settings.service.ts'
+import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { claimProcessingCommand, acceptEnvelope } from '#/processing/runner.service.ts'
-import { acquireAgentSupervisor } from '#/agents/worker.ts'
+import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
 import { startProcessing } from '#/processing/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { stageNativePrompt } from '#/agents/prompt.ts'
+import { stageNativePrompt } from '#/agents/prompt.service.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
 import type { BlobStore } from '#/media/blob-store.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agents', () => {
   const first = {
@@ -98,9 +107,14 @@ describe('agents', () => {
       assert.ok(claimed)
       const manifest = claimed.manifest
       assert.equal(manifest.schema_version, 'bench-intake-input/4')
-      await assert.rejects(acquireAgentSupervisor(fixture.runner.pool, fixture.config), {
-        message: 'agent_reap_confirmation_required',
-      })
+      await assert.rejects(
+        acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+          log: discardLog(systemClock),
+        }),
+        {
+          message: 'agent_reap_confirmation_required',
+        },
+      )
       history = await listAgentSessions(fixture.api.pool, fixture.config)
       assert.equal(history.sessions[0].occupies_lane, true)
       await acceptEnvelope(fixture.runner.pool, fixture.config, claimed.channelToken, {
@@ -171,15 +185,24 @@ describe('agents', () => {
   test('a second native supervisor cannot acquire the actor lock even with no queued work', async () => {
     const fixture = await processingFixture({ profileId: nativeProfileId })
     try {
-      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config)
+      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+        log: discardLog(systemClock),
+      })
       try {
-        await assert.rejects(acquireAgentSupervisor(fixture.runner.pool, fixture.config), {
-          message: 'agent_supervisor_already_running',
-        })
+        await assert.rejects(
+          acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+            log: discardLog(systemClock),
+          }),
+          {
+            message: 'agent_supervisor_already_running',
+          },
+        )
       } finally {
         owner.release(true)
       }
-      const replacement = await acquireAgentSupervisor(fixture.runner.pool, fixture.config)
+      const replacement = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+        log: discardLog(systemClock),
+      })
       replacement.owner.release(true)
     } finally {
       await fixture.dispose()

@@ -249,12 +249,12 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - Raw output storage has its own bounds from BI-029. Those statements move unchanged.
   - Left by PR-F for this PR: the carry-overs `insertJobSession` and `insertLineageSession` in `processing/attempts.repository.ts` write `'queued'`, so the agents service passes it instead; `session-execution.ts` builds `workerRunsColumn` over `processing_attempt.profile_id` inline, which moves to processing's `attemptProfileIn`/`attemptProfileNotIn` as `queuedAhead` does; and `agents/tools/brief-read.ts` takes the brief-view advisory lock inline, which becomes a named lock function.
 
-- [ ] 8.1 Inventory agents' SQL across all modules and group its tables (sessions and lineage, inbox, cursors and acks, outbox, slots and pauses, settings, raw output, failures, model catalogue).
-- [ ] 8.2 Move the statements into repositories and the use cases into services.
-- [ ] 8.3 Switch the single-owner statements of `processing`, `header`, `media`, `capture` and `operations` to agent services.
-- [ ] 8.4 List agents' joined reads, with reasons.
-- [ ] 8.5 Update tests, the map's `migratedModules`, `src/agents/ARCHITECTURE.md`, `docs/agent-sessions.md` and cited paths.
-- [ ] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged, and that `agents/provider-status-channel.ts` and `agents/credential-command-channel.ts` stay channel adapters, checked as the design's [channel adapter list](design.md#three-kinds-of-file-named-by-suffix) describes for each. Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 8.1 Inventory agents' SQL across all modules and group its tables (sessions and lineage, inbox, cursors and acks, outbox, slots and pauses, settings, raw output, failures, model catalogue).
+- [x] 8.2 Move the statements into repositories and the use cases into services.
+- [x] 8.3 Switch the single-owner statements of `processing`, `header`, `media`, `capture` and `operations` to agent services.
+- [x] 8.4 List agents' joined reads, with reasons.
+- [x] 8.5 Update tests, the map's `migratedModules`, `src/agents/ARCHITECTURE.md`, `docs/agent-sessions.md` and cited paths.
+- [x] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged, and that `agents/provider-status-channel.ts` and `agents/credential-command-channel.ts` stay channel adapters, checked as the design's [channel adapter list](design.md#three-kinds-of-file-named-by-suffix) describes for each. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 9. `db`, `research`, modules without tables, final enforcement
 
@@ -282,12 +282,12 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Limit from PR-C: `operations/targets.repository.ts`'s designation update is a carry-over on `db`'s `target` and writes the profile `'designated-inventree'` as a literal. When `db`'s repository takes it, `operations/designate.service.ts` passes the profile.
 - Policy check: add the written-values rule to the policy test. Every value a repository writes through `values()`, `set()` or an `INSERT`/`UPDATE` comes from a parameter or a storage mapping of one; literals and arithmetic in written values fail, while the storage shapes the guidelines allow (predicate literals, `NULL` clears, generated row IDs, `now()` timestamps, `coalesce(<parameter>, <column>)` partial updates, an atomic `+ 1` on the row's own version or revision column, `LIMIT 1`) pass; a `+ 1` on any other value, such as PR-C's approval round, fails. This makes PR-C's literal sweep (see `notes.md`, PR-C round 3) a CI check.
 
-- [ ] 9.1 Inventory the remaining legacy entries.
-- [ ] 9.2 Move `db`'s and `research`'s statements into repositories, with `db/authority.ts` calling them.
-- [ ] 9.3 Move the remaining modules' reads to owner services or listed joined-read repositories, and their transaction control into services, with the snapshot, connection and call order recorded in the adversarial pass. Rerun the search for database use and transaction control and confirm every module is covered. The two SQLite stores the design names are out of scope.
-- [ ] 9.4 RED: add the `legacy`-key fixture and see it fail. Then GREEN: remove `legacy` from the map and the check, and retire the policy cases that exercise legacy rules, listing each in the PR body.
-- [ ] 9.5 Turn ESLint on for every module, add its rule restricting other modules' table imports to the files and names that `joined` and `fragments` producer entries give, and update the guideline section to drop the migration-period instructions.
-- [ ] 9.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 9.1 Inventory the remaining legacy entries.
+- [x] 9.2 Move `db`'s and `research`'s statements into repositories, with `db/authority.ts` calling them.
+- [x] 9.3 Move the remaining modules' reads to owner services or listed joined-read repositories, and their transaction control into services, with the snapshot, connection and call order recorded in the adversarial pass. Rerun the search for database use and transaction control and confirm every module is covered. The two SQLite stores the design names are out of scope.
+- [x] 9.4 RED: add the `legacy`-key fixture and see it fail. Then GREEN: remove `legacy` from the map and the check, and retire the policy cases that exercise legacy rules, listing each in the PR body.
+- [x] 9.5 Turn ESLint on for every module, add its rule restricting other modules' table imports to the files and names that `joined` and `fragments` producer entries give, and update the guideline section to drop the migration-period instructions.
+- [x] 9.6 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 10. Sync specs and archive
 
@@ -301,7 +301,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - after this pull request merges into `main`, the change's worktrees and local branches are removed and the change is fully archived.
 
 - [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. Run `pnpm test:tooling` and the lint workflow's checks. Removing it fixes the extraction-allowance known issues #874, #875 and #876, so PR-Z's body closes them and removes their TODOs with the file.
+- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. With it gone, share the SQL that PR-H had to repeat because a shared helper counted as a new fragment producer: the lane conditions in `agents/session/group-lanes.repository.ts` (including the not-withdrawn predicate, `deliverableInboxItem`) and the `match`-item filter in `agents/tools/inbox.repository.ts`, and remove their `TODO(task 10.2)` comments. Run `pnpm test:tooling` and the lint workflow's checks. Removing it fixes the extraction-allowance known issues #874, #875 and #876, so PR-Z's body closes them and removes their TODOs with the file.
 - [ ] 10.3 Run `pnpm openspec:overlap --change intake-services-and-repositories`. The change declares `skip_specs: true`, so there is nothing to sync.
 - [ ] 10.4 Record the final open items in `notes.md`, including the design's follow-ups with the item that owns each. Archive the change and update BI-052's link and status.
 

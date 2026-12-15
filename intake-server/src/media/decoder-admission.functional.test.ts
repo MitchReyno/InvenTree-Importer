@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { barrier } from '#test/support/test-barrier.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -17,6 +19,8 @@ import type { AddressInfo } from 'node:net'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('decoder-admission', () => {
   const image = `sha256:${'a'.repeat(64)}`
@@ -120,6 +124,7 @@ describe('decoder-admission', () => {
     const held = await reserveDispatcher(socket, image, 'figure')
     assert.ok(held)
     try {
+      // TODO(#902): the expiry timer was scheduled before this mock, so the tick does not fire it.
       t.mock.timers.enable({ apis: ['setTimeout'] })
       t.mock.timers.tick(12_000)
       t.mock.timers.reset()
@@ -269,7 +274,7 @@ describe('decoder-admission', () => {
   })
 
   test('a decode whose launch fails answers 502 and records the error', async (t) => {
-    const log = recordingLog({ role: 'decoder-dispatcher' })
+    const log = recordingLog({ clock: systemClock, role: 'decoder-dispatcher' })
     const server = createDecoderDispatcher(
       image,
       1,

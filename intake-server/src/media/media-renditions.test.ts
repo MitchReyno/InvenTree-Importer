@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
@@ -9,6 +10,8 @@ import {
 } from '@invimport/contracts/media'
 import { parseDecoderOutput, webpDimensions } from '#/media/decoder-output.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-renditions', () => {
   function fakePng(width: number, height: number) {

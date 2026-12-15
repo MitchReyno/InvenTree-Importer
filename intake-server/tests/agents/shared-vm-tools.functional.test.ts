@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -6,10 +9,12 @@ import { join } from 'node:path'
 import { processingFixture } from '../support/processing.ts'
 import { leadSession, lotSession } from '../support/sessions.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
+import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-tools', () => {
   type Provider = 'claude' | 'codex'
@@ -184,6 +189,8 @@ describe('shared-vm-tools', () => {
         const stateRoot = await mkdtemp(join(tmpdir(), 'bench-tool-test-'))
         own(() => rm(stateRoot, { recursive: true, force: true }))
         const server = await startSessionToolServer({
+          clock: systemClock,
+          log: discardLog(systemClock),
           pool: fixture.runner.pool,
           config: fixture.config,
           statusIntervalMs: 0,

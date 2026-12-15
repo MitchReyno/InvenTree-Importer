@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -13,6 +14,8 @@ import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-removal-session', () => {
   test(

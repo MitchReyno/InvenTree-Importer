@@ -14,7 +14,7 @@ import {
   type SessionAnswerPayloadDto,
 } from '@invimport/contracts'
 import { appendEvent } from '#/db/authority.ts'
-import { appendSessionInbox } from '#/agents/tools/inbox.ts'
+import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { fieldsSuperseded } from './currentness.service.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
 import { fail, sealed } from './model.ts'

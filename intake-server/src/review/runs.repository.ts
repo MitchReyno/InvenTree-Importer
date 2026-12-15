@@ -1,7 +1,6 @@
 import type { PoolClient } from 'pg'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { streams } from '#/db/schema.ts'
 import { manualApprovals, manualPreparations, manualPrepareCommands, manualRuns } from './schema.ts'
 
 type Actor = { actorId: string }
@@ -195,15 +194,5 @@ export function selectLatestRoundRun(client: PoolClient, config: Actor, batchId:
       .where(and(eq(manualRuns.batchId, batchId), eq(manualApprovals.actorId, config.actorId)))
       .orderBy(desc(manualApprovals.roundNumber))
       .limit(1),
-  )
-}
-
-/** Carry-over: the run stream's head, a `db` table read that waits for PR-I. */
-export function selectStreamHead(client: PoolClient, row: { stream_id: string }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ head: sql<string>`${streams.head}::text` })
-      .from(streams)
-      .where(eq(streams.id, row.stream_id)),
   )
 }

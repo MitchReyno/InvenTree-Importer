@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -14,9 +16,9 @@ import { BlobStore } from '#/media/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { resolveMediaInputs } from '#/media/inputs.service.ts'
 import { leadBatchView } from '#/capture/evidence-observations.service.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { requireUploadCapacity } from '#/media/batches.service.ts'
@@ -31,13 +33,15 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256Hex } from '@invimport/test-kit'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { stageNativePrompt, verifyInspectedSources } from '#/agents/prompt.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { stageNativePrompt, verifyInspectedSources } from '#/agents/prompt.service.ts'
 import { startProcessing } from '#/processing/jobs.service.ts'
 import { claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { BlobStore as Store } from '#/media/blob-store.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-removal-processing', () => {
   interface Job {
@@ -394,13 +398,13 @@ describe('media-removal-processing', () => {
     const media = mediaEditor(fixture.api.pool, fixture.config, capture.batch.id)
     await media.applied({ kind: 'remove', evidence_ids: [photo.evidence] })
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [], 'removed evidence never wakes the lead')
     await media.applied({ kind: 'restore', evidence_ids: [photo.evidence] })
     const woken = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     assert.equal(woken.created.length, 1)

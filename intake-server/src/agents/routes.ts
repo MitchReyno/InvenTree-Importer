@@ -2,8 +2,8 @@ import { requestCleanup } from './credential-cleanup.service.ts'
 import { readReadiness } from './agent-readiness.service.ts'
 import { InvalidAgentPage } from './agent-page.service.ts'
 import { forReadLevel } from '#/api/read-level.ts'
-import { readSessionFailure } from './failures.ts'
-import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.ts'
+import { readSessionFailure } from './failures.service.ts'
+import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.service.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import {
@@ -19,20 +19,19 @@ import {
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { readAgentSettings, saveAgentSettings } from './settings.ts'
-import { listAgentSessions } from './session/sessions.ts'
-import { setAllPause, setBatchPause } from './pause.ts'
-import { lastSignInFailures } from './sign-in-failures.ts'
-import { deliverInstructions } from './instructions.ts'
-import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.ts'
+import { readAgentSettings, saveAgentSettings } from './settings.service.ts'
+import { listAgentSessions } from './session/sessions.service.ts'
+import { setAllPause, setBatchPause } from './pause.service.ts'
+import { lastSignInFailures } from './sign-in-failures.service.ts'
+import { deliverInstructions } from './instructions.service.ts'
+import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.service.ts'
 import {
   readProviderStatus,
   workerStatusSource,
   type GuestStatusSource,
-} from './provider-status.ts'
+} from './provider-status.service.ts'
 import { registerCredentialRoutes } from './credential-routes.ts'
-import type { CredentialCommandContext } from './credential-commands.ts'
-import type { Clock } from '#/time/clock.ts'
+import type { CredentialCommandContext } from './credential-commands.service.ts'
 
 /** Refusals a reload of what is saved resolves: a conflict, or a save whose outcome is unknown. */
 const RELOAD_RECOVERY = new Set([
@@ -52,7 +51,6 @@ export function registerAgents(
   config: ProcessingConfig,
   guestStatus: GuestStatusSource = workerStatusSource(pool, config),
   credentials?: Pick<CredentialCommandContext, 'worker' | 'locks'>,
-  clock?: Pick<Clock, 'now' | 'wallNow' | 'epochMs'>,
 ) {
   app.register(async (scope) => {
     scope.setErrorHandler((error, request, reply) => {
@@ -71,9 +69,7 @@ export function registerAgents(
       '/api/v1/agent-settings',
       { schema: { response: { 200: schemas.AgentSettings } } },
       () => {
-        if (clock) {
-          requestCleanup(pool, config.profileId, clock)
-        }
+        requestCleanup(pool, config.profileId)
         return readAgentSettings(pool, config)
       },
     )
@@ -91,9 +87,7 @@ export function registerAgents(
             ? ((await guestStatus(false)).statuses?.hostKeys ?? {})
             : undefined
         const result = await saveAgentSettings(pool, config, request.body, hostKeys)
-        if (clock) {
-          requestCleanup(pool, config.profileId, clock)
-        }
+        requestCleanup(pool, config.profileId)
         guestStatus.invalidate?.()
         return result
       },
@@ -102,9 +96,7 @@ export function registerAgents(
       '/api/v1/agents/readiness',
       { schema: { response: { 200: schemas.AgentReadiness } } },
       () => {
-        if (clock) {
-          requestCleanup(pool, config.profileId, clock)
-        }
+        requestCleanup(pool, config.profileId)
         return readReadiness(pool, config, guestStatus, credentials?.worker)
       },
     )
@@ -125,12 +117,8 @@ export function registerAgents(
           request.query.credentials === 'true' ? { worker: credentials?.worker } : undefined,
         ),
     )
-    if (credentials && clock) {
-      registerCredentialRoutes(
-        scope,
-        { pool, config, ...credentials, clock },
-        guestStatus.invalidate,
-      )
+    if (credentials) {
+      registerCredentialRoutes(scope, { pool, config, ...credentials }, guestStatus.invalidate)
     }
     // Stored session state only, so a live hint can refresh it without probing a provider.
     scope.get(

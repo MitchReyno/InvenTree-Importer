@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -10,14 +13,14 @@ import {
   interruptRunningSessions,
   runSessionTurn,
   type SessionRunnerDeps,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { readSessionFailure } from '#/agents/failures.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { readSessionFailure } from '#/agents/failures.service.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
+import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import type {
   SessionFailureDto,
@@ -25,6 +28,8 @@ import type {
   AgentSessionListDto,
 } from '@invimport/contracts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-failures', () => {
   /**
@@ -512,6 +517,7 @@ describe('session-failures', () => {
       const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
       try {
         const outcomes = await recoverHeldCapacity(owner, fixture.config, {
+          log: discardLog(systemClock),
           confirmVmReaped: async () => true,
         })
         assert.deepEqual(

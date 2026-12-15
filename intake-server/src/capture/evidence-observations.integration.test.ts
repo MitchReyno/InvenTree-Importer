@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -6,7 +9,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { devConfig } from '#/config.ts'
-import { inboxProjection } from '#/inbox/projection.ts'
+import { inboxProjection } from '#/inbox/projection.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import {
@@ -16,6 +19,8 @@ import {
   type LeadWriter,
 } from '#/capture/evidence-observations.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('evidence-observations', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -504,10 +509,12 @@ describe('evidence-observations', () => {
   test('lot-forming tools are for the lead session only, and their writes reach its history', async () => {
     const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client')
     const { startSessionToolServer } = await import('#/agents/tools/server.ts')
-    const { issueSessionCapability } = await import('#/agents/tools/capability.ts')
+    const { issueSessionCapability } = await import('#/agents/tools/capability.service.ts')
     const { lotSession } = await import('#test/support/sessions.ts')
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -556,7 +563,7 @@ describe('evidence-observations', () => {
         await lotClient.close()
       }
       // The handler refuses on its own as well, whatever a client sends.
-      const { sessionTools } = await import('#/agents/tools/handlers.ts')
+      const { sessionTools } = await import('#/agents/tools/handlers.service.ts')
       const handlers = sessionTools({
         pool: fixture.runner.pool,
         writerPool: fixture.writer.pool,
@@ -904,13 +911,15 @@ describe('evidence-observations', () => {
   test('an unexpected tool failure answers with tool_failed instead of leaving the call hanging', async () => {
     const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client')
     const { startSessionToolServer } = await import('#/agents/tools/server.ts')
-    const { issueSessionCapability } = await import('#/agents/tools/capability.ts')
+    const { issueSessionCapability } = await import('#/agents/tools/capability.service.ts')
     const { database } = await import('#/db/database.ts')
     const fixture = await processingFixture()
     // A writer pool that is already closed makes every lot-forming call throw.
     const broken = database(fixture.writer.url)
     await broken.close()
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       writerPool: broken.pool,
       config: fixture.config,
@@ -1006,10 +1015,12 @@ describe('evidence-observations', () => {
   test('a lead session asks about the whole batch, and the clarification answer becomes a batch note', async () => {
     const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client')
     const { startSessionToolServer } = await import('#/agents/tools/server.ts')
-    const { issueSessionCapability } = await import('#/agents/tools/capability.ts')
+    const { issueSessionCapability } = await import('#/agents/tools/capability.service.ts')
     const { sealed } = await import('#/processing/model.ts')
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,

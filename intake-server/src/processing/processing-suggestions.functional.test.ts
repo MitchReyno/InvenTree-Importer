@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
@@ -10,6 +11,8 @@ import { syntheticDevelopmentRunner } from '#/dev/synthetic-runner.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('processing-suggestions', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

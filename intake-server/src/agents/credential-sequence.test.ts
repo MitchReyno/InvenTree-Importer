@@ -5,7 +5,7 @@ import { canRetire } from './credential-cleanup.service.ts'
 import type { CleanupRow } from './credential-cleanup.repository.ts'
 import { pageFacts } from './agent-page.service.ts'
 import { projectReadiness } from './agent-readiness.service.ts'
-import { unsavedAgentSettings } from './settings.ts'
+import { unsavedAgentSettings } from './settings.service.ts'
 
 const events = [
   'check',

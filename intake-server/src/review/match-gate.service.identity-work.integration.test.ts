@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -6,7 +8,7 @@ import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
@@ -21,6 +23,8 @@ import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('match-validation-identity', () => {
   /** A reel with nothing on it that names the part. */
@@ -189,9 +193,16 @@ describe('match-validation-identity', () => {
       amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
     )
     assert.equal(first.ok, true, JSON.stringify(first))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
 
     const command = await prepareCommand(fixture, batchId)
@@ -205,6 +216,7 @@ describe('match-validation-identity', () => {
       { batchId, commandId: command },
       gate.standings,
       Date.now() + 30_000,
+      systemClock,
     )
     const issues = await transaction(fixture.db.pool, (client) =>
       publishValidations(client, fixture.config, { batchId, commandId: command }, validations),
@@ -237,9 +249,16 @@ describe('match-validation-identity', () => {
     assert.equal(await refusalOf(approve()), 'match_identity_work_pending')
 
     // Settled, it opens a conflict question without a search: approval refuses it for the question.
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'question',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['question'],
+    )
     assert.equal(await openQuestionKind(fixture, batchId, lot.id), 'conflict')
     assert.equal(await refusalOf(approve()), 'match_question_open')
     const asked = await transaction(fixture.db.pool, (client) =>

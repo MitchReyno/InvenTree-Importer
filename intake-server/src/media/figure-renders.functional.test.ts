@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -33,9 +35,11 @@ import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('figure-renders', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
@@ -389,7 +393,7 @@ describe('figure-renders', () => {
         const store = await BlobStore.initialize(blobRoot, await readMediaStoreIdentity(db.pool))
 
         // A batch with a lot, a photo linked to it and the lot's running session.
-        const captures = captureService(db.pool, binding)
+        const captures = captureService(db.pool, binding, undefined, systemClock)
         let batch = (await captures.create(randomUUID(), {
           title: 'Dev figures',
           note: '',

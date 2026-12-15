@@ -1,3 +1,5 @@
+import '#/time/install.ts'
+import { systemClock } from '#/time/clock.ts'
 import { readMediaStoreIdentity } from './store-identity.service.ts'
 import { mediaRuntimeConfig } from './runtime-config.ts'
 import { database } from '#/db/database.ts'
@@ -45,9 +47,14 @@ async function main(log: EventLog) {
   }
 }
 
-runEntrypoint('media-worker', main, () =>
-  writeMarker(
-    'stderr',
-    'Media worker stopped; inspect retained command state before any new request.',
-  ),
+runEntrypoint(
+  'media-worker',
+  main,
+  () =>
+    writeMarker(
+      'stderr',
+      'Media worker stopped; inspect retained command state before any new request.',
+    ),
+  undefined,
+  systemClock,
 )

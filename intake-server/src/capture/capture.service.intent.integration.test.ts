@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
@@ -48,7 +49,7 @@ describe('capture-intent', () => {
       db,
       identity,
       get repo() {
-        return captureService(runtime.pool, binding)
+        return captureService(runtime.pool, binding, undefined, systemClock)
       },
       runtime: () => runtime,
       async restart() {
@@ -700,7 +701,7 @@ describe('capture-intent', () => {
         targetId: identity.target,
         targetContextId: identity.context,
       }
-      let repo = captureService(db.pool, binding)
+      let repo = captureService(db.pool, binding, undefined, systemClock)
       let saved = await checked(repo.read(batchId))
       assert.deepEqual(
         Object.keys(saved).sort(),
@@ -785,7 +786,7 @@ describe('capture-intent', () => {
       await db.close()
       const reopened = database(db.url)
       try {
-        repo = captureService(reopened.pool, binding)
+        repo = captureService(reopened.pool, binding, undefined, systemClock)
         assert.deepEqual(await repo.read(batchId), saved)
         assert.deepEqual(
           (

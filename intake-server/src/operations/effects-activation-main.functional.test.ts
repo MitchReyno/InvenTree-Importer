@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ownedResources } from '@invimport/test-kit/owned'
@@ -10,6 +11,8 @@ import type { EffectsActivation } from '#/operations/effects-activation.service.
 import { manualProcess } from '#test/support/manual-process.ts'
 import { approved, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('effects-activation', () => {
   test(

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -9,6 +10,8 @@ import type {
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('preparation-tree', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

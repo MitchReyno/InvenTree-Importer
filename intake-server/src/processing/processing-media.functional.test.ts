@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -11,6 +12,8 @@ import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
 import { transaction } from '#/db/database.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('processing-media', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

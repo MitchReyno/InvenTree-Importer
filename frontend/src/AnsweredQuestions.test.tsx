@@ -74,7 +74,7 @@ function examineRead(questions: ProcessingQuestionDto[], captureRevision = '8') 
         attempt_number: '1',
         qualification: 'fixture_only',
         session_state: 'running',
-        // As `decideContinuation` returns for a running session (`agents/session/continuation.ts`).
+        // As `decideContinuation` returns for a running session (`agents/session/continuation.service.ts`).
         continuation: { action: 'running', needs: [] },
         proposals: [],
         questions,

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -43,7 +44,7 @@ describe('repository', () => {
         targetId: identity.target,
         targetContextId: identity.context,
       }
-      const repo = captureService(db.pool, config)
+      const repo = captureService(db.pool, config, undefined, systemClock)
       let read = await checked(repo.create(randomUUID(), { title: 'Test batch', note: '' }))
       // The builder's default is a new batch's read once the server's random identities and times
       // are swapped for the builder's; its revision, cursor, notes and defaults are compared as built.

@@ -28,7 +28,7 @@ Group each file under one outer `describe()` named for the module or behaviour. 
 
 **A test goes where its subject is.** The subject is the module whose exported behaviour the cases call and assert on. A module used only to build an input, stand in for a dependency or compare a result is not a subject. An area is a top-level directory of `src`; the modules directly under `src` are one more area. Apply these in order:
 
-1. **One subject.** Put the test beside it, named for it: `sessions.test.ts` beside `sessions.ts`. When several files cover one module, each adds a behaviour after the stem: `sessions.supported.test.ts`. The kind suffix comes last: `routes.integration.test.ts`.
+1. **One subject.** Put the test beside it, named for it: `sessions.service.test.ts` beside `sessions.service.ts`. When several files cover one module, each adds a behaviour after the stem: `sessions.service.supported.test.ts`. The kind suffix comes last: `routes.integration.test.ts`.
 2. **Several subjects in one area.** Put the test in the closest directory that holds them all. It keeps its own name.
 3. **Subjects in several areas, or outside `src`.** Put the test directly in `tests/<area>/`, in the area of its entry point, and list it in the register. `tests/app/` holds the ones whose entry point is a module directly under `src`.
 
@@ -46,20 +46,28 @@ The placement check reports a test under `tests/` with no entry (`unlisted-tests
 
 Unit and policy tests may write and open SQLite under the OS temporary directory, start loopback TCP servers and temporary Unix sockets, and connect to their own listeners. They may look up localhost and import a database driver to stub it. They cannot start processes or workers, reach another service, write outside temporary storage or assemble the app. Integration tests may also write to locations they own. A functional file running a case must start a process or worker. Files whose cases all skip are exempt. The guard applies to all six scripts and refuses intake allowance directives.
 
-Import helpers and fixtures via `#test/support/` and `#test/fixtures/`. Support modules and VM smoke files keep relative imports for mounted checkouts. Worker programs stay in `tests/support/workers/`. Opt-in checks stay in `tests/qualification/` without a test suffix.
+Import helpers and fixtures via `#test/support/` and `#test/fixtures/`. A media integration or functional test that needs an isolated database, a blob store and a capture binding starts from `mediaWorld` (`tests/support/media-world.ts`). The caller ends pools it opened on a role, then `close()` drops those roles, the database and the directory. Support modules and VM smoke files keep relative imports for mounted checkouts. Worker programs stay in `tests/support/workers/`. Opt-in checks stay in `tests/qualification/` without a test suffix.
 
 Shared helpers that are not particular to this server come from [`@invimport/test-kit`](../test-kit/README.md): `sha256Hex`, `deferred`, `freePort`, `until`, `ownedResources` and the fake pool. The seeded harnesses (turn errors, child lifecycle, the child differential, raw-output redaction and storage, the synthetic lead and continuation) read their counts from the [run profile](../TESTING.md#run-profiles-and-the-test-kit). Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's, so a harness CI runs fewer than 5 times runs its CI count. Set `TEST_PROFILE=ci` to run CI's. The synthetic lead's sequence runs as one top-level test per variant and chunk of 25 seeds, so each chunk has the runner's 60 s deadline to itself.
 
 ### Time in tests
 
-Code that takes a `Clock` gets one from the test (see the [code guidelines](CODE_GUIDELINES.md#time)):
+Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.md#time)), and no clock is installed until a test file installs one. A test that reaches a read without one fails with `clock_not_installed`. Install through `tests/support/clocks.ts`, never with `installClock`:
 
-- **`systemClock`** keeps a test as it was. Each member reads its global when called, so `t.mock.timers`, or a mock of `Date.now` or `performance.now`, still controls what the code reads. Test files may import it.
-- **`manualClock()`** (`tests/support/clocks.ts`) moves only when the test calls `advance`. `stepWall` moves its wall readings alone, as a clock change does. Prefer it in new tests.
+- **`useSystemClock()`**, called once below a file's imports, installs the real clock for that file. Each member reads its global when called, so `t.mock.timers`, or a mock of `Date.now` or `performance.now`, still controls what the code reads. A file whose tests leave time alone uses this.
+- **`useClock(t, clock)`** installs `clock` until the test ends, then puts back the clock from before the test. Call it again in the same test to change the clock between steps.
+- **`withClock(clock, work)`** installs `clock` for one awaited call. Use it where one step of a test runs at another time.
+
+The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it. `tests/app/clocks.test.ts` checks that rule over seeded random sequences of `useClock`, `withClock` (returning and throwing) and subtests.
+
+The clocks to install:
+
+- **`manualClock()`** moves only when the test calls `advance`. `stepWall` moves its wall readings alone, as a clock change does. Prefer it in new tests.
 - **`fastClock(speed)`** runs real time faster for a process under test.
-- **`capturedClock()`** stays on real time after a later mock. Use it for a subject that the test builds before it mocks `Date`, where the old code captured `Date.now` by reference.
+- **`capturedClock()`** stays on real time after a later mock.
+- **`{ ...systemClock, wallNow: () => later }`** fakes one reading and leaves the others real.
 
-Give a value's producer and its readers the same clock: a deadline made on a manual clock and compared on the real one is meaningless. A manual clock fires the timers set through its own `after`, and does not fire `setTimeout`; a test that must control timers too still mocks them with `t.mock.timers`.
+Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires the timers set through its own `after`, and does not fire `setTimeout`; a test that must control timers too still mocks them with `t.mock.timers`. Code that still takes a `Clock` argument gets one from the test as before; give a value's producer and its readers the same clock.
 
 ## Distinct test tiers
 

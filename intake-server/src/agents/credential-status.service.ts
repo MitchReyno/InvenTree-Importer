@@ -1,7 +1,7 @@
 import type { AgentProviderId, KeyStatusDto } from '@invimport/contracts'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import type { CredentialCommandContext } from './credential-commands.ts'
+import type { CredentialCommandContext } from './credential-commands.service.ts'
 import { credentialResolutions } from './credential-holds.repository.ts'
 import { STATUS_REQUEST_TIMEOUT_MS } from './provider-status-channel.ts'
 

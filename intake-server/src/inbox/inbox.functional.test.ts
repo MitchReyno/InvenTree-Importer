@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -7,6 +9,8 @@ import { seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('inbox', () => {
   const list = (value: unknown) => value as InboxListDto
@@ -55,17 +59,27 @@ describe('inbox', () => {
       assert.equal((await fixture.http('/inbox?offset=-1')).status, 400)
       assert.equal((await fixture.http('/inbox?unexpected=x')).status, 400)
       const foreign = await seedAuthority(fixture.db.pool)
-      await captureService(fixture.db.pool, {
-        actorId: foreign.actor,
-        targetId: foreign.target,
-        targetContextId: foreign.context,
-      }).create(randomUUID(), { title: 'Foreign private', note: '' })
+      await captureService(
+        fixture.db.pool,
+        {
+          actorId: foreign.actor,
+          targetId: foreign.target,
+          targetContextId: foreign.context,
+        },
+        undefined,
+        systemClock,
+      ).create(randomUUID(), { title: 'Foreign private', note: '' })
       assert.equal(list((await fixture.http('/inbox?q=Foreign')).value).batches.length, 0)
-      const sameActorForeignTarget = await captureService(fixture.db.pool, {
-        actorId: fixture.identity.actor,
-        targetId: foreign.target,
-        targetContextId: foreign.context,
-      }).create(randomUUID(), { title: 'Other target', note: '' })
+      const sameActorForeignTarget = await captureService(
+        fixture.db.pool,
+        {
+          actorId: fixture.identity.actor,
+          targetId: foreign.target,
+          targetContextId: foreign.context,
+        },
+        undefined,
+        systemClock,
+      ).create(randomUUID(), { title: 'Other target', note: '' })
       assert.ok(sameActorForeignTarget)
       assert.equal(list((await fixture.http('/inbox?q=Other')).value).batches.length, 0)
     } finally {
@@ -182,7 +196,7 @@ describe('inbox', () => {
     const { processingFixture } = await import('#test/support/processing.ts')
     const { claimProcessingCommand, acceptEnvelope } =
       await import('#/processing/runner.service.ts')
-    const { inboxProjection } = await import('#/inbox/projection.ts')
+    const { inboxProjection } = await import('#/inbox/projection.service.ts')
     const { strictJson } = await import('@invimport/contracts/json')
     const fixture = await processingFixture()
     try {

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Successor sessions queued on an identity that has since changed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,9 +8,9 @@ import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
   edit,
@@ -21,6 +22,8 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-outputs-successors', () => {
   test('a successor pinned to an identity resting on a broken one doesn’t start', async (t) => {

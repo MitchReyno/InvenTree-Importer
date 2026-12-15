@@ -1,6 +1,7 @@
+import type { Clock } from '#/time/clock.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { readPreparationIssues } from './preparation-issues.service.ts'
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { FastifyInstance } from 'fastify'
@@ -16,7 +17,7 @@ import { manualService } from './manual.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import type { MatchGateDeps } from './match-gate.service.ts'
 import { recordsConfirmedFills } from './stage-plan.service.ts'
-import { inboxIdentityProjection, inboxProjection } from '#/inbox/projection.ts'
+import { inboxIdentityProjection, inboxProjection } from '#/inbox/projection.service.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 
 const safeCodes = new Set([
@@ -42,15 +43,16 @@ export function registerManual(
   app: FastifyInstance,
   pool: Pool,
   config: ManualConfig,
-  read?: CaptureRead,
-  attachmentRead?: ManualAttachmentRead,
+  read: CaptureRead | undefined,
+  attachmentRead: ManualAttachmentRead | undefined,
   processing: ProcessingConfig = { ...config, channelSecret: '' },
   /**
    * Match's InvenTree reads, for the validation preparation runs before approval, and the reader
    * of the operator's confirmed key-parameter fills.
    */
   match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
-  log: EventLog = discardLog(),
+  log: EventLog,
+  clock: Pick<Clock, 'epochMs'>,
 ) {
   const repository = manualService(
     pool,
@@ -63,6 +65,7 @@ export function registerManual(
       confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
     },
     log,
+    clock,
   )
   const configured = bootstrap(config).status === 'configured'
   registerOperatorReview(app, pool, config, log)

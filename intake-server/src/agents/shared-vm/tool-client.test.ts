@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -9,7 +11,7 @@ import type { SessionInputDto } from '@invimport/contracts'
 import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-tool-client', () => {
@@ -51,11 +53,15 @@ describe('shared-vm-tool-client', () => {
         signal: AbortSignal.timeout(5000),
         identity: { attemptId: 'a', turn: '1', lineage: 'l' },
       }
-      await isolatedToolTurnAt(socketPath, {
-        route: 'claude',
-        version_id: '1'.repeat(32),
-        run_id: '00000000-0000-4000-8000-000000000000',
-      })(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async (operation) => {
+      await isolatedToolTurnAt(
+        socketPath,
+        {
+          route: 'claude',
+          version_id: '1'.repeat(32),
+          run_id: '00000000-0000-4000-8000-000000000000',
+        },
+        discardLog(systemClock),
+      )(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async (operation) => {
         forwarded.push(operation)
         return answer(operation)
       })

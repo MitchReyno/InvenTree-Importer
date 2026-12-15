@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -17,6 +18,8 @@ import { database } from '#/db/database.ts'
 import { provisionLegacyDevApi } from '#test/support/dev-legacy.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('dev-stack', () => {
   const repository = fileURLToPath(new URL('../../../', import.meta.url))

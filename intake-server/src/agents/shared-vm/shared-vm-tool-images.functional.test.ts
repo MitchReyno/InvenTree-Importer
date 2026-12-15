@@ -16,7 +16,7 @@ import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, guestEvidenceReplyLimit, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-tool-images', () => {

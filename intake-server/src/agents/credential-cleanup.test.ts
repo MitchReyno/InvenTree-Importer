@@ -1,11 +1,14 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
+import { systemClock } from '#/time/clock.ts'
+import { useClock } from '#test/support/clocks.ts'
 import { scheduleCleanup } from './credential-cleanup.service.ts'
 
 describe('credential-cleanup', () => {
   test('a reconnect during a long pass queues one follow-up without overlap', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 })
+    useClock(t, { ...systemClock, now: Date.now })
     let finish!: () => void
     const first = new Promise<void>((resolve) => {
       finish = resolve
@@ -21,7 +24,6 @@ describe('credential-cleanup', () => {
       (error) => {
         throw error
       },
-      { now: Date.now },
     )
     t.mock.timers.tick(61000)
     scheduler.request()
@@ -35,6 +37,7 @@ describe('credential-cleanup', () => {
 
   test('startup, reconnect and periodic requests share one rate limit and stop on close', async (t) => {
     t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 0 })
+    useClock(t, { ...systemClock, now: Date.now })
     const times: number[] = []
     const scheduler = scheduleCleanup(
       async () => {
@@ -43,7 +46,6 @@ describe('credential-cleanup', () => {
       (error) => {
         throw error
       },
-      { now: Date.now },
     )
     await setImmediate()
     assert.deepEqual(times, [0])

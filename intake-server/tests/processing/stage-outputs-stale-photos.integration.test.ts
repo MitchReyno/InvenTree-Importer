@@ -1,4 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Photo removals and note changes, and the identities they make stale.
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -15,7 +17,7 @@ import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   changeStales,
   citations,
@@ -28,6 +30,8 @@ import {
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-outputs-stale-photos', () => {
   test('deleting the photo an identity’s markings were read from stales it and refuses it again', async (t) => {
@@ -77,7 +81,10 @@ describe('stage-outputs-stale-photos', () => {
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
     const led = await batch.lot('led 0603 red')
@@ -144,7 +151,10 @@ describe('stage-outputs-stale-photos', () => {
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // The LED lot gets a second observation on a photo of its own.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
     const led = await batch.lot('led 0603 red')

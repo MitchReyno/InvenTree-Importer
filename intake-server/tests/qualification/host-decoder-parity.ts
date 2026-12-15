@@ -1,5 +1,6 @@
 // Compares the host test decoder with the decoder container on the same originals. Both routes
 // must give a complete decode, renditions and view before their summaries are compared.
+import '#/time/install.ts'
 import assert from 'node:assert/strict'
 import { completeSummary, decodeSummary, decoderSamples } from '../support/decoder-samples.ts'
 import { installHostDecoder } from '../support/host-decoder.ts'

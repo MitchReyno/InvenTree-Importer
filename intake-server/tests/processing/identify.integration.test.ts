@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -19,11 +21,11 @@ import {
   readMatchWork,
   researchOwnedLots,
 } from '#/processing/match/work.service.ts'
-import { setBatchPause } from '#/agents/pause.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
@@ -33,6 +35,8 @@ import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeli
 import { running } from '#test/support/stage-sessions.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('identify', () => {
   /** A reel the label names only by the distributor's house number, which the note resolves. */
@@ -79,7 +83,7 @@ describe('identify', () => {
   /** Every lot stage's job and current attempt, with what its input sealed. */
   async function stages(fixture: Fixture, lotId: string) {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
     const rows = await fixture.db.pool.query<{
       stage: string
       job_id: string
@@ -239,9 +243,16 @@ describe('identify', () => {
     // The amendment waits for the writer loop; nothing is searched or queued yet.
     assert.equal((await lotMatch(fixture, batchId, lot.id)).state, 'identifying')
     assert.deepEqual(await settleMatch(fixture, reader), [])
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     const merged = await lotMatch(fixture, batchId, lot.id)
     assert.equal(merged.identity_revision, '2')
     assert.equal(merged.state, 'searching')
@@ -314,9 +325,16 @@ describe('identify', () => {
     const { batch, fixture, batchId, lot } = await identifying(t, UNKNOWN)
     const session = await research(fixture, lot.id)
     await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'question',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['question'],
+    )
     // No remote search runs: the question's generation settled with no reads.
     assert.deepEqual(await settleMatch(fixture), [])
     const match = await matchOf(fixture, batchId)
@@ -366,9 +384,16 @@ describe('identify', () => {
       amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
     )
     assert.equal(first.ok, true, JSON.stringify(first))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     // While the search on 1N4148 is pending, Research says the markings decode to another part.
     const second = await propose(
       fixture,
@@ -383,9 +408,16 @@ describe('identify', () => {
       }),
     )
     assert.equal(second.ok, true, JSON.stringify(second))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'question',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['question'],
+    )
     // The search requested for 1N4148 is discarded, and no search runs for the alias.
     assert.deepEqual(await settleMatch(fixture), ['discarded'])
     const match = await matchOf(fixture, batchId)
@@ -501,9 +533,16 @@ describe('identify', () => {
       },
     })
     assert.equal(corrected.status, 200, JSON.stringify(corrected.value))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'superseded',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['superseded'],
+    )
     assert.equal((await settledWork(fixture, published.id!)).outcome, 'superseded')
     const stale = await fixture.db.pool.query(
       'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
@@ -555,10 +594,26 @@ describe('identify', () => {
     )
     assert.deepEqual(await settleMatch(fixture, reader), [])
     // The next writer pass finds it by its proposal and applies it once, with the search request.
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      [],
+    )
     assert.equal((await lotMatch(fixture, batchId, lot.id)).state, 'searching')
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
   })
@@ -586,9 +641,16 @@ describe('identify', () => {
       }),
     )
     assert.equal(published.ok, true, JSON.stringify(published))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     assert.equal(
       (await snapshot(fixture, batchId)).lots.find((item) => item.id === lot.id)!.label,
       'Diode reel',
@@ -627,9 +689,16 @@ describe('identify', () => {
       }),
     )
     assert.equal(published.ok, true, JSON.stringify(published))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     await settleMatch(fixture, reader)
     const stockOf = (question: MatchQuestionDto | undefined) =>
       JSON.stringify(question?.candidates ?? []).match(/"quantity":"([0-9.]+)"/)?.[1]
@@ -697,9 +766,16 @@ describe('identify', () => {
       }),
     )
     assert.equal(published.ok, true, JSON.stringify(published))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     const after = await snapshot(fixture, batchId)
     assert.deepEqual(
       after.parts.find((part) => part.id === a.part_subject_id),
@@ -747,7 +823,13 @@ describe('identify', () => {
       }),
     )
     assert.equal(first.ok, true, JSON.stringify(first))
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
     // Research gets full mode; once it acknowledges it, its match note adds the cross-reference.
     await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
@@ -764,9 +846,16 @@ describe('identify', () => {
       ],
     })
     assert.equal(noted.ok, true, JSON.stringify(noted))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     const searching = await lotMatch(fixture, batchId, lot.id)
     // A match note adds keys without changing what the lot is.
     assert.equal(searching.identity_revision, '2')
@@ -810,7 +899,13 @@ describe('identify', () => {
       amendment(session.input, { resolution: 'unresolved', tried: ['Read the label.'] }),
     )
     assert.equal(unresolved.ok, true, JSON.stringify(unresolved))
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
     const decide = async (asked: MatchQuestionDto) => {
       const answered = await fixture.http(
@@ -882,7 +977,13 @@ describe('identify', () => {
     // The chat alone doesn't run a turn: the lot waits for Match.
     assert.equal(await sessionState(), parked)
     assert.notEqual(parked, 'queued')
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     const reader = await fakeReader(t, fixture)
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
     await wake(fixture)
@@ -921,9 +1022,16 @@ describe('identify', () => {
       "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
       [published.id],
     )
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'superseded',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['superseded'],
+    )
     assert.equal(
       (
         await fixture.db.pool.query(
@@ -945,7 +1053,13 @@ describe('identify', () => {
       amendment(session.input, { resolution: 'unresolved', tried: ['Read the label.'] }),
     )
     assert.equal(unresolved.ok, true, JSON.stringify(unresolved))
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
     const answered = await fixture.http(
       `/batches/${batchId}/match/questions/${question.id}/answers`,
@@ -998,9 +1112,16 @@ describe('identify', () => {
       change: { kind: 'lot', id: lot.id, part_subject_id: part.id },
     })
     assert.equal(linked.status, 200, JSON.stringify(linked.value))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'superseded',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['superseded'],
+    )
   })
 
   test('a house number in a full-mode match note is searched, and a Part found by it holds Images', async (t) => {
@@ -1011,7 +1132,13 @@ describe('identify', () => {
       (await research(fixture, lot.id)).attemptId,
       new AbortController().signal,
     )
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
     // InvenTree then holds a Part under the distributor's number; Research names it in full mode.
     const withSku = await fakeReader(t, fixture, {
@@ -1034,9 +1161,16 @@ describe('identify', () => {
       ],
     })
     assert.equal(noted.ok, true, JSON.stringify(noted))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     assert.deepEqual(await settleMatch(fixture, withSku), ['question'])
     assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'candidates')
     const images = (await stages(fixture, lot.id)).find((row) => row.stage === 'images')!
@@ -1050,7 +1184,13 @@ describe('identify', () => {
     const { batch, fixture, batchId, lot } = await identifying(t, UNKNOWN)
     const session = await research(fixture, lot.id)
     await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
     const answered = await fixture.http(
       `/batches/${batchId}/match/questions/${question.id}/answers`,
@@ -1098,7 +1238,13 @@ describe('identify', () => {
       (await research(fixture, lot.id)).attemptId,
       new AbortController().signal,
     )
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
     // Research acknowledges full mode and publishes.
     const session = await research(fixture, lot.id)
@@ -1237,7 +1383,16 @@ describe('identify', () => {
       [session.attemptId, session.jobId],
     )
     assert.notEqual(membership.rows[0].state, 'active')
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      [],
+    )
   })
 
   test('an unresolved amendment naming another part opens a conflict and leaves the identity as it was', async (t) => {
@@ -1250,9 +1405,16 @@ describe('identify', () => {
       amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
     )
     assert.equal(first.ok, true, JSON.stringify(first))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     const unresolved = await propose(
       fixture,
       token,
@@ -1263,9 +1425,16 @@ describe('identify', () => {
       }),
     )
     assert.equal(unresolved.ok, true, JSON.stringify(unresolved))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'question',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['question'],
+    )
     await settleMatch(fixture)
     const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
     assert.equal(question.kind, 'conflict')
@@ -1295,9 +1464,16 @@ describe('identify', () => {
     const reader = await fakeReader(t, fixture)
     const session = await research(fixture, lot.id)
     await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
     const images = (await stages(fixture, lot.id)).find((row) => row.stage === 'images')!
     // The lot's identity moves on as Images is claimed, after the claim's own gate passed.
@@ -1340,7 +1516,13 @@ describe('identify', () => {
       amendment(session.input, { resolution: 'unresolved', tried: ['Read the label.'] }),
     )
     assert.equal(unresolved.ok, true, JSON.stringify(unresolved))
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
     await fixture.http(`/batches/${batchId}/match/questions/${question.id}/answers`, {
       expected_question_revision: question.revision,
@@ -1382,7 +1564,13 @@ describe('identify', () => {
       amendment(session.input, { resolution: 'resolved', mpn: '1N4148W', manufacturer: 'Diodes' }),
     )
     assert.equal(first.ok, true, JSON.stringify(first))
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), ['clear'])
     await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
     // A full-mode note names TK-OLD as a cross-reference; its search finds nothing.
@@ -1399,9 +1587,16 @@ describe('identify', () => {
       ],
     })
     assert.equal(noted.ok, true, JSON.stringify(noted))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), ['keep'])
     assert.equal(
       (await lotMatch(fixture, batchId, lot.id)).keys.some((key) =>
@@ -1432,9 +1627,16 @@ describe('identify', () => {
       }),
     )
     assert.equal(refined.ok, true, JSON.stringify(refined))
-    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-      'merged',
-    ])
+    assert.deepEqual(
+      await applyPendingIdentityWork(
+        fixture.writer.pool,
+        fixture.config,
+        undefined,
+        undefined,
+        systemClock,
+      ),
+      ['merged'],
+    )
     const searching = await lotMatch(fixture, batchId, lot.id)
     assert.equal(searching.identity_revision, '3')
     // The new identity is searched by its core alone: the old note's key is gone, and nothing is asked.
@@ -1472,9 +1674,16 @@ describe('identify', () => {
         change: { kind: 'add_part', label },
       })
       assert.equal(added.status, 200, JSON.stringify(added.value))
-      assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-        'superseded',
-      ])
+      assert.deepEqual(
+        await applyPendingIdentityWork(
+          fixture.writer.pool,
+          fixture.config,
+          undefined,
+          undefined,
+          systemClock,
+        ),
+        ['superseded'],
+      )
     }
     const told = changesOf(await inbox(fixture, session.jobId)).filter(
       (change) => change.kind === 'identity',

@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -5,13 +7,15 @@ import type { BatchMatchDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimp
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { transaction } from '#/db/database.ts'
-import { recordsReader } from '#/records/reader.ts'
-import { confirmedFills, fillConfirmations } from '#/records/fills.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { recordsReader } from '#/records/reader.service.ts'
+import { confirmedFills, fillConfirmations } from '#/records/fills.service.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('fill-confirmations', () => {
   /** A reel whose note names its MPN and maker, so Match searches it with a strong key. */
@@ -103,7 +107,13 @@ describe('fill-confirmations', () => {
       [reel.id],
     )
     await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyPendingIdentityWork(
+      fixture.writer.pool,
+      fixture.config,
+      undefined,
+      undefined,
+      systemClock,
+    )
     await settleMatch(fixture, reader)
     const context = fixture.config.targetContextId
     const category = randomUUID()

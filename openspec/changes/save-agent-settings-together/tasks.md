@@ -97,7 +97,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - Bridge scripts: `personal-claude.sh` creates `claude-versions` and mounts it, with the egress directory, only into `bench-claude-management`, which starts `providerProxy` for its checks, and read-only into the Claude catalogue container. The Codex counterpart creates `codex-versions` and mounts it only into `bench-codex-management`. Each mounts its directories by name.
   - Turns mount the guest default through the turn keeper (task 13), which resolves `default` when it journals a run and holds the version until the run's containers are gone; `session/session-adapters.ts` drops its `use.lock` `flock` wrapper (design decision 7). Task 14 adds `go <version_id>` and `go probe`.
   - The rollback conversion (design decision 7).
-  - `model-catalog/readers.ts`: one request-shape helper for the models endpoint with either credential header, and the OAuth refusal classifier. `guestReader` and the publisher (`model-catalog/worker.ts`) keep each read's own `source` and version. `shared-vm/model-catalog.ts` and `credential-catalog.ts`: the version 2 catalogue protocol, with `default` resolved by the guest and the concrete version in each answer, and the trimmed models-endpoint answer (design decision 6).
+  - `model-catalog/readers.ts`: one request-shape helper for the models endpoint with either credential header, and the OAuth refusal classifier. `guestReader` and the publisher (`model-catalog/worker.service.ts`) keep each read's own `source` and version. `shared-vm/model-catalog.ts` and `credential-catalog.ts`: the version 2 catalogue protocol, with `default` resolved by the guest and the concrete version in each answer, and the trimmed models-endpoint answer (design decision 6).
   - Contracts for the guest command frames.
   - Follow design decisions 3, 5, 7 and 10, the Claude subscription list in decision 6, and the state table rows for credential version, guest default and turn keeper journal.
 
@@ -202,9 +202,9 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Scope and approach:
   - `contracts/src/agents.ts` and `client-agents.ts`.
-  - `intake-server/src/agents/credential-commands.ts` and `credential-routes.ts` (hold commands through the existing receipt and lock rules).
+  - `intake-server/src/agents/credential-commands.service.ts` and `credential-routes.ts` (hold commands through the existing receipt and lock rules).
   - `schema.ts` and a new migration.
-  - `provider-status.ts`.
+  - `provider-status.service.ts`.
   - The hold record keeps no secret (state table "Hold record"). A record past its hour can no longer be chosen; clean-up (task 5) deletes its version.
 
 - Prerequisites: Task 2 merged (PR-A).
@@ -241,7 +241,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Scope and approach:
   - One `checkAgentSettingsPage` in contracts or the server, exported for the page. It reads credential presence per profile: the in-use rows and hold records in the save's transaction, the guest status of the default while there is no in-use row, and a key-present boolean from the worker environment on the host profile. Only a credential known to be missing blocks a save.
-  - `intake-server/src/agents/settings.ts`: the VM credential lock, always taken after the scope lock; the in-use and hold writes; today's receipt replay unchanged.
+  - `intake-server/src/agents/settings.service.ts`: the VM credential lock, always taken after the scope lock; the in-use and hold writes; today's receipt replay unchanged.
   - The dispatch path (`coordinator.ts`, `session-worker-main.ts`) reads the in-use row at dispatch.
   - A clean-up module following decision 4's steps, with the state table rows for credential version, hold record and in use.
 
@@ -291,7 +291,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - Outcome: `GET /api/v1/agents/readiness` answers ready, `no_provider_can_run` or `default_cannot_run`, with reasons, from known facts only.
 
 - Scope and approach:
-  - `intake-server/src/agents/routes.ts`, a readiness module with its own projection keyed by route and version (design decision 9), the in-use rows, the provider status, and contracts. `sign-in-failures.ts` keeps serving the card's historical line, unchanged.
+  - `intake-server/src/agents/routes.ts`, a readiness module with its own projection keyed by route and version (design decision 9), the in-use rows, the provider status, and contracts. `sign-in-failures.service.ts` keeps serving the card's historical line, unchanged.
   - Design decision 9.
 
 - Prerequisites: Task 5 (shared rules).
@@ -375,7 +375,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - Scope and approach:
   - `frontend/src/components/settings/agents/ProviderCard.tsx`, `ProvidersAndSteps.tsx`, `StepModels.tsx`, `provider-form.ts` and `SignInHelp.tsx` (removed).
   - In `frontend/src/components/agents/`: `ClaudeTokenDialog.tsx`, `ChatGPTSignInDialog.tsx`, `useChatGPTSignIn.ts`, `usePersonalClaudeCredential.ts`, and new API key dialogs.
-  - Provider status words for API keys (`provider-status.ts`).
+  - Provider status words for API keys (`provider-status.service.ts`).
   - Shared help and popover components.
 
 - Prerequisites: Task 7 (same PR).
@@ -412,7 +412,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - #402, #495, #496 and #502 are closed by PR-D (#475 is closed earlier by PR-C). #519's text is updated.
 
 - Scope and approach:
-  - `credential-routes.ts`, `credential-commands.ts`, the intake contracts, `AgentsSection.tsx`'s sign-in change marking, and the guest's old command handlers.
+  - `credential-routes.ts`, `credential-commands.service.ts`, the intake contracts, `AgentsSection.tsx`'s sign-in change marking, and the guest's old command handlers.
   - `docs/development.md`, `intake-server/src/agents/ARCHITECTURE.md`, `frontend/ARCHITECTURE.md` and `intake-server/ARCHITECTURE.md`.
   - Remove each fixed issue's TODOs.
 

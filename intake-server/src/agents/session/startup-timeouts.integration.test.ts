@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -10,14 +12,16 @@ import {
   interruptSession,
   runSessionTurn,
   type SessionDriver,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { claimSessionSlot } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { transaction } from '#/db/database.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('startup-timeouts', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -195,7 +199,7 @@ describe('startup-timeouts', () => {
           batchId: capture.batch.id,
           turnCount: 3n,
         },
-        discardLog(),
+        discardLog(systemClock),
       ),
     )
     await fixture.db.pool.query(

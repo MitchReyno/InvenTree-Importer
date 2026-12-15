@@ -1,4 +1,5 @@
 // One-shot trusted step for an installed Apply runner after migration 0065; see the deployment README.
+import '#/time/install.ts'
 import { database } from '#/db/database.ts'
 import { upgradeRetainedApply } from './retained-apply.service.ts'
 import { writeMarker } from '#/events/interface-lines.ts'

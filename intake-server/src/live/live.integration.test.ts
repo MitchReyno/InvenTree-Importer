@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -14,9 +15,11 @@ import {
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { liveProjection } from '#/live/projection.ts'
+import { liveProjection } from '#/live/projection.service.ts'
 import { isEventKind } from '#/live/topics.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('live', () => {
   async function connect(fixture: Awaited<ReturnType<typeof manualFixture>>) {

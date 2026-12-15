@@ -1,5 +1,6 @@
 // Each VM hop's real endpoints with the test in place of its peer: the tool worker with a
 // controlled turn, the guest's turn handler on a paired TLS socket, and raw frame I/O.
+import { systemClock } from '#/time/clock.ts'
 import type { TestContext } from 'node:test'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -24,7 +25,7 @@ import { recordingLog } from '#/events/log.ts'
 import { providerRoute, turnCredential, type LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 import { DEFAULT_VERSION as FIXTURE_VERSION, FakeKeeper, laneRelay } from './vm-lanes.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 
 export type Provider = 'claude' | 'codex'
 
@@ -347,7 +348,7 @@ export async function bridgeFixture(t: TestContext) {
   keeper.defaults.claude = FIXTURE_VERSION
   keeper.defaults.codex = FIXTURE_VERSION
   const port = await freePort()
-  const log = recordingLog()
+  const log = recordingLog({ clock: systemClock })
   const bridge = await startSessionBridge(
     join(root, 'bench-coordinator'),
     port,

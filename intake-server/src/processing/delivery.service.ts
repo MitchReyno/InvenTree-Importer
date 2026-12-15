@@ -3,7 +3,7 @@ import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { deliverCommand } from '#/workers/delivery.ts'
+import { deliverCommand } from '#/workers/delivery.service.ts'
 import { acceptEnvelope } from './messages.service.ts'
 import {
   claimProcessingCommand,
@@ -13,7 +13,7 @@ import {
 import type { ProcessingConfig } from './attempts.service.ts'
 import { fail } from './model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import type { SupervisorFence } from '#/agents/supervisor-fence.ts'
+import type { SupervisorFence } from '#/agents/supervisor-fence.service.ts'
 import { selectAttemptState, selectDispatchableCommands } from './attempt-state.repository.ts'
 import { selectLaneHeldByAttempt } from './lanes.repository.ts'
 

@@ -11,7 +11,7 @@ import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { credentialResolutions, type CredentialResolution } from '../credential-holds.repository.ts'
 import { versionRows, type VersionRow } from './vm-catalog.repository.ts'
-import type { CatalogRow } from './store.ts'
+import type { CatalogRow } from './model-catalog.service.ts'
 
 export function projectVersion(choice: CredentialResolution, rows: VersionRow[]): CatalogRow {
   const { provider, authentication, version_id } = choice

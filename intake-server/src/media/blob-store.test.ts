@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { BlobStore, MAX_BLOB_BYTES } from '#/media/blob-store.service.ts'
+
+useSystemClock()
 
 describe('blob-store', async () => {
   // This records the transaction-lock request only; PostgreSQL exclusion has a separate PG test.

@@ -1,8 +1,12 @@
-import { and, desc, eq, inArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { validate, type SessionOutboxItemDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { agentSessionOutbox, agentSessions } from '#/agents/schema.ts'
+import { lockSession } from '#/agents/session/sessions.repository.ts'
+import {
+  insertOutboxEntry,
+  selectLastOutboxSeq,
+  selectLastStatusAt,
+  selectLatestStatuses,
+} from './outbox.repository.ts'
 
 type OutboxEntry = Pick<SessionOutboxItemDto, 'kind' | 'payload'>
 
@@ -12,22 +16,8 @@ export async function appendSessionOutbox(
   sessionId: string,
   entry: OutboxEntry,
 ) {
-  const db = queryDatabase(client)
-  await executeDatabaseQuery(
-    db
-      .select({ attemptId: agentSessions.attemptId })
-      .from(agentSessions)
-      .where(eq(agentSessions.attemptId, sessionId))
-      .for('update'),
-  )
-  const last = await executeDatabaseQuery(
-    db
-      .select({ seq: agentSessionOutbox.seq })
-      .from(agentSessionOutbox)
-      .where(eq(agentSessionOutbox.sessionId, sessionId))
-      .orderBy(desc(agentSessionOutbox.seq))
-      .limit(1),
-  )
+  await lockSession(client, sessionId)
+  const last = await selectLastOutboxSeq(client, sessionId)
   const seq = (last[0]?.seq ?? 0n) + 1n
   validate('SessionOutboxItem', {
     session_id: sessionId,
@@ -35,26 +25,13 @@ export async function appendSessionOutbox(
     created_at: new Date().toISOString(),
     ...entry,
   })
-  await executeDatabaseQuery(
-    db
-      .insert(agentSessionOutbox)
-      .values({ sessionId, seq, kind: entry.kind, payload: entry.payload }),
-  )
+  await insertOutboxEntry(client, { sessionId, seq, kind: entry.kind, payload: entry.payload })
   return seq
 }
 
 /** When the session last published a status line, by database time. */
 export async function lastStatusAt(client: PoolClient, sessionId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ createdAt: agentSessionOutbox.createdAt })
-      .from(agentSessionOutbox)
-      .where(
-        and(eq(agentSessionOutbox.sessionId, sessionId), eq(agentSessionOutbox.kind, 'status')),
-      )
-      .orderBy(desc(agentSessionOutbox.seq))
-      .limit(1),
-  )
+  const rows = await selectLastStatusAt(client, sessionId)
   return rows[0]?.createdAt
 }
 
@@ -70,23 +47,7 @@ export async function latestStatuses(client: PoolClient | Pool, sessionIds: read
   if (!sessionIds.length) {
     return new Map<string, LatestStatus>()
   }
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([agentSessionOutbox.sessionId], {
-        sessionId: agentSessionOutbox.sessionId,
-        payload: agentSessionOutbox.payload,
-        createdAt: agentSessionOutbox.createdAt,
-        seq: agentSessionOutbox.seq,
-      })
-      .from(agentSessionOutbox)
-      .where(
-        and(
-          inArray(agentSessionOutbox.sessionId, [...sessionIds]),
-          eq(agentSessionOutbox.kind, 'status'),
-        ),
-      )
-      .orderBy(agentSessionOutbox.sessionId, desc(agentSessionOutbox.seq)),
-  )
+  const rows = await selectLatestStatuses(client, sessionIds)
   return new Map(
     rows.map((row): [string, LatestStatus] => [
       row.sessionId,

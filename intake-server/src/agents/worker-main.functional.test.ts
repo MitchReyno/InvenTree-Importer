@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { processingMediaFixture } from '#test/support/processing-media.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,11 +10,13 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { listAgentSessions } from '#/agents/session/sessions.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agents', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

@@ -1,7 +1,8 @@
+import type { Clock } from '#/time/clock.ts'
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
-import { recordMediaDelivery, type DeliveredMedia, type DeliveredPage } from './handlers.ts'
+import { recordMediaDelivery, type DeliveredMedia, type DeliveredPage } from './handlers.service.ts'
 import { McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server'
 import {
   NodeStreamableHTTPServerTransport,
@@ -14,12 +15,12 @@ import {
   isCapabilityShaped,
   resolveSessionCapability,
   type SessionPrincipal,
-} from './capability.ts'
-import { sessionTools, type SessionToolOutput } from './handlers.ts'
+} from './capability.service.ts'
+import { sessionTools, type SessionToolOutput } from './handlers.service.ts'
 import { ASK_GUIDANCE } from './ask-guidance.ts'
-import type { SessionImageOperations } from './image-tools.ts'
+import type { SessionImageOperations } from './image-tools.service.ts'
 import { randomUUID } from 'node:crypto'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { fastifyLogger } from '#/events/fastify-logger.ts'
 import { SilentLogController } from '#/events/log-controller.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
@@ -226,8 +227,9 @@ function toolResult(output: SessionToolOutput) {
 }
 
 export interface SessionToolServerOptions {
-  /** Where the server's request and failure records go; none are kept by default. */
-  log?: EventLog
+  /** Where the server's request and failure records go. */
+  log: EventLog
+  clock: Pick<Clock, 'now'>
   pool: Pool
   writerPool?: Pool
   cropCacheDir?: string
@@ -257,7 +259,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     imageToolsRunning: { count: 0 },
   })
   const hostGuard = localhostHostValidation()
-  const log = options.log ?? discardLog()
+  const log = options.log
   const app = Fastify({
     loggerInstance: fastifyLogger(log),
     logController: new SilentLogController(),
@@ -266,6 +268,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
   })
   // First, so a request the host guard refuses is still recorded.
   installRequestRecorder(app, log, {
+    clock: options.clock,
     events: { completed: 'tool_request_completed', aborted: 'tool_request_aborted' },
   })
 

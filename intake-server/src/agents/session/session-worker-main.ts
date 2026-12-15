@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import {
   CLEANUP_CHANNEL,
@@ -13,7 +14,7 @@ import {
   startRawOutputSweep,
   startRawOutputWriter,
   type RawOutputWriter,
-} from '#/agents/raw-output-storage.ts'
+} from '#/agents/raw-output-storage.service.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import {
   dispatchVersion,
@@ -44,12 +45,12 @@ import {
   refuseFenceWithoutDrain,
   parkStrandedAttempts,
   admitSwitchedChild,
-} from '#/agents/vm-drain.ts'
+} from '#/agents/vm-drain.service.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
-import { requireHandlerVersion } from '#/workers/delivery.ts'
+import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import {
   isSessionProfile,
@@ -64,31 +65,31 @@ import {
   identityWorkRuns,
 } from '#/processing/match/identity-work.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import {
   writeHeldCapacityChecked,
   recheckSettledCapacity,
   requireFreeCapacity,
   SETTLED_REAP_RECHECK_MS,
   type HeldCapacityChecks,
-} from '#/agents/held-capacity.ts'
-import { evidenceImageMode } from '#/agents/tools/handlers.ts'
+} from '#/agents/held-capacity.service.ts'
+import { evidenceImageMode } from '#/agents/tools/handlers.service.ts'
 import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'
 import { drivingTurns } from './driving-turns.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
   syntheticSessionDriver,
   type SessionRunnerDeps,
-} from './session-runner.ts'
+} from './session-runner.service.ts'
 import {
   executeSessionCommand,
   SESSION_RESUME_WORKFLOW,
   wakePendingSessions,
 } from './session-execution.service.ts'
-import { deliverMissingInstructions } from '#/agents/instructions.ts'
+import { deliverMissingInstructions } from '#/agents/instructions.service.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
 import {
@@ -98,9 +99,12 @@ import {
 } from '#/agents/credential-command-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { readAgentSettings } from '#/agents/settings.ts'
+import { readAgentSettings } from '#/agents/settings.service.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
-import { modelCatalogWorker, type ModelCatalogWorker } from '#/agents/model-catalog/worker.ts'
+import {
+  modelCatalogWorker,
+  type ModelCatalogWorker,
+} from '#/agents/model-catalog/worker.service.ts'
 import type { EventLog } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
@@ -372,6 +376,7 @@ async function main(log: EventLog) {
       : undefined
     tools = await startSessionToolServer({
       log,
+      clock: systemClock,
       evidenceImage,
       evidenceDelivery: evidenceDeliveryMode,
       pool: db.pool,
@@ -450,7 +455,6 @@ async function main(log: EventLog) {
             shutdown.signal,
           ),
         () => log.write('credential_cleanup_failed'),
-        systemClock,
       )
     }
     statusRequests = serveProviderStatusRequests(
@@ -624,7 +628,7 @@ async function main(log: EventLog) {
         })
         // Research's amendments and match notes, recorded on the runner connection, are merged
         // here; a piece that fails stays pending for the next pass.
-        await applyPendingIdentityWork(writer.pool, config, undefined, identityWork)
+        await applyPendingIdentityWork(writer.pool, config, undefined, identityWork, systemClock)
         // Unclaimed `/7` lots are grouped into sessions here, after Match has had its say.
         await claimLotGroups(writer.pool, config, claimRuns)
       }
@@ -809,7 +813,13 @@ function sessionStopCode(error: unknown) {
   return code
 }
 
-runEntrypoint('session-worker', main, undefined, {
-  event: 'session_agent_stopped',
-  code: sessionStopCode,
-})
+runEntrypoint(
+  'session-worker',
+  main,
+  undefined,
+  {
+    event: 'session_agent_stopped',
+    code: sessionStopCode,
+  },
+  systemClock,
+)

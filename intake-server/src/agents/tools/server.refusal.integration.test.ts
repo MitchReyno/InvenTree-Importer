@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -6,13 +9,15 @@ import { schemas } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { describe } from 'node:test'
 import { Agent, request as httpRequest } from 'node:http'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { until } from '@invimport/test-kit/io'
 import { recordingLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('session-tool-refusal', () => {
   // The Ajv copy the contracts package compiles with, reached from that package.
@@ -23,6 +28,8 @@ describe('session-tool-refusal', () => {
     const fixture = await processingFixture()
     const pool = fixture.runner.pool
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool,
       config: fixture.config,
       statusIntervalMs: 0,
@@ -66,8 +73,9 @@ describe('session-tool-refusal', () => {
     // TODO(#846): teardown should release the agent and server before the fixture.
     const fixture = await processingFixture()
     t.after(() => fixture.dispose())
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const server = await startSessionToolServer({
+      clock: systemClock,
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

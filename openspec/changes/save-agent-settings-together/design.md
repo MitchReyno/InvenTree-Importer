@@ -15,12 +15,12 @@ It also replaces a save model the frontend has invested in: a queue of debounced
 **Settings save**
 
 - The whole object is sent by `PUT /api/v1/agent-settings` with `expected_revision` and `save_id` (`contracts/src/agents.ts:102-120`).
-- The server serializes saves per scope with an advisory lock. It refuses a stale revision with 412, and keeps a receipt per `save_id` (payload digest, base revision, new revision) written in the save's own transaction (`intake-server/src/agents/settings.ts:233-459`, `schema.ts:65-74`).
+- The server serializes saves per scope with an advisory lock. It refuses a stale revision with 412, and keeps a receipt per `save_id` (payload digest, base revision, new revision) written in the save's own transaction (`intake-server/src/agents/settings.service.ts`, `schema.ts:65-74`).
 - Receipts are pruned to 200 per scope and 7 days. A resend older than the pruning watermark answers `save_outcome_unknown`.
 
 **Validation**
 
-- `checkAgentSettings` refuses an enabled provider without a valid model, an off default provider, and steps on an off provider. It accepts every provider off (`settings.ts:180-199`).
+- `checkAgentSettings` refuses an enabled provider without a valid model, an off default provider, and steps on an off provider. It accepts every provider off (`settings.service.ts`).
 - The frontend refuses more at the controls and silently normalizes on dispatch (`ProvidersAndSteps.tsx:84-107`, `settings-fields.ts:153-172`).
 
 **Frontend save stack**
@@ -32,7 +32,7 @@ It also replaces a save model the frontend has invested in: a queue of debounced
 
 **Credential path (BI-035)**
 
-1. `credential-commands.ts` takes an advisory lock and keeps a receipt keyed by idempotency key.
+1. `credential-commands.service.ts` takes an advisory lock and keeps a receipt keyed by idempotency key.
 2. It sends an AES-GCM sealed request over `bench_credential_command_request/reply` notifications.
 3. The session worker carries it over a dedicated TLS command connection.
 4. The guest credential process serves it on `/tmp/bench-status/command.sock`.
@@ -57,9 +57,9 @@ Each change takes effect at once:
 
 **Status**
 
-- `GET /api/v1/agents/provider-status` reads the guest status socket with a 5-second cache (`provider-status.ts`).
+- `GET /api/v1/agents/provider-status` reads the guest status socket with a 5-second cache (`provider-status.service.ts`).
 - Claude reports only whether a token is stored. Codex reports its last `account/read`.
-- Refusals are seen only as `last_sign_in_failure` from the latest subscription session (`sign-in-failures.ts`).
+- Refusals are seen only as `last_sign_in_failure` from the latest subscription session (`sign-in-failures.service.ts`).
 
 **App shell**
 
@@ -175,10 +175,10 @@ Mitch chose this design on 2026-12-10, after six review rounds kept finding cras
 **The save**
 
 ```text
-txn: scope lock         pg_advisory_xact_lock on the settings scope (settings.ts:233-237), as today
+txn: scope lock         pg_advisory_xact_lock on the settings scope (settings.service.ts), as today
 txn: VM credential lock pg_advisory_xact_lock on the paired VM's credentials, always after the scope lock
-txn: replay?            the receipt, after pruning, as today (settings.ts:244-315,360-370) -> answer it
-txn: pruned?            expected_revision below the pruning watermark (settings.ts:360-370) -> 409 save_outcome_unknown
+txn: replay?            the receipt, after pruning, as today (settings.service.ts,360-370) -> answer it
+txn: pruned?            expected_revision below the pruning watermark (settings.service.ts) -> 409 save_outcome_unknown
 txn: check revision     expected_revision == current                                   else 412 conflict
 txn: validate page      against the in-use rows and hold records read in this txn      else 422 with every problem
 txn: write              settings rows, receipt, in-use rows, hold records adopted or retired
@@ -306,16 +306,16 @@ The specs name these uses, so "supplied only to …" stays true.
 
 - API-key model lists are read in the guest from the models endpoint with the key in place (`model-catalog/readers.ts` already has the request shape).
 - `catalogRoute` gains a guest route for `api_key` on VM profiles.
-- **A list belongs to a credential version, not a scope.** Today lists are stored per settings scope (`model-catalog/store.ts:94-108`), and a dialog's confirmation marks one as from an earlier sign-in (`AgentsSection.tsx:171-192`). On VM profiles, each list row is instead keyed by paired VM, provider, method and `version_id`. Every outcome of a read, a list, `not_listed` or a failure, is written only to the row of the version it was read with, under the store's existing per-row request rules. A late read can therefore only update its own version's row, and needs no fence.
+- **A list belongs to a credential version, not a scope.** Today lists are stored per settings scope (`model-catalog/model-catalog.service.ts`), and a dialog's confirmation marks one as from an earlier sign-in (`AgentsSection.tsx:171-192`). On VM profiles, each list row is instead keyed by paired VM, provider, method and `version_id`. Every outcome of a read, a list, `not_listed` or a failure, is written only to the row of the version it was read with, under the store's existing per-row request rules. A late read can therefore only update its own version's row, and needs no fence.
   - **The default's identity is observed apart from lists.** The guest's `list` and status answers, and today's commands' answers until PR-D, name each kind's default version, or `none`, with the guest's `epoch` and `generation`. The guest keeps both in its versions store: `generation` increases by one, under the store's lock, on every change of default, and `epoch` is a random ID made when the store is created, so a reset VM starts a new one. The worker keeps an observation only if it is newer: within one epoch, a higher generation; from a different epoch, an answer to a request the worker sent after the one it holds. A late answer sampled before a legacy command therefore never brings back an older default. Catalogue `/2` has one request shape, always naming a concrete version: a reader without an in-use row asks `list` for the default first. A scope with no in-use row shows the row of the observed default; if it is `none`, the provider reads as signed out. A list read is always bound to a concrete version: a kind with no in-use row is read with the observed default's ID. A read that fails before naming a version stays on the worker's request record and changes no version's row.
-  - A read is due for each kind's version in use, or its observed default with no in-use row, when that version has no fresh row. The catalogue worker works the set out from the in-use rows on its existing schedule (`model-catalog/worker.ts:58-61,120-137`), not from its configured scope, so a save in any scope, or a server stopped before scheduling, still gets its read. A save also requests the read at once, as a speed-up only. Held versions are never read, as the shared-VM spec requires.
+  - A read is due for each kind's version in use, or its observed default with no in-use row, when that version has no fresh row. The catalogue worker works the set out from the in-use rows on its existing schedule (`model-catalog/worker.service.ts,120-137`), not from its configured scope, so a save in any scope, or a server stopped before scheduling, still gets its read. A save also requests the read at once, as a speed-up only. Held versions are never read, as the shared-VM spec requires.
   - **What a scope shows,** for its version V:
     - V's row has a list: show that list and its time, including when a newer attempt failed. Show the failure beside the list until a successful read.
     - V's row is `not_listed`: the built-in list with the provider's reason (app-settings "A provider that lists no models for its sign-in").
     - V has no row yet, or its read failed or answered signed out with no list: the newest list of that provider and method read with an earlier version, marked as from an earlier sign-in with its time, and "Reading …" or the failure note beside it; with no earlier list, the built-in list.
   - Rows hold no secret. A deleted version's row is kept while it is the newest list of its provider and method, so it can still stand in as the earlier list, and is removed once a later version's list lands. Host profiles keep today's scope-keyed rows.
   - Before the page shows the save as confirmed, it cancels its own catalogue queries for the changed kinds and marks them stale locally.
-  - The dialog-owned marking, and the store's `stale_sign_in` write (`model-catalog/store.ts:239-280`), are removed in task 9.
+  - The dialog-owned marking, and the store's `stale_sign_in` write (`model-catalog/model-catalog.service.ts`), are removed in task 9.
 - Codex with an API key lists the pinned Codex's built-in catalogue, marked by the IDs OpenAI's `/v1/models` gives for the key, as `hostCodexApiReader` does on the host. Without a key, the read answers `signed_out`. An outdated guest reads as unavailable, and Settings shows the built-in list.
 - Guest models-endpoint answers are cut down before framing to the fields the normaliser reads:
   - Anthropic: `id`, `display_name`, `capabilities.effort`;
@@ -331,7 +331,7 @@ The specs name these uses, so "supplied only to …" stays true.
 
 **The reply's version.** The guest's catalogue request and answer are decoded with exact key sets (`shared-vm/model-catalog.ts:74-110`). This change renames the protocol `bench-model-catalog/2` (decision 10), and a version 2 request names the operation, the provider, the authentication method (`subscription` or `api_key`) **and the concrete version** to read with. Today's call names only provider and kind (`coordinator.ts:547-551`), and its `generation` operation goes: the version is the identity. Answers carry `source: 'api' | 'cli'` and the version read.
 
-- `CatalogRead` gains an optional `source`. The publisher stores `read.source ?? reader.source` instead of overwriting it (`model-catalog/worker.ts:84-95`). The stored row's source is tested.
+- `CatalogRead` gains an optional `source`. The publisher stores `read.source ?? reader.source` instead of overwriting it (`model-catalog/worker.service.ts`). The stored row's source is tested.
 
 *Rejected: keep the CLI read for subscription lists.* It lists only aliases for a setup token, the only token kind the guest stores, so the pickers would keep showing the built-in list.
 
@@ -419,8 +419,8 @@ It answers:
 - **Every fact names its version.** The guest's status answer (`bench-provider-status/2`) is asked about the version in use and names it in each of missing, signed out and the last check; the worker's projection to the intake API keeps it (`provider-status-channel.ts:186-201`). Each VM attempt records the route and the `version_id` the guest mounted for it.
 - Readiness keeps its own projection of outcomes keyed by route and version. A fact or refusal counts only when its version is the one in use. Attempts without a version, from before this change, never count. A saved replacement therefore clears the strip as soon as the save commits, and an older valid key is never blamed for a subscription refusal.
 - Validation (decision 2) and readiness read the same in-use rows, so they can't disagree about which credential is in use.
-- The card's "Last session couldn't sign in" warning keeps its historical read (`sign-in-failures.ts`).
-- The app shell reads readiness every 60 seconds and after a confirmed agent settings save. A confirmed save invalidates the server's 5-second provider-status cache (`provider-status.ts:74-108`), so the next read is fresh.
+- The card's "Last session couldn't sign in" warning keeps its historical read (`sign-in-failures.service.ts`).
+- The app shell reads readiness every 60 seconds and after a confirmed agent settings save. A confirmed save invalidates the server's 5-second provider-status cache (`provider-status.service.ts`), so the next read is fresh.
 
 **Display**
 
@@ -644,4 +644,4 @@ The post-merge review of `caeb6839` found these after Mitch chose, on 2026-12-11
 | PM-6 | Resolved with Mitch. The plain guest or tool worker running the provider mounts only its named key version read-only. Verify mounts separately from the provider child environment. | PR-B, task 3 | Resolved |
 | PM-7 | **PR-C breaks today's Check again before PR-D switches the client.** Today's client sends `refresh=true` and a provider-only list refresh (`useProviderStatus.ts:120-128`, `useModelCatalog.ts:108-115`). Keep the old HTTP shapes through PR-C, switch client and server together in PR-D, and have the new POST own the version-bound list request too. | PR-C and PR-D, tasks 5.2.11 and 8 | PR-C resolved by decision 6. Task 8 removes both legacy request shapes at the client switch. |
 | PM-8 | **Dispatch needs its own envelope.** Guests validate the retained manifest against exact `/6` or `/7` schemas (`coordinator.ts:1004-1013`, `session-manifest.ts:3-7`, `worker-turn.ts:44-46`), so adding the version to it fails every turn. Re-resolving it for a probe would also change the journal digest. Define a validated per-turn dispatch envelope outside the retained input, bind it to the offer and mount, and keep the exact sent command for probes. | PR-A and PR-C, tasks 2 and 5 | Resolved 2026-12-11 in decision 6, "The dispatch envelope is the turn command" (both parts) |
-| PM-9 | **A failed refresh of the current version can hide its own list.** The store keeps a version's last good list and its latest failure on one row (`model-catalog/store.ts:299-315`). Show the version's own list with the failure note, and use an earlier version's list only when the version has none. | PR-C, task 5.2.7 | Resolved in decision 6, model lists. |
+| PM-9 | **A failed refresh of the current version can hide its own list.** The store keeps a version's last good list and its latest failure on one row (`model-catalog/model-catalog.service.ts`). Show the version's own list with the failure note, and use an earlier version's list only when the version has none. | PR-C, task 5.2.7 | Resolved in decision 6, model lists. |

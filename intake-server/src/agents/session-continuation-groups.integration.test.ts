@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -10,10 +11,13 @@ import {
 } from '@invimport/contracts'
 import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
-import { setBatchPause } from '#/agents/pause.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
-import { syntheticSessionDriver, type SessionDriver } from '#/agents/session/session-runner.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import {
+  syntheticSessionDriver,
+  type SessionDriver,
+} from '#/agents/session/session-runner.service.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import {
   SEED,
   GROUP_CASES,
@@ -34,6 +38,8 @@ import {
 } from '#test/support/continuation.ts'
 import { executedTuples } from '@invimport/test-kit'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-continuation-groups', () => {
   /** Lot groups' continuations against their gates; see `../../../support/continuation.ts`. */

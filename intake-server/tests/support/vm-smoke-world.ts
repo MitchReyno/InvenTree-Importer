@@ -1,3 +1,6 @@
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import type { Pool } from 'pg'
@@ -14,14 +17,14 @@ import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
 import { relayLaunches, type Launch } from './relay-launches.ts'
 import { lotSession } from './sessions.ts'
 import { singleProvider } from './agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { startRawOutputWriter } from '#/agents/raw-output-storage.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   runSessionTurn,
   type SessionDriver,
   type SessionRunnerDeps,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordinator.ts'
 
 /** The coordinator's defaults (`TURN_TIMING` in `coordinator.ts`, not exported). */
@@ -209,6 +212,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     }),
   )
   const server = await startSessionToolServer({
+    clock: systemClock,
+    log: discardLog(systemClock),
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,
@@ -313,6 +318,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     turnCapacity: options.turnCapacity ?? bridge.turnCapacity,
   }
   if (options.rawOutput) {
+    const restoreLog = rawOutputEvents.attach(discardLog(systemClock))
+    own(async () => restoreLog())
     const writing = new AbortController()
     deps.rawOutputWriter = startRawOutputWriter(fixture.runner.pool, writing.signal)
     own(async () => {

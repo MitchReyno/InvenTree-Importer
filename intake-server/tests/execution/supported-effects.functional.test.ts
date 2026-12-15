@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type {
@@ -20,6 +21,8 @@ import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('supported-effects', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

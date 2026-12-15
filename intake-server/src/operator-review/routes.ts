@@ -13,8 +13,8 @@ import { CommandPayloadConflict } from '#/db/authority.ts'
 import { CaptureError, fail } from '#/capture/model.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { operatorReviewService } from './operator-review.service.ts'
-import { deliverInstructions } from '#/agents/instructions.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { deliverInstructions } from '#/agents/instructions.service.ts'
+import type { EventLog } from '#/events/log.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 
@@ -58,7 +58,7 @@ export function registerOperatorReview(
   app: FastifyInstance,
   pool: Pool,
   config: ManualConfig,
-  log: EventLog = discardLog(),
+  log: EventLog,
 ) {
   const repository = operatorReviewService(pool, config)
   const configured = bootstrap(config).status === 'configured'

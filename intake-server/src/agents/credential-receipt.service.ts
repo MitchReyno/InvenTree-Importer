@@ -2,14 +2,10 @@ import type { Pool, PoolClient } from 'pg'
 import { discardClient } from '#/db/database.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 
 /** The owner must discard any connection still doing work when the race expires. */
-export async function beforeCredentialDeadline<T>(
-  deadline: number,
-  start: () => Promise<T>,
-  clock: Pick<Clock, 'now'>,
-) {
+export async function beforeCredentialDeadline<T>(deadline: number, start: () => Promise<T>) {
   const remaining = deadline - clock.now()
   if (remaining <= 0) {
     throw new ProcessingError('credential_unavailable', 503)
@@ -35,7 +31,6 @@ export async function credentialReceipt<T>(
   deadline: number,
   phase: 'lookup' | 'acknowledged' | 'local',
   work: (client: PoolClient) => Promise<T>,
-  clock: Pick<Clock, 'now'>,
 ): Promise<T> {
   let opening: Promise<PoolClient> | undefined
   let client: PoolClient | undefined
@@ -47,22 +42,18 @@ export async function credentialReceipt<T>(
   }
 
   try {
-    client = await beforeCredentialDeadline(
-      deadline,
-      () => {
-        opening = pool.connect()
-        return opening
-      },
-      clock,
-    )
+    client = await beforeCredentialDeadline(deadline, () => {
+      opening = pool.connect()
+      return opening
+    })
     const connection = client
     connection.on('error', lost)
     if (phase !== 'lookup') {
-      await beforeCredentialDeadline(deadline, () => connection.query('BEGIN'), clock)
+      await beforeCredentialDeadline(deadline, () => connection.query('BEGIN'))
     }
-    const result = await beforeCredentialDeadline(deadline, () => work(connection), clock)
+    const result = await beforeCredentialDeadline(deadline, () => work(connection))
     if (phase !== 'lookup') {
-      await beforeCredentialDeadline(deadline, () => connection.query('COMMIT'), clock)
+      await beforeCredentialDeadline(deadline, () => connection.query('COMMIT'))
     }
     reusable = !disconnected
     return result

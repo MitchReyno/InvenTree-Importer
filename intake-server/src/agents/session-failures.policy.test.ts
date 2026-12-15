@@ -13,7 +13,7 @@ import {
   retainedProviderError,
   sessionFailure,
 } from '#/agents/failure-model.ts'
-import { decideContinuation } from '#/agents/session/continuation.ts'
+import { decideContinuation } from '#/agents/session/continuation.service.ts'
 import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
 import { describe } from 'node:test'
 
@@ -141,7 +141,7 @@ describe('session-failures', () => {
   })
 
   test('a failure cause is the innermost informative code and the provider error, or nothing', async () => {
-    const { failureCause } = await import('#/agents/failures.ts')
+    const { failureCause } = await import('#/agents/failures.service.ts')
     const vm = sessionFailure(
       new NativeSessionError('agent_turn_failed', {
         cause: new NativeSessionError('agent_protocol_invalid'),
@@ -682,7 +682,7 @@ describe('session-failures', () => {
   })
 
   test('a failure stored before a remap still validates and keeps the category it was stored with', async () => {
-    const { failureCause } = await import('#/agents/failures.ts')
+    const { failureCause } = await import('#/agents/failures.service.ts')
     // As retained before agent_frame_capacity moved to resources.
     const stored = {
       ...sessionFailure(new NativeSessionError('agent_frame_capacity'), context),

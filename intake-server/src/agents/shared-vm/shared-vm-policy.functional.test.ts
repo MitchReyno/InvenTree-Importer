@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { createServer as httpServer } from 'node:http'
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
 import { test, type TestContext } from 'node:test'
@@ -31,7 +34,7 @@ import { transaction } from '#/db/database.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { lotSession, seedPhoto } from '#test/support/sessions.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
@@ -40,6 +43,8 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-policy', () => {
   const protectedHosts = ['127.0.0.1', 'inventory.example.com']
@@ -253,6 +258,8 @@ describe('shared-vm-policy', () => {
             [randomUUID(), job, evidence, photo.version],
           )
           return startSessionToolServer({
+            clock: systemClock,
+            log: discardLog(systemClock),
             pool: fixture.runner.pool,
             config: fixture.config,
             store,

@@ -1,4 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // What a Processing stage may publish, and the typed outputs it stores.
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -11,10 +13,10 @@ import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { lockBlob } from '#/media/blob-locks.service.ts'
 import { currentBinding } from '#/processing/match/state.service.ts'
 import type { PoolClient } from 'pg'
@@ -32,6 +34,8 @@ import {
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-outputs-publication', () => {
   /** Waits until some other backend is blocked on a lock the holder's connection holds. */
@@ -374,7 +378,10 @@ describe('stage-outputs-publication', () => {
     // released; the lead's own turn already fetched and released the tray.
     await photoWithNote(fixture, batchId, 'Bag', '10k resistor', batch.store)
     await photoWithNote(fixture, batchId, 'Box', '1N4148 diode', batch.store)
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     const versions = await fixture.db.pool.query<{
       label: string
       evidence_id: string

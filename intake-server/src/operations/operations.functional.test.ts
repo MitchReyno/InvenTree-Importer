@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
@@ -20,6 +23,8 @@ import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { database } from '#/db/database.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('operations', () => {
   async function disabled(root: string) {
@@ -112,7 +117,12 @@ describe('operations', () => {
           ]) {
             await assert.rejects(webDb.pool.query(statement), { code: '42501' }, statement)
           }
-          restoredApp = createServer(fixture.config, { mediaEnabled: false, historyId: webHistory })
+          restoredApp = createServer(
+            fixture.config,
+            { mediaEnabled: false, historyId: webHistory },
+            discardLog(systemClock),
+            systemClock,
+          )
           registerReadiness(restoredApp, webDb.pool, fixture.config, false, 'synthetic-session/1')
           const host = new URL(fixture.config.origin).host
           const bootResponse = await restoredApp.inject({
@@ -323,7 +333,7 @@ describe('operations', () => {
 
   test('readiness is read-only, redacted and refuses incompatible schema or context', async () => {
     const fixture = await manualFixture()
-    const app = createServer(fixture.config)
+    const app = createServer(fixture.config, undefined, discardLog(systemClock), systemClock)
     registerReadiness(app, fixture.api.pool, fixture.config, false, 'synthetic-session/1')
     try {
       const response = await app.inject({
@@ -336,7 +346,7 @@ describe('operations', () => {
       // Started without a deployment, as a read-only target is, approvals write nowhere.
       assert.equal(response.json().apply, 'separately-supervised')
       assert.equal(response.json().apply_target, 'none')
-      const ownedApp = createServer(fixture.config)
+      const ownedApp = createServer(fixture.config, undefined, discardLog(systemClock), systemClock)
       registerReadiness(
         ownedApp,
         fixture.api.pool,
@@ -359,7 +369,7 @@ describe('operations', () => {
       // The VM tool profiles, `/3` and the stage profile `/4`, give sessions web access, so
       // Settings › Agents enables the Web research switches.
       for (const profile of ['shared-vm-agent/3', 'shared-vm-agent/4']) {
-        const vmApp = createServer(fixture.config)
+        const vmApp = createServer(fixture.config, undefined, discardLog(systemClock), systemClock)
         registerReadiness(vmApp, fixture.api.pool, fixture.config, false, profile)
         try {
           const vm = await vmApp.inject({

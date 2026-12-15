@@ -1,6 +1,6 @@
 import type { SessionInputDto } from '@invimport/contracts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
-import type { SessionDriver } from './session-runner.ts'
+import type { SessionDriver } from './session-runner.service.ts'
 import { runClaudeSession, runCodexSession } from './session-adapters.ts'
 
 export function nativeDriver(

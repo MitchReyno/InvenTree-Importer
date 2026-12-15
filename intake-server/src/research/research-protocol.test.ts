@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -15,6 +18,8 @@ import { researchBroker } from '#/research/broker.ts'
 import { researchInputFixture } from '#test/support/research-input.ts'
 import { emptyProcessingMedia, manualInputFixture } from '#test/support/processing-input.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('research-protocol', () => {
   function inputFixture(): ResearchInput {
@@ -449,6 +454,7 @@ describe('research-protocol', () => {
             }
           }
           const broker = researchBroker({
+            log: discardLog(systemClock),
             access: {
               manifest: fixture.manifest,
               scope: {

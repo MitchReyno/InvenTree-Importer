@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -14,20 +17,22 @@ import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { protocol } from '#/agents/shared-vm/frames.ts'
 import { offerGuest } from '#test/support/vm-lanes.ts'
 import { transaction } from '#/db/database.ts'
-import { requireDrainComplete, retainedVmWork } from '#/agents/vm-drain.ts'
-import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
+import { requireDrainComplete, retainedVmWork } from '#/agents/vm-drain.service.ts'
+import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
+import { lockAgentSupervisor } from '#/agents/worker.service.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('vm-agent-drain-workers', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -239,7 +244,7 @@ describe('vm-agent-drain-workers', () => {
 
   /**
    * The state a turn that settled with unread items leaves (`settle` in `runSessionTurn`,
-   * `agents/session/session-runner.ts`, with `pending > 0` and no fence): queued with the turn
+   * `agents/session/session-runner.service.ts`, with `pending > 0` and no fence): queued with the turn
    * counted, so the resume sweep runs it. The PG drain tests reach it through a real turn.
    */
   function requeuedAfterTurn(fixture: Fixture, attemptId: string) {
@@ -766,6 +771,8 @@ describe('vm-agent-drain-workers', () => {
       profile: vm1,
     })
     const tools = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -922,7 +929,10 @@ describe('vm-agent-drain-workers', () => {
       // The worker's reap check, with the guest confirming the VM turn gone, frees the slot.
       const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
       try {
-        await recoverHeldCapacity(lock.owner, fixture.config, { confirmVmReaped: async () => true })
+        await recoverHeldCapacity(lock.owner, fixture.config, {
+          log: discardLog(systemClock),
+          confirmVmReaped: async () => true,
+        })
       } finally {
         lock.owner.release(true)
       }

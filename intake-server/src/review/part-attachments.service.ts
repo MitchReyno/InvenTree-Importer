@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
@@ -134,8 +135,12 @@ export function plannedPartTransfers(transfers: PartTransfer[], fills: GapsFill[
   })
 }
 
-async function boundedResponse(send: () => Promise<Response>, deadline: number) {
-  const remaining = Math.min(5000, deadline - Date.now())
+async function boundedResponse(
+  send: () => Promise<Response>,
+  deadline: number,
+  clock: Pick<Clock, 'epochMs'>,
+) {
+  const remaining = Math.min(5000, deadline - clock.epochMs())
   if (remaining <= 0) {
     throw new Error('preparation_read_budget_exceeded')
   }
@@ -174,6 +179,7 @@ export async function observePartTransfers(
     transfers: PartTransfer[]
   },
   deadline: number,
+  clock: Pick<Clock, 'epochMs'>,
 ) {
   const issues = []
   for (const transfer of input.transfers) {
@@ -235,14 +241,15 @@ export async function observePartTransfers(
               ? read.metadata(prior.pk)
               : read.file({ pk: prior.pk, partPk: transfer.part!, path: metadata!.path }),
           deadline,
+          clock,
         )
         status = response.status
         responseBytes = await inventoryBody(
           response,
           kind === 'file' ? 20971520 : 65536,
-          Math.max(1, Math.min(5000, deadline - Date.now())),
+          Math.max(1, Math.min(5000, deadline - clock.epochMs())),
         )
-        if (status !== 200 || Date.now() > deadline) {
+        if (status !== 200 || clock.epochMs() > deadline) {
           throw new Error('known_attachment_read_unavailable')
         }
         if (kind === 'metadata') {

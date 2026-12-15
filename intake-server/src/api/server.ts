@@ -1,10 +1,11 @@
+import type { Clock } from '#/time/clock.ts'
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
 import { fastifyLogger } from '#/events/fastify-logger.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
 import { SilentLogController } from '#/events/log-controller.ts'
 import {
@@ -106,7 +107,8 @@ const apiMiss = (request: FastifyRequest) =>
 export function createServer(
   config: DevConfig,
   features: RuntimeFeatures = { mediaEnabled: false },
-  log: EventLog = discardLog(),
+  log: EventLog,
+  clock: Pick<Clock, 'now'>,
 ) {
   const app = Fastify({
     loggerInstance: fastifyLogger(log),
@@ -129,7 +131,7 @@ export function createServer(
   )
   installContracts(app)
   // First, so a request the guards below refuse is still recorded.
-  installRequestRecorder(app, log, { quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
+  installRequestRecorder(app, log, { clock, quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
   app.addHook('onRequest', async (req, reply) => {
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
     if (

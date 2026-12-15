@@ -128,7 +128,7 @@ function agentRoutes(server: AppServer) {
 const sessionPage = `#${batchId}/processing/research/sessions/${H.job}`
 
 // The server finds a session by its batch and job together, and any other is not found
-// (`agents/tools/history.ts`, `agents/tools/inbox.ts`).
+// (`agents/tools/history.service.ts`, `agents/tools/inbox.service.ts`).
 const sessionNotFound = () => fail(404, 'session_not_found', 'none', 'Session not found.')
 
 const isThisSession = (request: FakeRequest) =>

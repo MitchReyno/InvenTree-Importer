@@ -1,3 +1,5 @@
+import type { Clock } from '#/time/clock.ts'
+import { selectStreamHead } from '#/db/stream.repository.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -12,7 +14,6 @@ import {
   selectBatches,
   selectNotes,
   selectSource,
-  selectStreamHead,
   setBatchRevision,
   setBatchTitle,
   updateBatchTitle,
@@ -194,7 +195,7 @@ async function snapshot(
   const retiredLots = new Set(retiredResult.map((row) => row.lot_id))
   const notes = await selectNotes(client, id)
   const observations = await batchObservations(client, id)
-  const streamRows = await selectStreamHead(client, b)
+  const streamRows = await selectStreamHead(client, b.stream_id)
   const cursor = streamRows[0].head.toString()
   const context = await readCaptureContexts(client, id)
   const settingsIntent = await readSettingsIntent(client, id)
@@ -477,7 +478,7 @@ async function confirmFill(
       fail('fill_source_mismatch', 409)
     }
     // Loaded on use: records reads Processing, which depends on capture.
-    const { proposalBacksFill } = await import('#/records/fills.ts')
+    const { proposalBacksFill } = await import('#/records/fills.service.ts')
     const backed = await proposalBacksFill(c, b.id, {
       lotId: change.lot_id,
       proposalId: change.source.proposal_id,
@@ -942,7 +943,8 @@ async function observeDefault(
   b: Batch,
   model: 'location' | 'company',
   record: { pk: string; name: string },
-  mapping?: CaptureObservationDto['mapping'],
+  mapping: CaptureObservationDto['mapping'] | undefined,
+  clock: Pick<Clock, 'wallNow'>,
 ) {
   const value = {
     id: randomUUID(),
@@ -951,7 +953,7 @@ async function observeDefault(
     label: record.name,
     ...(mapping ? { mapping } : {}),
     target_context_id: b.target_context_id,
-    observed_at: new Date().toISOString(),
+    observed_at: clock.wallNow().toISOString(),
   }
   validate('CaptureObservation', value)
   await insertObservation(c, {
@@ -972,13 +974,18 @@ async function observeDefault(
  * Copies the app-level defaults into a new batch's first revision through the same writes the
  * Batch settings pickers use, so the observations, selection, intent and context all agree.
  */
-async function applyCreationDefaults(c: PoolClient, b: Batch, defaults: CreationDefaults) {
+async function applyCreationDefaults(
+  c: PoolClient,
+  b: Batch,
+  defaults: CreationDefaults,
+  clock: Pick<Clock, 'wallNow'>,
+) {
   const base = captureIntentFromLegacy(undefined)
   const location = defaults.location
     ? {
         mode: 'set' as const,
         value: {
-          ...(await observeDefault(c, b, 'location', defaults.location)),
+          ...(await observeDefault(c, b, 'location', defaults.location, undefined, clock)),
           model: 'location' as const,
         },
       }
@@ -987,11 +994,14 @@ async function applyCreationDefaults(c: PoolClient, b: Batch, defaults: Creation
     ? {
         mode: 'existing' as const,
         reference: {
-          ...(await observeDefault(c, b, 'company', defaults.supplier, {
-            kind: 'company',
-            manufacturer: defaults.supplier.manufacturer,
-            supplier: true,
-          })),
+          ...(await observeDefault(
+            c,
+            b,
+            'company',
+            defaults.supplier,
+            { kind: 'company', manufacturer: defaults.supplier.manufacturer, supplier: true },
+            clock,
+          )),
           model: 'company' as const,
         },
       }
@@ -1556,7 +1566,12 @@ export interface CaptureHooks {
   ): Promise<void>
 }
 
-export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
+export function captureService(
+  pool: Pool,
+  config: Binding,
+  hooks: CaptureHooks | undefined,
+  clock: Pick<Clock, 'wallNow'>,
+) {
   const command = (
     action: string,
     resource: string,
@@ -1626,7 +1641,7 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         const b = await batch(c, config, id)
         await note(c, b, null, input.note)
         if (defaults) {
-          await applyCreationDefaults(c, b, defaults)
+          await applyCreationDefaults(c, b, defaults, clock)
         }
         await retainRevision(c, b, input)
         return snapshot(c, config, id)

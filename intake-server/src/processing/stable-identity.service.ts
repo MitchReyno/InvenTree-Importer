@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
-import { drainFenced } from '#/agents/vm-drain.ts'
+import { slotTurnChild } from '#/agents/reads.service.ts'
+import { drainFenced } from '#/agents/vm-drain.service.ts'
 import type {
   CaptureSnapshotDto,
   RetainedSessionProposalDto,
@@ -22,7 +23,7 @@ import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
 import { isSessionProfile } from './session-policy.ts'
 import { batchInputVersion, configuredInputVersion } from './stage-policy.service.ts'
-import { readAgentSettings } from '#/agents/settings.ts'
+import { readAgentSettings } from '#/agents/settings.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
 import {
@@ -32,7 +33,6 @@ import {
 } from './proposal-staleness.repository.ts'
 import {
   lockLotStageJobSession,
-  selectAgentSlot,
   selectProposalOwners,
   selectProposalsBuiltOn,
   advisoryLockIdentityBasis,
@@ -408,7 +408,7 @@ async function firstTurnStartedNothing(
   if (job.attemptState !== 'running' || job.turnCount !== 1n || job.providerSessionId !== null) {
     return false
   }
-  const slots = await selectAgentSlot(client, job)
+  const slots = await slotTurnChild(client, job.attemptId)
   return slots[0]?.turnChild === 'none'
 }
 

@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -24,7 +26,7 @@ import {
   saveAgentSettings,
   saveAgentPage,
   unsavedAgentSettings,
-} from '#/agents/settings.ts'
+} from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
@@ -35,9 +37,11 @@ import { startProcessing } from '#/processing/jobs.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { sessionProfiles } from '#/processing/session-policy.ts'
-import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { discardLog, recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agent-settings', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -193,7 +197,13 @@ describe('agent-settings', () => {
     const runner = fixture.runner.pool
     const a = 'a'.repeat(32)
     const b = 'b'.repeat(32)
-    const read = () => transaction(fixture.api.pool, credentialResolutions)
+    const read = async () => {
+      const rows = await transaction(fixture.api.pool, credentialResolutions)
+      return rows.map(({ at, ...row }) => {
+        assert.ok(at instanceof Date)
+        return row
+      })
+    }
     const observe = (order: number, epoch: string, generation: number, version_id: string | null) =>
       observeDefault(runner, kind, { epoch, generation, version_id }, BigInt(order))
     await observe(1, a, 1, a)
@@ -671,7 +681,10 @@ describe('agent-settings', () => {
       })
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+      await triggerExamine(fixture.writer.pool, fixture.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
       const lead = await fixture.db.pool.query<{ input_id: string }>(
         `SELECT a.input_id FROM processing_attempt a JOIN processing_job j ON j.id=a.job_id
        WHERE j.batch_id=$1 AND j.stage='examine'`,
@@ -693,7 +706,7 @@ describe('agent-settings', () => {
     try {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      const log = recordingLog()
+      const log = recordingLog({ clock: systemClock })
       // An earlier sweep's failure left the batch to retry.
       const retrying = new Set([capture.batch.id])
       const sweep = () =>

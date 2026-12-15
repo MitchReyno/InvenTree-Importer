@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -13,11 +16,13 @@ import { strictJson } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { leadSession, legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('attention', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>
@@ -94,7 +99,13 @@ describe('attention', () => {
     const fixture = await manualFixture({ processing: true })
     const runnerPool = fixture.processingRunner!.pool
     const config = fixture.config as unknown as ProcessingConfig
-    const server = await startSessionToolServer({ pool: runnerPool, config, statusIntervalMs: 0 })
+    const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
+      pool: runnerPool,
+      config,
+      statusIntervalMs: 0,
+    })
     try {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id

@@ -1,21 +1,25 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { validate, type ProcessingReceiptDto, type ManualPreviewDto } from '@invimport/contracts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { devConfig } from '#/config.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { headerWork } from '#/header/work.ts'
-import { scopedConnectionStatus } from '#/header/binding.ts'
+import { headerWork } from '#/header/work.service.ts'
+import { scopedConnectionStatus } from '#/header/binding.service.ts'
 import { CredentialHolder } from '#/inventory/credential.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { grantManual } from '#/review/grants.ts'
-import { listAgentSessions } from '#/agents/session/sessions.ts'
+import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { startProcessing } from '#/processing/jobs.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('header-work', () => {
   test('header retains physically occupied cancelled sessions and fences foreign scope', async () => {
@@ -90,7 +94,7 @@ describe('header-work', () => {
         }),
         ...fixture.config,
       }
-      const result = await headerWork(fixture.api.pool, config, capture.batch.id)
+      const result = await headerWork(fixture.api.pool, config, capture.batch.id, systemClock)
       assert.equal(result.active_sessions.length, 50)
       assert.equal(result.sessions_truncated, true)
       assert.equal(result.work_truncated, false)
@@ -100,12 +104,23 @@ describe('header-work', () => {
       assert.equal(result.active_sessions[0].attempt_id, attemptId)
       assert(!JSON.stringify(result).includes('native_session_id'))
       assert.equal(
-        (await headerWork(fixture.api.pool, { ...config, actorId: randomUUID() })).active_sessions
-          .length,
+        (
+          await headerWork(
+            fixture.api.pool,
+            { ...config, actorId: randomUUID() },
+            undefined,
+            systemClock,
+          )
+        ).active_sessions.length,
         0,
       )
       await assert.rejects(
-        headerWork(fixture.api.pool, { ...config, targetContextId: randomUUID() }),
+        headerWork(
+          fixture.api.pool,
+          { ...config, targetContextId: randomUUID() },
+          undefined,
+          systemClock,
+        ),
         /target_context_changed/,
       )
     } finally {
@@ -125,6 +140,10 @@ describe('header-work', () => {
           calls += 1
           return new Response('{}', { headers: { 'content-type': 'application/json' } })
         },
+        undefined,
+        undefined,
+        undefined,
+        systemClock,
       )
       assert.equal((await read()).target.state, 'unknown')
       assert.equal((await read.check()).target.state, 'reachable')
@@ -153,6 +172,10 @@ describe('header-work', () => {
             settle = resolve
           })
         },
+        undefined,
+        undefined,
+        undefined,
+        systemClock,
       )
       const late = waiting.check()
       await began
@@ -188,7 +211,7 @@ describe('header-work', () => {
         }),
         ...fixture.config,
       }
-      const result = await headerWork(fixture.api.pool, config, second.batch.id)
+      const result = await headerWork(fixture.api.pool, config, second.batch.id, systemClock)
       assert.equal(result.work[0].batch_id, second.batch.id)
       assert(result.work.some((entry) => entry.batch_id === first.batch.id))
       const current = result.work.find(
@@ -242,7 +265,7 @@ describe('header-work', () => {
       const counted = (result: Awaited<ReturnType<typeof headerWork>>, batchId: string) =>
         result.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
 
-      const open = await headerWork(fixture.api.pool, config, second.batch.id)
+      const open = await headerWork(fixture.api.pool, config, second.batch.id, systemClock)
       assert.deepEqual(counted(open, second.batch.id), {
         examine: { ...none, jobs: 2, queued: 2 },
         research: none,
@@ -255,7 +278,7 @@ describe('header-work', () => {
         `UPDATE processing_job SET state='ready' WHERE batch_id=$1 AND subject_id=$2`,
         [second.batch.id, second.packetA.id],
       )
-      const global = await headerWork(fixture.api.pool, config)
+      const global = await headerWork(fixture.api.pool, config, undefined, systemClock)
       assert.deepEqual(counted(global, second.batch.id)?.examine, {
         ...none,
         jobs: 2,
@@ -295,6 +318,7 @@ describe('header-work', () => {
         fixture.api.pool,
         { ...fixture.config, channelSecret: 'synthetic-header-channel-only-0000000000000000' },
         capture.batch.id,
+        systemClock,
       )
       const run = result.work.find((entry) => entry.kind === 'import')
       assert(run && run.kind === 'import')
@@ -343,6 +367,8 @@ describe('header-work', () => {
           }),
         undefined,
         holder,
+        undefined,
+        systemClock,
       )
       swap = () => {
         holder.replace({ token: 'replacement', savedAt: '2026-11-19T00:00:00.000Z' })

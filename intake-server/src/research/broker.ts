@@ -1,3 +1,4 @@
+import type { EventLog } from '#/events/log.ts'
 import {
   Id,
   validate,
@@ -10,7 +11,7 @@ import {
 import { canonical } from '@invimport/contracts/json'
 import type { ResearchInput } from '#/processing/runner.service.ts'
 import type { ResearchAttemptAccess } from '#/processing/research.service.ts'
-import type { ResearchReceiptRepository } from './receipts.ts'
+import type { ResearchReceiptRepository } from './receipts.service.ts'
 import { stagedEvidenceReader, researchChunk, type EvidenceByteReader } from './evidence.ts'
 import { researchInventoryReader, type ResearchInventoryRead } from './inventory.ts'
 import { sourceFetcher, type SourceTransport } from './source-fetch.ts'
@@ -41,6 +42,7 @@ export interface ResearchBrokerDependencies {
   receipts: ResearchReceiptRepository
   readEvidence: EvidenceByteReader
   readInventory: ResearchInventoryRead
+  log: EventLog
   protectedOrigins: readonly string[]
   resolveSource?: SourceResolver
   sourceTransport?: SourceTransport
@@ -82,7 +84,7 @@ export function researchBroker(dependencies: ResearchBrokerDependencies): Resear
   const lifetime = new AbortController()
   const completed = new Map<string, CompletedCall>()
   const readEvidence = stagedEvidenceReader(access.manifest, dependencies.readEvidence)
-  const readInventory = researchInventoryReader(dependencies.readInventory)
+  const readInventory = researchInventoryReader(dependencies.readInventory, dependencies.log)
   const fetchSource = sourceFetcher(
     { approvedUrls: access.manifest.source_urls, protectedOrigins: dependencies.protectedOrigins },
     {

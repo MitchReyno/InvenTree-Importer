@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { ProcessingQuestionDto } from '@invimport/contracts'
-import { QuestionAnswer } from './components/processing/QuestionAnswer'
+import { QuestionAnswer } from './components/processing/questions/QuestionAnswer'
 
 const question: ProcessingQuestionDto = {
   id: '10000000-0000-4000-8000-000000000001',

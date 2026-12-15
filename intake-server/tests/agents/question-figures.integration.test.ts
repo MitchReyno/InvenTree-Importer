@@ -1,3 +1,6 @@
+import { useSystemClock, withClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -32,14 +35,14 @@ import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-cl
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import {
   FIGURE_PREVIEW_MAX_BYTES,
   recordMediaDelivery,
   sessionTools,
   type SessionToolContext,
   type SessionToolOutput,
-} from '#/agents/tools/handlers.ts'
+} from '#/agents/tools/handlers.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   enqueueFigureRenders,
@@ -62,6 +65,8 @@ import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('question-figures', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -1212,6 +1217,8 @@ describe('question-figures', () => {
       }
       const stop = consumer(setup, fakeRenderer(options))
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: setup.fixture.runner.pool,
         config: setup.fixture.config,
         store: setup.store,
@@ -1507,10 +1514,12 @@ describe('question-figures', () => {
         [exhausted!.id, randomUUID(), new Date(t0.getTime() + 3_600_000), MAX_RENDER_ATTEMPTS],
       )
       const ok = fakeRenderer()
-      const renderLog = recordingLog()
+      const renderLog = recordingLog({ clock: systemClock })
       const renderRuns = figureRenderRuns(renderLog)
       const step = (clock: () => Date, render: RenderView = ok) =>
-        renderFigureStep(media.pool, store, binding, render, clock, renderRuns)
+        withClock({ ...systemClock, wallNow: clock }, () =>
+          renderFigureStep(media.pool, store, binding, render, renderRuns),
+        )
 
       assert.equal(await step(at(0)), 'idle', 'every lease is held')
       let events = await processingChanged(fixture, setup.batchId)
@@ -1667,7 +1676,9 @@ describe('question-figures', () => {
         await utimes(blobPath(sha), old, old)
       }
       const later = () => new Date(Date.now() + 25 * 60 * 60 * 1000)
-      const second = await sweepFigureRenders(media.pool, store, binding, later)
+      const second = await withClock({ ...systemClock, wallNow: later }, () =>
+        sweepFigureRenders(media.pool, store, binding),
+      )
       const releasedDigests = new Set(released.flatMap((row) => row.digests))
       assert.deepEqual(second, { deleted: 2, requeued: 0, collected: releasedDigests.size })
       assert.deepEqual(await releaseRows(), [])
@@ -1743,11 +1754,16 @@ describe('question-figures', () => {
       for (const sha of [again.view!, again.thumb!]) {
         await utimes(join(setup.root, 'blobs', 'objects', sha.slice(0, 2), sha), old, old)
       }
-      assert.deepEqual(await sweepFigureRenders(media.pool, store, binding, later), {
-        deleted: 0,
-        requeued: 0,
-        collected: 0,
-      })
+      assert.deepEqual(
+        await withClock({ ...systemClock, wallNow: later }, () =>
+          sweepFigureRenders(media.pool, store, binding),
+        ),
+        {
+          deleted: 0,
+          requeued: 0,
+          collected: 0,
+        },
+      )
       assert.equal((await served()).status, 200)
     })
   })
@@ -2413,13 +2429,26 @@ describe('question-figures', () => {
 
       // Due a day later, but its file was written just now: it waits, still recorded.
       const later = () => new Date(Date.now() + 25 * 60 * 60 * 1000)
-      assert.equal((await sweepFigureRenders(media.pool, store, binding, later)).collected, 0)
+      assert.equal(
+        (
+          await withClock({ ...systemClock, wallNow: later }, () =>
+            sweepFigureRenders(media.pool, store, binding),
+          )
+        ).collected,
+        0,
+      )
       assert.equal((await recorded()).rowCount, 1)
 
       const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
       const file = join(setup.root, 'blobs', 'objects', view.slice(0, 2), view)
       await utimes(file, old, old)
-      assert.ok((await sweepFigureRenders(media.pool, store, binding, later)).collected >= 1)
+      assert.ok(
+        (
+          await withClock({ ...systemClock, wallNow: later }, () =>
+            sweepFigureRenders(media.pool, store, binding),
+          )
+        ).collected >= 1,
+      )
       assert.equal((await recorded()).rowCount, 0)
       await assert.rejects(stat(file), { code: 'ENOENT' })
     })

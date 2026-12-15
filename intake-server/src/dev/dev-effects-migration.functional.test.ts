@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
@@ -23,6 +24,8 @@ import { readRunnerConfig } from '#/review/runner-config.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { approved, dispatch, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('dev-effects-migration', () => {
   /**

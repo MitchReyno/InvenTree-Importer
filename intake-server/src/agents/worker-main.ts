@@ -1,3 +1,5 @@
+import '#/time/install.ts'
+import { systemClock } from '#/time/clock.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -10,13 +12,13 @@ import {
   dispatchProcessingCommands,
   executeProcessingCommand,
 } from '#/processing/delivery.service.ts'
-import { requireHandlerVersion } from '#/workers/delivery.ts'
+import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import { nativeAgentHost, privateDirectory } from './environment.ts'
 import { nativeProfileId, nativeHandlerVersion } from './policy.ts'
-import { nativeAgentRunner } from './runner.ts'
-import { lockAgentSupervisor } from './worker.ts'
-import { requireFreeCapacity, writeHeldCapacityChecked } from './held-capacity.ts'
+import { nativeAgentRunner } from './runner.service.ts'
+import { lockAgentSupervisor } from './worker.service.ts'
+import { requireFreeCapacity, writeHeldCapacityChecked } from './held-capacity.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -171,4 +173,5 @@ runEntrypoint(
       'Native agent supervisor stopped. Inspect retained sessions and confirm child termination before recovering an occupied lane.',
     ),
   { event: 'native_agent_stopped', code: nativeStopCode },
+  systemClock,
 )

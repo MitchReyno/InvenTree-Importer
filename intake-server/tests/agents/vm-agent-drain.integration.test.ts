@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -12,23 +14,23 @@ import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { promptedInbox } from '#test/support/opening-prompt.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import {
   closeWithin,
   runSessionTurn,
   settleCancelledIdleSessions,
   type SessionDriver,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
+import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { replaceSession } from '#/processing/session-replacement.service.ts'
@@ -41,9 +43,11 @@ import {
   requireDrainComplete,
   retainedVmWork,
   stampDrainCompleted,
-} from '#/agents/vm-drain.ts'
+} from '#/agents/vm-drain.service.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('vm-agent-drain', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -75,6 +79,8 @@ describe('vm-agent-drain', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     // The real session tool server, so a turn's inbox reads go through `read_inbox`.
     const tools = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -239,7 +245,10 @@ describe('vm-agent-drain', () => {
   async function reapConfirmed(fixture: Fixture) {
     const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     try {
-      await recoverHeldCapacity(lock.owner, fixture.config, { confirmVmReaped: async () => true })
+      await recoverHeldCapacity(lock.owner, fixture.config, {
+        log: discardLog(systemClock),
+        confirmVmReaped: async () => true,
+      })
     } finally {
       lock.owner.release(true)
     }
@@ -306,7 +315,7 @@ describe('vm-agent-drain', () => {
       { code: 'vm_agent_draining', statusCode: 409 },
     )
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [])
@@ -363,7 +372,7 @@ describe('vm-agent-drain', () => {
     )) as { attempt_id: string }
     assert.notEqual(replaced.attempt_id, interrupted.attempt)
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     assert.equal(swept.created.length, 1)
@@ -884,8 +893,12 @@ describe('vm-agent-drain', () => {
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
     assert.equal(
-      (await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 }))
-        .created.length,
+      (
+        await triggerExamine(fixture.writer.pool, fixture.config, {
+          log: discardLog(systemClock),
+          quietMs: 0,
+        })
+      ).created.length,
       1,
     )
     const lead = await leadOf(fixture, capture.batch.id)
@@ -919,7 +932,10 @@ describe('vm-agent-drain', () => {
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Front')
     const trigger = () =>
-      triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+      triggerExamine(fixture.writer.pool, fixture.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
     assert.equal((await trigger()).created.length, 1)
     const lead = await leadOf(fixture, capture.batch.id)
     const scheduled = scheduler()
@@ -944,7 +960,10 @@ describe('vm-agent-drain', () => {
     const capture = await fixture.seedCapture()
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
     const trigger = () =>
-      triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+      triggerExamine(fixture.writer.pool, fixture.config, {
+        log: discardLog(systemClock),
+        quietMs: 0,
+      })
     assert.equal((await trigger()).created.length, 1)
     const lead = await leadOf(fixture, capture.batch.id)
     // The lead's first turn, run by its command workflow, sees chat arrive and settles queued.
@@ -998,7 +1017,7 @@ describe('vm-agent-drain', () => {
     })
     await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
     await fence(fixture)
-    // A Resume's own statements (`setBatchPause` in `src/agents/pause.ts`): lock the batch, then
+    // A Resume's own statements (`setBatchPause` in `src/agents/pause.service.ts`): lock the batch, then
     // delete its pause row, held open until the pass waits on the batch.
     const holder = await fixture.db.pool.connect()
     try {
@@ -1052,7 +1071,7 @@ describe('vm-agent-drain', () => {
     ])
     await fence(fixture)
     // A duplicate workflow's claim parking the attempt (`runSessionTurn`'s claim in
-    // `src/agents/session/session-runner.ts`): the batch shared, which claims don't contend for,
+    // `src/agents/session/session-runner.service.ts`): the batch shared, which claims don't contend for,
     // the job, attempt and session rows, then the mark, held open until this claim waits on it.
     const holder = await fixture.db.pool.connect()
     let ran = false
@@ -1104,7 +1123,7 @@ describe('vm-agent-drain', () => {
     })
     await fence(fixture)
     // A tool call's transaction on the running session (`requireRunningSession` in
-    // `src/agents/tools/handlers.ts`): the job, attempt and session rows.
+    // `src/agents/tools/handlers.service.ts`): the job, attempt and session rows.
     const holder = await fixture.db.pool.connect()
     try {
       await holder.query('BEGIN')
@@ -1167,7 +1186,7 @@ describe('vm-agent-drain', () => {
           assert.equal(archiving.status, 200)
         }
         // A tool call's transaction on the running session (`requireRunningSession` in
-        // `src/agents/tools/handlers.ts`) holds its job, attempt and session rows.
+        // `src/agents/tools/handlers.service.ts`) holds its job, attempt and session rows.
         const holder = await fixture.db.pool.connect()
         try {
           await holder.query('BEGIN')
@@ -1276,7 +1295,7 @@ describe('vm-agent-drain', () => {
     await fence(fixture)
     // While this claim is between its unlocked read and the batch lock, a first claim commits the
     // turn running (`setSessionState`) and an operator pauses the batch (`setBatchPause` in
-    // `src/agents/pause.ts`: the batch locked for update, then its pause row). One transaction
+    // `src/agents/pause.service.ts`: the batch locked for update, then its pause row). One transaction
     // stands in for both, holding the batch until the claim waits on it.
     const holder = await fixture.db.pool.connect()
     let ran = false

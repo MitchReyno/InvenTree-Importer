@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -44,8 +45,6 @@ interface Claim extends BackfillCandidate {
 }
 
 export interface BackfillOptions {
-  /** The clock for claims, expiry and backoff; tests step it past a backoff window. */
-  now?: () => Date
   /** Test seam: runs after candidates are selected and before each claim. */
   beforeClaim?: () => Promise<void>
   /** Where a media command's failure is recorded with its cause. */
@@ -143,11 +142,15 @@ export async function backfillRenditions(
   image: string,
   options: BackfillOptions = {},
 ): Promise<BackfillOutcome | null> {
-  const now = options.now ?? (() => new Date())
   const ownerId = randomUUID()
-  const runs = options.runs ?? backfillRuns(options.log ?? discardLog())
-  await recoverAbandoned(pool, binding, now())
-  const candidates = await selectEligiblePreviews(pool, binding, now(), CANDIDATES_PER_PASS)
+  const runs = options.runs ?? backfillRuns(options.log ?? discardLog(clock))
+  await recoverAbandoned(pool, binding, clock.wallNow())
+  const candidates = await selectEligiblePreviews(
+    pool,
+    binding,
+    clock.wallNow(),
+    CANDIDATES_PER_PASS,
+  )
   const admit = options.admit ?? withDecoderAdmission
   for (const candidate of candidates) {
     await options.beforeClaim?.()
@@ -161,7 +164,7 @@ export async function backfillRenditions(
       const preview = { batch_id: candidate.batch_id, preview_id: candidate.id }
       let held
       try {
-        held = await claim(pool, binding, candidate.id, ownerId, now())
+        held = await claim(pool, binding, candidate.id, ownerId, clock.wallNow())
       } catch (error) {
         runs.previews.failed(candidate.id, { ...preview, error })
         return 'interrupted' as const
@@ -169,7 +172,7 @@ export async function backfillRenditions(
       if (!held) {
         return null
       }
-      return run(pool, store, binding, image, held, ownerId, now, runs).catch((error: unknown) => {
+      return run(pool, store, binding, image, held, ownerId, runs).catch((error: unknown) => {
         runs.previews.failed(held.id, { ...preview, error })
         return 'interrupted' as const
       })
@@ -223,7 +226,6 @@ async function run(
   image: string,
   held: Claim,
   ownerId: string,
-  now: () => Date,
   runs: BackfillRuns,
 ): Promise<BackfillOutcome> {
   const preview = { batch_id: held.batch_id, preview_id: held.id }
@@ -236,7 +238,7 @@ async function run(
   async function end(outcome: 'interrupted' | 'skipped_mismatch', cause?: unknown) {
     let settled
     try {
-      settled = await settleAlone(pool, held, ownerId, outcome, now())
+      settled = await settleAlone(pool, held, ownerId, outcome, clock.wallNow())
     } catch (settleError) {
       const error =
         cause === undefined
@@ -309,7 +311,7 @@ async function run(
         blobDigest: Buffer.from(blob.digest, 'hex'),
       })
     }
-    await settle(client, held, ownerId, 'completed', now())
+    await settle(client, held, ownerId, 'completed', clock.wallNow())
     return 'completed'
   })
   if (outcome === 'completed') {
@@ -331,7 +333,7 @@ export async function mediaWorkerStep(
   image: string,
   options: BackfillOptions = {},
 ): Promise<WorkerStep> {
-  const log = options.log ?? discardLog()
+  const log = options.log ?? discardLog(clock)
   const runs = options.runs ?? backfillRuns(log)
   if (await processMediaCommand(pool, store, binding, image, { log })) {
     return 'decoded'

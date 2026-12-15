@@ -8,13 +8,13 @@ import type {
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { vmAgentProfile } from '#/processing/session-policy.ts'
 import { transaction } from '#/db/database.ts'
-import type { CredentialCommandContext } from './credential-commands.ts'
+import type { CredentialCommandContext } from './credential-commands.service.ts'
 import { credentialResolutions, type CredentialResolution } from './credential-holds.repository.ts'
 import { latestCredentialTurns, tokenFailure } from './agent-readiness.repository.ts'
-import type { GuestStatusSource } from './provider-status.ts'
+import type { GuestStatusSource } from './provider-status.service.ts'
 import { keyObservations } from './credential-status.service.ts'
-import { readAgentSettings } from './settings.ts'
-import { providerRefused } from './sign-in-failures.ts'
+import { readAgentSettings } from './settings.service.ts'
+import { providerRefused } from './sign-in-failures.service.ts'
 
 export type CredentialFailure = Omit<CredentialResolution, 'selected'> & {
   reason: Exclude<ReadinessReason, 'off'>

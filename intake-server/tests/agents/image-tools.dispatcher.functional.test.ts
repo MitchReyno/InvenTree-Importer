@@ -1,3 +1,5 @@
+import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -6,16 +8,18 @@ import { join } from 'node:path'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
-import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'
+import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
 import { renderFigureStep, sweepFigureRenders } from '#/media/figure-renders.service.ts'
 import { readImagesReview } from '#/processing/images-review.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('image-tools.dispatcher', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
@@ -158,7 +162,9 @@ describe('image-tools.dispatcher', () => {
         'rendered',
       )
       const later = () => new Date(Date.now() + 2 * DAY_MS)
-      const swept = await sweepFigureRenders(fixture.db.pool, batch.store!, binding, later)
+      const swept = await withClock({ ...systemClock, wallNow: later }, () =>
+        sweepFigureRenders(fixture.db.pool, batch.store!, binding),
+      )
       assert.equal(swept.deleted, 0)
       const after = await readImagesReview(fixture.api.pool, fixture.config, batch.batchId)
       assert.deepEqual(

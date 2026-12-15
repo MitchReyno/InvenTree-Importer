@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -14,8 +16,8 @@ import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
-import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
-import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
 import { assembleBrief } from '#/processing/brief.service.ts'
@@ -30,9 +32,11 @@ import { queueLotWork } from '#/processing/lot-work.service.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.service.ts'
 import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
 import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { setBatchPause } from '#/agents/pause.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('step-instructions', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -242,7 +246,10 @@ describe('step-instructions', () => {
         await saveInstructions(fixture, saved)
         const capture = await fixture.seedCapture()
         await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-        await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+        await triggerExamine(fixture.writer.pool, fixture.config, {
+          log: discardLog(systemClock),
+          quietMs: 0,
+        })
         const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
           "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
           [capture.batch.id],
@@ -495,7 +502,7 @@ describe('step-instructions', () => {
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
     await requeueResearch(fixture, batchId, second)
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
 
     const lots = await researchLots(fixture, batchId)
     const underA = byJob(lots, first)
@@ -522,7 +529,7 @@ describe('step-instructions', () => {
     await requeueResearch(fixture, batchId, second)
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
 
     const lots = await researchLots(fixture, batchId)
     const attemptId = byJob(lots, first).attemptId
@@ -554,7 +561,7 @@ describe('step-instructions', () => {
       [[first.jobId, third.jobId]],
     )
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
 
     const lots = await researchLots(fixture, batchId)
     const retained = byJob(lots, first).attemptId
@@ -592,9 +599,9 @@ describe('step-instructions', () => {
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
 
     // The first pass requeues the lots; the next claims them once the failed slot is released.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
     await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, failed))
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
 
     const lots = await researchLots(fixture, batchId)
     const retry = lots[0].attemptId!
@@ -678,7 +685,7 @@ describe('step-instructions', () => {
     })
     await saveInstructions(fixture, { research: RESEARCH_C, images: IMAGES }, 8)
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
 
     const images = await stageLots(fixture, batchId, 'images')
     const underA = images.find((lot) => lot.jobId === first.jobId)!
@@ -717,7 +724,7 @@ describe('step-instructions', () => {
     await saveInstructions(fixture, { research: RESEARCH_B }, 8)
     await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
 
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
 
     const lots = await researchLots(fixture, batchId)
     const attemptId = lots[0].attemptId!

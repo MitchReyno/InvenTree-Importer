@@ -45,12 +45,10 @@ export async function addNote(client: PoolClient, id: string, batchId: string) {
 
   const BASE_MAP: Map = {
     owners: { capture: { tables: ['capture_batch'] }, review: { tables: ['review_note'] } },
-    migratedModules: [],
     functions: {},
     exempt: [],
     fragments: [],
     joined: [],
-    legacy: [],
   }
 
   function fixture(
@@ -173,11 +171,16 @@ export type Lock = typeof lockBatch
     assert.deepEqual(kinds(fixture({ files: { 'src/review/more-grants.ts': grants } })), [])
   })
 
-  test('a legacy entry admits its statement exactly; a stale or miscounted one fails', () => {
+  test('the map takes no legacy list and no migrated-modules list', () => {
+    // The keys are gone from the map's type too, so the fixture adds them as a retained map would.
+    for (const retired of ['legacy', 'migratedModules'])
+      assert.deepEqual(kinds(fixture({ map: { [retired]: [] } as Partial<Map> })), ['retired-key'])
+  })
+
+  test('a statement no entry covers is described once, with what it reads and writes', () => {
     const file = `export async function f(client: any) { await client.query('SELECT id FROM capture_batch') }\n`
     const input = fixture({ files: { [SUMMARY]: file } })
-    const legacy = ownership.generateLegacy(input)
-    assert.deepEqual(legacy, [
+    assert.deepEqual(ownership.unlistedEntries(input), [
       {
         file: SUMMARY,
         fingerprint: fingerprintIn(input, SUMMARY),
@@ -187,16 +190,7 @@ export type Lock = typeof lockBatch
         writes: [],
       },
     ])
-    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy } })), [])
-    assert.deepEqual(kinds(fixture({ map: { legacy } })), ['legacy-count'])
-    const twice = [{ ...legacy[0]!, count: 2 }]
-    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy: twice } })), [
-      'legacy-count',
-    ])
-    const wrong = [{ ...legacy[0]!, access: 'write' as const }]
-    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy: wrong } })), [
-      'legacy-mismatch',
-    ])
+    assert.deepEqual(kinds(input), ['unlisted-statement'])
   })
 
   test('a listed joined read passes in a repository; a stale, single-owner or misplaced one fails', () => {
@@ -276,10 +270,10 @@ export type Lock = typeof lockBatch
     assert.deepEqual(shape.failures, [], 'a table-free statement needs no entry')
     const exemptFor = (count: number) => {
       // The exempt entry for a dynamic lock: its fingerprint is that of the only command in the file.
-      const legacy = ownership.generateLegacy(
+      const found = ownership.unlistedEntries(
         fixture({ files: { [file]: lock.replace('${name}', 'capture_batch') } }),
       )
-      const fingerprint = legacy.length === 1 ? legacy[0]!.fingerprint : ''
+      const fingerprint = found.length === 1 ? found[0]!.fingerprint : ''
       return [{ file, fingerprint, count, reason: 'test' }]
     }
     assert.deepEqual(
@@ -401,55 +395,7 @@ export const tables = capture
     assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: namespace } })), ['schema-namespace'])
   })
 
-  test('migratedModules holds a module to its legacy conditions', () => {
-    const file = `export async function f(client: any) { await client.query('SELECT id FROM capture_batch') }\n`
-    const input = fixture({ files: { [SUMMARY]: file } })
-    const legacy = ownership.generateLegacy(input)
-    assert.deepEqual(
-      kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy, migratedModules: ['capture'] } })),
-      ['legacy-migrated-table'],
-    )
-    // A single-owner carry-over in a migrated module waits for its owner's PR in a repository.
-    assert.deepEqual(
-      kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy, migratedModules: ['review'] } })),
-      ['legacy-migrated-file'],
-    )
-    const carry = 'src/review/carry.repository.ts'
-    const carried = ownership.generateLegacy(fixture({ files: { [carry]: file } }))
-    assert.deepEqual(
-      kinds(
-        fixture({
-          files: { [carry]: file },
-          map: { legacy: carried, migratedModules: ['review'] },
-        }),
-      ),
-      [],
-    )
-    assert.deepEqual(kinds(fixture({ map: { migratedModules: ['nowhere'] } })), ['migrated-module'])
-  })
-
-  test('a legacy entry stops at its exact statement', () => {
-    const one = `export async function f(client: any) { await client.query('SELECT id FROM capture_batch WHERE id=$1 FOR UPDATE', ['x']) }\n`
-    const legacy = ownership.generateLegacy(fixture({ files: { [SUMMARY]: one } }))
-    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: one }, map: { legacy } })), [])
-    // A second copy in the same file.
-    const two = `${one}export async function g(client: any) { await client.query('SELECT id FROM capture_batch WHERE id=$1 FOR UPDATE', ['y']) }\n`
-    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: two }, map: { legacy } })), [
-      'unlisted-statement',
-    ])
-    // A changed predicate, and a changed lock option.
-    for (const changed of [
-      one.replace('id=$1', 'id<>$1'),
-      one.replace('FOR UPDATE', 'FOR SHARE'),
-    ]) {
-      assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: changed }, map: { legacy } })).sort(), [
-        'legacy-count',
-        'unlisted-statement',
-      ])
-    }
-  })
-
-  test('a legacy statement moved to another file with its variables renamed keeps its fingerprint', () => {
+  test('a statement moved to another file with its variables renamed keeps its fingerprint', () => {
     const before = `export async function f(client: any, id: string) {
   const sql = 'SELECT id FROM capture_batch WHERE id=$1'
   await client.query(sql, [id])
@@ -460,11 +406,10 @@ export const tables = capture
   await db.query(query, [batchId])
 }
 `
-    const legacy = ownership.generateLegacy(fixture({ files: { [SUMMARY]: before } }))
-    const relocated = legacy.map((entry) => ({ ...entry, file: 'src/review/elsewhere.ts' }))
-    assert.deepEqual(
-      kinds(fixture({ files: { 'src/review/elsewhere.ts': after }, map: { legacy: relocated } })),
-      [],
+    const elsewhere = 'src/review/elsewhere.ts'
+    assert.equal(
+      fingerprintIn(fixture({ files: { [elsewhere]: after } }), elsewhere),
+      fingerprintIn(fixture({ files: { [SUMMARY]: before } }), SUMMARY),
     )
   })
 
@@ -496,13 +441,14 @@ export async function f(db: any) {
     )
   })
 
-  test('a foreign constant import fails once its legacy statement is gone', () => {
+  test('a foreign constant import fails with no statement using it', () => {
     const file = `import { captureBatches } from '../capture/schema.ts'
 export async function f(db: any) { return db.select().from(captureBatches) }
 `
-    const legacy = ownership.generateLegacy(fixture({ files: { [SUMMARY]: file } }))
-    assert.deepEqual(legacy[0]?.constants, ['captureBatches'])
-    assert.deepEqual(kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy } })), [])
+    assert.deepEqual(
+      ownership.unlistedEntries(fixture({ files: { [SUMMARY]: file } }))[0]?.constants,
+      ['captureBatches'],
+    )
     const importOnly = `import { captureBatches } from '../capture/schema.ts'
 export const name = captureBatches
 `
@@ -577,7 +523,7 @@ export const tables = { operators }
       },
     })
     const fingerprint = (input: Input) =>
-      ownership.generateLegacy(input).find((entry) => entry.file === SUMMARY)!.fingerprint
+      ownership.unlistedEntries(input).find((entry) => entry.file === SUMMARY)!.fingerprint
     assert.equal(fingerprint(after), fingerprint(before))
   })
 
@@ -672,156 +618,170 @@ export async function f(client: any) {
   })
 
   test('a count that is not a positive integer fails', () => {
-    const file = `export async function f(client: any) { await client.query('SELECT id FROM capture_batch') }\n`
-    const legacy = ownership.generateLegacy(fixture({ files: { [SUMMARY]: file } }))
-    const negative = [...legacy, { ...legacy[0]!, file: 'src/review/other.ts', count: -1 }]
+    const file = 'src/review/by-batch.repository.ts'
+    const joinedRead = `export async function f(client: any) {
+  await client.query('SELECT n.id FROM review_note n JOIN capture_batch b ON b.id=n.batch_id')
+}
+`
+    const input = fixture({ files: { [file]: joinedRead } })
+    const entry = {
+      file,
+      fingerprint: fingerprintIn(input, file),
+      count: 1,
+      tables: { capture_batch: 'capture', review_note: 'review' },
+      access: 'read' as const,
+    }
+    assert.deepEqual(
+      kinds(fixture({ files: { [file]: joinedRead }, map: { joined: [entry] } })),
+      [],
+    )
+    const negative = [entry, { ...entry, file: 'src/review/other.repository.ts', count: -1 }]
     assert.ok(
-      kinds(fixture({ files: { [SUMMARY]: file }, map: { legacy: negative } })).includes(
-        'legacy-count',
+      kinds(fixture({ files: { [file]: joinedRead }, map: { joined: negative } })).includes(
+        'joined-count',
       ),
     )
   })
 
-  // The owner PRs in their planned merge order (tasks.md). PR-I takes every remaining module.
-  const ownerStages = [
-    ['execution', 'operations'],
-    ['review', 'operator-review'],
-    ['capture'],
-    ['media'],
-    ['processing'],
-    ['processing/match'],
-    ['agents'],
-  ]
-  const moduleOf = (file: string) => {
-    const parts = file.replace(/^src\//, '').split('/')
-    if (parts.length === 1) return '(root)'
-    return parts[0] === 'processing' && parts[1] === 'match' && parts.length > 2
-      ? 'processing/match'
-      : parts[0]!
-  }
-
-  /** Replays the owner PRs and lists each legacy entry that first fails at another PR than its own. */
-  const misplacedEntries = (tree: ownership.Input) => {
-    const planned = new Set(ownerStages.flat())
-    const rest = new Set([...tree.files.keys()].map(moduleOf))
-    Object.keys(tree.map.owners).forEach((owner) => rest.add(owner))
-    const stages = [...ownerStages, [...rest].filter((module) => !planned.has(module)).sort()]
-    const stageOf = (module: string) => stages.findIndex((stage) => stage.includes(module))
-    const ownerOf = new Map<string, string>()
-    for (const [owner, entry] of Object.entries(tree.map.owners))
-      for (const table of entry.tables) ownerOf.set(table, owner)
-    const producers = new Set(
-      tree.map.fragments?.map((f) => `${f.producer.file}\0${f.producer.name}`),
-    )
-    const key = (file: string | undefined, fingerprint: string | undefined) =>
-      `${file}\0${fingerprint}`
-    const producerStatements = new Set(
-      ownership
-        .analyse(tree)
-        .statements.filter((unit) => producers.has(`${unit.file}\0${unit.function}`))
-        .map((unit) => key(unit.file, unit.fingerprint)),
-    )
-    // The standard move's steps 4 and 5. A single-owner statement outside a repository is due
-    // at its own module's PR or its owner's; once a carry-over is in a repository, at its owner's.
-    const due = (entry: ownership.LegacyEntry) => {
-      const home = stageOf(moduleOf(entry.file))
-      if (producerStatements.has(key(entry.file, entry.fingerprint))) return home
-      if (entry.joined && entry.access === 'write')
-        return Math.min(...entry.writes.map((table) => stageOf(ownerOf.get(table)!)))
-      if (entry.joined) return home
-      const owners = [...entry.reads, ...entry.writes].map((table) => stageOf(ownerOf.get(table)!))
-      return entry.file.endsWith('.repository.ts') ? Math.min(...owners) : Math.min(home, ...owners)
-    }
-    const firstFailure = new Map<string, number>()
-    const merged: string[] = []
-    stages.forEach((stage, index) => {
-      merged.push(...stage)
-      const failures = ownership.analyse({
-        ...tree,
-        map: { ...tree.map, migratedModules: merged },
-      }).failures
-      for (const failure of failures.filter((f) => f.kind.startsWith('legacy-migrated'))) {
-        const entryKey = key(failure.file, /legacy entry (\w+)/.exec(failure.message)?.[1])
-        if (!firstFailure.has(entryKey)) firstFailure.set(entryKey, index)
-      }
-    })
-    const wrong: string[] = []
-    for (const entry of tree.map.legacy ?? []) {
-      const expected = due(entry)
-      const found = firstFailure.get(key(entry.file, entry.fingerprint))
-      if (found !== expected)
-        wrong.push(
-          `${entry.file} ${entry.fingerprint}: due at stage ${expected}, first fails at ${found ?? 'none'}`,
-        )
-    }
-    return wrong
-  }
-
-  test('each legacy entry first fails at the owner PR the plan assigns it to', () => {
-    const root = fileURLToPath(new URL('../..', import.meta.url))
-    assert.deepEqual(misplacedEntries(ownership.loadTree(root)), [])
-  })
-
-  test("a carry-over read, write or lock in a repository waits for its table owner's PR", () => {
-    const statements = {
-      read: 'SELECT id FROM capture_batch WHERE id = $1',
-      write: 'UPDATE capture_batch SET id = id WHERE id = $1',
-      lock: 'SELECT id FROM capture_batch WHERE id = $1 FOR UPDATE',
-    }
-    for (const [access, sql] of Object.entries(statements)) {
-      const code = `export async function f(client: any, id: string) { await client.query('${sql}', [id]) }\n`
-      const at = (file: string, migratedModules: string[]) => {
-        const legacy = ownership.generateLegacy(fixture({ files: { [file]: code } }))
-        assert.equal(legacy[0]?.access, access)
-        return fixture({ files: { [file]: code }, map: { legacy, migratedModules } })
-      }
-      const plain = 'src/review/carry.ts'
-      const repository = 'src/review/carry.repository.ts'
-      assert.deepEqual(
-        kinds(at(plain, ['review'])),
-        ['legacy-migrated-file'],
-        `${access} left in a plain file`,
-      )
-      assert.deepEqual(kinds(at(repository, ['review'])), [], `${access} moved into a repository`)
-      assert.deepEqual(
-        kinds(at(repository, ['review', 'capture'])),
-        ['legacy-migrated-file', 'legacy-migrated-table'],
-        `${access} still listed at its owner's PR`,
-      )
-      // The stage replay expects the same: review's PR, then capture's.
-      assert.deepEqual(misplacedEntries(at(plain, [])), [])
-      assert.deepEqual(misplacedEntries(at(repository, [])), [])
-    }
-  })
-
-  test("a fragment producer's legacy entries wait for the producer's module", () => {
-    // Like match's held.ts producers on processing's tables, or agents/pause.ts's inScope.
-    const file = 'src/review/scope.ts'
-    const code = `export function liveBatch(alias: string) {
-  return \`EXISTS (SELECT 1 FROM capture_batch b WHERE b.id=\${alias}.batch_id)\`
-}
-export async function notes(client: any) {
-  await client.query(\`SELECT n.id FROM review_note n WHERE \${liveBatch('n')}\`)
+  test('a repository writes only parameters and the storage shapes the guidelines name', () => {
+    const file = 'src/review/notes.repository.ts'
+    const drizzle = (written: string) => `import { sql } from 'drizzle-orm'
+import { notes } from './schema.ts'
+export function f(db: any, p: any, at: Date, state: string) {
+  return db.update(notes).set(${written})
 }
 `
-    const input = fixture({ files: { [file]: code } })
-    const fragments = ownership.generateFragments(input)
+    const raw = (statement: string) =>
+      `export function f(client: any, a: string, b: string) { return client.query(\`${statement}\`, [a, b]) }\n`
+    const written = (code: string) =>
+      kinds(fixture({ files: { [file]: code } })).filter((kind) => kind === 'written-value')
+    for (const allowed of [
+      drizzle('{ state, at, note: p.note ?? null, cleared: null }'),
+      drizzle('{ at: sql`now()`, ran: sql`clock_timestamp()`, seen: sql`${at}::timestamptz` }'),
+      drizzle('{ revision: sql`${notes.revision}+1`, attempts: sql`${notes.attempts} - 1` }'),
+      drizzle('{ title: sql`coalesce(${p.title}, ${notes.title})` }'),
+      drizzle('{ ...p, ...(state ? { at: sql`now()` } : {}) }'),
+      raw('UPDATE review_note SET state=$2, cleared=NULL, updated_at=now() WHERE id=$1'),
+      raw('UPDATE review_note SET revision=revision+1, title=coalesce($2, title) WHERE id=$1'),
+      raw('UPDATE review_note SET attempt_in=reading_in, reading_in=NULL WHERE id=$1'),
+      raw(
+        'UPDATE review_note SET requested_at=CASE WHEN seq=$2 THEN NULL ELSE requested_at END WHERE id=$1',
+      ),
+      raw(
+        'INSERT INTO review_note(id, state) VALUES($1, $2::text) ON CONFLICT (id) DO UPDATE SET state=excluded.state',
+      ),
+      raw('INSERT INTO review_note(id) SELECT b.id FROM review_note b WHERE b.id=$1'),
+    ]) {
+      assert.deepEqual(written(allowed), [], allowed)
+    }
+    for (const refused of [
+      drizzle("{ state: 'done' }"),
+      drizzle('{ attempts: 0 }'),
+      drizzle('{ closed: true }'),
+      drizzle('{ at: new Date() }'),
+      drizzle('{ total: p.count + 1 }'),
+      drizzle('{ round: sql`${notes.round}+1` }'),
+      drizzle("{ state: sql`'done'` }"),
+      raw("UPDATE review_note SET state='done' WHERE id=$1"),
+      raw('UPDATE review_note SET closed=true WHERE id=$1'),
+      raw('UPDATE review_note SET round=round+1 WHERE id=$1'),
+      raw('UPDATE review_note SET stale=stale OR $2 WHERE id=$1'),
+      raw("INSERT INTO review_note(id, state) VALUES($1, 'open')"),
+      raw('INSERT INTO review_note(id, attempts) VALUES($1, 1)'),
+    ]) {
+      assert.deepEqual(written(refused), ['written-value'], refused)
+    }
+    const rows = (written: string) => `import { notes } from './schema.ts'
+export function f(db: any, rows: any[], p: any) {
+  return db.insert(notes).values(${written})
+}
+`
+    for (const allowed of [
+      raw('UPDATE review_note SET (state, title) = ($1, $2) WHERE id=$3'),
+      raw('INSERT INTO review_note(id, state) VALUES ($1, $2), ($3, $4);'),
+      raw('UPDATE review_note SET revision = revision + $2 WHERE id=$1'),
+      raw(
+        'WITH gone AS (DELETE FROM review_note WHERE id=$1 RETURNING revision) UPDATE review_note SET pruned_through = GREATEST(pruned_through, (SELECT max(revision) FROM gone))',
+      ),
+      raw(
+        'UPDATE review_note SET retry_after = now() + make_interval(secs => least(power($2::integer, attempts+1), $3)) WHERE id=$1',
+      ),
+      drizzle('{ state: sql`excluded.state` }'),
+      drizzle('{ state: sql`CASE WHEN ${notes.seq}=${p.seq} THEN ${p.a} ELSE ${p.b} END` }'),
+      rows('rows.map((row) => ({ ...row, id: p.id }))'),
+      rows('[{ id: p.id, state: p.state }]'),
+    ]) {
+      assert.deepEqual(written(allowed), [], allowed)
+    }
+    for (const refused of [
+      raw("INSERT INTO review_note(id, state) VALUES ($1, $2), ($3, 'done')"),
+      raw("INSERT INTO review_note(id, state) VALUES ($1, 'done');"),
+      raw('UPDATE review_note SET stale = $2::boolean OR stale WHERE id=$1'),
+      raw('UPDATE review_note SET approval_round = revision + 1 WHERE id=$1'),
+      raw(
+        'UPDATE review_note SET retry_after = now() + make_interval(secs => $2 + qty) WHERE id=$1',
+      ),
+      raw('UPDATE review_note SET revision = GREATEST(revision, (SELECT 100)) WHERE id=$1'),
+      raw("UPDATE review_note SET (state, title) = ($1, 'x') WHERE id=$2"),
+      raw('UPDATE review_note SET (state, title) = ($1) WHERE id=$2'),
+      raw(
+        'UPDATE review_note SET pruned_through = GREATEST(pruned_through, (SELECT max(revision) FROM review_note)) WHERE id=$1',
+      ),
+      raw(
+        'UPDATE review_note SET retry_after = now() + make_interval(secs => least($2, $3)) WHERE id=$1',
+      ),
+      drizzle('{ revision: -1 }'),
+      drizzle('{ state: sql`${"done"}::text` }'),
+      drizzle('{ title: sql`coalesce(${"none"}, ${notes.title})` }'),
+      drizzle('{ round: sql`${notes.revision}+1` }'),
+      rows("[{ id: p.id, state: 'done' }]"),
+      rows("rows.map((row) => ({ ...row, state: 'done' }))"),
+      rows('rows.map((row) => ({ ...row, at: new Date() }))'),
+      `import { notes } from './schema.ts'
+export function f(db: any, p: any) {
+  const row = { id: p.id, state: 'done' }
+  return db.insert(notes).values(row)
+}
+`,
+    ]) {
+      assert.deepEqual(written(refused), ['written-value'], refused)
+    }
+    const code = (body: string) => `import { sql } from 'drizzle-orm'
+import { notes } from './schema.ts'
+export function f(db: any, p: any) {
+${body}
+}
+`
+    for (const allowed of [
+      raw('UPDATE review_note SET "revision" = "revision" + 1 WHERE id=$1'),
+      raw('UPDATE review_note SET revision = CAST($2 AS integer) WHERE id=$1'),
+      raw('UPDATE review_note SET title = coalesce(($2), title) WHERE id=$1'),
+      drizzle('{ priorRevision: sql`${notes.revision}`, revision: null }'),
+      code('  const row = { id: p.id, state: p.state }\n  return db.insert(notes).values(row)'),
+      code('  return db.execute(sql`UPDATE review_note SET state=${p.state} WHERE id=${p.id}`)'),
+    ]) {
+      assert.deepEqual(written(allowed), [], allowed)
+    }
+    for (const refused of [
+      raw("INSERT\n  INTO review_note(id, state) VALUES ($1, 'done')"),
+      raw("INSERT  INTO review_note(id, state) VALUES ($1, 'done')"),
+      drizzle('{ at: sql`${new Date()}::timestamptz` }'),
+      drizzle('{ revision: sql`${p.revision + 1}` }'),
+      drizzle('{ priorRevision: sql`${notes.revision}` }'),
+      code("  return db.execute(sql`UPDATE review_note SET state=${'done'} WHERE id=${p.id}`)"),
+      code("  const state = 'done'\n  return db.update(notes).set({ state })"),
+      code("  const row = { state: 'done' }\n  return db.update(notes).set({ state: row.state })"),
+      code(
+        "  const conflict = { target: notes.id, set: { state: 'done' } }\n  return db.insert(notes).values(p).onConflictDoUpdate(conflict)",
+      ),
+    ]) {
+      assert.deepEqual(written(refused), ['written-value'], refused)
+    }
+    // Only repositories are held to it: a service holds no SQL at all, by the other rules.
     assert.deepEqual(
-      fragments.map((entry) => entry.producer.name),
-      ['liveBatch'],
-    )
-    const legacy = ownership.generateLegacy(
-      fixture({ files: { [file]: code }, map: { fragments } }),
-    )
-    const at = (migratedModules: string[]) =>
-      failures(fixture({ files: { [file]: code }, map: { fragments, legacy, migratedModules } }))
-        .filter((failure) => failure.kind.startsWith('legacy-migrated'))
-        .map((failure) => failure.kind)
-    assert.deepEqual(at([]), [])
-    assert.deepEqual(at(['capture']), [], "the producer waits through its table owner's PR")
-    assert.ok(at(['capture', 'review']).length > 0, "the producer fails at its own module's PR")
-    assert.deepEqual(
-      misplacedEntries(fixture({ files: { [file]: code }, map: { fragments, legacy } })),
+      kinds(
+        fixture({ files: { 'src/review/notes.ts': `export const state = { state: 'done' }\n` } }),
+      ),
       [],
     )
   })

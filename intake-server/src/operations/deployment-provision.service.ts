@@ -1,4 +1,6 @@
 // One-shot packaging entry point. Only this container receives both database secrets.
+import '#/time/install.ts'
+import { systemClock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { grantFoundation } from '#/operations/grants.ts'
@@ -34,4 +36,10 @@ async function provision() {
   }
 }
 
-runEntrypoint('provision', provision, () => writeMarker('stderr', 'deployment_provision_failed'))
+runEntrypoint(
+  'provision',
+  provision,
+  () => writeMarker('stderr', 'deployment_provision_failed'),
+  undefined,
+  systemClock,
+)

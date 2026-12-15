@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { PoolClient } from 'pg'
@@ -18,10 +19,12 @@ import {
   liveLotIds,
   retiredLotIds,
 } from '#/processing/steps.ts'
-import { processingHeaderWork } from '#/header/processing.ts'
+import { processingHeaderWork } from '#/header/processing.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('server-read-optimizations', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

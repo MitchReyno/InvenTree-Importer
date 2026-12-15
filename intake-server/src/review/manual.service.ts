@@ -1,4 +1,5 @@
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { Clock } from '#/time/clock.ts'
+import type { EventLog } from '#/events/log.ts'
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -98,10 +99,11 @@ const LISTED_PREPARATIONS = 20
 export function manualService(
   pool: Pool,
   config: ManualConfig,
-  read?: CaptureRead,
-  attachmentRead?: ManualAttachmentRead,
+  read: CaptureRead | undefined,
+  attachmentRead: ManualAttachmentRead | undefined,
   match: MatchGateDeps = {},
-  log: EventLog = discardLog(),
+  log: EventLog,
+  clock: Pick<Clock, 'epochMs'>,
 ) {
   return {
     async activity() {
@@ -156,7 +158,7 @@ export function manualService(
     review: (batchId: string, key: string, input: Parameters<typeof markReviewed>[4]) =>
       markReviewed(pool, config, batchId, key, input),
     prepare: (batchId: string, key: string, input: Parameters<typeof prepareSelection>[5]) =>
-      prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match, log),
+      prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match, log, clock),
     approve: (key: string, input: Parameters<typeof approvePreparation>[3]) =>
       approvePreparation(pool, config, key, input, match),
     command: (

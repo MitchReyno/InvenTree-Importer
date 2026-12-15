@@ -102,7 +102,7 @@ export async function applyCredentialChanges(
       }
       const kind = { provider, authentication }
       const next = 'hold_id' in change ? change.hold_id : null
-      if (next && !(await adoptHold(client, kind, next))) {
+      if (next && !(await adoptHold(client, kind, next, 'adopted'))) {
         throw new InvalidAgentPage([
           { field: 'credentials.' + provider + '.' + authentication, code: 'expired_hold' },
         ])
@@ -111,7 +111,11 @@ export async function applyCredentialChanges(
         (row) => row.provider === provider && row.authentication === authentication,
       )
       // Only retire versions this database previously adopted; never retire the shared guest default.
-      if (before?.selected && before.version_id && !(await retireCredential(client, before))) {
+      if (
+        before?.selected &&
+        before.version_id &&
+        !(await retireCredential(client, before, 'retired'))
+      ) {
         throw new ProcessingError('credential_changed', 409)
       }
       await selectCredentialVersion(client, kind, next)

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -5,14 +6,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
+import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { claimSessionSlot, TurnAttemptNotRunning } from '#/agents/session/slots.service.ts'
 import { transaction } from '#/db/database.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('turn-capacity', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

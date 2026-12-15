@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import websocket from '@fastify/websocket'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -12,10 +13,14 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { requestRecorder } from '#/events/request-recorder.ts'
-import { projectHeads } from './projection.ts'
-import { PROJECTION_DEADLINE_MS, ProjectionAborted, projectionGate } from './projection-gate.ts'
+import { projectHeads } from './projection.service.ts'
+import {
+  PROJECTION_DEADLINE_MS,
+  ProjectionAborted,
+  projectionGate,
+} from './projection-gate.service.ts'
 import { sendLiveFrame } from './frames.ts'
 
 const MAX_CONNECTIONS = 8
@@ -31,11 +36,12 @@ export function registerLive(
   app: FastifyInstance,
   pool: Pool,
   config: DevConfig,
-  historyId?: string,
-  log: EventLog = discardLog(),
+  historyId: string | undefined,
+  log: EventLog,
+  clock: Pick<Clock, 'now'>,
 ) {
   const configured = bootstrap(config).status === 'configured'
-  const gate = projectionGate(pool)
+  const gate = projectionGate(pool, undefined, clock)
   const sockets = new Set<WebSocket>()
   app.register(async (scope) => {
     await scope.register(websocket, { options: { maxPayload: 16384, perMessageDeflate: false } })

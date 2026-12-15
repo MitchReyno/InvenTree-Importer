@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -15,7 +16,7 @@ import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import type { TurnChild } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { describe } from 'node:test'
@@ -51,7 +52,7 @@ describe('shared-vm-turn-capacity', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const bridge = await startSessionBridge(
       join(root, 'bench-coordinator'),
       port,

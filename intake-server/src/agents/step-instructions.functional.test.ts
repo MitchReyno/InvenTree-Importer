@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -7,9 +10,11 @@ import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { guestTurn } from '#test/support/guest-turn.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('step-instructions', () => {
   const RESEARCH = 'Open the manufacturer’s own datasheet before any distributor page.'
@@ -26,6 +31,8 @@ describe('step-instructions', () => {
     const fixture = await processingFixture()
     own(() => fixture.dispose())
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

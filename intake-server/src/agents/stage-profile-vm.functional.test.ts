@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -14,22 +16,24 @@ import { laneGuest } from '#test/support/vm-lanes.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { freePort } from '@invimport/test-kit/io'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { executeSessionCommand } from '#/agents/session/session-execution.service.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 import { recordingLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-profile-vm', () => {
   const protectedHosts = ['127.0.0.1', 'inventory.example.com']
@@ -61,7 +65,7 @@ describe('stage-profile-vm', () => {
     const blobs = store ? await store(fixture) : undefined
     const photo = await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500', blobs)
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     const {
@@ -126,6 +130,8 @@ describe('stage-profile-vm', () => {
     let toolUrl = 'http://127.0.0.1:1'
     if (options.tools) {
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: fixture.runner.pool,
         config: fixture.config,
         store,
@@ -164,7 +170,7 @@ describe('stage-profile-vm', () => {
       toolUrl = 'http://127.0.0.1:' + (forwarder.address() as AddressInfo).port + '/mcp'
     }
     const port = await freePort()
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       log,
       protectedHosts,

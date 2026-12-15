@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // The revision notices sent to sessions, and how they name what changed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,10 +9,10 @@ import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { pendingSessionInbox } from '#/agents/tools/inbox.ts'
+import { pendingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
-import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
   edit,
@@ -24,6 +25,8 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-outputs-revisions', () => {
   test('an operator’s reading correction tells the /7 lead and the lot’s sessions, and stales what relied on it', async (t) => {

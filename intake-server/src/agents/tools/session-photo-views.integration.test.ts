@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -17,15 +20,20 @@ import { BlobStore } from '#/media/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
+import {
+  issueSessionCapability,
+  revokeSessionCapability,
+} from '#/agents/tools/capability.service.ts'
 import {
   SESSION_IMAGE_BUDGET_BYTES,
   sessionTools,
   type SessionToolContext,
   type SessionToolOutput,
-} from '#/agents/tools/handlers.ts'
+} from '#/agents/tools/handlers.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-photo-views', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -553,6 +561,8 @@ describe('session-photo-views', () => {
   test('through the MCP endpoint, an unknown commit returns the uncertain-outcome result and no image', async () => {
     await withPhotoSession(async ({ fixture, session, token, context, args }) => {
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: commitLosingPool(fixture.runner.pool, 'committed'),
         config: fixture.config,
         store: context.store,
@@ -701,6 +711,8 @@ describe('session-photo-views', () => {
       const { fixture, capture, session, token, context } = setup
       const { noteSource, v6 } = proposals(setup)
       const server = await startSessionToolServer({
+        clock: systemClock,
+        log: discardLog(systemClock),
         pool: fixture.runner.pool,
         config: fixture.config,
         store: context.store,

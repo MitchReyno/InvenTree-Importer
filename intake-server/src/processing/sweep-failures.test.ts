@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Pool } from 'pg'
@@ -75,7 +76,7 @@ describe('sweep-failures', () => {
   const PAIR = { batch_id: BATCH, stage: 'research' }
 
   test('a failing lot claim writes one retrying record with its cause, and a taken pair is not recovery', async () => {
-    const log = recordingLog({ role: 'session-worker' })
+    const log = recordingLog({ clock: systemClock, role: 'session-worker' })
     const runs = lotClaimRuns(log)
     let failing = true
     const pool = scriptedPool(() => ({ pairs: () => [PAIR], connects: !failing }))
@@ -109,7 +110,7 @@ describe('sweep-failures', () => {
   })
 
   test('a failed pair that leaves the scan is not recovered by another pair’s claim', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const runs = lotClaimRuns(log)
     let paused = false
     const other = { batch_id: '55555555-5555-4555-8555-555555555555', stage: 'images' }
@@ -127,7 +128,7 @@ describe('sweep-failures', () => {
   })
 
   test('a second pair failing while the first still fails is recorded too', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const runs = lotClaimRuns(log)
     const other = { batch_id: '55555555-5555-4555-8555-555555555555', stage: 'images' }
     let pairs = [PAIR]
@@ -144,7 +145,7 @@ describe('sweep-failures', () => {
   })
 
   test('a failed read of the waiting pairs keeps its cause, and its next read recovers', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const runs = lotClaimRuns(log)
     let failing = true
     const pool = scriptedPool(() => ({
@@ -168,7 +169,7 @@ describe('sweep-failures', () => {
   })
 
   test('a failed group that cannot be settled is retried with its cause, and not recovered when it leaves', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const runs = lotClaimRuns(log)
     let phase: 'failing' | 'archived' = 'failing'
     const pool = scriptedPool(() => ({
@@ -207,7 +208,7 @@ describe('sweep-failures', () => {
   }
 
   test('an Examine trigger failure is recorded once with its cause until the batch is swept', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const retrying = new Set<string>()
     let error: unknown = connectionLost()
     const pool = examinePool(() => error)
@@ -230,7 +231,7 @@ describe('sweep-failures', () => {
   })
 
   test('a batch too large for one lead input is skipped with its error', async () => {
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const skipped = new Map<string, string>()
     const pool = examinePool(() => new ProcessingError('processing_input_capacity'))
 
@@ -250,9 +251,15 @@ describe('sweep-failures', () => {
         throw connectionLost()
       },
     } as unknown as Pool
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
 
-    const error = await applyPendingIdentityWork(pool, CONFIG).then(
+    const error = await applyPendingIdentityWork(
+      pool,
+      CONFIG,
+      undefined,
+      undefined,
+      systemClock,
+    ).then(
       () => assert.fail('the pass failed'),
       (failure: unknown) => failure,
     )
@@ -292,9 +299,9 @@ describe('sweep-failures', () => {
         release: () => undefined,
       }),
     } as unknown as Pool
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const runs = identityWorkRuns(log)
-    const pass = () => applyPendingIdentityWork(pool, CONFIG, undefined, runs)
+    const pass = () => applyPendingIdentityWork(pool, CONFIG, undefined, runs, systemClock)
 
     pending = ['proposal-a']
     failing.add('proposal-a')
@@ -335,10 +342,10 @@ describe('sweep-failures', () => {
         return { rows: [] }
       },
     } as unknown as Pool
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const runs = identityWorkRuns(log)
-    assert.deepEqual(await applyPendingIdentityWork(pool, CONFIG, undefined, runs), [])
-    await applyPendingIdentityWork(pool, CONFIG, undefined, runs)
+    assert.deepEqual(await applyPendingIdentityWork(pool, CONFIG, undefined, runs, systemClock), [])
+    await applyPendingIdentityWork(pool, CONFIG, undefined, runs, systemClock)
     assert.deepEqual(events(log.records), ['identity_work_retrying', 'identity_work_recovered'])
     assert.equal(log.records[1].proposal_id, undefined)
   })

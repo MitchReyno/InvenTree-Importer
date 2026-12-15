@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ownedResources } from '@invimport/test-kit/owned'
@@ -7,6 +9,8 @@ import { manualProcess } from '#test/support/manual-process.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-replacement', () => {
   for (const route of ['local', 'bridge'] as const) {
@@ -27,7 +31,7 @@ describe('stage-replacement', () => {
         syntheticRoute: route,
       }
       const triggered = await triggerExamine(fixture.db.pool, config, {
-        log: discardLog(),
+        log: discardLog(systemClock),
         quietMs: 0,
       })
       assert.equal(triggered.created.length, 1)

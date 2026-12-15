@@ -1,9 +1,9 @@
-import { modelCatalogWorker } from './worker.ts'
+import { modelCatalogWorker } from './worker.service.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { observeDefault } from '../credential-holds.repository.ts'
-import { readModelCatalog } from './api.ts'
+import { readModelCatalog } from './api.service.ts'
 import { beginVersionRead, settleVersionRead } from './vm-catalog.repository.ts'
 
 describe('vm-catalog', () => {

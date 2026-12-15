@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
@@ -14,8 +15,8 @@ export async function loggedServer(
     INTAKE_DEV_API_KEY: 'synthetic-web-logging-key',
     INTAKE_CREDENTIAL_REF: 'fixture',
   })
-  const log = recordingLog()
-  const app = createServer(config, { mediaEnabled: false }, log)
+  const log = recordingLog({ clock: systemClock })
+  const app = createServer(config, { mediaEnabled: false }, log, systemClock)
   await extend(app, log, config)
   await app.listen({ host: '127.0.0.1', port: 0, ...LISTEN_TEXT })
   const port = (app.server.address() as AddressInfo).port

@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { fork } from 'node:child_process'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open } from 'node:fs/promises'
@@ -99,7 +100,7 @@ export async function reserveLocalDecoder(
     throw new Error('private_decoder_launcher_directory_required')
   }
   const socket = join(directory, 'worker.sock')
-  const deadline = performance.now() + 5000
+  const deadline = clock.now() + 5000
   do {
     try {
       return await reserveDispatcher(socket, image, kind)
@@ -112,6 +113,6 @@ export async function reserveLocalDecoder(
       }
       await delay(40)
     }
-  } while (performance.now() < deadline)
+  } while (clock.now() < deadline)
   return null
 }

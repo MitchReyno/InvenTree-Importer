@@ -1,23 +1,29 @@
+import '#/time/install.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { registerHeader } from './header/routes.ts'
-import { scopedConnectionStatus, targetHealthReport } from './header/binding.ts'
-import { headerWork } from './header/work.ts'
+import { scopedConnectionStatus, targetHealthReport } from './header/binding.service.ts'
+import { headerWork } from './header/work.service.ts'
 import { registerAgents } from './agents/routes.ts'
 import {
   credentialCommandClient,
   type CredentialCommandClient,
 } from './agents/credential-command-channel.ts'
-import { commandLocks, type CommandLocks } from './agents/credential-commands.ts'
+import { commandLocks, type CommandLocks } from './agents/credential-commands.service.ts'
 import { devListenPort } from './dev/listen.ts'
 import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
-import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
+import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.service.ts'
 import { compatibleSchema } from './operations/compatibility.service.ts'
 import { readHistoryId } from './operations/history-identity.service.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { applyTarget } from './operations/apply-target.service.ts'
 import { catalogueCreationSwitch, cutoverPhase, devConfig, processingConfig } from './config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from './agents/drain-build.ts'
-import { enterDrain, refuseFenceWithoutDrain, admitSwitchedChild } from './agents/vm-drain.ts'
+import {
+  enterDrain,
+  refuseFenceWithoutDrain,
+  admitSwitchedChild,
+} from './agents/vm-drain.service.ts'
 import { webAccess } from './processing/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
@@ -36,9 +42,9 @@ import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
 import { catalogueDraftsDeployed, stageEffectsDeployed } from './review/authority.service.ts'
 import { registerAttention } from './attention/routes.ts'
-import { attentionReader } from './attention/reader.ts'
+import { attentionReader } from './attention/reader.service.ts'
 import { registerRecords } from './records/routes.ts'
-import { recordsReader } from './records/reader.ts'
+import { recordsReader } from './records/reader.service.ts'
 import { existingValuesReader } from './records/existing.ts'
 import { requireCurrentTargetContext } from './capture/target-context.service.ts'
 import {
@@ -61,6 +67,7 @@ import { IntakeError } from './errors/intake-error.ts'
 import { writeMarker } from './events/interface-lines.ts'
 import {
   InvalidLogLevel,
+  discardLog,
   processLog,
   processLogFromEnvironment,
   type EventLog,
@@ -147,6 +154,8 @@ function bindReadOnlyTarget(
 }
 
 async function main(log: EventLog) {
+  // Raw output's events are discarded in this process.
+  rawOutputEvents.attach(discardLog(systemClock))
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
@@ -224,6 +233,7 @@ async function main(log: EventLog) {
         historyId,
       },
       log,
+      systemClock,
     )
     server.addHook('onClose', releaseStore)
     registerReadiness(
@@ -235,7 +245,7 @@ async function main(log: EventLog) {
       process.env.INTAKE_DEPLOYMENT_ID,
     )
     if (db) {
-      registerLive(server, projectionDb!.pool, config, historyId, log)
+      registerLive(server, projectionDb!.pool, config, historyId, log, systemClock)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
@@ -253,10 +263,19 @@ async function main(log: EventLog) {
             read: targetReads.read,
             targetContextId: config.targetContextId,
             log,
+            clock: systemClock,
           })
         : undefined
       const processing = processingConfig(config, process.env)
-      registerCapture(server, db.pool, config, read, catalogue, matchCaptureHooks(processing))
+      registerCapture(
+        server,
+        db.pool,
+        config,
+        read,
+        catalogue,
+        matchCaptureHooks(processing),
+        systemClock,
+      )
       const runtime = {
         deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
         readOrigin: process.env.INTAKE_READ_ORIGIN,
@@ -264,7 +283,7 @@ async function main(log: EventLog) {
       }
       const manualConfig = { ...config, ...runtime }
       const headerConfig = { ...manualConfig, ...processing }
-      registerProcessing(server, db.pool, processing, lockCaptureForEdit)
+      registerProcessing(server, db.pool, processing, lockCaptureForEdit, systemClock)
       // Match's searches run here, the process that holds the target-bound reader.
       const reader = targetReads
         ? matchReader({
@@ -285,9 +304,9 @@ async function main(log: EventLog) {
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
         worker: credentialCommandClient(commandReplyDb.pool, db.pool, processing),
-        locks: commandLocks(commandLockDb.pool, systemClock),
+        locks: commandLocks(commandLockDb.pool),
       }
-      registerAgents(server, db.pool, processing, undefined, credentials, systemClock)
+      registerAgents(server, db.pool, processing, undefined, credentials)
       healthDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       // Fixed for this process: the deployment it was started with and its designation.
       const writes = await applyTarget(db.pool, runtime.deploymentId, config.targetId)
@@ -299,11 +318,16 @@ async function main(log: EventLog) {
         targetReads?.serverVersion,
         readTarget?.holder,
         targetHealthReport(log),
+        systemClock,
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
-      registerHeader(server, config, connection, (batchId) =>
-        headerWork(db.pool, headerConfig, batchId),
+      registerHeader(
+        server,
+        config,
+        connection,
+        (batchId) => headerWork(db.pool, headerConfig, batchId, systemClock),
+        systemClock,
       )
       registerInventoryCredential(server, {
         secretsDir: secretsDir,
@@ -329,7 +353,14 @@ async function main(log: EventLog) {
       registerAttention(
         server,
         config,
-        attentionReader(db.pool, manualConfig, readRecords.withProcessing),
+        // The attention reads write no records.
+        attentionReader(
+          db.pool,
+          manualConfig,
+          readRecords.withProcessing,
+          discardLog(systemClock),
+          systemClock,
+        ),
       )
       registerRecords(
         server,
@@ -339,6 +370,7 @@ async function main(log: EventLog) {
           read: existingValuesReader({
             targetContextId: config.targetContextId,
             read: targetReads.read,
+            clock: systemClock,
           }),
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
@@ -352,6 +384,7 @@ async function main(log: EventLog) {
         processing,
         { reader },
         log,
+        systemClock,
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {
@@ -391,10 +424,10 @@ async function main(log: EventLog) {
 /** The root logger, or a refusal already written when `INTAKE_LOG_LEVEL` names no level. */
 function rootLog(): EventLog | undefined {
   try {
-    return processLogFromEnvironment('web', process.env)
+    return processLogFromEnvironment('web', process.env, systemClock)
   } catch (error) {
     // No minimum level exists yet; lifecycle records are written at any level.
-    processLog({ role: 'web', level: 'error' }).write('web_startup_refused', {
+    processLog({ role: 'web', level: 'error', clock: systemClock }).write('web_startup_refused', {
       code: startupFailureCode(error),
     })
     process.exitCode = 1

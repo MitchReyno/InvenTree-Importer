@@ -1,13 +1,18 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.service.ts'
-import { acquireAgentSupervisor } from '#/agents/worker.ts'
+import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-slots', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -142,13 +147,17 @@ describe('session-slots', () => {
       ])
       assert.equal(await claim(fixture, c.attempt), true)
       await assert.rejects(
-        acquireAgentSupervisor(fixture.runner.pool, fixture.config),
+        acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+          log: discardLog(systemClock),
+        }),
         /agent_reap_confirmation_required/,
       )
       for (const session of [a, b, c]) {
         await release(fixture, session.attempt)
       }
-      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config)
+      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
+        log: discardLog(systemClock),
+      })
       owner.release(true)
     } finally {
       await fixture.dispose()

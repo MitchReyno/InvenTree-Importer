@@ -9,7 +9,7 @@ import { requireLotJob } from './state.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import { isSessionProfile } from './session-policy.ts'
 import type { SessionInputVersion } from './stage-policy.service.ts'
-import { instructNewSession } from '#/agents/instructions.ts'
+import { instructNewSession } from '#/agents/instructions.service.ts'
 import { queueLotWork } from './lot-work.service.ts'
 import {
   insertLeadJob,

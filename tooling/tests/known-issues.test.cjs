@@ -93,7 +93,7 @@ test('a GraphQL issue node keeps the Priority field and its labels', () => {
       nodes: [
         {},
         { name: 'High', field: { name: 'Priority' } },
-        { name: 'Low', field: { name: 'Effort' } },
+        { name: 'S', field: { name: 'Effort' } },
       ],
     },
   }

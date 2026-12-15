@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -6,6 +7,8 @@ import sharp from 'sharp'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
 import type { DecodeInput } from '@invimport/media-decoder/protocol'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('decoder-runner', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { copyFile, mkdir, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
@@ -50,6 +51,8 @@ import {
   stockAttachment,
 } from '#test/support/effects-cutover.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('effects-cutover', () => {
   async function blockers(promise: Promise<unknown>) {

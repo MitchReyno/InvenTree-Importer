@@ -2,7 +2,7 @@ const RESUMED = /^You have (\d+) new inbox item\(s\)\. Call read_inbox and conti
 
 /**
  * The new inbox items a `/3` turn's first prompt counts, in either form `openingText`
- * (`src/agents/session/session-runner.ts`) writes: a resumed turn's sentence, or a fresh turn's
+ * (`src/agents/session/session-runner.service.ts`) writes: a resumed turn's sentence, or a fresh turn's
  * JSON opening with `pending_inbox`. Any other text throws, so a new form can't read as none.
  */
 export function promptedInbox(text: string): number {

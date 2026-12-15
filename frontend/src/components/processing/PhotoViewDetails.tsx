@@ -1,9 +1,9 @@
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
 import { DebugDetails, PhotoStage } from '#/components/ui'
 import { photoViewCrop } from '#/media/types'
-import { CropFallback } from './CropFallback'
+import { CropFallback } from './figures/CropFallback'
 import { EntryCrop, Muted } from './history-styles'
-import type { HistoryContext } from './HistoryLink'
+import type { HistoryContext } from './history/HistoryLink'
 
 type Details = Extract<SessionHistoryDetailsDto, { kind: 'photo_view' }>
 

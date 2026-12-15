@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -8,8 +10,8 @@ import { BUILT_IN_MODEL_CATALOG, type AgentCatalogModelDto } from '@invimport/co
 import { ownedResources, settlesWithin } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
-import { readModelCatalog, refreshModelCatalog } from '#/agents/model-catalog/api.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { readModelCatalog, refreshModelCatalog } from '#/agents/model-catalog/api.service.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import {
   apiKeyGeneration,
@@ -22,16 +24,21 @@ import {
   type GuestCatalog,
 } from '#/agents/model-catalog/readers.ts'
 import type { BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
-import { modelCatalogWorker, type CatalogProviderSetting } from '#/agents/model-catalog/worker.ts'
+import {
+  modelCatalogWorker,
+  type CatalogProviderSetting,
+} from '#/agents/model-catalog/worker.service.ts'
 import {
   CATALOG_MAX_AGE_MS,
   CATALOG_RETRY_MS,
   observeCatalogGeneration,
   readCatalogRows,
-} from '#/agents/model-catalog/store.ts'
+} from '#/agents/model-catalog/model-catalog.service.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { describe } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('model-catalog', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -232,7 +239,7 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock()
     const { state, reader } = fakeReader('rev-a')
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const catalog = worker(fixture, () => reader, time, undefined, log)
     own(() => closed(catalog))
     await round(catalog)
@@ -280,7 +287,7 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock()
     const { state, reader } = fakeReader('rev-a')
-    const log = recordingLog()
+    const log = recordingLog({ clock: systemClock })
     const catalog = worker(fixture, () => reader, time, undefined, log)
     own(() => closed(catalog))
     state.answers.push(new CatalogReadError('signed_out'))

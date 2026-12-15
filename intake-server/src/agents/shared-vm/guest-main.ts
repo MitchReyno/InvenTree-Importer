@@ -1,5 +1,7 @@
 // Entrypoint for one paired session turn. The operator transports opaque TLS bytes over
 // stdio into the network-disabled guest. No host socket or host directory enters the container.
+import '#/time/install.ts'
+import { systemClock } from '#/time/clock.ts'
 import { once } from 'node:events'
 import { Duplex } from 'node:stream'
 import { connect } from 'node:tls'
@@ -61,4 +63,4 @@ async function main(log: EventLog) {
   }
 }
 
-runEntrypoint('vm-guest', main, undefined, 'guest_turn_refused')
+runEntrypoint('vm-guest', main, undefined, 'guest_turn_refused', systemClock)

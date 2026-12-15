@@ -1,10 +1,11 @@
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rm, utimes } from 'node:fs/promises'
+import { utimes } from 'node:fs/promises'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import {
   validate,
   type CaptureSnapshotDto,
@@ -16,26 +17,20 @@ import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { blobReferenced, retainBlob } from '#/media/blob-reference.service.ts'
 import { lockMediaBatch, lockMediaRevision } from '#/media/batches.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureService } from '#/capture/capture.service.ts'
 import { lockMediaInputs } from '#/media/locked-inputs.service.ts'
 import { canonical } from '@invimport/contracts/json'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
-import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import sharp from 'sharp'
-import { grantCapture } from '#/capture/grants.ts'
 import { database } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { mediaWorld } from '#test/support/media-world.ts'
 import { decodeQueuedMedia, expectNoQueuedMedia } from '#test/support/media-decode.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media', () => {
   function captureValue(value: unknown): CaptureSnapshotDto {
@@ -54,22 +49,12 @@ describe('media', () => {
   }
 
   test('retained originals cross actual HTTP/PG/files/restart boundaries with no false receipt', async () => {
-    const db = await isolatedDatabase()
-    const identity = await seedAuthority(db.pool)
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-pg-')))
-    const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const role = `intake_media_${randomUUID().replaceAll('-', '')}`
-    const password = randomUUID()
-    await db.pool.query(
-      `CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
-    )
-    await grantFoundation(db.pool, role)
-    await grantCapture(db.pool, role)
-    await grantMedia(db.pool, role, 'api')
-    const runtimeUrl = new URL(db.url)
-    runtimeUrl.username = role
-    runtimeUrl.password = password
-    const runtime = database(runtimeUrl.toString())
+    const world = await mediaWorld({
+      directoryPrefix: 'intake-media-pg-',
+      roles: [{ purpose: 'api', connectionLimit: 4, before: ['foundation', 'capture'] }],
+    })
+    const { root, store, identity } = world
+    const runtime = database(world.role(0).url)
     const config = {
       origin: 'http://127.0.0.1:1',
       actorId: identity.actor,
@@ -81,8 +66,8 @@ describe('media', () => {
     let loseReceipt = false
 
     async function start() {
-      const app = createServer(config, { mediaEnabled: true })
-      registerCapture(app, runtime.pool, config)
+      const app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
+      registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
       registerMediaRoutes(app, runtime.pool, config, store)
       app.addHook('onSend', async (request, reply, payload) => {
         if (loseReceipt && request.url.endsWith('/media/originals')) {
@@ -226,10 +211,7 @@ describe('media', () => {
     } finally {
       await app.close()
       await runtime.close()
-      await db.pool.query(`DROP OWNED BY ${role}`)
-      await db.pool.query(`DROP ROLE ${role}`)
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      await world.close()
     }
   })
 
@@ -241,29 +223,20 @@ describe('media', () => {
         : 'Explicit decoder image needed for PG/decoder boundary',
     },
     async () => {
-      const db = await isolatedDatabase()
-      const identity = await seedAuthority(db.pool)
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-decoder-pg-')))
-      const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
-      const role = `intake_decoder_${randomUUID().replaceAll('-', '')}`
-      const password = randomUUID()
-      await db.pool.query(
-        `CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 2`,
-      )
-      await grantProjection(db.pool, role)
-      await grantCaptureRead(db.pool, role)
-      await grantMedia(db.pool, role, 'decoder')
-      const runtimeUrl = new URL(db.url)
-      runtimeUrl.username = role
-      runtimeUrl.password = password
-      const runtime = database(runtimeUrl.toString())
+      const world = await mediaWorld({
+        directoryPrefix: 'intake-media-decoder-pg-',
+        roles: [
+          {
+            purpose: 'decoder',
+            connectionLimit: 2,
+            before: ['projection', 'capture-read'],
+          },
+        ],
+      })
+      const { db, store, binding } = world
+      const runtime = database(world.role(0).url)
       try {
-        const capture = captureService(db.pool, binding)
+        const capture = world.capture
         const batch = captureValue(
           await capture.create(randomUUID(), { title: 'Decoder role', note: '' }),
         )
@@ -273,7 +246,7 @@ describe('media', () => {
         )
           .png()
           .toBuffer()
-        const repository = mediaService(db.pool, binding, store)
+        const repository = world.media
         const receipt = receiptValue(
           await repository.upload(batch.id, randomUUID(), '1', 'Actual PNG', original),
         )
@@ -344,30 +317,20 @@ describe('media', () => {
         )
       } finally {
         await runtime.close()
-        await db.pool.query(`DROP OWNED BY ${role}`)
-        await db.pool.query(`DROP ROLE ${role}`)
-        await db.dispose()
-        await rm(root, { recursive: true, force: true })
+        await world.close()
       }
     },
   )
 
   test('digest publication excludes GC until committed references are visible; rollback leaves collectible orphan only', async () => {
-    const db = await isolatedDatabase()
-    const identity = await seedAuthority(db.pool)
-    const binding = {
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
-    }
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-gc-')))
-    const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
+    const world = await mediaWorld({ directoryPrefix: 'intake-media-gc-' })
+    const { db, root, store, identity } = world
     const publisher = await db.pool.connect()
     const collector = await db.pool.connect()
     let collection: Promise<boolean> | null = null
     try {
       const batch = captureValue(
-        await captureService(db.pool, binding).create(randomUUID(), {
+        await world.capture.create(randomUUID(), {
           title: 'Publication race',
           note: '',
         }),
@@ -445,8 +408,7 @@ describe('media', () => {
       await collector.query('ROLLBACK').catch(() => undefined)
       publisher.release()
       collector.release()
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      await world.close()
     }
   })
 
@@ -458,15 +420,8 @@ describe('media', () => {
         : 'Explicit decoder image needed for ready retained input fixture',
     },
     async () => {
-      const db = await isolatedDatabase()
-      const identity = await seedAuthority(db.pool)
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-handle-')))
-      const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
+      const world = await mediaWorld({ directoryPrefix: 'intake-media-handle-' })
+      const { db, root, store, identity, binding } = world
       const caller = await db.pool.connect()
       const collector = await db.pool.connect()
       let collection: Promise<boolean> | null = null
@@ -498,7 +453,7 @@ describe('media', () => {
       }
 
       try {
-        const capture = captureService(db.pool, binding)
+        const capture = world.capture
         let batch = captureValue(
           await capture.create(randomUUID(), { title: 'Locked media', note: '' }),
         )
@@ -514,7 +469,7 @@ describe('media', () => {
         })
           .png()
           .toBuffer()
-        const repository = mediaService(db.pool, binding, store)
+        const repository = world.media
         const receipt = receiptValue(
           await repository.upload(batch.id, randomUUID(), '1', 'Pin fixture', png),
         )
@@ -622,28 +577,20 @@ describe('media', () => {
         await collector.query('ROLLBACK').catch(() => undefined)
         caller.release()
         collector.release()
-        await db.dispose()
-        await rm(root, { recursive: true, force: true })
+        await world.close()
       }
     },
   )
 
   test('media edits wait on shared revision exclusion before publishing any blob', async () => {
-    const db = await isolatedDatabase()
-    const identity = await seedAuthority(db.pool)
-    const binding = {
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
-    }
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-order-')))
-    const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
+    const world = await mediaWorld({ directoryPrefix: 'intake-media-order-' })
+    const { db, store, binding } = world
     const publisher = await db.pool.connect()
     const editor = await db.pool.connect()
     let waiting: Promise<unknown> | null = null
     try {
       const batch = captureValue(
-        await captureService(db.pool, binding).create(randomUUID(), {
+        await world.capture.create(randomUUID(), {
           title: 'Media ordering',
           note: '',
         }),
@@ -694,8 +641,7 @@ describe('media', () => {
       await editor.query('ROLLBACK').catch(() => undefined)
       publisher.release()
       editor.release()
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      await world.close()
     }
   })
 
@@ -704,34 +650,22 @@ describe('media', () => {
     const { promisify } = await import('node:util')
     const { Pool } = await import('pg')
     const run = promisify(execFile)
-    const db = await isolatedDatabase()
-    const identity = await seedAuthority(db.pool)
-    const binding = {
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
-    }
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-gc-cli-')))
-    const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const role = `intake_gc_${randomUUID().replaceAll('-', '')}`
-    const password = randomUUID()
-    await db.pool.query(
-      `CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 2`,
-    )
-    await grantMedia(db.pool, role, 'gc')
-    const url = new URL(db.url)
-    url.username = role
-    url.password = password
-    const restricted = new Pool({ connectionString: url.toString(), max: 1 })
+    const world = await mediaWorld({
+      directoryPrefix: 'intake-media-gc-cli-',
+      roles: [{ purpose: 'gc', connectionLimit: 2 }],
+    })
+    const { db, root, store } = world
+    const gcRole = world.role(0)
+    const restricted = new Pool({ connectionString: gcRole.url, max: 1 })
     try {
       const batch = captureValue(
-        await captureService(db.pool, binding).create(randomUUID(), {
+        await world.capture.create(randomUUID(), {
           title: 'GC candidates',
           note: '',
         }),
       )
       const receipt = receiptValue(
-        await mediaService(db.pool, binding, store).upload(
+        await world.media.upload(
           batch.id,
           randomUUID(),
           '1',
@@ -760,7 +694,7 @@ describe('media', () => {
           maxBuffer: 8192,
           env: {
             PATH: process.env.PATH,
-            INTAKE_DATABASE_URL: url.toString(),
+            INTAKE_DATABASE_URL: gcRole.url,
             INTAKE_BLOB_ROOT: root,
             INTAKE_MEDIA_GC_DIGEST: digest,
             INTAKE_MEDIA_GC_BEFORE: cutoff,
@@ -793,7 +727,7 @@ describe('media', () => {
       const grants = await db.pool.query<{ table_name: string; privilege_type: string }>(
         `SELECT table_name,privilege_type FROM information_schema.role_table_grants
        WHERE grantee=$1 AND table_schema='public' ORDER BY table_name,privilege_type`,
-        [role],
+        [gcRole.name],
       )
       assert.deepEqual(
         grants.rows,
@@ -819,25 +753,17 @@ describe('media', () => {
       await assert.rejects(restricted.query('DELETE FROM public.media_version'), { code: '42501' })
     } finally {
       await restricted.end()
-      await db.pool.query(`DROP OWNED BY ${role}`)
-      await db.pool.query(`DROP ROLE ${role}`)
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      await world.close()
     }
   })
 
   test('empty media handles reject rollback before acquisition but survive later savepoint rollback', async () => {
-    const db = await isolatedDatabase()
-    const identity = await seedAuthority(db.pool)
-    const binding = {
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
-    }
+    const world = await mediaWorld({ directoryPrefix: 'intake-media-empty-' })
+    const { db, identity, binding } = world
     const caller = await db.pool.connect()
     try {
       const batch = captureValue(
-        await captureService(db.pool, binding).create(randomUUID(), {
+        await world.capture.create(randomUUID(), {
           title: 'Empty scope',
           note: '',
         }),
@@ -890,7 +816,7 @@ describe('media', () => {
     } finally {
       await caller.query('ROLLBACK').catch(() => undefined)
       caller.release()
-      await db.dispose()
+      await world.close()
     }
   })
 
@@ -898,23 +824,16 @@ describe('media', () => {
     'derivation admission reserves queued capacity and publishes at most the schema version limit',
     { skip: process.env.INTAKE_MEDIA_DECODER_IMAGE ? false : 'Explicit decoder image required' },
     async () => {
-      const db = await isolatedDatabase()
-      const identity = await seedAuthority(db.pool)
-      const binding = {
-        actorId: identity.actor,
-        targetId: identity.target,
-        targetContextId: identity.context,
-      }
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-media-capacity-')))
+      const world = await mediaWorld({ directoryPrefix: 'intake-media-capacity-' })
+      const { db, store, binding, identity } = world
       try {
-        const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
         const batch = captureValue(
-          await captureService(db.pool, binding).create(randomUUID(), {
+          await world.capture.create(randomUUID(), {
             title: 'Capacity',
             note: '',
           }),
         )
-        const repository = mediaService(db.pool, binding, store)
+        const repository = world.media
         const png = await sharp(Buffer.from([40, 50, 60]), {
           raw: { width: 1, height: 1, channels: 3 },
         })
@@ -1011,8 +930,7 @@ describe('media', () => {
         assert.equal(retained.derivations.filter((item) => item.state === 'interrupted').length, 1)
         await assert.rejects(derive('4'), /media_capacity/)
       } finally {
-        await db.dispose()
-        await rm(root, { recursive: true, force: true })
+        await world.close()
       }
     },
   )

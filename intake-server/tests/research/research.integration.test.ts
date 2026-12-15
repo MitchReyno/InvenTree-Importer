@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
@@ -19,11 +22,13 @@ import {
   type ResearchInput,
 } from '#/processing/runner.service.ts'
 import { researchAttemptAccess } from '#/processing/research.service.ts'
-import { researchReceiptStore } from '#/research/receipts.ts'
+import { researchReceiptStore } from '#/research/receipts.service.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { channelToken } from '#/processing/attempts.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('research', () => {
   const approvedSource = 'https://example.com/datasheet'
@@ -104,6 +109,7 @@ describe('research', () => {
       const access = await researchAttemptAccess(fixture.runner.pool, fixture.config, command)
       const receipts = researchReceiptStore(fixture.runner.pool, access.scope)
       const broker = researchBroker({
+        log: discardLog(systemClock),
         access,
         receipts,
         protectedOrigins: fixture.config.sourceProtectedOrigins,
@@ -500,6 +506,7 @@ describe('research', () => {
         createBroker: async (input) => {
           const access = await researchAttemptAccess(fixture.runner.pool, fixture.config, input)
           return researchBroker({
+            log: discardLog(systemClock),
             access,
             receipts: researchReceiptStore(fixture.runner.pool, access.scope),
             readEvidence: async () => assert.fail('no media'),

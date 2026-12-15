@@ -1,3 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -12,16 +15,18 @@ import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { answerQuestion } from '#/processing/answers.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { openingText, STATUS_GUIDANCE } from '#/agents/session/session-runner.ts'
+import { openingText, STATUS_GUIDANCE } from '#/agents/session/session-runner.service.ts'
 import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-questions', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -69,6 +74,8 @@ describe('session-questions', () => {
   ) {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 60_000,
@@ -380,6 +387,8 @@ describe('session-questions', () => {
   test('the lead session cannot ask for a number about the whole batch', async () => {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
+      clock: systemClock,
+      log: discardLog(systemClock),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 60_000,

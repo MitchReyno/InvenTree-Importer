@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { test } from 'node:test'
@@ -25,10 +27,21 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
-import { issueSessionCapability, resolveSessionCapability } from '#/agents/tools/capability.ts'
-import { lockInboxBatch, pendingSessionInbox, readSessionInbox } from '#/agents/tools/inbox.ts'
-import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
-import { readBriefPage, retainBriefView, stagePrincipal } from '#/agents/tools/brief-read.ts'
+import {
+  issueSessionCapability,
+  resolveSessionCapability,
+} from '#/agents/tools/capability.service.ts'
+import {
+  lockInboxBatch,
+  pendingSessionInbox,
+  readSessionInbox,
+} from '#/agents/tools/inbox.service.ts'
+import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.service.ts'
+import {
+  readBriefPage,
+  retainBriefView,
+  stagePrincipal,
+} from '#/agents/tools/brief-read.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput, briefScope } from '#/processing/session-input.ts'
 import { assembleBrief } from '#/processing/brief.service.ts'
@@ -52,10 +65,12 @@ import {
   syntheticSessionDriver,
   type SessionDriver,
   type SessionDriverContext,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-briefs', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>
@@ -838,7 +853,7 @@ describe('stage-briefs', () => {
     // Read from the label, since a note delivered after sealing is not citable (#389).
     await seedPhoto(fixture, batchId, { width: 768, height: 512 }, '10k resistor')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
@@ -873,7 +888,7 @@ describe('stage-briefs', () => {
     // A later photo of the same reel joins the lot: the lead regroups it and republishes.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
@@ -1448,7 +1463,7 @@ describe('stage-briefs', () => {
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
+      log: discardLog(systemClock),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))

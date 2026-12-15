@@ -1,3 +1,5 @@
+import '#/time/install.ts'
+import { clock, systemClock } from '#/time/clock.ts'
 import { database, transaction } from '#/db/database.ts'
 import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
 import { blobReferenced } from './blob-reference.service.ts'
@@ -16,7 +18,7 @@ async function main() {
     throw new Error('explicit_media_gc_candidate_required')
   }
   const cutoff = new Date(suppliedCutoff)
-  if (!Number.isFinite(cutoff.getTime()) || cutoff.getTime() > Date.now() - MIN_GC_AGE_MS) {
+  if (!Number.isFinite(cutoff.getTime()) || cutoff.getTime() > clock.epochMs() - MIN_GC_AGE_MS) {
     throw new Error('safe_media_gc_cutoff_required')
   }
   const db = database(config.databaseUrl)
@@ -33,9 +35,14 @@ async function main() {
   }
 }
 
-runEntrypoint('media-gc', main, () =>
-  writeMarker(
-    'stderr',
-    'Media collection refused or interrupted; retained references remain authoritative.',
-  ),
+runEntrypoint(
+  'media-gc',
+  main,
+  () =>
+    writeMarker(
+      'stderr',
+      'Media collection refused or interrupted; retained references remain authoritative.',
+    ),
+  undefined,
+  systemClock,
 )

@@ -3,7 +3,7 @@ import { createSessionAttempt } from './session-attempts.service.ts'
 import { isSessionProfile } from './session-policy.ts'
 import type { SessionInputVersion } from './stage-policy.service.ts'
 import type { AgentSettingsDto, ProcessingInputDto, SealedMatchDto } from '@invimport/contracts'
-import { readAgentSettings } from '#/agents/settings.ts'
+import { readAgentSettings } from '#/agents/settings.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { randomUUID, createHmac } from 'node:crypto'
@@ -24,8 +24,9 @@ import {
 } from './model.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import { insertInput } from './inputs.repository.ts'
-import { insertAttemptCommand } from '#/db/command.repository.ts'
-import { insertAttempt, insertNativeSession } from './attempts.repository.ts'
+import { insertCommand } from '#/db/command.repository.ts'
+import { insertAttempt } from './attempts.repository.ts'
+import { createSession } from '#/agents/writes.service.ts'
 import { insertDependency } from './lanes.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
 
@@ -147,7 +148,7 @@ export async function createAttempt(
     handler_version: actualHandlerVersion,
     command_id: commandId,
   })
-  await insertAttemptCommand(client, {
+  await insertCommand(client, {
     id: commandId,
     actorId: config.actorId,
     targetId: config.targetId,
@@ -173,7 +174,7 @@ export async function createAttempt(
     state: 'queued',
   })
   if (native) {
-    await insertNativeSession(client, attemptId)
+    await createSession(client, attemptId)
   }
   for (const dependency of dependencies) {
     await insertDependency(client, {

@@ -11,7 +11,7 @@ import {
   refusedAnswer,
   type CredentialCommandContext,
   RECEIPT_RESERVE_MS,
-} from './credential-commands.ts'
+} from './credential-commands.service.ts'
 import { credentialReceipt } from './credential-receipt.service.ts'
 import { credentialResolutions, lockVmCredentials } from './credential-holds.repository.ts'
 import { requestVersionRead, type VersionKey } from './model-catalog/vm-catalog.repository.ts'
@@ -38,38 +38,32 @@ export async function checkProvider(
   const key = { provider, ...input }
 
   const verify = (completed?: { order?: string; result: ProviderCheckResultDto['result'] }) =>
-    credentialReceipt(
-      context.pool,
-      deadline,
-      'local',
-      async (client) => {
-        await lockVmCredentials(client)
-        const rows = await credentialResolutions(client)
-        const selected = rows.find(
-          (row) => row.provider === provider && row.authentication === input.authentication,
-        )
-        if (selected?.version_id !== input.version_id) {
-          throw new ProcessingError('credential_changed', 409)
-        }
-        if (!completed) {
-          return provider === 'claude' && input.authentication === 'subscription'
-            ? nextTokenCheck(client)
-            : undefined
-        }
-        if (completed.order) {
-          await recordTokenCheck(client, input.version_id, completed.order, completed.result)
-        }
-        await requestVersionRead(client, key)
-        return undefined
-      },
-      context.clock,
-    )
+    credentialReceipt(context.pool, deadline, 'local', async (client) => {
+      await lockVmCredentials(client)
+      const rows = await credentialResolutions(client)
+      const selected = rows.find(
+        (row) => row.provider === provider && row.authentication === input.authentication,
+      )
+      if (selected?.version_id !== input.version_id) {
+        throw new ProcessingError('credential_changed', 409)
+      }
+      if (!completed) {
+        return provider === 'claude' && input.authentication === 'subscription'
+          ? nextTokenCheck(client)
+          : undefined
+      }
+      if (completed.order) {
+        await recordTokenCheck(client, input.version_id, completed.order, completed.result)
+      }
+      await requestVersionRead(client, key)
+      return undefined
+    })
 
   const order = await verify()
   const answer = await context.worker.send(
     recheckCommand(key),
     null,
-    budgetLeft(deadline, context.clock, RECEIPT_RESERVE_MS),
+    budgetLeft(deadline, RECEIPT_RESERVE_MS),
   )
   if (
     !answer ||

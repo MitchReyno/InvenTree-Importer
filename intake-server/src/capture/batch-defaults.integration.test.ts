@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -13,7 +15,7 @@ import { grantCapture } from '#/capture/grants.ts'
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import type { CatalogueReader } from '#/capture/catalogue.ts'
-import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
 import { AUTO_TAGS_REQUESTED } from '#/capture/context-input.ts'
 import { inputManifest } from '#/processing/model.ts'
 import { materialize } from '#/review/model.ts'
@@ -106,8 +108,8 @@ describe('batch-defaults', () => {
         return record ? { status: 'found', record } : { status: 'not_found' }
       },
     }
-    const app = createServer(config)
-    await registerCapture(app, runtime.pool, config, undefined, catalogue)
+    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    await registerCapture(app, runtime.pool, config, undefined, catalogue, undefined, systemClock)
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     const token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json())
       .csrf_token as string

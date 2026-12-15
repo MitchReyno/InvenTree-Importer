@@ -86,7 +86,7 @@ CREATE TABLE agent_vm_model_catalog (
 -- Only the latest explicit Claude subscription check can affect readiness.
 CREATE SEQUENCE agent_token_check_order;
 CREATE TABLE agent_token_check (
-  singleton boolean PRIMARY KEY CHECK (singleton),
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   version_id text NOT NULL CHECK (version_id ~ '^[0-9a-f]{32}$'),
   request_order bigint NOT NULL,
   result text NOT NULL CHECK (result IN ('accepted','refused','missing','unavailable'))

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { unsavedAgentSettings } from './settings.ts'
+import { unsavedAgentSettings } from './settings.service.ts'
 import { projectReadiness, type CredentialFailure } from './agent-readiness.service.ts'
 
 const provider = 'claude'

@@ -1,3 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -6,6 +8,8 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-groups', () => {
   test('bulk grouping, rename, notes and ungroup preserve evidence and reject partial moves', async () => {
@@ -17,10 +21,13 @@ describe('capture-groups', () => {
       targetContextId: identity.context,
     }
     try {
-      const batch = (await captureService(db.pool, binding).create(randomUUID(), {
-        title: 'Groups',
-        note: '',
-      })) as { id: string }
+      const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
+        randomUUID(),
+        {
+          title: 'Groups',
+          note: '',
+        },
+      )) as { id: string }
       const evidenceIds = [randomUUID(), randomUUID()]
       for (const id of evidenceIds) {
         await db.pool.query(
@@ -88,10 +95,13 @@ describe('capture-groups', () => {
       await assert.rejects(
         edit({ kind: 'move_many', evidence_ids: [evidenceIds[0], randomUUID()], group_id: null }),
       )
-      const foreignBatch = (await captureService(db.pool, binding).create(randomUUID(), {
-        title: 'Other',
-        note: '',
-      })) as { id: string }
+      const foreignBatch = (await captureService(db.pool, binding, undefined, systemClock).create(
+        randomUUID(),
+        {
+          title: 'Other',
+          note: '',
+        },
+      )) as { id: string }
       const foreignGroupId = randomUUID()
       await db.pool.query(
         'INSERT INTO media_group(id,batch_id,label,actor_id) VALUES($1,$2,$3,$4)',
@@ -106,7 +116,12 @@ describe('capture-groups', () => {
         [batch.id],
       )
       assert.equal(memberships.rows[0].count, 2)
-      const capturedBeforeUngroup = await captureService(db.pool, binding).read(batch.id)
+      const capturedBeforeUngroup = await captureService(
+        db.pool,
+        binding,
+        undefined,
+        systemClock,
+      ).read(batch.id)
       saved = await edit({ kind: 'ungroup', group_id: groupId })
       assert.equal(saved.groups.length, 0)
       assert.equal(saved.evidence.length, 2)
@@ -165,7 +180,7 @@ describe('capture-groups', () => {
         ).rows[0].count,
         1,
       )
-      const capture = captureService(db.pool, binding)
+      const capture = captureService(db.pool, binding, undefined, systemClock)
       const current = await capture.read(batch.id)
       await capture.edit(batch.id, randomUUID(), {
         expected_revision: current.revision,

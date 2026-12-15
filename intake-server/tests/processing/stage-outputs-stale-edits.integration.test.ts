@@ -1,4 +1,6 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Edits to observations in Capture and Review, and what they make stale.
+import { systemClock } from '#/time/clock.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -16,9 +18,9 @@ import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { deliverablePayload } from '#/agents/tools/inbox.ts'
+import { deliverablePayload } from '#/agents/tools/inbox.service.ts'
 import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
-import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { currentBinding } from '#/processing/match/state.service.ts'
 import type { PoolClient } from 'pg'
@@ -34,6 +36,8 @@ import {
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-outputs-stale-edits', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {
@@ -255,7 +259,10 @@ describe('stage-outputs-stale-edits', () => {
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, { log: discardLog(), quietMs: 0 })
+    await triggerExamine(fixture.writer.pool, fixture.config, {
+      log: discardLog(systemClock),
+      quietMs: 0,
+    })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
     assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
     await settleClear(fixture)
