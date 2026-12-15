@@ -14,14 +14,14 @@ import { type Own, ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
-import { NativeSessionError, type ProviderErrorDto } from '#/agents/failures/failure-model.ts'
+import { NativeSessionError, type ProviderErrorDto } from './failures/failure-model.ts'
 import {
   requestProviderStatus,
   serveProviderStatusRequests,
   STATUS_REPLY_CHANNEL,
   STATUS_REQUEST_CHANNEL,
-} from './provider-status-channel.ts'
-import { readProviderStatus, workerStatusSource } from './provider-status.service.ts'
+} from './providers/provider-status-channel.ts'
+import { readProviderStatus, workerStatusSource } from './providers/provider-status.service.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
 

@@ -19,25 +19,25 @@ import { declaredString } from '#test/support/declared-constant.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { CodexAccount } from '#/agents/shared-vm/credentials/codex-login.ts'
+import { CodexAccount } from './shared-vm/credentials/codex-login.ts'
 import {
   claudeStatusReader,
   codexStatusReader,
   startStatusService,
-} from '#/agents/shared-vm/credentials/credential-status.ts'
-import { serveProviderStatusRequests } from './provider-status-channel.ts'
+} from './shared-vm/credentials/credential-status.ts'
+import { serveProviderStatusRequests } from './providers/provider-status-channel.ts'
 import {
   claudeVersionRunner,
   startCommandService,
-} from '#/agents/shared-vm/credentials/credential-command.ts'
-import { VersionStore } from '#/agents/shared-vm/credentials/credential-versions.ts'
-import { lastSignInFailures } from '#/agents/failures/sign-in-failures.service.ts'
+} from './shared-vm/credentials/credential-command.ts'
+import { VersionStore } from './shared-vm/credentials/credential-versions.ts'
+import { lastSignInFailures } from './failures/sign-in-failures.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('provider-status', () => {
-  const relay = resolve(import.meta.dirname, '../../../../tooling/deployment/bridge/relay.mjs')
+  const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')
 
   // Stands in for Lima and the guest engine: `docker exec` into a management container runs the
   // relay's pump here against that container's test socket; a turn container just waits.
