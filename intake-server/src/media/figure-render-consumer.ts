@@ -105,8 +105,8 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
           options.store,
           options.binding,
           options.render,
-          options.clock,
           renders,
+          options.clock,
         )
 
       const outcome = options.image

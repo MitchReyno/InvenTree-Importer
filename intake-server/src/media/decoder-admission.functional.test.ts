@@ -140,6 +140,7 @@ describe('decoder-admission', () => {
     const held = await reserveDispatcher(socket, image, 'figure')
     assert.ok(held)
     try {
+      // TODO(#902): the expiry timer was scheduled before this mock, so the tick does not fire it.
       t.mock.timers.enable({ apis: ['setTimeout'] })
       t.mock.timers.tick(12_000)
       t.mock.timers.reset()

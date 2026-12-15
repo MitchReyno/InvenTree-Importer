@@ -51,7 +51,7 @@ export async function drainMedia(
       image,
       'figure',
       'idle' as const,
-      () => renderFigureStep(pool, store, binding, render, clock, renders),
+      () => renderFigureStep(pool, store, binding, render, renders, clock),
       clock,
     )
     if (figure === 'idle') {

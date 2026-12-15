@@ -166,8 +166,8 @@ describe('image-tools.dispatcher', () => {
           batch.store!,
           binding,
           isolatedViewRenderer(image!, systemClock),
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )

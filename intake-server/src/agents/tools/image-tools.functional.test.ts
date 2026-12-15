@@ -399,8 +399,8 @@ describe('image-tools', () => {
           batch.store!,
           fixture.config,
           fakeRenderer(),
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -620,8 +620,8 @@ describe('image-tools', () => {
           batch.store!,
           binding,
           render,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )

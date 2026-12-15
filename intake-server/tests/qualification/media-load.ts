@@ -343,8 +343,8 @@ async function run() {
           store,
           binding,
           render,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         )
         if (previous.pauseAfter(step) && figure === 'idle') await delay(500)
       }

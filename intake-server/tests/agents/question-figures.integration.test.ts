@@ -1529,7 +1529,7 @@ describe('question-figures', () => {
       const renderLog = recordingLog({ clock: systemClock })
       const renderRuns = figureRenderRuns(renderLog)
       const step = (clock: () => Date, render: RenderView = ok) =>
-        renderFigureStep(media.pool, store, binding, render, { wallNow: clock }, renderRuns)
+        renderFigureStep(media.pool, store, binding, render, renderRuns, { wallNow: clock })
 
       assert.equal(await step(at(0)), 'idle', 'every lease is held')
       let events = await processingChanged(fixture, setup.batchId)
@@ -1724,8 +1724,8 @@ describe('question-figures', () => {
           store,
           binding,
           renderer,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -1759,8 +1759,8 @@ describe('question-figures', () => {
           store,
           binding,
           renderer,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'idle',
         'nothing renders a removed photo',
@@ -1779,8 +1779,8 @@ describe('question-figures', () => {
           store,
           binding,
           renderer,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -1821,8 +1821,8 @@ describe('question-figures', () => {
           store,
           binding,
           fakeRenderer(),
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -1862,8 +1862,8 @@ describe('question-figures', () => {
           store,
           binding,
           renderer,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
       )
       assert.equal(during, 'idle', 'the batch being edited is skipped, not waited for')
@@ -1873,8 +1873,8 @@ describe('question-figures', () => {
           store,
           binding,
           renderer,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'idle',
       )
@@ -1913,8 +1913,8 @@ describe('question-figures', () => {
             store,
             binding,
             fakeRenderer(),
-            systemClock,
             figureRenderRuns(discardLog(systemClock)),
+            systemClock,
           ),
           'rendered',
         )
@@ -1979,8 +1979,8 @@ describe('question-figures', () => {
             store,
             binding,
             fakeRenderer(),
-            systemClock,
             figureRenderRuns(discardLog(systemClock)),
+            systemClock,
           ),
           'rendered',
         )
@@ -2039,8 +2039,8 @@ describe('question-figures', () => {
           store,
           binding,
           fakeRenderer(),
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -2065,8 +2065,8 @@ describe('question-figures', () => {
           store,
           binding,
           fakeRenderer(),
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -2286,8 +2286,8 @@ describe('question-figures', () => {
             store,
             binding,
             fakeRenderer(),
-            systemClock,
             figureRenderRuns(discardLog(systemClock)),
+            systemClock,
           ),
         )
         await untilBlockedBy(setup, await backendPid(writer), 'the exhausted render’s settlement')
@@ -2333,8 +2333,8 @@ describe('question-figures', () => {
             store,
             binding,
             fakeRenderer(),
-            systemClock,
             figureRenderRuns(discardLog(systemClock)),
+            systemClock,
           ),
         )
         paused = await untilPaused(claim, claiming)
@@ -2373,8 +2373,8 @@ describe('question-figures', () => {
           store,
           binding,
           renderer,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -2384,8 +2384,8 @@ describe('question-figures', () => {
           store,
           binding,
           renderer,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -2461,8 +2461,8 @@ describe('question-figures', () => {
             store,
             binding,
             renderer,
-            systemClock,
             figureRenderRuns(discardLog(systemClock)),
+            systemClock,
           ),
         )
         paused = await untilPaused(claim, claiming)
@@ -2711,8 +2711,8 @@ describe('question-figures', () => {
           store,
           binding,
           same,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
         'rendered',
       )
@@ -2739,8 +2739,8 @@ describe('question-figures', () => {
           gated,
           binding,
           same,
-          systemClock,
           figureRenderRuns(discardLog(systemClock)),
+          systemClock,
         ),
       )
       type SweepResult = Awaited<ReturnType<typeof sweepFigureRenders>>
@@ -2839,8 +2839,8 @@ describe('question-figures', () => {
             store,
             binding,
             renderer,
-            systemClock,
             figureRenderRuns(discardLog(systemClock)),
+            systemClock,
           ),
         )
       }

@@ -430,8 +430,8 @@ export async function renderFigureStep(
   store: BlobStore,
   binding: CaptureBinding,
   render: RenderView,
-  clock: Pick<Clock, 'wallNow'>,
   runs: FigureRenderRuns,
+  clock: Pick<Clock, 'wallNow'>,
 ): Promise<RenderStepOutcome> {
   const claimed = await claimRender(pool, binding, clock.wallNow())
   if (!claimed) {
