@@ -1071,3 +1071,32 @@ No blocking findings; the loop has converged. Sol traced all thirteen declared c
 2. Low, fixed: the lot-work state-machine comment had moved to `model.ts` with the types; it is back in `lot-work.service.ts` beside the transitions it describes. The fix commit changes comment lines only (checked by filtering the diff for non-comment lines), and tsc and ESLint pass on it.
 
 PR-F merged as `add977615` ([#873](https://github.com/MitchReyno/InvenTree-Importer/pull/873)) after CI passed on `c09a05e88`; a tier baseline at that commit ran the same 2251 cases as the base. Its open items are Low known issues against `tooling/data-layer/entries-shrink.cjs`, each marked with a TODO in the allowance: #874 (round 3 finding 1, the normalised fingerprint is not byte identity), #875 (round 3 finding 2, same-fingerprint producers grouped under the first name) and #876 (round 4 finding 1, a standalone copy left beside the extracted producer). PR-Z deletes the file (task 10.2), which closes all three.
+
+### PR-G: placement decisions (2026-12-15)
+
+- `processing/match` now has ten repositories (`match`, `searches`, `questions`, `outcomes`, `identity-work`, `attempt-modes`, `local-reads`, `stage-work`, `held`, `ui-events`) and 19 services. `commands.ts` became `match.service.ts`; the other 17 files that touch the database became `*.service.ts`; `held.ts` became `held.repository.ts`, since it holds only fragment producers. `drift-memory`, `keys`, `outcome`, `questions`, `stored-question`, `sweep-schedule`, `schema` and `routes` hold no SQL and keep their names.
+- Fragments keep their entries: `held.repository.ts`'s `matchHolds`, `attemptNotHeld`, `currentMatchItem` and `unseenSealed`, and `MATCH_ITEMS`, which moved from `modes.ts` to `attempt-modes.repository.ts` with its text unchanged.
+- The sweep's `LISTEN bench_ui_event` is a session command, not a table statement, but it is SQL, so it moved to `ui-events.repository.ts` with the channel name. The tests import the channel from there.
+- `session-runner.ts`'s `FOR SHARE NOWAIT` lock on Match rows goes through `match/reads.service.ts` (`lockMatchRowsForShare`), still first, before the lineage and job locks.
+- Merges of functions whose text and parameters became identical: the search request read (five sites), `selectSearch` (read and validation), `updateMatchDecided` (answers and choice, once their state and waits became parameters), `selectBatchQuestion` (answers and work) and `selectMatch` (state and work). Match's answer and question inserts are named `insertMatchAnswer` and `insertMatchQuestion`, apart from processing's.
+- Literal to parameter, each passed by its service with the old value: `updateMatchHeld` state and waits; `updateMatchDecided` state and waits (`'decided'` with `[]` from answers, with `['images']` from choice); `updateMatchReopened` and `updateMatchAsked` state and waits (`'question'`, `['research','images']`); `upsertMatchSearching` first generation (`FIRST_SEARCH_GENERATION = 1`), state and waits; `updateModesContinued` continued (`true`). `updateMatch`'s `updatedAt` and `updateSearchSettled`'s `settledAt` come from the service's `new Date()`, as before.
+- Kept as storage shape: `updated_at=now()`, `question_id=NULL`, `search_generation+1` as the row's own counter, and `processing_match_binding($1)` in the upsert and binding update.
+- The map lists match's 13 new joined statements with reasons: nine reads, one locking read (`FOR UPDATE OF j` on the stage job) and three writes, each of which reads Capture through `processing_match_binding` or Capture's selection (the binding update, the search upsert and the own-Part insert). Legacy entries fell from 288 to 215 and joined rose from 57 to 70. `selectPendingMatchItems` in `attempt-modes.repository.ts` stays legacy as agents' carry-over.
+
+### PR-G: adversarial pass before round 1 (2026-12-15, by me)
+
+- SQL text: `rawsql2` against `add977615` differs only by the declared literal-to-parameter statements (seven base texts, now six, since the two decided updates merged) and the request-read merge (five copies to one). Statement order per function (`order-g`) is unchanged in 692 functions. The 11 that differ are the tool's view of the move: the four fragment consumers now expand `held.repository.ts`'s producers, whose text is unchanged; the four producers and `MATCH_ITEMS` now sit in repositories; and `session-runner.ts`'s Match-row lock moved into `lockMatchRowsForShare`, which it still calls first.
+- An earlier run showed four writes appended to processing's answer and question paths. They came from match's `insertAnswer` and `insertQuestion` sharing names with processing's, which the tool resolves by name; the imports were right. Renaming match's pair removed them.
+- Parameterised statements: `state` and `waits` take the column's type in `SET` and `VALUES`, and `waits` is cast `::text[]`, so `[]` sends `{}` as `'{}'::text[]` did. Each caller passes the old literal (checked at every call site); tsc checks the state literal types.
+- Nullable conditionals: `selectMatchLots` (`lotId === null`) and `selectAppliedMode` (`lotId === undefined`) keep the base expressions, so the filter is still dropped in exactly the same cases.
+- Merges: each merged pair read the same table from the same module with the same text, so a merge cannot change which rows a call reaches. `updateMatchDecided`'s two sources listed `SET` columns in a different order, which changes nothing.
+- Services hold no SQL beyond transaction control (`settle.service.ts`'s savepoints, `read.service.ts`'s `SET TRANSACTION`). Only the listed fragment consumers import a match repository from outside the module (ESLint clean).
+- Searches still run outside locks and validation reruns them under its locks: `search.service.ts` and `validation.service.ts` keep their call order, and `order-g` shows no change in either.
+
+### PR-G: gates before round 1 (2026-12-15)
+
+- intake-server: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, ownership check 0 failures.
+- PG files covering Match: match, match validation, identify, match drift, sweep, the match gate's identity work and header match work, 131/131. The full PG and process tiers run in CI.
+- `entries-shrink.cjs` against `add977615`: passes.
+- Prettier on every changed file: clean.
+- Root: `lint:readability`, `lint:tests`, `lint:markdown`, `test:tooling`, `test:known-issues` and `lint:unused` all pass.

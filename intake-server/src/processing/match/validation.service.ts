@@ -1,5 +1,4 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, eq } from 'drizzle-orm'
 import { strictJson } from '@invimport/contracts/json'
 import { targetAgrees } from '@invimport/contracts'
 import type {
@@ -9,19 +8,18 @@ import type {
   MatchOutcomeDto,
   ResolvedTarget,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
-import { identitySources } from './identity.ts'
+import { identitySources } from './identity.service.ts'
 import { searchable } from './keys.ts'
-import { contributionApprovals, type ContributionApproval } from './local-reads.ts'
-import { identityWorkPending } from './modes.ts'
+import { contributionApprovals, type ContributionApproval } from './local-reads.service.ts'
+import { identityWorkPending } from './modes.service.ts'
 import { decidedTarget, outcomeTarget, type MatchResult } from './outcome.ts'
-import { processingMatchQuestions, processingMatchSearches } from './schema.ts'
 import { decodeQuestionContent } from './stored-question.ts'
-import { contributionHitOf, remoteCandidates } from './search.ts'
+import { contributionHitOf, remoteCandidates } from './search.service.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -33,7 +31,9 @@ import {
   searchPending,
   type MatchRequest,
   type MatchRow,
-} from './state.ts'
+} from './state.service.ts'
+import { selectSearch } from './searches.repository.ts'
+import { selectQuestion } from './questions.repository.ts'
 
 /** The Match state a lot's validation was built from, which approval checks is still the lot's. */
 export interface ValidationPin {
@@ -138,17 +138,7 @@ function coveredParts(covered: string, decided: Pick<MatchResult, 'candidates'> 
 }
 
 async function searchAt(client: PoolClient, lotId: string, generation: bigint) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchSearches)
-      .where(
-        and(
-          eq(processingMatchSearches.lotId, lotId),
-          eq(processingMatchSearches.generation, generation),
-        ),
-      ),
-  )
+  const rows = await selectSearch(client, lotId, generation)
   return rows[0]
 }
 
@@ -160,12 +150,7 @@ async function answeredQuestion(client: PoolClient, questionId: string | null) {
   if (!questionId) {
     return undefined
   }
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchQuestions)
-      .where(eq(processingMatchQuestions.id, questionId)),
-  )
+  const rows = await selectQuestion(client, questionId)
   return rows[0] ? decodeQuestionContent(rows[0]) : undefined
 }
 

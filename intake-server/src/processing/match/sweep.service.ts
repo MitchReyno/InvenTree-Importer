@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import { matchSearch } from './search.ts'
+import { matchSearch } from './search.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import {
   departedRequests,
@@ -11,17 +11,15 @@ import {
   type MatchOutcome,
   type MatchRequestKey,
   type MatchSearch,
-} from './settle.ts'
+} from './settle.service.ts'
 import { failureRun } from '#/events/failure-run.ts'
 import type { EventLog } from '#/events/log.ts'
-import { requestDriftedSearches } from './commands.ts'
+import { requestDriftedSearches } from './match.service.ts'
 import { driftMemory } from './drift-memory.ts'
 import { systemClock, type Clock } from '#/time/clock.ts'
 import { database, discardClient } from '#/db/database.ts'
+import { listenForUiEvents, UI_EVENT_CHANNEL } from './ui-events.repository.ts'
 import { scheduleSweep, type SubscribeToCommits, type SweepPassResult } from './sweep-schedule.ts'
-
-/** Notified once by each committed transaction that appends events (migration 0076). */
-export const UI_EVENT_CHANNEL = 'bench_ui_event'
 
 export type SweepOptions = {
   clock?: Clock
@@ -109,7 +107,7 @@ export function subscribeToCommits(pool: Pool, clock: Clock): SubscribeToCommits
       lost(error)
     })
     try {
-      await answeredWithin(client.query(`LISTEN ${UI_EVENT_CHANNEL}`), clock, signal)
+      await answeredWithin(listenForUiEvents(client), clock, signal)
     } catch (error) {
       release()
       throw failure ?? error

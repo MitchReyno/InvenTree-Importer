@@ -5,7 +5,7 @@ import type { BatchMatchDto, CaptureSnapshotDto, ProcessingInputV7Dto } from '@i
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'

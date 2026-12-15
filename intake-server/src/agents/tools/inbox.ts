@@ -15,7 +15,7 @@ import { appendEvent } from '#/db/authority.ts'
 import { fail } from '#/processing/model.ts'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
+import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
 import { ownItemInSession, sessionSpans } from './session-spans.ts'
 import { lockBatchShared } from '#/capture/reads.service.ts'
 import {

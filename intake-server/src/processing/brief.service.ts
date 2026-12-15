@@ -1,7 +1,7 @@
 import { evidenceLabelRows } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { MatchLotDto } from '@invimport/contracts'
-import { readMatchLots } from './match/read.ts'
+import { readMatchLots } from './match/read.service.ts'
 import { notCurrent } from './identity-basis.service.ts'
 import {
   BRIEF_SHARED_SECTIONS,

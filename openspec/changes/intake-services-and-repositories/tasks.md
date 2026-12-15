@@ -227,11 +227,11 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Verification: the owner PR gates. The Match validation journal (intents and results bound into the preparation seal) is covered by the review PG tests.
 - Risks and decisions: Match searches run outside locks, and validation reruns them under locks. That split must stay exactly where it is.
 
-- [ ] 7.1 Inventory match's SQL and group its tables.
-- [ ] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.
-- [ ] 7.3 Switch the single-owner statements of `review`'s match-gate callers and other consumers to match services.
-- [ ] 7.4 Update tests, the map's `migratedModules` and cited paths.
-- [ ] 7.5 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 7.1 Inventory match's SQL and group its tables.
+- [x] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.
+- [x] 7.3 Switch the single-owner statements of `review`'s match-gate callers and other consumers to match services.
+- [x] 7.4 Update tests, the map's `migratedModules` and cited paths.
+- [x] 7.5 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 8. `agents`
 
