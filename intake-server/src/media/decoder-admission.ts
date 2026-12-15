@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { reserveLocalDecoder } from './local-launcher.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -45,12 +46,12 @@ export async function withWaitingAdmission<T>(
   action: () => Promise<T>,
   reserve: typeof reserveLocalDecoder = reserveLocalDecoder,
 ) {
-  const deadline = performance.now() + busyWaitMs
+  const deadline = clock.now() + busyWaitMs
   for (;;) {
     // TODO(#508): a reservation can run past the deadline; pass it the remaining budget.
     const offer = await reserve(image, kind)
     // An offer that arrives after the wait has run out is given back unused.
-    if (offer && performance.now() > deadline) {
+    if (offer && clock.now() > deadline) {
       offer.release()
       throw new DecoderDispatcherBusyError()
     }
@@ -61,10 +62,10 @@ export async function withWaitingAdmission<T>(
         offer.release()
       }
     }
-    if (performance.now() >= deadline) {
+    if (clock.now() >= deadline) {
       throw new DecoderDispatcherBusyError()
     }
-    await delay(Math.min(250, Math.max(0, deadline - performance.now())))
+    await delay(Math.min(250, Math.max(0, deadline - clock.now())))
   }
 }
 

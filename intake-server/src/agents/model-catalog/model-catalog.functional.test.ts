@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -36,6 +37,8 @@ import {
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { describe } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('model-catalog', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

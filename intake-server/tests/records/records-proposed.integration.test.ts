@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -30,6 +31,8 @@ import { manualFixture } from '#test/support/manual.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
 import { pinnedValidationRefusal } from '#/processing/match/validation.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('records-proposed', () => {
   /** A reel whose note names its MPN and maker, which Research's amendment merges. */

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -27,6 +28,8 @@ import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('agent-hints', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

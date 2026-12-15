@@ -1,6 +1,7 @@
 // Claude's model catalogue service. It runs in a container of its own with no network, so its
 // models-endpoint reads reach only the Anthropic-only egress socket, never the management
 // container's network. It mounts the token versions read-only.
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { catalogByMethod, keyCatalogReader } from './api-key.ts'
 import { providerProxy } from './provider-proxy.ts'

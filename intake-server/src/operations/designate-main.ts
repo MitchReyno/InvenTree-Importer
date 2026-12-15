@@ -1,5 +1,6 @@
 // Trusted operator command: designates an InvenTree server as writable for one target.
 // See tooling/deployment/README.md. It never prints a token or a token file's path.
+import '#/time/install.ts'
 import { parseArgs } from 'node:util'
 import { database } from '#/db/database.ts'
 import { operationalDatabase, requireOperationalDatabase } from './config.ts'

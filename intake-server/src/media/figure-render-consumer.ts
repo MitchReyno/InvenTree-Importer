@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -81,26 +81,19 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     throw lost ?? error
   }
   let nextSweep = 0
-  const renders = figureRenderRuns(options.log ?? discardLog(systemClock))
+  const renders = figureRenderRuns(options.log ?? discardLog(clock))
   try {
     while (!options.signal.aborted) {
       if (lost) {
         throw lost
       }
-      if (Date.now() >= nextSweep) {
+      if (clock.epochMs() >= nextSweep) {
         await sweepFigureRenders(options.pool, options.store, options.binding)
-        nextSweep = Date.now() + (options.sweepIntervalMs ?? RENDER_SWEEP_INTERVAL_MS)
+        nextSweep = clock.epochMs() + (options.sweepIntervalMs ?? RENDER_SWEEP_INTERVAL_MS)
       }
 
       const step = () =>
-        renderFigureStep(
-          options.pool,
-          options.store,
-          options.binding,
-          options.render,
-          undefined,
-          renders,
-        )
+        renderFigureStep(options.pool, options.store, options.binding, options.render, renders)
 
       const outcome = options.image
         ? await withDecoderAdmission(options.image, 'figure', 'idle' as const, step)

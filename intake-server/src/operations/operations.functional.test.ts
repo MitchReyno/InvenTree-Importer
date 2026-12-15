@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -22,6 +23,8 @@ import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { database } from '#/db/database.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('operations', () => {
   async function disabled(root: string) {

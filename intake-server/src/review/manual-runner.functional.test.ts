@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -17,6 +18,8 @@ import { ExternalGate } from '#/execution/ownership.service.ts'
 import { seedPartAttachment, PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('manual-runner', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

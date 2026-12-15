@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { createServer as httpServer } from 'node:http'
@@ -42,6 +43,8 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-policy', () => {
   const protectedHosts = ['127.0.0.1', 'inventory.example.com']

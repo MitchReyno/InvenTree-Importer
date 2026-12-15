@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'

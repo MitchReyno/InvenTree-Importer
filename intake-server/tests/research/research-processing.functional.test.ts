@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, before, test } from 'node:test'
@@ -17,6 +18,8 @@ import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('research-processing', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

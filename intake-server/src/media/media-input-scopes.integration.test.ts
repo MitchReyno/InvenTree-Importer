@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -32,6 +33,8 @@ import {
   type ScopeEvidence,
 } from '#test/support/media-input-scopes.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-input-scopes', () => {
   // Independent published byte budget, not imported from the implementation guard.

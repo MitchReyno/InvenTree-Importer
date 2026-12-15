@@ -1,8 +1,11 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { manualFixture } from '#test/support/manual.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('history-identity', () => {
   test('the web role reads the history identity and cannot write it; it has exactly one row', async () => {

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,6 +7,8 @@ import { lotSession } from '#test/support/sessions.ts'
 import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-replacement', () => {
   for (const lead of [false, true]) {

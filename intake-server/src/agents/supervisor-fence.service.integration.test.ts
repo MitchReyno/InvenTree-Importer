@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
@@ -32,6 +33,8 @@ import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('supervisor-fence', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -8,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-resources', () => {
   const run = promisify(execFile)

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Identity, lot and Part changes, and what relied on the earlier ones.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -21,6 +22,8 @@ import {
   type StaleCase,
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-outputs-stale-identities', () => {
   test('a /7 identity can’t rely on one it retires, and what relied on the retired one is told', async (t) => {

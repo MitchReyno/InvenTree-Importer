@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -12,6 +13,8 @@ import { lockLane } from '#/processing/scope.service.ts'
 import { retainOriginalSource } from '#/execution/authority.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('drizzle-domain', () => {
   const EXACT_REVISION = '9007199254740993'

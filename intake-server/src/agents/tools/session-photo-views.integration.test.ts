@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -31,6 +32,8 @@ import {
 } from '#/agents/tools/handlers.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-photo-views', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

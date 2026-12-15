@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -39,6 +40,8 @@ import { claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { BlobStore as Store } from '#/media/blob-store.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-removal-processing', () => {
   interface Job {

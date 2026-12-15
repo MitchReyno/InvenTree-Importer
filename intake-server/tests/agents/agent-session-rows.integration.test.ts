@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -23,6 +24,8 @@ import { startFreshEligibility } from '#/processing/start-fresh-eligibility.serv
 import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { processingService } from '#/processing/processing.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agent-session-rows', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

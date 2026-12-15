@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
@@ -14,6 +15,8 @@ import { database } from '#/db/database.ts'
 import { processingCheckpoint } from '#test/support/processing-process.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('dev-environment', () => {
   const repository = fileURLToPath(new URL('../../../', import.meta.url))

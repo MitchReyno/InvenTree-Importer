@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '../support/agent-settings.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -11,6 +12,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-worker', () => {
   type Job = {

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -16,6 +17,8 @@ import { database } from '#/db/database.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { mediaWorld, type MediaRoleRequest } from '#test/support/media-world.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-renditions', () => {
   const run = promisify(execFile)

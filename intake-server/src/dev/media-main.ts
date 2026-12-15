@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'

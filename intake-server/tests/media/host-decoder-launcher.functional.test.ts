@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -37,6 +38,8 @@ import {
   killProcessGroup,
   processGroupAlive,
 } from '#test/support/process-group.ts'
+
+useSystemClock()
 
 describe('host-decoder', () => {
   /** What the decoder container gives for each sample (`tests/qualification/host-decoder-parity.ts`). */

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -10,6 +11,8 @@ import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-schema', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

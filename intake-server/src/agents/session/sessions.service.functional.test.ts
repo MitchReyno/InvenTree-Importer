@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -26,6 +27,8 @@ import { TurnEnding } from '#/agents/session/turn-error.ts'
 import { agentEnvironment } from '#/agents/environment.ts'
 import { holdItemWrite, loggedBlocking } from '#test/support/held-write.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('sessions', () => {
   type Provider = 'claude' | 'codex'

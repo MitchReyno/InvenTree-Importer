@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { startApply, type SupervisorInput } from '#/execution/supervisor.ts'
 
 process.once('message', async (input: SupervisorInput) => {

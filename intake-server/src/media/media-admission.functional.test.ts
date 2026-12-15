@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { barrier } from '#test/support/test-barrier.ts'
@@ -17,6 +18,8 @@ import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('media-admission', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

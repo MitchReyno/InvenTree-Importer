@@ -92,7 +92,8 @@ export default [
       'no-restricted-syntax': ['error', ...testSupportSyntax],
     },
   },
-  // Time is read through the injected clock: intake-server/clock-rule.json lists the exceptions.
+  // Time is read through the process-wide clock: intake-server/clock-rule.json lists the entry
+  // points that install it and the files still to convert.
   ...clockConfig(import.meta.dirname, {
     imports: testSupportImports,
     syntax: testSupportSyntax,

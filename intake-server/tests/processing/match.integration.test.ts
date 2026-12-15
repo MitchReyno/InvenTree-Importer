@@ -40,7 +40,7 @@ import {
 import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
 import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
 import { systemClock } from '#/time/clock.ts'
-import { fastClock } from '#test/support/clocks.ts'
+import { fastClock, useSystemClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'
 import { recordingLog, type RecordingLog, discardLog, type EventLog } from '#/events/log.ts'
 import type { Pool, PoolClient, QueryResult } from 'pg'
@@ -63,6 +63,8 @@ import { wakePendingSessions } from '#/agents/session/session-execution.service.
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('match', () => {
   const MPN = 'RC0603FR-0710KL'
