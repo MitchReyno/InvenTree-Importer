@@ -119,3 +119,14 @@
   3. Checked `manualClock` `unref` visibility: `unref` was stored on private `timers` entries with no read accessor; exposed `pendingTimers()` and asserted `unref: false` / `unref: true` in `tests/app/clocks.test.ts`.
   4. Checked `tests/support/clocks.ts` JSDoc against `ownershipFailures`: removed quoted `time/install.ts` literal so `clock-rule-checks.test.cjs` stays clean.
   5. Checked `clock/no-direct-timers` against `ReturnType<typeof setTimeout>` (`TSTypeQuery`), shadowed `setTimeout` parameters, `setImmediate`, and member `.setTimeout()` calls (`socketTimeouts`).
+
+### 2026-12-16 — PR-A Review Round 1 (Codex `gpt-6.2-sol`, reviewed `d5cc23774`)
+
+- **Findings (0 Critical, 5 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `sleep` and `timeoutSignal` used `addEventListener('abort', ...)` which could be bypassed by an earlier listener calling `stopImmediatePropagation()`. Switched both to `node:events` `addAbortListener()` with `Symbol.dispose` cleanup on settlement/cancellation and added `stopImmediatePropagation()` regressions.
+  2. Important: `clock/no-direct-timers` missed destructuring from `globalThis`/`AbortSignal` and runtime re-exports from `node:timers`/`timers` (including `/promises`). Added `VariableDeclarator`, `AssignmentExpression`, `ExportNamedDeclaration`, and `ExportAllDeclaration` checks with unshadowed-global detection and paired controls.
+  3. Important: `timerDisableFailures` allowed file-wide `eslint-disable clock/no-direct-timers` and inline `/* eslint clock/no-direct-timers: off */` overrides. Switched to TypeScript-scanner comment parsing accepting only scoped `eslint-disable-next-line clock/no-direct-timers -- real time timer: <reason>` and rejecting file-wide, blanket, multi-rule, and inline rule overrides.
+  4. Important: comment-only CI (`intake-static`) skipped `test:tooling` so removing `-- real time timer: <reason>` was not caught by lint CI. Updated `timer-legacy-shrinks.cjs` `main()` to run `timerDisableFailures` and `socketTimeoutFailures` alongside `compare()`.
+  5. Important: `manualClock.stepNow()` accepted negative/non-finite deltas and could rewind monotonic time. Added `RangeError` guard for `!Number.isFinite(ms) || ms < 0` and regression assertions.
+  6. Minor: Updated Task 2.2 count in `tasks.md` from 58 to 60 files to match `clock-rule.json` and `notes.md`.
+- **Pre-review impact check (Round 2):** Checked all callers of `timer-legacy-shrinks.cjs` `main()` (`.github/workflows/lint.yml`, `clock-timer-legacy.test.cjs`), `clock/no-direct-timers` across the entire repo (`pnpm lint:readability`), `clock.ts` (`addAbortListener` + `Disposable` under TypeScript 6 / Node 24), and `clocks.ts` (`stepNow` positive-only invariant).

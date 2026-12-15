@@ -130,21 +130,60 @@ async function staleFailures(root, legacyTimers, lint) {
   return failures
 }
 
+function parsedComments(text) {
+  const ts = require('typescript')
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text)
+  const comments = []
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+    if (token === ts.SyntaxKind.SingleLineCommentTrivia) {
+      comments.push(scanner.getTokenText().slice(2))
+    } else if (token === ts.SyntaxKind.MultiLineCommentTrivia) {
+      const raw = scanner.getTokenText()
+      comments.push(raw.slice(2, raw.endsWith('*/') ? -2 : undefined))
+    }
+  }
+  return comments
+}
+
 /**
- * Every disable comment for `clock/no-direct-timers` (or a blanket disable naming no rule) that a
- * `realTimeTimers` entry does not count, or that lacks `-- real time timer: <reason>`.
+ * Every disable comment for `clock/no-direct-timers` (or a blanket disable naming no rule, or an
+ * inline `eslint` rule override) that is not a scoped `eslint-disable-next-line
+ * clock/no-direct-timers -- real time timer: <reason>` counted by `realTimeTimers`.
  */
 function timerDisableFailures(root, realTimeTimers) {
   const failures = []
   const expected = new Map(realTimeTimers.map((entry) => [`${PACKAGE}/${entry.file}`, entry]))
-  const directive = /eslint-disable(?:-next-line|-line)?\b([^\n*]*)/g
   const counted = new Map()
   for (const file of sourceFiles(root)) {
     let count = 0
-    for (const match of fs.readFileSync(path.join(root, file), 'utf8').matchAll(directive)) {
-      const [rules, reason = ''] = match[1].split('--')
-      // A comment that names no rule disables every rule, including clock/no-direct-timers.
-      if (rules.trim() !== '' && !rules.includes(TIMER_RULE)) continue
+    for (const comment of parsedComments(fs.readFileSync(path.join(root, file), 'utf8'))) {
+      const trimmed = comment.trim()
+      const inlineRule = /^eslint\s+([\s\S]*)$/.exec(trimmed)
+      if (inlineRule && inlineRule[1].includes(TIMER_RULE)) {
+        failures.push(
+          `${file}: inline eslint rule override for ${TIMER_RULE} is forbidden; use eslint-disable-next-line`,
+        )
+        continue
+      }
+      const match = /^eslint-disable(-next-line|-line)?(?:\s+([\s\S]*))?$/.exec(trimmed)
+      if (!match) continue
+      const kind = match[1] ?? ''
+      const rest = match[2] ?? ''
+      const [rulesPart, ...reasonParts] = rest.split('--')
+      const reason = reasonParts.join('--')
+      const ruleList = rulesPart
+        .split(',')
+        .map((rule) => rule.trim())
+        .filter(Boolean)
+      const isBlanket = ruleList.length === 0
+      const namesTimer = ruleList.includes(TIMER_RULE)
+      if (!isBlanket && !namesTimer) continue
+      if (kind !== '-next-line' || isBlanket || ruleList.length !== 1) {
+        failures.push(
+          `${file}: only "eslint-disable-next-line ${TIMER_RULE} -- real time timer: <reason>" is allowed`,
+        )
+        continue
+      }
       count += 1
       if (!/^\s*real time timer: \S/.test(reason))
         failures.push(
@@ -223,17 +262,22 @@ function main(argv, cwd = process.cwd()) {
   const base = argv[0]
   requireCommit(cwd, base)
   const rule = JSON.parse(fs.readFileSync(path.join(cwd, RULE_FILE), 'utf8'))
-  const failures = compare({
-    baseLegacyTimers: baseLegacyTimers(cwd, base),
-    headLegacyTimers: rule.legacyTimers ?? [],
-    renamedFrom: renames(cwd, base),
-    existsAtBase: (file) => git(cwd, ['cat-file', '-e', `${base}:${PACKAGE}/${file}`]).status === 0,
-  })
+  const failures = [
+    ...compare({
+      baseLegacyTimers: baseLegacyTimers(cwd, base),
+      headLegacyTimers: rule.legacyTimers ?? [],
+      renamedFrom: renames(cwd, base),
+      existsAtBase: (file) =>
+        git(cwd, ['cat-file', '-e', `${base}:${PACKAGE}/${file}`]).status === 0,
+    }),
+    ...timerDisableFailures(cwd, rule.realTimeTimers ?? []),
+    ...socketTimeoutFailures(cwd, rule.socketTimeouts ?? []),
+  ]
   failures.forEach((failure) => console.log(failure))
   console.log(
     failures.length === 0
-      ? 'The list of files that schedule timers directly did not grow.'
-      : `${failures.length} file(s) added to the list of files that schedule timers directly`,
+      ? 'The direct timer list and audits are clean.'
+      : `${failures.length} direct timer check failure(s)`,
   )
   return failures.length === 0 ? 0 : 1
 }

@@ -32,10 +32,27 @@ function staticPropertyName(node) {
   return null
 }
 
+function staticPatternKey(prop) {
+  if (!prop.computed && prop.key.type === 'Identifier') return prop.key.name
+  if (prop.computed && prop.key.type === 'Literal' && typeof prop.key.value === 'string')
+    return prop.key.value
+  return null
+}
+
+function isUnshadowedGlobal(scope, node, name) {
+  if (!node || node.type !== 'Identifier' || node.name !== name) return false
+  for (let current = scope; current; current = current.upper) {
+    const variable = current.set.get(name)
+    if (variable) return variable.defs.length === 0
+  }
+  return true
+}
+
 /**
  * Local ESLint rule (`clock/no-direct-timers`) refusing direct `setTimeout`, `setInterval`,
- * `globalThis.setTimeout`/`setInterval`, `AbortSignal.timeout`, and timer imports from
- * `node:timers`/`timers` (including `/promises`), while allowing `setImmediate` and member
+ * `globalThis.setTimeout`/`setInterval`, `AbortSignal.timeout`, destructuring from those globals,
+ * and runtime timer imports/re-exports from `node:timers`/`timers` (including `/promises`), while
+ * allowing `setImmediate`, type-only imports/exports, shadowed local bindings, and member
  * `.setTimeout()` calls (tracked separately in `socketTimeouts`).
  */
 export const noDirectTimersRule = {
@@ -48,6 +65,22 @@ export const noDirectTimersRule = {
       if (id.parent?.type === 'TSTypeQuery' || reported.has(id)) return
       reported.add(id)
       context.report({ node: id, message: TIMER_MESSAGE })
+    }
+    const checkDestructuring = (pattern, source) => {
+      if (!pattern || pattern.type !== 'ObjectPattern' || !source) return
+      const scope = context.sourceCode.getScope(pattern)
+      const isGlobalObj =
+        isUnshadowedGlobal(scope, source, 'globalThis') ||
+        isUnshadowedGlobal(scope, source, 'global')
+      const isAbortSignal = isUnshadowedGlobal(scope, source, 'AbortSignal')
+      if (!isGlobalObj && !isAbortSignal) return
+      for (const prop of pattern.properties) {
+        if (prop.type !== 'Property') continue
+        const key = staticPatternKey(prop)
+        if ((isGlobalObj && TIMER_GLOBALS.has(key)) || (isAbortSignal && key === 'timeout')) {
+          context.report({ node: prop, message: TIMER_MESSAGE })
+        }
+      }
     }
     return {
       'Program:exit'(program) {
@@ -64,12 +97,21 @@ export const noDirectTimersRule = {
       MemberExpression(node) {
         if (node.object.type !== 'Identifier') return
         const prop = staticPropertyName(node)
+        const scope = context.sourceCode.getScope(node)
         if (
-          (node.object.name === 'globalThis' && TIMER_GLOBALS.has(prop)) ||
-          (node.object.name === 'AbortSignal' && prop === 'timeout')
+          ((isUnshadowedGlobal(scope, node.object, 'globalThis') ||
+            isUnshadowedGlobal(scope, node.object, 'global')) &&
+            TIMER_GLOBALS.has(prop)) ||
+          (isUnshadowedGlobal(scope, node.object, 'AbortSignal') && prop === 'timeout')
         ) {
           context.report({ node, message: TIMER_MESSAGE })
         }
+      },
+      VariableDeclarator(node) {
+        checkDestructuring(node.id, node.init)
+      },
+      AssignmentExpression(node) {
+        checkDestructuring(node.left, node.right)
       },
       ImportDeclaration(node) {
         if (
@@ -89,6 +131,32 @@ export const noDirectTimersRule = {
             context.report({ node: spec, message: TIMER_MESSAGE })
           }
         }
+      },
+      ExportNamedDeclaration(node) {
+        if (
+          node.exportKind === 'type' ||
+          !node.source ||
+          typeof node.source.value !== 'string' ||
+          !TIMER_MODULES.test(node.source.value)
+        ) {
+          return
+        }
+        for (const spec of node.specifiers) {
+          if (spec.exportKind === 'type') continue
+          const local = spec.local.type === 'Identifier' ? spec.local.name : spec.local.value
+          if (TIMER_GLOBALS.has(local)) context.report({ node: spec, message: TIMER_MESSAGE })
+        }
+      },
+      ExportAllDeclaration(node) {
+        if (
+          node.exportKind === 'type' ||
+          !node.source ||
+          typeof node.source.value !== 'string' ||
+          !TIMER_MODULES.test(node.source.value)
+        ) {
+          return
+        }
+        context.report({ node, message: TIMER_MESSAGE })
       },
       ImportExpression(node) {
         const specifier =

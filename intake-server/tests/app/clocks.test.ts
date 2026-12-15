@@ -145,6 +145,12 @@ describe('test clocks', () => {
     assert.deepEqual(log, ['first@25', 'second@25', 'nested@30'])
     assert.equal(time.clock.now(), 50)
     assert.equal(time.clock.epochMs(), 5_050)
+
+    // stepNow is monotonic and refuses negative or non-finite deltas.
+    assert.throws(() => time.stepNow(-1), RangeError)
+    assert.throws(() => time.stepNow(Number.NaN), RangeError)
+    assert.throws(() => time.stepNow(Number.POSITIVE_INFINITY), RangeError)
+    assert.equal(time.clock.now(), 50)
   })
 
   it('useFastClock installs a fast clock on the process-wide clock', (t) => {

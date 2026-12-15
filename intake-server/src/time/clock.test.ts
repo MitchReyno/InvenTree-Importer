@@ -255,6 +255,20 @@ describe('clock timer helpers', () => {
       return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === cause
     })
     assert.equal(fake.pending(), 0)
+
+    // An earlier listener calling stopImmediatePropagation() must not prevent cancellation.
+    const blockedController = new AbortController()
+    blockedController.signal.addEventListener('abort', (event) => {
+      event.stopImmediatePropagation()
+    })
+    const blockedWait = sleep(1_000, { signal: blockedController.signal })
+    const blockedCause = new Error('stopped propagation')
+    blockedController.abort(blockedCause)
+    await assert.rejects(blockedWait, (error: unknown) => {
+      const err = error as Error & { code?: string; cause?: unknown }
+      return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === blockedCause
+    })
+    assert.equal(fake.pending(), 0)
   })
 
   it('every clamps zero intervals, cancels cleanly, and rearms from actual start with ceil rounding', (t) => {
@@ -327,6 +341,17 @@ describe('clock timer helpers', () => {
     parent.abort(new Error('caller_aborted'))
     assert.equal(composed.signal.aborted, true)
     assert.equal((composed.signal.reason as Error).message, 'caller_aborted')
+    assert.equal(fake.pending(), 0)
+
+    // An earlier parent listener calling stopImmediatePropagation() must not leave the timer queued.
+    const blockedParent = new AbortController()
+    blockedParent.signal.addEventListener('abort', (event) => {
+      event.stopImmediatePropagation()
+    })
+    const blockedComposed = timeoutSignal(500, { signal: blockedParent.signal })
+    assert.equal(fake.pending(), 1)
+    blockedParent.abort(new Error('blocked parent'))
+    assert.equal(blockedComposed.signal.aborted, true)
     assert.equal(fake.pending(), 0)
   })
 })

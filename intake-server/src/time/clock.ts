@@ -1,3 +1,5 @@
+import { addAbortListener } from 'node:events'
+
 /** Options for scheduling a timer through `Clock.after`. */
 export interface AfterOptions {
   /** When true, unreferences the underlying timer so it does not keep the event loop alive. */
@@ -97,9 +99,12 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
   }
   return new Promise<void>((resolve, reject) => {
     let settled = false
+    let abortSubscription: Disposable | undefined
 
     const onAbort = () => {
       settled = true
+      abortSubscription?.[Symbol.dispose]()
+      abortSubscription = undefined
       cancelTimer()
       reject(abortError(signal?.reason))
     }
@@ -108,13 +113,14 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
       ms,
       () => {
         settled = true
-        signal?.removeEventListener('abort', onAbort)
+        abortSubscription?.[Symbol.dispose]()
+        abortSubscription = undefined
         resolve()
       },
       options?.unref === undefined ? undefined : { unref: options.unref },
     )
-    if (!settled) {
-      signal?.addEventListener('abort', onAbort, { once: true })
+    if (!settled && signal) {
+      abortSubscription = addAbortListener(signal, onAbort)
     }
   })
 }
@@ -179,9 +185,12 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
   const controller = new AbortController()
   const unref = options?.unref ?? true
   let settled = false
+  let abortSubscription: Disposable | undefined
 
   const onParentAbort = () => {
     settled = true
+    abortSubscription?.[Symbol.dispose]()
+    abortSubscription = undefined
     cancelTimer()
   }
 
@@ -189,19 +198,22 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
     ms,
     () => {
       settled = true
-      parent?.removeEventListener('abort', onParentAbort)
+      abortSubscription?.[Symbol.dispose]()
+      abortSubscription = undefined
       controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
     },
     { unref },
   )
-  if (!settled) {
-    parent?.addEventListener('abort', onParentAbort, { once: true })
+  if (!settled && parent) {
+    abortSubscription = addAbortListener(parent, onParentAbort)
   }
   const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
   return {
     signal,
     cancel: () => {
-      parent?.removeEventListener('abort', onParentAbort)
+      settled = true
+      abortSubscription?.[Symbol.dispose]()
+      abortSubscription = undefined
       cancelTimer()
     },
   }

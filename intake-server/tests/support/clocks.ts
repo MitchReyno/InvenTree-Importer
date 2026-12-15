@@ -58,6 +58,9 @@ export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
     },
     /** Moves monotonic and wall readings on by `ms` without firing due timers (models an event-loop stall). */
     stepNow(ms: number) {
+      if (!Number.isFinite(ms) || ms < 0) {
+        throw new RangeError(`manualClock.stepNow requires a finite non-negative delta, got ${ms}`)
+      }
       now += ms
     },
     /** Moves the wall readings by `ms`, as a clock change does; monotonic time and timers stay. */

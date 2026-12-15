@@ -177,9 +177,53 @@ test('timerDisableFailures counts clock/no-direct-timers and blanket disables wi
     '/* eslint-disable */\nexport const t = setTimeout(() => {}, 10)\n',
   )
   assert.deepEqual(timerDisableFailures(cwd, [entry(1)]), [
-    'intake-server/src/blanket.ts: a disable comment for clock/no-direct-timers needs "-- real time timer: <reason>"',
-    'intake-server/src/blanket.ts: 1 timer disable comment(s) with no realTimeTimers entry',
+    'intake-server/src/blanket.ts: only "eslint-disable-next-line clock/no-direct-timers -- real time timer: <reason>" is allowed',
   ])
+  rmSync(join(cwd, 'intake-server/src/blanket.ts'))
+
+  // A file-wide disable for clock/no-direct-timers is refused even with a reason.
+  write(
+    'intake-server/src/file-wide.ts',
+    '/* eslint-disable clock/no-direct-timers -- real time timer: pool handle */\nexport const a = setTimeout(() => {}, 10)\nexport const b = setTimeout(() => {}, 10)\n',
+  )
+  assert.deepEqual(timerDisableFailures(cwd, [entry(1)]), [
+    'intake-server/src/file-wide.ts: only "eslint-disable-next-line clock/no-direct-timers -- real time timer: <reason>" is allowed',
+  ])
+  rmSync(join(cwd, 'intake-server/src/file-wide.ts'))
+
+  // An inline rule override is refused.
+  write(
+    'intake-server/src/inline-off.ts',
+    '/* eslint clock/no-direct-timers: off */\nexport const a = setTimeout(() => {}, 10)\n',
+  )
+  assert.deepEqual(timerDisableFailures(cwd, [entry(1)]), [
+    'intake-server/src/inline-off.ts: inline eslint rule override for clock/no-direct-timers is forbidden; use eslint-disable-next-line',
+  ])
+})
+
+test('main enforces realTimeTimers reasons on comment-only edits', (t) => {
+  const { cwd, write, commit } = repo(t)
+  write(
+    'intake-server/src/pool.ts',
+    '// eslint-disable-next-line clock/no-direct-timers -- real time timer: pool handle\nexport const t = setTimeout(() => {}, 10)\n',
+  )
+  write(
+    'intake-server/clock-rule.json',
+    JSON.stringify({
+      legacyTimers: [],
+      realTimeTimers: [{ file: 'src/pool.ts', timers: 1, reason: 'pool handle' }],
+      socketTimeouts: [],
+    }),
+  )
+  const base = commit('base with valid realTimeTimers')
+  assert.equal(main([base], cwd), 0)
+
+  // Removing only the reason comment must fail main() so comment-only CI catches it.
+  write(
+    'intake-server/src/pool.ts',
+    '// eslint-disable-next-line clock/no-direct-timers\nexport const t = setTimeout(() => {}, 10)\n',
+  )
+  assert.equal(main([base], cwd), 1)
 })
 
 test('socketTimeoutFailures verifies member .setTimeout counts and ignores globalThis.setTimeout', (t) => {
