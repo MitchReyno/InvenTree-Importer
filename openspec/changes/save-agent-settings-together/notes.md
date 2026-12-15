@@ -1846,3 +1846,25 @@ Independent read-only review of `397410efc` confirmed that the stored outcome cl
 
 `origin/main` moved to `c0f9b307d`: sessions, tools, raw output and the channels read the process clock (#930), and the small packages' tests moved to Vitest (#921). Five files conflicted: the clock rule's list (now empty of legacy files, as on main) and import lines in `credentials/credential-commands.service.ts`, `providers/provider-status-channel.ts`, `providers/provider-status.service.ts` and `session/slots.service.ts`. No behaviour changed. In the fast suite after the merge one `raw-output.test.ts` case failed under load and the file passed three times alone, the flake already recorded as #777.
 
+### PR-C review 12 (c3e39e144) and impact before review 13 (2026-12-15)
+
+Independent read-only review of `c3e39e144` confirmed round 11's fix and returned `CHANGES_REQUESTED` with one Important finding and one out-of-scope Minor. It found nothing else blocking in the whole diff.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Claude's `account_on_hold` and `verification_required`, without a 401, stored no credential outcome, so readiness stayed ready. The same class as round 11's organisation refusal. | `refusesCredential` in `failures/sign-in-failures.service.ts` names all three account kinds. The last-session line is unchanged. |
+| 2 | Minor, out of scope, Testing | Round 11's runner regression puts an OAuth organisation refusal on an API-key turn, which the real system does not produce. | Not changed; added to the readiness Testing item below. |
+
+**The classification, tested directly.** Rounds 11 and 12 each found a kind the settlement did not count. The reviewer was asked to name every remaining one and named these two; it ruled out `cloud_credential_error` (cloud credential resolution, which no Intake route configures), billing, limits, model access and request-policy kinds, and every Codex kind but `unauthorized`. `sign-in-failures.service.test.ts` runs every kind in `CLAUDE_ERROR_KINDS` and `CODEX_ERROR_KINDS` through the classifier and pins which refuse the credential, so a kind added to the contract has to be placed.
+
+**Impact check.** Searches used: `credentialRefused(`, `refusesCredential(`, `providerRefused(`: the settlement, the new test, and the last-session line, which does not call the wider one.
+
+**Adversarial pass.** Each Claude and Codex kind with no status; `unknown` with 401 and with 403; `invalid_request` with 403 (not a refusal); `account_on_hold` with 403 (a refusal); Claude's account kinds on a Codex session (not a refusal). Found nothing further.
+
+**Open items (all of PR-C).**
+
+- #932, Medium: a Claude token replaced while a turn holds it leaves the displaced version in the guest. On main.
+- #926, Low: the projection gate's elapsed-time test bound. On main.
+- Testing, Low, to file when PR-C merges: the catalogue sequence test uses a fake reader and a zero poll interval.
+- Testing, Low, to file when PR-C merges: readiness has no runner test for the admission-timeout requeue with a mounted credential, or for a successful turn that settles to `queued` or is requeued by a reply; and its organisation-refusal regression uses an API-key turn where a subscription turn is the real case.
+

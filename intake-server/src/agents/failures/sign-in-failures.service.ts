@@ -84,16 +84,36 @@ export async function lastSignInFailures(
   return lines
 }
 
-/** Claude's refusal of the signed-in account's organisation: the credential, not the request. */
-const REFUSED_ORGANISATION_KIND = 'oauth_org_not_allowed'
+/**
+ * Claude's refusals of the account behind the credential, which come without a 401: its
+ * organisation is not allowed, the account is on hold, or it must be verified.
+ */
+const REFUSED_ACCOUNT_KINDS: ReadonlySet<string> = new Set([
+  'oauth_org_not_allowed',
+  'account_on_hold',
+  'verification_required',
+])
 
 /**
- * Whether a turn's failure says its provider will not take this credential. Wider than the
- * last-session line's `providerRefused`, which keeps to a refused sign-in.
+ * Whether a provider error says the provider will not take this credential, as opposed to this
+ * request, this model, a limit or a bill. Wider than the last-session line's `providerRefused`,
+ * which keeps to a refused sign-in.
  */
-export function credentialRefused(provider: StatusProvider, diagnostic: SessionFailureDto) {
+export function refusesCredential(
+  provider: StatusProvider,
+  error: { kind: string; http_status: number | null },
+) {
   return (
-    providerRefused(provider, diagnostic) ||
-    (provider === 'claude' && diagnostic.provider_error?.kind === REFUSED_ORGANISATION_KIND)
+    error.kind === REFUSED_SIGN_IN_KIND[provider] ||
+    error.http_status === UNAUTHORIZED_HTTP_STATUS ||
+    (provider === 'claude' && REFUSED_ACCOUNT_KINDS.has(error.kind))
   )
+}
+
+/** Whether a turn's failure says its provider will not take the credential it ran with. */
+export function credentialRefused(provider: StatusProvider, diagnostic: SessionFailureDto) {
+  validate('SessionFailure', diagnostic)
+  const error = diagnostic.provider_error
+
+  return Boolean(error) && refusesCredential(provider, error!)
 }
