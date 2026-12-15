@@ -36,3 +36,15 @@ These findings share one cause: consumers of the built-in runner outside the pac
 ### Adversarial pass before round 2
 
 Tried each fix: the merge into the serial report against a serial job that fails before the mounted step (the job fails, so the rollup fails, as now); the functional verdict against a file whose only case skips at run time (counts as skipped, passes); the labelled budget inputs against a package with both runners in one job during the change (intake has, by kind: its JUnit and Vitest inputs carry different files, checked by the collection check); the kept `test-kit` `node:test` file against the collection check's allowed list (listed). Nothing new found.
+
+### Round 2 (commit a43f47e13, 2026-12-15)
+
+Three blocking findings: `test:files` and `run-media-pg.cjs` can select files owned by different runners; the host-decoder contention check runs named cases with the built-in runner and reads its output; and a baseline replay of an older commit would call a script that commit lacks.
+
+All three, and round 1's first finding, are one class: callers that start a runner on named files outside the package scripts. Patching each was not converging, so the design changed instead. One launcher routes each named file to its owning runner and every such caller uses it; a policy test refuses a direct runner call anywhere else; and the mounted run and merge sit inside `test:process:serial`, so the workflow's shape does not depend on the commit it measures.
+
+Searches for the class: `git grep -lE "tsx --test|node --test|--import tsx --test|vitest run"` and, for calls written as argument lists, `git grep -lE "'--test'|ℹ pass"`, both over `.github`, `tooling`, `intake-server/scripts`, `intake-server/tests/support` and `intake-server/tests/qualification`. Matches outside the package scripts and tooling tests: `deep.yml`, `ci.yml` (only `tooling`'s own tests, out of scope), `run-media-pg.cjs`, `dev-services.cjs` (`test:files`), `tests/qualification/host-decoder-contention.ts`, and the smoke scripts `smoke.sh` and `live-tools.sh`. The first four move to the launcher; the smoke scripts are the named exception.
+
+### Adversarial pass before round 3
+
+Tried the launcher against each caller's contract: `test:files` with a serial file (one at a time, last), `run-media-pg.cjs` (no sweep), the contention check (a name filter, one case per side, either runner), the deep workflow (timeouts passed through), and a replay of an old commit (its own scripts run; no launcher is required of it, because the workflow calls only package scripts). Tried the policy test against the kind commands in package scripts and the smoke scripts (allowed) and a new helper script (refused). Nothing new found.

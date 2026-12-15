@@ -28,7 +28,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 
 | Bundle | Outcome and included work | Tasks | Why this boundary | Prerequisites and merge order | Base, branch and subject | Gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A | Shared runner, setup, guard policy, context adapter, lint rule and codemod; `test-kit` and `media-decoder` on Vitest | 1 | The pieces every later PR uses, proved on the two smallest packages | None | `main`, `test/node-tests-on-vitest-shared`, `test(node-tests-on-vitest): shared runner pieces and the small packages (PR-A)` | Review clean on the exact head; CI green |
+| PR-A | Shared runner, setup, guard policy, context adapter, lint rule, codemod and the named-file launcher; `test-kit` and `media-decoder` on Vitest | 1 | The pieces every later PR uses, proved on the two smallest packages | None | `main`, `test/node-tests-on-vitest-shared`, `test(node-tests-on-vitest): shared runner pieces and the small packages (PR-A)` | Review clean on the exact head; CI green |
 | PR-B | `contracts` on Vitest | 2 | One package, no database | PR-A | `main`, `test/node-tests-on-vitest-contracts`, `test(node-tests-on-vitest): contracts (PR-B)` | As PR-A |
 | PR-C | Intake unit and policy on Vitest, with their CI jobs, budgets and coverage | 3 | The fast tiers, runnable locally in full | PR-A and the three other changes' work named in task 3 | `main`, `test/node-tests-on-vitest-intake-fast`, `test(node-tests-on-vitest): intake unit and policy (PR-C)` | As PR-A |
 | PR-D | Intake integration on Vitest, with shards, reports and its deep-workflow entries | 4 | First tier that needs the database and CI shards | PR-C | `main`, `test/node-tests-on-vitest-intake-integration`, `test(node-tests-on-vitest): intake integration (PR-D)` | As PR-A, plus the CI case-list comparison and a dispatched deep run |
@@ -41,7 +41,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - PR delivery: PR-A.
 - Outcome: The shared runner and setup load in Node packages, the guard applies each package's own policy, helpers take either context, and `test-kit` and `media-decoder` run under Vitest.
 - TDD: write the leak, guard and top-level-case fixtures first and see each fail under a bare Vitest config, then add the shared pieces.
-- Verification: `pnpm --filter @invimport/test-kit test`, `pnpm --filter @invimport/media-decoder test`, `pnpm test:tooling`, `pnpm lint`, `pnpm lint:tests`, `pnpm typecheck`, `pnpm test:frontend` (the runner moved).
+- Verification: `pnpm --filter @invimport/test-kit test`, `pnpm --filter @invimport/media-decoder test`, `pnpm test:tooling`, `pnpm lint`, `pnpm lint:tests`, `pnpm typecheck`, `pnpm test:frontend` (the runner moved), `pnpm test:intake` and `pnpm db:intake test:files` on two files (the launcher).
 
 - [ ] 1.1 Move the Vitest runner to `tooling/test-placement/` and point the frontend at it, with the frontend suite unchanged.
 - [ ] 1.2 Add the shared setup that returns to real timers, and the leak test.
@@ -51,6 +51,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [ ] 1.6 Bring the codemod from the trial branch under `tooling/`, with tests for each row of the conversion table.
 - [ ] 1.7 Extend the budget report to take several package-labelled Vitest reports beside JUnit, with the over-budget and missing-report fixtures, and write the case-list comparator with its mapping input and its delete and duplicate tests.
 - [ ] 1.9 Convert `test-kit` and `media-decoder`, their scripts, workflow steps, budgets and coverage, updating the tooling tests that quote the old flags. Keep `test-kit`'s `node:test` file for `ownedResources` and add the Vitest pair. Run the comparison, the two mutations and `pnpm coverage`.
+- [ ] 1.10 Add `run-test-files.cjs` with its tests, move `test:files`, `run-media-pg.cjs`, `deep.yml` and the host-decoder contention check onto it, and add the policy test against direct runner calls. Dispatch the deep workflow on the PR's head.
 - [ ] 1.8 Prove `--shard`, `globalSetup`, `fileParallelism: false`, a suite-level timeout and the case-list reporter on these packages, and record a CI timing.
 
 ## 2. Contracts
@@ -84,7 +85,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [ ] 4.1 Fetch the base's tier reports with `pnpm tier:reports`.
 - [ ] 4.2 Convert the files, add the `integration` project with its `globalSetup`, and move `test:pg` and `test:files`.
 - [ ] 4.3 Move the shard jobs, the inventory reporter, the shard summaries' budget input and `shard_report.py`, with their tests.
-- [ ] 4.5 Move the integration entries of `deep.yml` and `run-media-pg.cjs`, and dispatch the deep workflow on the PR's head.
+- [ ] 4.5 Run mixed integration and functional selections through `test:files` and `run-media-pg.cjs`, and dispatch the deep workflow on the PR's head.
 - [ ] 4.4 Compare the tier's case lists from CI and record the timing.
 
 ## 5. Intake functional
@@ -95,8 +96,8 @@ Complete and verify a checkbox action, then check it before committing the work,
 
 - [ ] 5.1 Fetch the base's tier reports.
 - [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, and move the scripts. Make the runner give the functional rule's verdict, with its three fixtures.
-- [ ] 5.3 Add `test:process:mounted` to `test:process` and to the serial CI job, with the merge step and its test, and list the nine files in the collection check.
-- [ ] 5.5 Move the functional entries of `deep.yml`, and dispatch the deep workflow on the PR's head.
+- [ ] 5.3 Add `test:process:mounted` to `test:process` and inside `test:process:serial`, with the merge and its test, and list the nine files in the collection check.
+- [ ] 5.5 Dispatch the deep workflow on the PR's head, run the contention check with one checkout on each runner, and replay a pre-conversion commit and the head through the baseline workflow.
 - [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing.
 
 ## 6. Clean up and guides
