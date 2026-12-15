@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `log-through-pino` (appears in every delivering branch and commit/PR subject).
-- Linked items: [BI-065](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked items: [BI-065](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md), and the [`server-logging`](specs/server-logging/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
 - Reuse decision: Pino 10.4.0 as the logger, with the project's redactor and error records plugged in.
 

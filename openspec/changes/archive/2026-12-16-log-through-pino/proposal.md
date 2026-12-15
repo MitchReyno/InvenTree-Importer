@@ -11,7 +11,7 @@ Mitch asked for this after comparing the current logging with typical practice (
 ## Change identity and linked items
 
 - Canonical change name: `log-through-pino` (used in the directory, all delivering branches and every commit/PR subject).
-- Linked BI items: [BI-065](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked BI items: [BI-065](../../../../docs/PLANNED_FUNCTIONALITY.md).
 
 ## Current behavior and evidence
 
@@ -93,9 +93,9 @@ None.
 
 - **Applications:** `intake-server` (every process, and the guest bundle) and `tooling/dev` (the renderer). No contract, frontend or database change.
 - **Order with other changes:**
-  - [`inject-the-clock`](../archive/2026-12-15-inject-the-clock/) converts the same files. Delivery starts after it archives.
-  - [`node-tests-on-vitest`](../node-tests-on-vitest/) rewrites the test scripts and many test files. Whichever change delivers second adapts its test helper wiring.
-  - [`group-source-folders`](../archive/2026-12-15-group-source-folders/) moves files this change edits. Delivery follows its intake moves.
+  - [`inject-the-clock`](../2026-12-15-inject-the-clock/) converts the same files. Delivery starts after it archives.
+  - [`node-tests-on-vitest`](../../node-tests-on-vitest/) rewrites the test scripts and many test files. Whichever change delivers second adapts its test helper wiring.
+  - [`group-source-folders`](../2026-12-15-group-source-folders/) moves files this change edits. Delivery follows its intake moves.
 - **Known issues:** related to #693, #706, #829, #839 and #845. Each delivery PR says which it fixes, once the code shows it.
 - **Docs:** `intake-server/CODE_GUIDELINES.md`, `ARCHITECTURE.md`, `README.md`, `TESTING.md` and `docs/development.md`.
 - **Operators:** with `INTAKE_LOG_LEVEL` above `info`, lifecycle records such as `web_draining` and `vm_agent_drain_complete` are no longer written. This follows from dropping the always-written flag.

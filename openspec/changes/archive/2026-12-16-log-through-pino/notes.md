@@ -152,6 +152,7 @@ The codemod converted 25 calls in 12 of the 173 source files under `src/agents`.
 - A timer, socket or listener first started inside a request, and kept for the life of the process, writes its later records under that request's ID, because Node keeps the context a resource was made in. Pooled database connections are handled; other such resources are not searched for. Low: [#946](https://github.com/MitchReyno/InvenTree-Importer/issues/946).
 - Only pools made by `database()` open their connections outside the log context. The DBOS system pools in `session-worker-main.ts` and the dev pools do not; no request context exists in those processes today. No task opens a context in those processes, so this stays a limit to check if one ever does.
 - A credential used as a property name is not redacted. Low: [#948](https://github.com/MitchReyno/InvenTree-Importer/issues/948).
+- Pino child options, `setBindings` or a throwing custom stream can bypass the logger's guarantees. Low: [#949](https://github.com/MitchReyno/InvenTree-Importer/issues/949).
 - Related issues this change left as they were: [#706](https://github.com/MitchReyno/InvenTree-Importer/issues/706) (launcher level check), [#725](https://github.com/MitchReyno/InvenTree-Importer/issues/725) (an explicit `error: undefined`), [#829](https://github.com/MitchReyno/InvenTree-Importer/issues/829) (catch handlers that bind no error) and [#839](https://github.com/MitchReyno/InvenTree-Importer/issues/839) (a full raw-output queue counting events below the minimum level).
 - The VM smoke tests were not run during this change. Their mounted test files need an app image built from the same checkout.
 
@@ -301,4 +302,11 @@ Impact check of the fixes: the helpers' only users were the three mounted files 
 ### PR-E round 3 (GPT-6.2 Sol, on `f65bcba57`): no blocking findings
 
 One non-blocking finding, fixed: the shared guidelines still said the VM smoke tests keep relative imports to load over older app images.
+
+### PR-Z review (GPT-6.2 Sol, on `4f165a566`): four blocking
+
+- **Fixed: five relative links broke when the change moved** (`proposal.md`, `tasks.md`); each is rebased from the archived directory.
+- **Fixed: the session tool requirement promised one record per request whatever the level.** Since PR-A the record follows the minimum level, as the web request requirement already says. The main spec says so, and the archived delta carries the requirement as modified so the two still agree.
+- **Fixed: the final open items omitted [#949](https://github.com/MitchReyno/InvenTree-Importer/issues/949).**
+- **Open: the overlap check's two warnings.** The archive guide asks for the user's confirmation of sync order on any warning. The other two changes modify different requirements of `operations-backup-restore`, so order cannot change the result; the PR waits for that confirmation before merging.
 
