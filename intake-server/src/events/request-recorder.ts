@@ -128,6 +128,7 @@ export function installRequestRecorder(
         completed(101)
       },
     })
+    // TODO(#946): a timer or socket first started inside this context keeps the request's ID.
     withLogContext({ request_id: request.id }, done)
   })
 }

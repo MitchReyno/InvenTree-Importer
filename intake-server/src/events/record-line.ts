@@ -191,6 +191,7 @@ function parsedLine(raw: string): LogRecord {
  */
 export function finishedLine(raw: string, envelope: Envelope, redactor: LogRedactor): string {
   const { level, time: _time, role: _role, ...given } = parsedLine(raw)
+  // TODO(#945): a credential that spells part of an event code rewrites that code.
   const safe = mapStrings(given, (text, key) => capString(redactor.redact(text), key)) as LogRecord
   const { event, ...fields } = safe
   return fittedLine({

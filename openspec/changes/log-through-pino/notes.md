@@ -58,8 +58,8 @@ Search, from `intake-server`: `git grep -ln "request_failed\|request_completed\|
 
 ## Open items
 
-- A credential that spells part of an event code rewrites that code in the written line, since every string is redacted by value. Low; to be filed as a known issue with PR-A.
-- A timer, socket or listener first started inside a request, and kept for the life of the process, writes its later records under that request's ID, because Node keeps the context a resource was made in. Pooled database connections are handled; other such resources are not searched for. Low; to be filed as a known issue with PR-A.
+- A credential that spells part of an event code rewrites that code in the written line, since every string is redacted by value. Low: [#945](https://github.com/MitchReyno/InvenTree-Importer/issues/945).
+- A timer, socket or listener first started inside a request, and kept for the life of the process, writes its later records under that request's ID, because Node keeps the context a resource was made in. Pooled database connections are handled; other such resources are not searched for. Low: [#946](https://github.com/MitchReyno/InvenTree-Importer/issues/946).
 - Only pools made by `database()` open their connections outside the log context. The DBOS system pools in `session-worker-main.ts` and the dev pools do not; no request context exists in those processes today. Task 4 checks this when the session worker gets its contexts.
 - `intake-server/ARCHITECTURE.md` and the README still describe the catalogue and the always-written lifecycle records; task 6 rewrites them (design, "Docs").
 
@@ -74,4 +74,4 @@ Done by the implementing agent on the first commit.
 - **Order.** The request context now opens in the recorder's `onRequest` hook, which both servers install before any other hook or route, so every later hook, handler and error handler of the request runs inside it.
 - **State.** The logger's role, minimum and stream are process state set by `configureLog` at the entry point and by `swapLogStream` in tests. Captures restore both in any order (`log.test.ts`).
 - **Tried to break.** Every call shape of the contract through `log`, a child logger, `request.log` (in the handler and after the response) and `fastify.log`; a 70 KB POST over a real socket (the context survives body parsing); two requests held in flight and released in reverse order; a timer started before a request firing during it; a pooled connection ended after the request that opened it (found the defect above, fixed); captures stopped out of order (found that an ended capture's settings stayed in force, fixed); a nested value with a throwing getter and a circular value; a tool whose transaction cannot get a connection; the web process stopped at `error` and at the default level.
-- **Left open, recorded as known issues with the PR:** a credential that spells part of an event code; a background resource first started inside a request keeps that request's ID on its later records.
+- **Left open as known issues:** a credential that spells part of an event code (#945); a background resource first started inside a request keeps that request's ID on its later records (#946).
