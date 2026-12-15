@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { appendSessionOutbox } from './outbox.ts'
+import { appendSessionOutbox } from './outbox.service.ts'
 
 /**
  * Records that the image of one of an attempt's photo views was handed to the provider. Only the

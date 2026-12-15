@@ -10,7 +10,7 @@ import type { SessionDriver, SessionDriverContext } from '#/agents/session/sessi
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
-import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
+import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'

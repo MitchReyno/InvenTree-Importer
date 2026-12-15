@@ -8,7 +8,7 @@ import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import {
   citations,
