@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { relayLaunches } from '#test/support/relay-launches.ts'
 import { describe } from 'node:test'

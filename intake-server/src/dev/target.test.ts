@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import { developmentTarget, developmentCredential, developmentStateRoot } from '#/dev/target.ts'
 import { describe } from 'node:test'
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it, vi } from 'vitest'
 
 import { MANUAL_WALL_START, capturedClock, fastClock, manualClock } from '#test/support/clocks.ts'
 
@@ -74,8 +74,8 @@ describe('test clocks', () => {
     assert.equal(fractional.clock.wallNow().getTime(), 5_001)
 
     let real = 1_000
-    t.mock.method(performance, 'now', () => real)
-    t.mock.method(Date, 'now', () => MANUAL_WALL_START)
+    vi.spyOn(performance, 'now').mockImplementation(() => real)
+    vi.spyOn(Date, 'now').mockImplementation(() => MANUAL_WALL_START)
     const fast = fastClock(1)
     real += 0.9999
 
@@ -85,8 +85,8 @@ describe('test clocks', () => {
 
   it('runs the fast clock wall readings at its speed, in whole milliseconds', (t) => {
     let real = 1_000
-    t.mock.method(performance, 'now', () => real)
-    t.mock.method(Date, 'now', () => 50_000)
+    vi.spyOn(performance, 'now').mockImplementation(() => real)
+    vi.spyOn(Date, 'now').mockImplementation(() => 50_000)
     const clock = fastClock(10)
 
     real += 12.375
@@ -97,7 +97,7 @@ describe('test clocks', () => {
   })
 
   it('captures the date and the epoch reading separately, as the real clock reads them', (t) => {
-    t.mock.method(Date, 'now', () => 1_000)
+    vi.spyOn(Date, 'now').mockImplementation(() => 1_000)
     const clock = capturedClock()
 
     assert.equal(clock.epochMs(), 1_000)
@@ -106,8 +106,8 @@ describe('test clocks', () => {
 
   it('keeps a captured clock on the readings that were current when it was made', (t) => {
     const clock = capturedClock()
-    t.mock.timers.enable({ apis: ['Date'], now: 1_000 })
-    t.mock.method(performance, 'now', () => -1)
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_000 })
+    vi.spyOn(performance, 'now').mockImplementation(() => -1)
 
     assert.equal(Date.now(), 1_000)
     assert.notEqual(clock.epochMs(), 1_000)

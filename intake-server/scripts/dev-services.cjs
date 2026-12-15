@@ -118,9 +118,14 @@ async function runTestFiles(files, env, docker, run) {
     '--test-global-setup=tests/support/global-setup.ts',
     `--test-concurrency=${serial ? 1 : 2}`,
   ]
+  // Trial only: INTAKE_TRIAL_RUNNER=vitest runs the files with Vitest's database configuration.
+  const command =
+    env.INTAKE_TRIAL_RUNNER === 'vitest'
+      ? ['vitest', 'run', '--config', 'vitest.pg.config.ts']
+      : runner
   const result = spawnSync(
     'pnpm',
-    ['--filter', '@invimport/intake-server', 'exec', ...runner, ...files],
+    ['--filter', '@invimport/intake-server', 'exec', ...command, ...files],
     { stdio: 'inherit', env: testPgEnvironment(env, adminUrl) },
   )
   process.exitCode = result.status ?? 1

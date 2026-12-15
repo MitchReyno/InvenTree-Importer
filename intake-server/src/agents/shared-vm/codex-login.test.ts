@@ -1,4 +1,4 @@
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -19,7 +19,7 @@ describe('shared-vm-codex-login', () => {
 
   async function signins(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'codex-login-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     return new VersionStore(join(root, 'codex-versions', 'signin'))
   }
 
@@ -122,12 +122,12 @@ describe('shared-vm-codex-login', () => {
   test('expiry cancels the native login and discards even a late successful completion', async (t) => {
     const store = await signins(t)
     const when = Date.now()
-    t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: when })
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval'], now: when })
     const codex = fakeCodex({ completion: { loginId: id, success: true } })
     const account = new CodexAccount(store, codex.factory)
     await account.action('start')
-    t.mock.timers.setTime(when + 16 * 60_000)
-    t.mock.timers.tick(10_000)
+    vi.setSystemTime(when + 16 * 60_000)
+    vi.advanceTimersByTime(10_000)
     // Until the background cancel has closed the login and removed its staging home.
     const staging = async () =>
       (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-'))

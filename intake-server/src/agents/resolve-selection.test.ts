@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import type { AgentSettingsDto } from '@invimport/contracts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'

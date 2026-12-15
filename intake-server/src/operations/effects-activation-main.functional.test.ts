@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { provisionStageRunnerConnections } from '#/dev/connection-limit.ts'
@@ -16,7 +16,11 @@ describe('effects-activation', () => {
     'the earlier runner verifies its run while the stage writer serves the activated deployment',
     { timeout: 240000 },
     async (t) => {
-      const fixture = await manualProcess(undefined, { records: true }, ownedResources(t))
+      const fixture = await manualProcess(
+        undefined,
+        { records: true },
+        ownedResources({ after: (fn) => t.onTestFinished(fn) }),
+      )
       await fixture.startWeb()
       await fixture.startRunner()
       const capture = await fixture.seedCapture()

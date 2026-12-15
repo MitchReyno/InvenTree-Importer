@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { sealedContextNow } from '#/agents/tools/brief-read.service.ts'
 import { describe } from 'node:test'

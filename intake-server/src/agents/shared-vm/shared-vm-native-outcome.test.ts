@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
 import { finalFrame } from '#/agents/shared-vm/turn-end.ts'

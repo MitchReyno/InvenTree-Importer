@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { tagKey } from '@invimport/contracts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'

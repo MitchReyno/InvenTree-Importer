@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { localDatabaseUrl, schedulerDatabaseUrl } from '#/agents/session/database-urls.ts'
 import { describe } from 'node:test'

@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { activeSubjectJobs, countStageWork, countSteps, liveLotIds } from '#/processing/steps.ts'
 import { describe } from 'node:test'

@@ -1,4 +1,4 @@
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -20,7 +20,7 @@ describe('shared-vm-credential-import', () => {
 
   async function guest(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'import-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     const claudeStore = join(root, 'claude-store')
     const codexState = join(root, 'codex-state')
     const threads = join(root, 'codex-threads', 'subscription')

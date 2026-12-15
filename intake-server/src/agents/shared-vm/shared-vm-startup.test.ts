@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { StartupGate } from '#/agents/shared-vm/startup-gate.ts'
@@ -150,7 +150,7 @@ describe('shared-vm-startup', () => {
 
   test('a relay closing before greeting counts as a failed start and holds all routes', (t) => {
     const closedAt = 1_700_000_000_000
-    t.mock.method(Date, 'now', () => closedAt)
+    vi.spyOn(Date, 'now').mockImplementation(() => closedAt)
     const offers = new LaneOffers(8, 30_000)
     const socket = fakeOffer(4)
     offers.add('claude:tools', socket)

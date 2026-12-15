@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,7 @@ describe('claude-transcripts', () => {
   /** A guest's kept state root, and a fresh turn container's home with its empty `~/.claude`. */
   async function guest(t: { after: (fn: () => Promise<void>) => void }) {
     const root = await mkdtemp(join(tmpdir(), 'claude-transcripts-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     const stateRoot = join(root, 'sessions', 'provider')
     const home = join(root, 'home')
     await mkdir(join(home, '.claude'), { recursive: true })

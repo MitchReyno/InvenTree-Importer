@@ -1,5 +1,5 @@
 import { systemClock } from '#/time/clock.ts'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { recordingLog, type LogRecord } from '#/events/log.ts'

@@ -1,4 +1,4 @@
-import { describe, test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -28,7 +28,7 @@ describe('shared-vm-codex-catalog', async () => {
 
   async function signins(t: TestContext, prefix: string) {
     const root = await mkdtemp(join(tmpdir(), prefix))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     return new VersionStore(join(root, 'codex-versions', 'signin'))
   }
 

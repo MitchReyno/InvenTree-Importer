@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { drivingTurns } from '#/agents/session/driving-turns.ts'
 import { describe } from 'node:test'

@@ -1,5 +1,5 @@
 // The synthetic lead's lots too large for one identity, within the envelope limit.
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'

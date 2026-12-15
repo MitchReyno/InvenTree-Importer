@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { sessionsSupported } from '#/agents/session/sessions.service.ts'
 import { mediaProfileId } from '#/processing/model.ts'

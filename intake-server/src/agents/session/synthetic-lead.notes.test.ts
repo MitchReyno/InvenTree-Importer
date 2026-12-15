@@ -1,5 +1,5 @@
 // The synthetic lead's sealed and fallback notes, and which readings they let it cite.
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { sha256Hex } from '@invimport/test-kit'

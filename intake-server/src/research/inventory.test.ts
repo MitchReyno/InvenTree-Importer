@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { researchInventoryReadAdapter } from '#/research/inventory.ts'
 import type { ReadOperation } from '#/inventory/transport.ts'

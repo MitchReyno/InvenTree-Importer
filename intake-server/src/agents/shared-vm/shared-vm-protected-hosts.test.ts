@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -180,12 +180,12 @@ describe('shared-vm-protected-hosts', () => {
 
   test('the policy file is replaced atomically and leaves no temporary file', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'turn-policy-'))
-    t.after(() => rm(directory, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(directory, { recursive: true, force: true }))
     const path = join(directory, 'policy.json')
     await writeTurnPolicy(path, turnPolicy(manifest(), ['inventory.example.com']))
     // A reader that opened the old policy keeps reading it whole; an in-place rewrite would not.
     const earlier = await open(path)
-    t.after(() => earlier.close())
+    t.onTestFinished(() => earlier.close())
     await writeTurnPolicy(path, turnPolicy(manifest(), ['203.0.113.10']))
     assert.deepEqual(JSON.parse(await earlier.readFile('utf8')), {
       version: 2,

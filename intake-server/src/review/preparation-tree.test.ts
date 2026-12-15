@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { validate, type ManualPreviewDto, type InventoryPartSpecDto } from '@invimport/contracts'
 import { accountsForPlan, preparationTree } from '#/review/preparation-tree.ts'

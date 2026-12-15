@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { SETTLEMENT_FENCE_RETRY_MS } from '#/agents/session/session-runner.service.ts'
 import {

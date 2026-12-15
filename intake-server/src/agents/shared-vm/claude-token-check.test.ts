@@ -1,5 +1,5 @@
 import { systemClock } from '#/time/clock.ts'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { checkClaudeToken } from '#/agents/shared-vm/claude-token-check.ts'
 import { describe } from 'node:test'

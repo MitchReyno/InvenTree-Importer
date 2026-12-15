@@ -1,5 +1,5 @@
 // The synthetic lead's turns over a saved checkpoint, including one an earlier release wrote.
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'

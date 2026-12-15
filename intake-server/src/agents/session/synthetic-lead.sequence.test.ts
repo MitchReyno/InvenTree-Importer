@@ -1,5 +1,5 @@
 // The synthetic lead's seeded sequences of Review events, and the sequences they found failing.
-import { after, test } from 'node:test'
+import { afterAll as after, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'

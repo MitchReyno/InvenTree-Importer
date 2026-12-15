@@ -1,4 +1,4 @@
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -19,7 +19,7 @@ describe('shared-vm-claude-versions-command', () => {
 
   async function store(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'claude-versions-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     return new VersionStore(join(root, 'claude-versions', 'token'))
   }
 

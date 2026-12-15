@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { sendLiveFrame } from '#/live/frames.ts'

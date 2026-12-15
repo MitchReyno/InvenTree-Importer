@@ -1,5 +1,5 @@
 import { systemClock } from '#/time/clock.ts'
-import { test } from 'node:test'
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { connectionStatus, observationFreshness } from '#/header/connection.ts'
 import { statusBinding } from '#/header/binding.ts'
@@ -77,7 +77,7 @@ describe('connection-status', () => {
   })
 
   test('probe deadline resolves an unavailable observation without disclosing transport errors', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
     const read = connectionStatus(
       binding,
       'https://inventory.example.invalid/',
@@ -87,7 +87,7 @@ describe('connection-status', () => {
       systemClock,
     )
     const result = read()
-    t.mock.timers.tick(10000)
+    vi.advanceTimersByTime(10000)
     const observed = await result
     assert.equal(observed.target.state, 'unavailable')
     assert.equal(observed.target.failure_code, 'timeout')
@@ -307,7 +307,7 @@ describe('connection-status', () => {
     assert.equal(failed.target.state, 'unavailable')
     assert.equal(failed.target.version, null)
 
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
     const pending = connectionStatus(
       binding,
       'https://inventory.example.invalid/',
@@ -317,7 +317,7 @@ describe('connection-status', () => {
       systemClock,
     )()
     await Promise.resolve()
-    t.mock.timers.tick(10000)
+    vi.advanceTimersByTime(10000)
     const observed = await pending
     assert.equal(observed.target.state, 'reachable')
     assert.equal(observed.target.version, null)
@@ -482,7 +482,7 @@ describe('connection-status', () => {
   })
 
   test('a valid protected health response after nine seconds establishes reachability', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
     const read = connectionStatus(
       binding,
       'https://inventory.example.invalid/',
@@ -495,14 +495,14 @@ describe('connection-status', () => {
       systemClock,
     )
     const pending = read()
-    t.mock.timers.tick(9000)
+    vi.advanceTimersByTime(9000)
     assert.equal((await pending).target.state, 'reachable')
   })
 
   test('only the active credential health reads receive the extended transport deadline', async (t) => {
     const { inventoryTransport } = await import('#/inventory/transport.ts')
     const milliseconds: number[] = []
-    t.mock.method(AbortSignal, 'timeout', (delay: number) => {
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay: number) => {
       milliseconds.push(delay)
       return new AbortController().signal
     })

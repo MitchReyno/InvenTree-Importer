@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { recordGone } from '#/execution/response.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'

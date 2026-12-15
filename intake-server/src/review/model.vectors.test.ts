@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { materialize } from '#/review/model.ts'
 import type { CaptureReviewContext } from '#/capture/review-context.service.ts'

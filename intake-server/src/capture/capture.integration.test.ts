@@ -1,6 +1,6 @@
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createServer } from '#/api/server.ts'

@@ -1,5 +1,5 @@
 import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'

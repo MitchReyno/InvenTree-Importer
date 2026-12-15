@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { decodeArchiveManifest, MAX_MANIFEST_BYTES } from '#/operations/archive-model.ts'

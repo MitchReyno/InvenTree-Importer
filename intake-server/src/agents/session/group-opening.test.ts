@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import type { SessionBriefDto } from '@invimport/contracts'
 import { groupBrief } from '#/agents/session/group-opening.ts'
 import { briefPages, BRIEF_OPENING_MAX_BYTES, sealBrief } from '#/processing/brief-pages.service.ts'

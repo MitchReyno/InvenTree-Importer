@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import pg from 'pg'
 import { RawOutputConnection } from '#/agents/raw-output-storage.service.ts'
@@ -9,7 +9,7 @@ describe('raw-output-storage.raw-output-connection-open', () => {
     const connect = pg.Client.prototype.connect
     const end = pg.Client.prototype.end
     let ended = 0
-    t.after(() => {
+    t.onTestFinished(() => {
       pg.Client.prototype.connect = connect
       pg.Client.prototype.end = end
     })

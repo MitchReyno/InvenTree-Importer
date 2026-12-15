@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -338,7 +338,7 @@ describe('credential-command-channel', () => {
     const listen = listeningPool()
     const realNow = performance.now.bind(performance)
     let late = 0
-    t.mock.method(performance, 'now', () => realNow() + late)
+    vi.spyOn(performance, 'now').mockImplementation(() => realNow() + late)
     // The notification query delivers the reply, but only once the deadline has passed; the query
     // then completes at once, before the API's own expiry timer has fired.
     const { pool: sendPool } = fakePool([

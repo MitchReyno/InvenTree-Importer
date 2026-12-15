@@ -1,5 +1,5 @@
 // The synthetic lead when Review removes a photo, and after Undo restores it.
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'

@@ -1,5 +1,5 @@
 import { once, EventEmitter } from 'node:events'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,7 @@ import { describe } from 'node:test'
 describe('journal', () => {
   test('an exact redelivery after a lost completion ACK returns the recorded outcome', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'turn-journal-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     for (const outcome of [
       'done',
       'agent_login_required',
@@ -32,7 +32,7 @@ describe('journal', () => {
 
   test('a concurrent delivery and a restart after uncertain execution cannot launch again', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'turn-journal-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     const path = join(root, 'turn')
     const control = new EventEmitter()
     const started = once(control, 'started')
@@ -57,7 +57,7 @@ describe('journal', () => {
 
   test('disconnect during final progress leaves reconciliation required even if the provider maps it to failure', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'turn-disconnect-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     const path = join(root, 'turn')
     const abort = new AbortController()
     await assert.rejects(
@@ -82,7 +82,7 @@ describe('journal', () => {
     const { recordedOutcome } = await import('#/agents/shared-vm/journal.ts')
     const { readFile } = await import('node:fs/promises')
     const root = await mkdtemp(join(tmpdir(), 'turn-probe-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     const path = join(root, 'journal')
     const command = { turn: '1', lineage: 'lineage', text: 'original' }
     await assert.rejects(recordedOutcome(path, command), { code: 'ENOENT' })

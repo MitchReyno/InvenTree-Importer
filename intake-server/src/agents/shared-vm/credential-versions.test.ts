@@ -1,5 +1,5 @@
 import { processRedactor } from '#/redaction/secrets.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import {
   open,
@@ -25,7 +25,7 @@ import { describe } from 'node:test'
 describe('credential-versions', () => {
   async function kindDirectory(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'versions-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
     return join(root, 'claude-versions', 'token')
   }
 
@@ -69,7 +69,7 @@ describe('credential-versions', () => {
       await handle.close()
       const sync = prototype.sync
       const secret = 'fixture-key-sync-failure'
-      t.mock.method(prototype, 'sync', async function (this: FileHandle) {
+      vi.spyOn(prototype, 'sync').mockImplementation(async function (this: FileHandle) {
         const info = await this.stat()
         const staging = (await readdir(directory)).find((name) => name.startsWith('.incoming-'))
         if (staging) {

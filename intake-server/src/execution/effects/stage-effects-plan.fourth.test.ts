@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
