@@ -1,5 +1,5 @@
-import { systemClock } from '#/time/clock.ts'
-import type { KeyCommand, GuestCommandAnswer } from './credential-command.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import type { KeyCommand, GuestCommandAnswer } from './credentials/credential-command.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -15,8 +15,8 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { CodexAccount } from './credentials/codex-login.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
 import {
   CLAUDE_TOKEN_PATTERN,
   COMMAND_FRAME_LIMIT,
@@ -27,9 +27,11 @@ import {
   legacyRevision,
   serveCredentialCommands,
   type CommandRunner,
-} from '#/agents/shared-vm/credential-command.ts'
+} from './credentials/credential-command.ts'
 import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('shared-vm-credential-command', () => {
   const token = 'sk-ant-oat01-credential-command-sentinel'
@@ -52,7 +54,7 @@ describe('shared-vm-credential-command', () => {
   async function coordinator(t: TestContext, root: string) {
     await pairedCertificates(root)
     const port = await freePort()
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       log,
       protectedHosts: [],
@@ -106,7 +108,7 @@ describe('shared-vm-credential-command', () => {
   async function claudeStore(_t: TestContext, root: string) {
     const directory = join(root, 'claude-versions', 'token')
     const versions = new VersionStore(directory)
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const runner = claudeVersionRunner({
       log,
       store: versions,

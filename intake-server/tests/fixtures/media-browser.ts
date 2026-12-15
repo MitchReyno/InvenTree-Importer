@@ -1,7 +1,6 @@
 import '#/time/install.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +11,7 @@ import { processMediaCommand } from '#/media/worker.service.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 // Raw output's events are discarded in this process.
-rawOutputEvents.attach(discardLog(systemClock))
+rawOutputEvents.attach(discardLog())
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 if (!image || !/^sha256:[a-f0-9]{64}$/.test(image)) {
@@ -64,7 +63,7 @@ try {
       return
     }
     decoding = processMediaCommand(fixture.db.pool, store, fixture.config, image, {
-      log: discardLog(systemClock),
+      log: discardLog(),
     })
       .catch(() => process.stderr.write('Owned preview decoder interrupted.\n'))
       .finally(() => {

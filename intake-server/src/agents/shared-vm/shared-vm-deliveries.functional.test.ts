@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -9,10 +10,12 @@ import { offerGuest } from '#test/support/vm-lanes.ts'
 import { freePort } from '@invimport/test-kit/io'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { AcceptedDeliveries } from '#/agents/shared-vm/native-turn.ts'
+import { AcceptedDeliveries } from './turns/native-turn.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-deliveries', () => {
   test('the guest reports every item the provider accepted, not only the last', () => {

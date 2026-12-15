@@ -11,11 +11,11 @@ import { START_FRESH_REFUSALS } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { readBatchMediaInputResult, type MediaInputScopeResult } from '#/media/inputs.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
 import { ProcessingError } from './model.ts'
-import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
-import { prepareSessionAttempt } from './session-attempts.service.ts'
+import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
+import { prepareSessionAttempt } from './sessions/session-attempts.service.ts'
 import {
   batchInputVersion,
   configuredInputVersion,
@@ -26,7 +26,7 @@ import { decodeSessionInput } from './session-input.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
 import { matchGate } from './match/gate.service.ts'
 import { effectiveMatch, restartIdentity } from './match/modes.service.ts'
-import { selectJobsHoldingSlots } from './attempts.repository.ts'
+import { selectJobsHoldingSlots } from './attempts/attempts.repository.ts'
 import { selectCurrentJobs } from './inputs.repository.ts'
 import { CurrentJob } from './model.ts'
 

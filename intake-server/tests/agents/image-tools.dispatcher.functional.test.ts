@@ -12,8 +12,11 @@ import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
-import { renderFigureStep, sweepFigureRenders } from '#/media/figure-renders.service.ts'
+import { isolatedViewRenderer } from '#/media/figure-renders/figure-render-consumer.ts'
+import {
+  renderFigureStep,
+  sweepFigureRenders,
+} from '#/media/figure-renders/figure-renders.service.ts'
 import { readImagesReview } from '#/processing/images-review.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'

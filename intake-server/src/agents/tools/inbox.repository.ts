@@ -277,17 +277,18 @@ export function selectAnswerDeliveries(client: PoolClient, jobIds: readonly stri
   )
 }
 
-/** A lineage's unread `match` items for one lot that name a mode, one row per change. */
-// TODO(task 10.2): share the item filter with `selectAcknowledgedMatchItems` once the shrink check is retired.
-export function selectPendingMatchItems(client: PoolClient, lineageId: string, lotId: string) {
-  return client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
-    `SELECT i.id, i.seq::text AS seq, c.change
+/** A lineage's `match` items that name a mode, one row per change. `$1` is the lineage. */
+const MATCH_ITEMS = `SELECT i.id, i.seq::text AS seq, c.change
   FROM public.agent_session_inbox i
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(i.payload->'changes')='array' THEN i.payload->'changes' ELSE '[]'::jsonb END
   ) AS c(change)
   WHERE i.session_lineage_id=$1 AND i.kind='revision'
-    AND c.change->>'kind'='match' AND c.change ? 'mode' AND c.change->>'lot_id'=$2
+    AND c.change->>'kind'='match' AND c.change ? 'mode'`
+
+export function selectPendingMatchItems(client: PoolClient, lineageId: string, lotId: string) {
+  return client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
+    `${MATCH_ITEMS} AND c.change->>'lot_id'=$2
        AND i.seq > COALESCE((SELECT acked_seq FROM public.agent_session_cursor
                              WHERE session_lineage_id=$1), 0)
        AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)
@@ -303,13 +304,7 @@ export function selectAcknowledgedMatchItems(
   toSeq: string,
 ) {
   return client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
-    `SELECT i.id, i.seq::text AS seq, c.change
-  FROM public.agent_session_inbox i
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE WHEN jsonb_typeof(i.payload->'changes')='array' THEN i.payload->'changes' ELSE '[]'::jsonb END
-  ) AS c(change)
-  WHERE i.session_lineage_id=$1 AND i.kind='revision'
-    AND c.change->>'kind'='match' AND c.change ? 'mode' AND i.seq > $2 AND i.seq <= $3 ORDER BY i.seq`,
+    `${MATCH_ITEMS} AND i.seq > $2 AND i.seq <= $3 ORDER BY i.seq`,
     [lineageId, fromSeq, toSeq],
   )
 }

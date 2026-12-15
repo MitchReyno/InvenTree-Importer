@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { once } from 'node:events'
@@ -9,15 +10,17 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { offerGuest } from '#test/support/vm-lanes.ts'
 import { sha256Hex } from '@invimport/test-kit'
 import { freePort } from '@invimport/test-kit/io'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
-import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
-import { stageToolImage } from '#/agents/shared-vm/stage-evidence.ts'
+import { evidenceRequest } from './evidence/evidence-request.ts'
+import { evidenceFormatHeader } from './evidence/evidence-release.ts'
+import { stageToolImage } from './evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, guestEvidenceReplyLimit, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-tool-images', () => {
   interface ToolImage {

@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from './blobs/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
 import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.service.ts'
@@ -288,7 +288,7 @@ describe('media-backfill', () => {
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
-        const log = recordingLog({ clock: systemClock })
+        const log = recordingLog()
         const runs = backfillRuns(log)
         const run = (target: string, now?: () => Date) =>
           steppedTo(now, () =>
@@ -334,7 +334,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(store) : value
           },
         })
-        const log = recordingLog({ clock: systemClock })
+        const log = recordingLog()
         const runs = backfillRuns(log)
         const step = (store: BlobStore, now?: () => Date) =>
           steppedTo(now, () =>
@@ -389,7 +389,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog({ clock: systemClock })
+        const log = recordingLog()
         const runs = backfillRuns(log)
         assert.equal(
           await mediaWorkerStep(refusing, fixture.store, fixture.binding, image!, {
@@ -540,7 +540,7 @@ describe('media-backfill', () => {
         await chmod(path(corrupt), 0o600)
         await writeFile(path(corrupt), 'not the retained page')
         await chmod(path(unreadable), 0o000)
-        const log = recordingLog({ clock: systemClock })
+        const log = recordingLog()
         const runs = backfillRuns(log)
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 3; index++) {
@@ -643,7 +643,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog({ clock: systemClock })
+        const log = recordingLog()
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
             runs: backfillRuns(log),
@@ -705,7 +705,7 @@ describe('media-backfill', () => {
             return typeof value === 'function' ? value.bind(pool) : value
           },
         })
-        const log = recordingLog({ clock: systemClock })
+        const log = recordingLog()
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
             runs: backfillRuns(log),
@@ -751,7 +751,7 @@ describe('media-backfill', () => {
           }
           return step === 'busy' ? busy : withDecoderAdmission(admitImage, kind, busy, action)
         }) as unknown as typeof withDecoderAdmission
-        const log = recordingLog({ clock: systemClock })
+        const log = recordingLog()
         const runs = backfillRuns(log)
         const outcomes: (string | null)[] = []
         for (let index = 0; index < 4; index++) {

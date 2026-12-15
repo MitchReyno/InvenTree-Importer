@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { IntakeError } from '#/errors/intake-error.ts'
@@ -6,6 +6,8 @@ import { recordingLog, type LogRecord } from '#/events/log.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { quotingUndone } from '#/redaction/raw-output-redaction.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('log-redaction-property', () => {
   /**
@@ -201,7 +203,7 @@ describe('log-redaction-property', () => {
       cause: random.int(2) === 0 ? aggregate : leaf,
       context: { lot_id: next() },
     })
-    const log = recordingLog({ clock: systemClock, role: 'web', redactor })
+    const log = recordingLog({ role: 'web', redactor })
     log.child({ request_id: next() }).write('match_settle_failed', {
       lot_id: next(),
       generation: next(random.pick(caps)),

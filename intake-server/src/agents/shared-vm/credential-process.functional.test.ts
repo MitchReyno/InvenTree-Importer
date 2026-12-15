@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deferred } from '@invimport/test-kit'
 import { recordingLog } from '#/events/log.ts'
@@ -17,12 +17,16 @@ import { once } from 'node:events'
 import { connect as connectNet, Server } from 'node:net'
 import { freePort } from '@invimport/test-kit/io'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { startCredentialProcess } from '#/agents/shared-vm/credential-process.ts'
-import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
+import { startCredentialProcess } from './credentials/credential-process.ts'
+import { credentialStore, readClaudeToken } from './credentials/claude-credential.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
+import type { RetireClient } from './credentials/credential-command.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
+
+const startedAt = () => new Date('2026-12-01T02:03:04.005Z')
 
 describe('shared-vm-credential-process', () => {
   /** A turn keeper that holds no version. */
@@ -95,7 +99,7 @@ describe('shared-vm-credential-process', () => {
       await mkdir(join(root, 'store'))
       const where = paths(root)
       const { targets } = await listened(t, () =>
-        startCredentialProcess(provider, where, async () => undefined, idleKeeper),
+        startCredentialProcess(provider, where, async () => undefined, idleKeeper, startedAt),
       )
 
       const expected = [where.statusSocket, where.commandSocket]
@@ -106,7 +110,7 @@ describe('shared-vm-credential-process', () => {
       assert.deepEqual(targets, expected)
       // Ready once listening, naming this process's start, so a stale file can't pass for it.
       const ready = await readFile(where.readyFile, 'utf8')
-      assert.equal(ready, new Date(performance.timeOrigin).toISOString())
+      assert.equal(ready, startedAt().toISOString())
     })
   }
 
@@ -188,7 +192,7 @@ describe('shared-vm-credential-process', () => {
         { mode: 0o700 },
       )
     await cliMode('answer')
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
 
     process.env.PATH = root + ':' + path
     t.after(() => {
@@ -199,6 +203,7 @@ describe('shared-vm-credential-process', () => {
       where,
       () => startManagementProxy(env, root),
       idleKeeper,
+      startedAt,
       undefined,
       log,
     )
@@ -318,7 +323,7 @@ describe('shared-vm-credential-process', () => {
     t.after(() => bridge.close())
     const where = paths(root)
     await listened(t, () =>
-      startCredentialProcess('claude', where, async () => undefined, idleKeeper),
+      startCredentialProcess('claude', where, async () => undefined, idleKeeper, startedAt),
     )
 
     await relaySocket(t, where.statusSocket, port)
@@ -336,6 +341,7 @@ describe('shared-vm-credential-process', () => {
         paths(root, join(root, 'missing')),
         async () => undefined,
         idleKeeper,
+        startedAt,
       ),
     )
     assert.deepEqual(targets, [])
@@ -352,7 +358,7 @@ describe('shared-vm-credential-process', () => {
     legacy.close()
     const where = paths(root)
     await listened(t, () =>
-      startCredentialProcess('claude', where, async () => undefined, idleKeeper),
+      startCredentialProcess('claude', where, async () => undefined, idleKeeper, startedAt),
     )
     const versions = await new VersionStore(join(where.claudeVersions, 'token')).list()
     assert.equal(versions.versions.length, 1)
@@ -385,7 +391,7 @@ describe('shared-vm-credential-process', () => {
     const retry = { delaysMs: [0, 0], sleep: async () => {} }
 
     await assert.rejects(
-      startCredentialProcess('codex', where, async () => undefined, unreachable, retry),
+      startCredentialProcess('codex', where, async () => undefined, unreachable, startedAt, retry),
       /keeper_retire_closed/,
     )
     // Tried once and after each delay, then the start failed without serving or reporting ready.

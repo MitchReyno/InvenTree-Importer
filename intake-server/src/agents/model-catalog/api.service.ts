@@ -8,7 +8,7 @@ import {
   type AgentModelCatalogRefreshReceiptDto,
   type AgentProviderCatalogDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import { catalogRoute, type CatalogAuthentication, type CatalogProvider } from './readers.ts'
 import { readCatalogRows, requestCatalogRefresh, type CatalogRow } from './model-catalog.service.ts'

@@ -1,8 +1,8 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import type { Pool, PoolClient } from 'pg'
 import { MAX_HEADER_PAUSED_BATCHES, validate, type HeaderWorkDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { processingActivity } from '#/processing/read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
@@ -30,8 +30,7 @@ async function matchBatches(client: PoolClient, config: HeaderReadConfig, ids: r
 export async function headerWork(
   pool: Pool,
   config: HeaderReadConfig,
-  batchId: string | undefined,
-  clock: Pick<Clock, 'wallNow'>,
+  batchId?: string,
 ): Promise<HeaderWorkDto> {
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')

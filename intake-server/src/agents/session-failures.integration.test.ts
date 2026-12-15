@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -14,8 +13,8 @@ import {
   runSessionTurn,
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.service.ts'
-import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { readSessionFailure } from '#/agents/failures.service.ts'
+import { NativeSessionError, sessionFailure } from './failures/failure-model.ts'
+import { readSessionFailure } from './failures/failures.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
@@ -517,7 +516,7 @@ describe('session-failures', () => {
       const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
       try {
         const outcomes = await recoverHeldCapacity(owner, fixture.config, {
-          log: discardLog(systemClock),
+          log: discardLog(),
           confirmVmReaped: async () => true,
         })
         assert.deepEqual(

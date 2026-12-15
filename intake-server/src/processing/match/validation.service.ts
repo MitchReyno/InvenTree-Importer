@@ -1,4 +1,3 @@
-import type { Clock } from '#/time/clock.ts'
 import type { Pool, PoolClient } from 'pg'
 import { strictJson } from '@invimport/contracts/json'
 import { targetAgrees } from '@invimport/contracts'
@@ -12,7 +11,7 @@ import type {
 import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { identitySources } from './identity.service.ts'
 import { searchable } from './keys.ts'
@@ -301,7 +300,6 @@ export async function validationSearch(
   standing: Pick<ValidationStanding, 'lotId' | 'request' | 'targetPartPk'> &
     Partial<Pick<ValidationStanding, 'chosen'>>,
   deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
 ): Promise<ValidationSearch> {
   if (standing.chosen && typeof standing.targetPartPk === 'string') {
     return chosenPartValidation(pool, config, reader, standing.lotId, standing.targetPartPk)
@@ -310,15 +308,10 @@ export async function validationSearch(
   let candidates: ValidationSearch['candidates'] = 'not_searched'
   if (strong) {
     candidates = reader
-      ? await remoteCandidates(
-          pool,
-          config,
-          reader,
-          standing.request,
-          deadline,
-          { kind: 'validation', target: standing.targetPartPk },
-          clock,
-        )
+      ? await remoteCandidates(pool, config, reader, standing.request, deadline, {
+          kind: 'validation',
+          target: standing.targetPartPk,
+        })
       : 'unavailable'
   }
   const approvals = await transaction(pool, (client) =>

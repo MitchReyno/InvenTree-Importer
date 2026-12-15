@@ -1,5 +1,4 @@
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -14,8 +13,8 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startRawOutputWriter } from '#/agents/raw-output-storage.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { serveGuestTurn } from '#/agents/shared-vm/turns/guest-turn.ts'
+import { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
 import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 
 /**
@@ -97,8 +96,7 @@ export async function guestTurn(
   await mkdir(join(sessionsRoot, job), { recursive: true, mode: 0o700 })
   await writeFile(join(sessionsRoot, job, 'fake-session.json'), JSON.stringify({ mode, log }))
   const tools = await startSessionToolServer({
-    clock: systemClock,
-    log: discardLog(systemClock),
+    log: discardLog(),
     pool: fixture.runner.pool,
     config: fixture.config,
     statusIntervalMs: 0,

@@ -1,5 +1,5 @@
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
-import { evidenceRequest, type EvidenceRequestKind } from './evidence-request.ts'
+import { evidenceRequest, type EvidenceRequestKind } from './evidence/evidence-request.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { finished } from 'node:stream/promises'
 import { once } from 'node:events'
@@ -9,7 +9,7 @@ import {
   stagePreview,
   stageToolImage,
   type EvidenceDelivery,
-} from './stage-evidence.ts'
+} from './evidence/stage-evidence.ts'
 import { strictJson } from '@invimport/contracts/json'
 import { frameLimit, readBounded } from './frames.ts'
 import { settled } from '#/events/settled.ts'

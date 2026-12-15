@@ -10,14 +10,14 @@ import { validate } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession, leadSession, seedPhoto } from '#test/support/sessions.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
 import {
   issueSessionCapability,
   revokeSessionCapability,
 } from '#/agents/tools/capability.service.ts'
-import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence-release.ts'
+import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import {
   recordMediaDelivery,
   sessionTools,

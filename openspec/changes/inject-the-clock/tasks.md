@@ -42,7 +42,7 @@ Tasks 7, 9 and 10 each convert a set of files (tasks 4 and 5 followed the same s
 Each conversion PR runs, and records in its body with the commit they ran on:
 
 - `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm format:check`.
-- `node tooling/data-layer/ownership.cjs check` and `node tooling/data-layer/entries-shrink.cjs <base-sha>`, after regenerating the map if a statement moved.
+- `node tooling/data-layer/ownership.cjs check`, after regenerating the map if a statement moved.
 - `pnpm test:intake` (unit and policy) and `pnpm test:tooling`.
 - `pnpm db:intake test:files <file>...` for each integration and functional file that covers a converted file. The full PostgreSQL and process tiers run in CI only.
 - A start of each entry point the PR touches that can be started locally, or the process test that starts it, to show nothing reads time before the install.
@@ -78,7 +78,7 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Risks and decisions: None.
 
 - [x] 1.1 RED: unit tests that `manualClock`'s `wallNow()` and `epochMs()` start at its wall start and advance with the clock, that `stepWall` moves the wall readings and leaves `now()` and pending timers alone, that after a fractional advance `now()` keeps the fraction while `epochMs()` is a whole number equal to `wallNow().getTime()`, that `fastClock`'s wall members advance at its speed and are whole, and that a `capturedClock()` made before a mock keeps real time after it. Also that under `t.mock.method(Date, 'now')` `systemClock.epochMs()` follows the mock and `wallNow()` does not, that both follow `t.mock.timers` with `Date`, and that `now()` follows a mocked `performance.now`. They fail for lack of the members.
-- [x] 1.2 GREEN: add `wallNow()` and `epochMs()` to `Clock` and `systemClock`, extend both doubles and add `capturedClock()`. `processStartedAt()` is added in task 8 with its caller, so no export is unused here.
+- [x] 1.2 GREEN: add `wallNow()` and `epochMs()` to `Clock` and `systemClock`, extend both doubles and add `capturedClock()`. `processStartedAt()` is added in task 10 with its caller, so no export is unused here.
 - [x] 1.3 Give the hand-built `Clock` in `processing/match/sweep-schedule.test.ts` the wall members, keeping its early-firing `after`. Run the five Match test files and `pnpm typecheck:intake`, and confirm they pass with no other change.
 
 ## 2. Rule, legacy list and checks
@@ -200,13 +200,13 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Acceptance: design D8; no non-test file under `intake-server/src` outside `time/` and the `legacy` list names `systemClock`.
 - TDD approach: a refactor under existing coverage.
 - Verification: the conversion checks; the integration and functional files PR-B's body lists, individually.
-- Risks and decisions: this is a second wide diff over PR-B's files and tests. Each removed parameter is checked for a same-member split first (D8): the Match sweep's schedule and settlement clocks and `connectionStatus`'s clock are the known two-input cases. The remaining `discardLog(systemClock)` bridges go, and `RawOutputEvents` may take its logger at load again only if that reads no time before an install; otherwise it keeps `attach`. The signatures the deployment smoke tests call against a previous image (`createServer`, `registerCapture`) return to their shape before PR-B, which a previous image from before or after PR-B both accept, since an extra trailing argument is ignored.
+- Risks and decisions: this is a second wide diff over PR-B's files and tests. Each removed parameter is checked for a same-member split first (D8): the Match sweep's schedule clock is the one that stays; its settlement clock and `connectionStatus`'s clock turned out not to need a parameter (`notes.md`). The remaining `discardLog(systemClock)` bridges go, and `RawOutputEvents` may take its logger at load again only if that reads no time before an install; otherwise it keeps `attach`. The signatures the deployment smoke tests call against a previous image (`createServer`, `registerCapture`) return to their shape before PR-B. A current build ignores an extra trailing argument, but an image built while these functions took a clock still requires it, so the files the smoke tests mount pass it through `withLegacyClock` and `legacyClockOption` (`tests/support/clocks.ts`).
 
-- [ ] 8.1 List every parameter and option member PR-A and PR-B added, from the two merge commits' diffs, with its callers.
-- [ ] 8.2 Remove them from logging, the entry-point helper and request timing, and from every caller.
-- [ ] 8.3 Remove them from the server modules and the Match sweep, and from every caller.
-- [ ] 8.4 Replace the tests' `systemClock` arguments with `useSystemClock()`, and their clock objects with `useClock`.
-- [ ] 8.5 Run the conversion checks. Update the guidelines to drop the wording about code that still takes a clock.
+- [x] 8.1 List every parameter and option member PR-A and PR-B added, from the two merge commits' diffs, with its callers.
+- [x] 8.2 Remove them from logging, the entry-point helper and request timing, and from every caller.
+- [x] 8.3 Remove them from the server modules and the Match sweep, and from every caller.
+- [x] 8.4 Replace the tests' `systemClock` arguments with `useSystemClock()`, and their clock objects with `useClock`.
+- [x] 8.5 Run the conversion checks. Update the guidelines to drop the wording about code that still takes a clock.
 
 ## 9. Agent sessions, tools and channels
 
@@ -235,16 +235,16 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under the child lifecycle and differential harnesses.
 - Verification: the conversion checks; the child lifecycle, child differential and shared-VM unit and functional files individually; `node intake-server/scripts/build-guest.cjs`; a real-VM smoke run on `bench-agent-m1-local` if Mitch gives the go-ahead, otherwise state that guest evidence is the bundle build and in-process tests.
-- Risks and decisions: #481 stays open: `close()`'s reap deadline keeps its wall reading and its `TODO(#481)`. `child-differential.functional` mocks `Date.now`, `performance.now` and a global at once; it installs `systemClock` and keeps all three. The guest bundle's entry points import `time/install.ts` first, from task 6; this task proves the bundle runs with it.
+- Risks and decisions: #481 stays open: `close()`'s reap deadline keeps its wall reading and its `TODO(#481)`. `child-differential.functional` mocks `Date.now`, `performance.now` and a global at once; it installs `systemClock` and keeps all three. The guest bundle's entry points import `time/install.ts` first, from task 6; this task builds the bundle with it and runs the guest code in process; a run inside the VM is 10.9.
 
-- [ ] 10.1 Convert `child.ts`.
-- [ ] 10.2 Convert `lane-offers.ts` and `coordinator.ts` together. `startSessionBridge` keeps its signature.
-- [ ] 10.3 Convert the raw-output trailer and the two turn files, with the frozen greeting and acceptance readings as value arguments.
-- [ ] 10.4 Convert the credential files and `codex-login.ts`, removing their `() => Date` and monotonic options.
-- [ ] 10.5 Add `processStartedAt()` to `time/clock.ts` with a unit test. `credential-process.ts`'s entry point passes it, and the process calls it in `writeReady`, where it reads the origin today. The marker's content is unchanged.
-- [ ] 10.6 Convert `turn-timing.ts`; `at_ms` keeps its monotonic reading.
-- [ ] 10.7 Build the guest bundle and run the guest unit and functional files.
-- [ ] 10.8 Run the conversion checks and delist all twelve files.
+- [x] 10.1 Convert `child.ts`.
+- [x] 10.2 Convert `lane-offers.ts` and `coordinator.ts` together. `startSessionBridge` keeps its signature.
+- [x] 10.3 Convert the raw-output trailer and the two turn files, with the frozen greeting and acceptance readings as value arguments.
+- [x] 10.4 Convert the credential files and `codex-login.ts`, removing their `() => Date` and monotonic options.
+- [x] 10.5 Add `processStartedAt()` to `time/clock.ts` with a unit test. `credential-process.ts`'s entry point passes it, and the process calls it in `writeReady`, where it reads the origin today. The marker's content is unchanged.
+- [x] 10.6 Convert `turn-timing.ts`; `at_ms` keeps its monotonic reading.
+- [x] 10.7 Build the guest bundle and run the guest unit and functional files.
+- [x] 10.8 Run the conversion checks and delist all thirteen files.
 - [ ] 10.9 Ask Mitch for a real-VM smoke run and record its result, or record that it was not run.
 
 ## 11. Close the legacy list

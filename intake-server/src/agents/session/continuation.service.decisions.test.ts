@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
@@ -9,6 +10,8 @@ import {
 } from '#/agents/session/continuation.service.ts'
 import type { GroupMember } from '#/agents/session/group-members.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-continuation', () => {
   /**

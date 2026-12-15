@@ -1,4 +1,3 @@
-import type { Clock } from '#/time/clock.ts'
 import type { EventLog } from '#/events/log.ts'
 import type { Pool } from 'pg'
 import type { BatchAttentionDto } from '@invimport/contracts'
@@ -17,10 +16,9 @@ export function attentionReader(
   manualConfig: ManualConfig,
   readRecords: ReturnType<typeof recordsReader>['withProcessing'],
   log: EventLog,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   const review = operatorReviewService(pool, manualConfig)
-  const manual = manualService(pool, manualConfig, undefined, undefined, undefined, log, clock)
+  const manual = manualService(pool, manualConfig, undefined, undefined, undefined, log)
 
   return async (batchId: string): Promise<BatchAttentionDto> => {
     const [operatorReview, workspace, { records, processing, match, matchWork, stageWork }] =

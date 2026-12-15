@@ -3,7 +3,7 @@ import type { AgentSelectionDto } from '@invimport/contracts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
 import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
-import { claudeTokenReader } from '#/agents/shared-vm/claude-token-reader.ts'
+import { claudeTokenReader } from '#/agents/shared-vm/credentials/claude-token-reader.ts'
 
 /**
  * Where a turn's raw output may keep text. Only routes whose credentials the recorder can know

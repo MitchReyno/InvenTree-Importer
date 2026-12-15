@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { barrier } from '#test/support/test-barrier.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -62,7 +61,7 @@ describe('media-admission', () => {
           await repo.upload(batch.id, randomUUID(), String(i), `Photo ${i}`, photo)
         }
         const run = () =>
-          processMediaCommand(db.pool, store, binding, image!, { log: discardLog(systemClock) })
+          processMediaCommand(db.pool, store, binding, image!, { log: discardLog() })
         const first = run()
         pending.push(first)
         await Promise.race([

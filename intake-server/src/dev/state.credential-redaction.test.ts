@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseDevState } from './state.ts'
+
+useSystemClock()
 
 describe('state', () => {
   // Neither matches a redactor shape, so only their registration can hide them.

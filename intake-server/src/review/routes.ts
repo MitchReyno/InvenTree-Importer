@@ -1,4 +1,3 @@
-import type { Clock } from '#/time/clock.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -14,7 +13,7 @@ import type { CaptureRead } from '#/capture/routes.ts'
 import type { ApprovalInput } from './approve-preparation.service.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { manualService } from './manual.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type { MatchGateDeps } from './match-gate.service.ts'
 import { recordsConfirmedFills } from './stage-plan.service.ts'
 import { inboxIdentityProjection, inboxProjection } from '#/inbox/projection.service.ts'
@@ -52,7 +51,6 @@ export function registerManual(
    */
   match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
   log: EventLog,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   const repository = manualService(
     pool,
@@ -65,7 +63,6 @@ export function registerManual(
       confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
     },
     log,
-    clock,
   )
   const configured = bootstrap(config).status === 'configured'
   registerOperatorReview(app, pool, config, log)

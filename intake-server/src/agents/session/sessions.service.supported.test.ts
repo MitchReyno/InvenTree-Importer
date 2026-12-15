@@ -1,9 +1,12 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sessionsSupported } from '#/agents/session/sessions.service.ts'
 import { mediaProfileId } from '#/processing/model.ts'
-import { isSessionProfile } from '#/processing/session-policy.ts'
+import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agent-sessions-supported', () => {
   test('the session list says whether the configured profile runs agent sessions', () => {

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -38,6 +39,8 @@ import { grantManual } from '#/review/grants.ts'
 import { executeManualDispatch, type ManualRunnerConfig } from '#/review/runner.service.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('designation', () => {
   const LOCAL = 'http://127.0.0.1:4320'

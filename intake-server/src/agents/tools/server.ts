@@ -1,5 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
-import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
+import { evidenceFormatHeader } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import { recordMediaDelivery, type DeliveredMedia, type DeliveredPage } from './handlers.service.ts'
@@ -9,8 +8,8 @@ import {
   localhostHostValidation,
 } from '@modelcontextprotocol/node'
 import { schemas } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import {
   isCapabilityShaped,
   resolveSessionCapability,
@@ -229,7 +228,6 @@ function toolResult(output: SessionToolOutput) {
 export interface SessionToolServerOptions {
   /** Where the server's request and failure records go. */
   log: EventLog
-  clock: Pick<Clock, 'now'>
   pool: Pool
   writerPool?: Pool
   cropCacheDir?: string
@@ -268,7 +266,6 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
   })
   // First, so a request the host guard refuses is still recorded.
   installRequestRecorder(app, log, {
-    clock: options.clock,
     events: { completed: 'tool_request_completed', aborted: 'tool_request_aborted' },
   })
 

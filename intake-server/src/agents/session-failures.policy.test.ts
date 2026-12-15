@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,10 +13,12 @@ import {
   retainedCause,
   retainedProviderError,
   sessionFailure,
-} from '#/agents/failure-model.ts'
+} from './failures/failure-model.ts'
 import { decideContinuation } from '#/agents/session/continuation.service.ts'
-import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
+import { nativeTurnOutcome } from './shared-vm/turns/native-outcome.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-failures', () => {
   const context = {
@@ -133,7 +136,7 @@ describe('session-failures', () => {
 
   test('the failure categories cover exactly the contracts list of typed codes', async () => {
     const { SESSION_FAILURE_CODES } = await import('@invimport/contracts')
-    const { categories } = await import('#/agents/failure-model.ts')
+    const { categories } = await import('./failures/failure-model.ts')
     assert.deepEqual(
       Object.keys(categories).sort(),
       SESSION_FAILURE_CODES.filter((code) => code !== 'agent_unknown').sort(),
@@ -141,7 +144,7 @@ describe('session-failures', () => {
   })
 
   test('a failure cause is the innermost informative code and the provider error, or nothing', async () => {
-    const { failureCause } = await import('#/agents/failures.service.ts')
+    const { failureCause } = await import('./failures/failures.service.ts')
     const vm = sessionFailure(
       new NativeSessionError('agent_turn_failed', {
         cause: new NativeSessionError('agent_protocol_invalid'),
@@ -325,7 +328,7 @@ describe('session-failures', () => {
   const PROVIDER_GUIDANCE = CATEGORY_GUIDANCE.provider_network
 
   test("each code has its category and its own or its category's written guidance", async () => {
-    const { categories } = await import('#/agents/failure-model.ts')
+    const { categories } = await import('./failures/failure-model.ts')
     assert.deepEqual(Object.keys(EXPECTED_CATEGORIES).sort(), Object.keys(categories).sort())
     for (const [code, category] of Object.entries(EXPECTED_CATEGORIES)) {
       const diagnostic = sessionFailure(new NativeSessionError(code), context)
@@ -682,7 +685,7 @@ describe('session-failures', () => {
   })
 
   test('a failure stored before a remap still validates and keeps the category it was stored with', async () => {
-    const { failureCause } = await import('#/agents/failures.service.ts')
+    const { failureCause } = await import('./failures/failures.service.ts')
     // As retained before agent_frame_capacity moved to resources.
     const stored = {
       ...sessionFailure(new NativeSessionError('agent_frame_capacity'), context),

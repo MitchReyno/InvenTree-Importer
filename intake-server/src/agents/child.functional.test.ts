@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
@@ -6,6 +7,8 @@ import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { AgentChild, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('child', () => {
   /** A child that prints one JSON line about `bytes` long, as Claude echoes an image tool result. */

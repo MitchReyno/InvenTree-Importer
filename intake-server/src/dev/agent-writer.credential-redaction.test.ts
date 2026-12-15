@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -6,6 +7,8 @@ import { join } from 'node:path'
 import type { Pool } from 'pg'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
+
+useSystemClock()
 
 describe('agent-writer', () => {
   test('a generated writer password is hidden when the statement that sets it fails quoting it', async () => {

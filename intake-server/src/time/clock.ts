@@ -28,6 +28,11 @@ export const systemClock: Clock = {
 
 let installed: { clock: Clock } | undefined
 
+/** When this process started, on the wall clock. Entry points pass it to code that records it. */
+export function processStartedAt(): Date {
+  return new Date(performance.timeOrigin)
+}
+
 /**
  * Installs the process's clock and returns the function that removes it. There is no default: a
  * process or test that installs none fails at its first read, not silently on real time.

@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -14,13 +13,13 @@ import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { prepareSessionAttempt } from '#/processing/session-attempts.service.ts'
+import { prepareSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { assembleBrief } from '#/processing/brief.service.ts'
+import { assembleBrief } from '#/processing/brief/brief.service.ts'
 import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
-import { sessionProfiles } from '#/processing/session-policy.ts'
+import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { stagePacks } from '#/processing/stage-policy.service.ts'
 import {
   closeWithin,
@@ -414,7 +413,7 @@ describe('stage-profile', () => {
     )
     assert.equal(fixture.config.syntheticRoute, 'bridge')
     const created = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(created.created.length, 1)

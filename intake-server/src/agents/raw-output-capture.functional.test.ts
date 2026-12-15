@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -17,7 +18,7 @@ import {
   TOOL_SESSION_LIMITS,
   type ChildLimits,
 } from '#/agents/child.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { RawOutputRecorder, RawOutputSink, type ChildOutputTap } from '#/agents/raw-output.ts'
 import {
   runClaudeSession,
@@ -26,6 +27,8 @@ import {
 } from '#/agents/session/session-adapters.ts'
 import { rawOutputRoute } from '#/agents/session/session-raw-output.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output-capture', () => {
   const KIB = 1024

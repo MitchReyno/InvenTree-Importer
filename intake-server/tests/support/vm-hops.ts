@@ -1,6 +1,5 @@
 // Each VM hop's real endpoints with the test in place of its peer: the tool worker with a
 // controlled turn, the guest's turn handler on a paired TLS socket, and raw frame I/O.
-import { systemClock } from '#/time/clock.ts'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -16,9 +15,9 @@ import { pairedCertificates } from './vm-pairing.ts'
 import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
-import { runToolWorker } from '#/agents/shared-vm/worker-turn.ts'
+import { runToolWorker } from '#/agents/shared-vm/turns/worker-turn.ts'
 import { startGuestProvider } from '#/agents/shared-vm/provider-proxy.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import type { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { recordingLog } from '#/events/log.ts'
@@ -348,7 +347,7 @@ export async function bridgeFixture(t: TestHooks) {
   keeper.defaults.claude = FIXTURE_VERSION
   keeper.defaults.codex = FIXTURE_VERSION
   const port = await freePort()
-  const log = recordingLog({ clock: systemClock })
+  const log = recordingLog()
   const bridge = await startSessionBridge(
     join(root, 'bench-coordinator'),
     port,

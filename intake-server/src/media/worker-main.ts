@@ -1,10 +1,9 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
-import { readMediaStoreIdentity } from './store-identity.service.ts'
+import { readMediaStoreIdentity } from './blobs/store-identity.service.ts'
 import { mediaRuntimeConfig } from './runtime-config.ts'
 import { database } from '#/db/database.ts'
 import { id } from '#/execution/plan.ts'
-import { BlobStore } from './blob-store.service.ts'
+import { BlobStore } from './blobs/blob-store.service.ts'
 import { runMediaCommand, type MediaCommandOutcome } from './worker.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
@@ -47,14 +46,9 @@ async function main(log: EventLog) {
   }
 }
 
-runEntrypoint(
-  'media-worker',
-  main,
-  () =>
-    writeMarker(
-      'stderr',
-      'Media worker stopped; inspect retained command state before any new request.',
-    ),
-  undefined,
-  systemClock,
+runEntrypoint('media-worker', main, () =>
+  writeMarker(
+    'stderr',
+    'Media worker stopped; inspect retained command state before any new request.',
+  ),
 )

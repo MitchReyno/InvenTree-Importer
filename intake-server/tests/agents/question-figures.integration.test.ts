@@ -29,10 +29,10 @@ import {
   type FigureSpec,
 } from '#test/support/question-figures.ts'
 import { seedAuthority } from '#test/support/database.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { lockBlob } from '#/media/blob-locks.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { lockBlob } from '#/media/blobs/blob-locks.service.ts'
 import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
@@ -56,11 +56,11 @@ import {
   type FigureRenderRequest,
   type RenderView,
   type SweepOutcome,
-} from '#/media/figure-renders.service.ts'
-import { runFigureRenderConsumer } from '#/media/figure-render-consumer.ts'
-import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence-release.ts'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
-import { stageEvidence } from '#/agents/shared-vm/stage-evidence.ts'
+} from '#/media/figure-renders/figure-renders.service.ts'
+import { runFigureRenderConsumer } from '#/media/figure-renders/figure-render-consumer.ts'
+import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence/evidence-release.ts'
+import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
+import { stageEvidence } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { recordingLog } from '#/events/log.ts'
@@ -1217,8 +1217,7 @@ describe('question-figures', () => {
       }
       const stop = consumer(setup, fakeRenderer(options))
       const server = await startSessionToolServer({
-        clock: systemClock,
-        log: discardLog(systemClock),
+        log: discardLog(),
         pool: setup.fixture.runner.pool,
         config: setup.fixture.config,
         store: setup.store,
@@ -1514,7 +1513,7 @@ describe('question-figures', () => {
         [exhausted!.id, randomUUID(), new Date(t0.getTime() + 3_600_000), MAX_RENDER_ATTEMPTS],
       )
       const ok = fakeRenderer()
-      const renderLog = recordingLog({ clock: systemClock })
+      const renderLog = recordingLog()
       const renderRuns = figureRenderRuns(renderLog)
       const step = (clock: () => Date, render: RenderView = ok) =>
         withClock({ ...systemClock, wallNow: clock }, () =>

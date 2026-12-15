@@ -48,10 +48,10 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: `credentials`, `turns` and `evidence` subfolders, each only as far as task 2.1's lists allow, with entry points and shared files at the top level.
 - Verification: `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm format:check`, `pnpm test:intake`, `pnpm test:tooling`, the guest build tests, `pnpm db:intake test:files` on the PostgreSQL and process files that test a moved subject, and the tier comparison in CI.
 
-- [ ] 2.1 List each guest entry point, every file that names a shared-vm path, every path a file works out from its own location, every source path a deployment smoke script names, and every `#/` import of the mounted tests the smoke run executes on an older image, with the support files they load. Those files do not move. Record the subjects of each test to be moved.
-- [ ] 2.2 Write the mapping and dispatch or reuse the base's tier reports with `pnpm tier:reports`.
-- [ ] 2.3 Apply the mapping, rewrite the imports and update `clock-rule.json`, `build-guest.cjs`, `knip.json`, `placement.json` and the other readers.
-- [ ] 2.4 Show the move is a rename and the unit and policy lists are unchanged locally, run the affected PostgreSQL and process files locally, and show the tier cases are unchanged in CI by the multiset comparison in the design.
+- [x] 2.1 List each guest entry point, every file that names a shared-vm path, every path a file works out from its own location, every source path a deployment smoke script names, and every `#/` import of the mounted tests the smoke run executes on an older image, with the support files they load. Those files do not move. Record the subjects of each test to be moved.
+- [x] 2.2 Write the mapping and dispatch or reuse the base's tier reports with `pnpm tier:reports`.
+- [x] 2.3 Apply the mapping, rewrite the imports and update `clock-rule.json`, `build-guest.cjs`, `knip.json`, `placement.json` and the other readers.
+- [x] 2.4 Show the move is a rename and the unit and policy lists are unchanged locally, run the affected PostgreSQL and process files locally, and show the tier cases are unchanged in CI by the multiset comparison in the design.
 
 ## 3. Agents, media and processing modules
 
@@ -60,9 +60,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Prerequisites: PR-B merged and BI-052's archive PR merged.
 - Verification: as task 2, without the guest build.
 
-- [ ] 3.1 Confirm PR-B and BI-052's archive PR have merged.
-- [ ] 3.2 Classify each module and write the mappings, leaving in place `media/decoder-runner.ts`, `agents/raw-output-storage.service.ts` and every other path task 2.1's lists give for these modules, and any clock-listed file git would not report as a rename. Make task 2.1's lists for each module and fetch the base's tier reports.
-- [ ] 3.3 Apply each module's mapping in its own commit, with its readers, including the `file` entries of `table-ownership.json`, the Deep workflow's matrix, `run-media-pg.cjs` and the unused-code baseline.
+- [x] 3.1 Confirm PR-B and BI-052's archive PR have merged.
+- [x] 3.2 Classify each module and write the mappings, leaving in place `media/decoder-runner.ts`, `agents/raw-output-storage.service.ts` and every other path task 2.1's lists give for these modules, and any clock-listed file git would not report as a rename. Make task 2.1's lists for each module and fetch the base's tier reports.
+- [x] 3.3 Apply each module's mapping in its own commit, with its readers, including the `file` entries of `table-ownership.json`, the Deep workflow's matrix, `run-media-pg.cjs` and the unused-code baseline.
 - [ ] 3.4 Show each move is a rename, run the affected PostgreSQL and process files locally, and show every test case is unchanged as in task 2.4.
 
 ## 4. Sync and archive

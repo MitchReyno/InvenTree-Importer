@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -6,10 +7,12 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import { Frames, evidenceReplyLimit } from '#/agents/shared-vm/frames.ts'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
+import { evidenceRequest } from './evidence/evidence-request.ts'
 import { AgentChild } from '#/agents/child.ts'
-import { stageEvidence, evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
+import { stageEvidence, evidenceDelivery } from './evidence/stage-evidence.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-evidence', () => {
   test('only fetch_evidence and an ask preview negotiate a larger reply; a fetch stages an 8 MiB delivery', async (t) => {

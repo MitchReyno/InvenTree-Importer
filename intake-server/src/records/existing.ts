@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import {
   MAX_EXISTING_RECORDS,
   validate,
@@ -35,7 +35,6 @@ const EXTRA_FIELDS: Partial<Record<RecordMappedDto['model'], [string, string][]>
 export interface ExistingValuesTarget {
   targetContextId: string
   read: (operation: ReadOperation) => Promise<Response>
-  clock: Pick<Clock, 'now'>
 }
 
 type Found = Extract<RecordExistingValuesDto['records'][number], { status: 'found' }>
@@ -130,16 +129,16 @@ export function existingValuesReader(target: ExistingValuesTarget) {
     const chosen = mapped.slice(0, MAX_EXISTING_RECORDS)
     const results: RecordExistingValuesDto['records'] = new Array(chosen.length)
     let next = 0
-    const deadline = target.clock.now() + TOTAL_BUDGET_MS
+    const deadline = clock.now() + TOTAL_BUDGET_MS
 
     async function worker() {
       while (next < chosen.length) {
         const index = next++
         const { key, mapped: record } = chosen[index]
         results[index] =
-          target.clock.now() >= deadline
+          clock.now() >= deadline
             ? { key, status: 'unavailable' }
-            : await readOne(target, key, record, () => deadline - target.clock.now())
+            : await readOne(target, key, record, () => deadline - clock.now())
       }
     }
 

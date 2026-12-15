@@ -1,10 +1,10 @@
 import '#/time/install.ts'
-import { clock, systemClock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { database, transaction } from '#/db/database.ts'
-import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
-import { blobReferenced } from './blob-reference.service.ts'
+import { BlobStore, MIN_GC_AGE_MS } from './blobs/blob-store.service.ts'
+import { blobReferenced } from './blobs/blob-reference.service.ts'
 import { mediaRuntimeConfig } from './runtime-config.ts'
-import { readMediaStoreIdentity } from './store-identity.service.ts'
+import { readMediaStoreIdentity } from './blobs/store-identity.service.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker, writeResult } from '#/events/interface-lines.ts'
@@ -35,14 +35,9 @@ async function main() {
   }
 }
 
-runEntrypoint(
-  'media-gc',
-  main,
-  () =>
-    writeMarker(
-      'stderr',
-      'Media collection refused or interrupted; retained references remain authoritative.',
-    ),
-  undefined,
-  systemClock,
+runEntrypoint('media-gc', main, () =>
+  writeMarker(
+    'stderr',
+    'Media collection refused or interrupted; retained references remain authoritative.',
+  ),
 )

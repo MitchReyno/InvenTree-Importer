@@ -1,9 +1,9 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
-import { startCredentialProcess } from './credential-process.ts'
+import { processStartedAt } from '#/time/clock.ts'
+import { startCredentialProcess } from './credentials/credential-process.ts'
 import { providerProxy, startManagementProxy } from './provider-proxy.ts'
 import { STATUS_SOCKET } from './provider-status.ts'
-import { COMMAND_SOCKET } from './credential-command.ts'
+import { COMMAND_SOCKET } from './credentials/credential-command.ts'
 import { CATALOG_SOCKET } from './model-catalog.ts'
 import { keeperRetireClient } from './keeper-retire.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
@@ -35,9 +35,10 @@ async function main(log: EventLog) {
     },
     () => providerProxy(provider),
     keeperRetireClient(),
+    processStartedAt,
     undefined,
     log,
   )
 }
 
-runEntrypoint('vm-credentials', main, undefined, undefined, systemClock)
+runEntrypoint('vm-credentials', main)

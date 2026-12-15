@@ -106,7 +106,7 @@ export function requestTargetsApi() {
     .on('GET /api/v1/batch-defaults', () => ({ revision: '0', location: null, supplier: null }))
     // `registerAgents` (agents/routes.ts) for the rest: `readAgentSettings` (agents/settings.service.ts)
     // after one save, and provider status as `claudeView` and `codexView`
-    // (agents/provider-status.service.ts) give it with no credential saved and no ChatGPT sign-in.
+    // (agents/providers/provider-status.service.ts) give it with no credential saved and no ChatGPT sign-in.
     .on('GET /api/v1/agent-settings', () => settings)
     .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
     // TODO(#786): the query is not checked against `ProviderStatusQuery`, as the route checks it.

@@ -6,7 +6,7 @@ import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { operatorMediaSnapshot } from '#/media/read.service.ts'
 import { CaptureError, type CaptureBinding } from '#/capture/model.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 
 /** A small distinct PNG and its half-size preview; `seed` changes the colour, so the bytes differ. */
 export async function photoBytes(seed: number) {

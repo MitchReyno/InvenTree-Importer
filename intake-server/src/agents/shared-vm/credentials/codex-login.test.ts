@@ -1,0 +1,295 @@
+import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, useClock } from '#test/support/clocks.ts'
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { CodexAccount, parseDevice, type AccountRpc } from './codex-login.ts'
+import { VersionStore } from './credential-versions.ts'
+import type { RetireClient } from './credential-command.ts'
+import { describe } from 'node:test'
+
+useSystemClock()
+
+describe('shared-vm-codex-login', () => {
+  const id = 'be8d5568-670e-4618-a98a-557c7c7862d0'
+  const device = {
+    type: 'chatgptDeviceCode',
+    loginId: id,
+    verificationUrl: 'https://auth.openai.com/codex/device',
+    userCode: 'ABCD-1234',
+  }
+
+  async function signins(t: TestContext) {
+    const root = await mkdtemp(join(tmpdir(), 'codex-login-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    return new VersionStore(join(root, 'codex-versions', 'signin'))
+  }
+
+  /**
+   * A fake app-server per home, as Codex keeps a sign-in in its home: a completed device login
+   * writes `auth.json` there, and `account/logout` removes it.
+   */
+  function fakeCodex(options: { completion?: Record<string, unknown>; connected?: boolean } = {}) {
+    const calls: Array<{ home: string; method: string }> = []
+    const state = { completion: options.completion, connected: options.connected ?? true }
+    const factory = (home: string): AccountRpc => ({
+      get completion() {
+        return state.completion
+      },
+      initialize: async () => {
+        calls.push({ home, method: 'initialize' })
+      },
+      close: async () => {},
+      connected: async () => {
+        calls.push({ home, method: 'account/read' })
+        if (state.completion?.success === true && state.connected) {
+          await writeFile(join(home, 'auth.json'), JSON.stringify({ home }))
+        }
+        return state.connected && (state.completion?.success === true || home.includes('/signin/'))
+      },
+      request: async (method: string) => {
+        calls.push({ home, method })
+        if (method === 'account/logout') {
+          await rm(join(home, 'auth.json'), { force: true })
+        }
+        return device
+      },
+    })
+    return { factory, calls, state }
+  }
+
+  function keeper(inUse: Set<string> = new Set()) {
+    const retired: string[] = []
+    const client: RetireClient = {
+      retire: async (versionId) => {
+        if (inUse.has(versionId)) {
+          return 'in_use'
+        }
+        retired.push(versionId)
+        return 'retired'
+      },
+      release: async () => {},
+    }
+    return { client, retired }
+  }
+
+  test("today's start and status promote a completed sign-in to the default version", async (t) => {
+    const store = await signins(t)
+    const codex = fakeCodex()
+    const account = new CodexAccount(store, codex.factory)
+    assert.deepEqual(await account.action('status'), { state: 'disconnected' })
+    assert.equal((await account.action('start')).state, 'pending')
+    await assert.rejects(account.action('cancel', 'another-login'))
+    codex.state.completion = { loginId: 'another-login', success: true }
+    assert.equal((await account.action('status', id)).state, 'pending')
+    assert.deepEqual((await store.list()).versions, [])
+    codex.state.completion = { loginId: id, success: true }
+    assert.deepEqual(await account.action('status', id), { state: 'connected' })
+    const listed = await store.list()
+    assert.equal(listed.versions.length, 1)
+    assert.equal(listed.default, listed.versions[0]!.version_id)
+    // A restarted management process sees the same default.
+    const restarted = new CodexAccount(store, codex.factory)
+    assert.deepEqual(await restarted.action('status'), { state: 'connected' })
+    assert.deepEqual(await restarted.action('disconnect'), { state: 'disconnected' })
+    assert.ok(codex.calls.some((call) => call.method === 'account/logout'))
+    assert.equal((await store.list()).default, null)
+    assert.deepEqual((await store.list()).versions, [])
+  })
+
+  test('denial, cancelled, interrupted and unconfirmed sign-ins make no version', async (t) => {
+    const store = await signins(t)
+    const codex = fakeCodex({ completion: { loginId: id, success: false }, connected: false })
+    const account = new CodexAccount(store, codex.factory)
+    await account.action('start')
+    assert.deepEqual(await account.action('status', id), { state: 'denied' })
+    await account.action('start')
+    codex.state.completion = { loginId: id, success: true }
+    await assert.rejects(account.action('status', id))
+    await account.action('start')
+    await account.action('cancel', id)
+    await assert.rejects(account.action('status', id))
+    assert.deepEqual(await account.action('status'), { state: 'disconnected' })
+    assert.deepEqual((await store.list()).versions, [])
+    // No staging home is left behind.
+    assert.deepEqual(
+      (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-')),
+      [],
+    )
+    assert.throws(() =>
+      parseDevice({ ...device, verificationUrl: 'https://example.org/codex/device' }),
+    )
+  })
+
+  test('expiry cancels the native login and discards even a late successful completion', async (t) => {
+    const store = await signins(t)
+    const when = Date.now()
+    t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: when })
+    const codex = fakeCodex({ completion: { loginId: id, success: true } })
+    const account = new CodexAccount(store, codex.factory)
+    await account.action('start')
+    t.mock.timers.setTime(when + 16 * 60_000)
+    t.mock.timers.tick(10_000)
+    // Until the background cancel has closed the login and removed its staging home.
+    const staging = async () =>
+      (await readdir(store.directory)).filter((name) => name.startsWith('.incoming-'))
+    for (let i = 0; i < 100 && (await staging()).length > 0; i++) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 5))
+    }
+    assert.deepEqual(await account.action('status', id), { state: 'disconnected' })
+    assert.ok(codex.calls.some((call) => call.method === 'account/login/cancel'))
+    assert.deepEqual((await store.list()).versions, [])
+  })
+
+  test('a staging home a stopped process left is swept, and never becomes a version', async (t) => {
+    const store = await signins(t)
+    await mkdir(join(store.directory, '.incoming-0123456789abcdef0123456789abcdef'), {
+      recursive: true,
+    })
+    await store.sweepIncomplete()
+    assert.deepEqual(await readdir(store.directory), ['store.json'])
+  })
+
+  test('a hold completed while another account is in use becomes a version, never the default', async (t) => {
+    const store = await signins(t)
+    const inUse = await store.create(
+      async (home) => writeFile(join(home, 'auth.json'), '{"in":"use"}'),
+      { checked: 'imported', modelCount: null, contentHash: 'h' },
+    )
+    await store.setDefault(inUse)
+    const codex = fakeCodex()
+    const account = new CodexAccount(store, codex.factory)
+    const started = await account.action('start_sign_in_hold')
+    assert.equal(started.state, 'pending')
+    codex.state.completion = { loginId: id, success: true }
+    const held = await account.action('poll_sign_in_hold', id)
+    assert.ok(held.state === 'held')
+    assert.notEqual(held.versionId, inUse)
+    assert.equal((await store.list()).default, inUse)
+    // A later poll, under any dispatch key, answers the same version; the device code is kept nowhere.
+    assert.deepEqual(await account.action('poll_sign_in_hold', id), held)
+    const stored = await readdir(store.directory)
+    for (const name of stored.filter((entry) => entry.endsWith('.json'))) {
+      assert.doesNotMatch(await readFile(join(store.directory, name), 'utf8'), /ABCD-1234/)
+    }
+  })
+
+  test('closing the dialog cancels a pending hold, and nothing is left of it', async (t) => {
+    const store = await signins(t)
+    const codex = fakeCodex()
+    const account = new CodexAccount(store, codex.factory)
+    await account.action('start_sign_in_hold')
+    assert.deepEqual(await account.action('cancel_sign_in_hold', id), { state: 'disconnected' })
+    assert.ok(codex.calls.some((call) => call.method === 'account/login/cancel'))
+    assert.deepEqual(await account.action('poll_sign_in_hold', id), { state: 'expired' })
+    assert.deepEqual((await store.list()).versions, [])
+  })
+
+  test('deleting a sign-in version logs it out first, and a version a turn holds is refused', async (t) => {
+    const store = await signins(t)
+    const make = () =>
+      store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
+        checked: 'provider',
+        modelCount: null,
+        contentHash: String(Math.random()),
+      })
+    const held = await make()
+    const spare = await make()
+    const codex = fakeCodex()
+    const turnKeeper = keeper(new Set([held]))
+    const account = new CodexAccount(store, codex.factory, { keeper: turnKeeper.client })
+    assert.equal(await account.deleteVersion(held, false), 'in_use')
+    assert.ok(!codex.calls.some((call) => call.method === 'account/logout'))
+    assert.equal(await account.deleteVersion(spare, false), 'deleted')
+    const logout = codex.calls.find((call) => call.method === 'account/logout')
+    assert.equal(logout?.home, store.path(spare))
+    assert.deepEqual(
+      (await store.list()).versions.map((version) => version.version_id),
+      [held],
+    )
+  })
+
+  test('a status read for another version stops the running check, whose result is never reported for it', async (t) => {
+    const store = await signins(t)
+    const make = (tag: string) =>
+      store.create(async (home) => writeFile(join(home, 'auth.json'), tag), {
+        checked: 'provider',
+        modelCount: null,
+        contentHash: tag,
+      })
+    const first = await make('first')
+    const second = await make('second')
+    let release!: () => void
+    const slow = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const reads: string[] = []
+    const factory = (home: string): AccountRpc => ({
+      completion: undefined,
+      initialize: async () => {},
+      close: async () => {},
+      request: async () => ({}),
+      connected: async () => {
+        reads.push(home)
+        if (home === store.path(first)) {
+          await slow
+          return true
+        }
+        return false
+      },
+    })
+    useClock(t, { ...systemClock, now: () => 0 })
+    const account = new CodexAccount(store, factory)
+    assert.deepEqual(await account.readStatus(false, undefined, first), { state: 'checking' })
+    assert.deepEqual(await account.readStatus(false, undefined, second), { state: 'checking' })
+    release()
+    for (let i = 0; i < 50 && reads.length < 2; i++) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 5))
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 20))
+    const answer = await account.readStatus(false, undefined, second)
+    assert.ok(answer.state === 'signed_out', JSON.stringify(answer))
+  })
+
+  test("disconnecting while a turn holds the sign-in is refused, and the turn's sign-in is untouched", async (t) => {
+    const store = await signins(t)
+    const held = await store.create(
+      async (home) => writeFile(join(home, 'auth.json'), '{"held":1}'),
+      {
+        checked: 'provider',
+        modelCount: null,
+        contentHash: 'held',
+      },
+    )
+    await store.setDefault(held)
+    const codex = fakeCodex()
+    const account = new CodexAccount(store, codex.factory, {
+      keeper: keeper(new Set([held])).client,
+    })
+    await assert.rejects(account.action('disconnect'))
+    assert.equal(await readFile(join(store.path(held), 'auth.json'), 'utf8'), '{"held":1}')
+    assert.ok(!codex.calls.some((call) => call.method === 'account/logout'))
+    assert.equal((await store.list()).default, held)
+  })
+
+  test('a pending hold leaves the default readable at once', async (t) => {
+    const store = await signins(t)
+    const chosen = await store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
+      checked: 'provider',
+      modelCount: null,
+      contentHash: 'chosen',
+    })
+    await store.setDefault(chosen)
+    const codex = fakeCodex()
+    const account = new CodexAccount(store, codex.factory)
+    await account.action('start_sign_in_hold')
+    const answer = await Promise.race([
+      account.readStatus(),
+      new Promise((resolve) => setTimeout(() => resolve('spun'), 2000)),
+    ])
+    assert.notEqual(answer, 'spun')
+    await account.action('cancel_sign_in_hold', id)
+  })
+})

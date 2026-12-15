@@ -4,8 +4,8 @@ import { SUCCESSOR_STAGES, supersedeJobAttempts } from './supersede.service.ts'
 import {
   lockQueuedSuccessorJobs,
   selectProposalsOnObservationSet,
-} from './attempt-state.repository.ts'
-import { selectJobsVisible, updateCancelledJob } from './jobs.repository.ts'
+} from './attempts/attempt-state.repository.ts'
+import { selectJobsVisible, updateCancelledJob } from './jobs/jobs.repository.ts'
 import { insertRegroupedStale } from './proposal-staleness.repository.ts'
 
 /**

@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import { createServer } from '#/api/server.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-static', () => {
   test('capture static dependency serves only its asset root, preserving API guards; patched glob works', async () => {
@@ -27,7 +29,7 @@ describe('capture-static', () => {
           targetContextId: '30000000-0000-4000-8000-000000000003',
           credentialRef: 'unconfigured',
         }
-        const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+        const app = createServer(config, undefined, discardLog())
         try {
           await app.register(fastifyStatic, {
             root: join(root, 'assets'),

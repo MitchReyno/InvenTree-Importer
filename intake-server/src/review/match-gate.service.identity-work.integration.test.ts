@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -193,16 +192,9 @@ describe('match-validation-identity', () => {
       amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
     )
     assert.equal(first.ok, true, JSON.stringify(first))
-    assert.deepEqual(
-      await applyPendingIdentityWork(
-        fixture.writer.pool,
-        fixture.config,
-        undefined,
-        undefined,
-        systemClock,
-      ),
-      ['merged'],
-    )
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
     assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
 
     const command = await prepareCommand(fixture, batchId)
@@ -216,7 +208,6 @@ describe('match-validation-identity', () => {
       { batchId, commandId: command },
       gate.standings,
       Date.now() + 30_000,
-      systemClock,
     )
     const issues = await transaction(fixture.db.pool, (client) =>
       publishValidations(client, fixture.config, { batchId, commandId: command }, validations),
@@ -249,16 +240,9 @@ describe('match-validation-identity', () => {
     assert.equal(await refusalOf(approve()), 'match_identity_work_pending')
 
     // Settled, it opens a conflict question without a search: approval refuses it for the question.
-    assert.deepEqual(
-      await applyPendingIdentityWork(
-        fixture.writer.pool,
-        fixture.config,
-        undefined,
-        undefined,
-        systemClock,
-      ),
-      ['question'],
-    )
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'question',
+    ])
     assert.equal(await openQuestionKind(fixture, batchId, lot.id), 'conflict')
     assert.equal(await refusalOf(approve()), 'match_question_open')
     const asked = await transaction(fixture.db.pool, (client) =>

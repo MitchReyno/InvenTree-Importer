@@ -1,12 +1,12 @@
 import type { TurnCredential } from './lane-binding.ts'
-import { evidenceRequest } from './evidence-request.ts'
+import { evidenceRequest } from './evidence/evidence-request.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { dropReporter, readWorkerFrame, turnEndError } from './turn-end.ts'
+import { dropReporter, readWorkerFrame, turnEndError } from './turns/turn-end.ts'
 import type { EventLog } from '#/events/log.ts'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { guestEvidenceReplyLimit, Frames } from './frames.ts'
-import type { nativeTurn } from './native-turn.ts'
+import type { nativeTurn } from './turns/native-turn.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
 
 /** Whether this image's tool worker and supervisor were launched to negotiate the trailer. */

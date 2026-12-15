@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sealedContextNow } from '#/agents/tools/brief-read.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('brief-read', () => {
   const actor = '00000000-0000-4000-8000-0000000000a1'

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
@@ -6,6 +7,8 @@ import { join } from 'node:path'
 import { designationRefusalLine, readTokenFile } from '#/operations/designate-input.ts'
 import { DesignationRefusal } from '#/operations/designate.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('designation-input', () => {
   const TOKEN = 'inv-synthetic0writer-20261211'

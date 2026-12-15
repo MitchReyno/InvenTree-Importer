@@ -12,7 +12,7 @@ import {
 import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import { identityProposals, mergeIdentity } from './identity.service.ts'
 import { searchable } from './keys.ts'

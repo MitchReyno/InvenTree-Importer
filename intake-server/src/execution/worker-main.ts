@@ -1,7 +1,6 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { database } from '#/db/database.ts'
 import { loadRun } from './authority.service.ts'
 import { executeRun } from './apply.service.ts'
@@ -37,7 +36,7 @@ process.on(
       started = true
       // Registered before anything can fail: the URL, the target credential and the claim token.
       registerConfigSecrets(input)
-      const runLog = processLog({ role: 'apply', level: input.logLevel, clock: systemClock })
+      const runLog = processLog({ role: 'apply', level: input.logLevel })
       log = runLog
       const db = database(input.databaseUrl)
       const writer = new WriterConnection(input.databaseUrl)
@@ -82,10 +81,7 @@ process.on(
     },
     // A failed cleanup may leave connections open, so exit now, as the unhandled rejection did.
     (error) => {
-      ;(log ?? processLog({ role: 'apply', level: 'error', clock: systemClock })).write(
-        'process_stopped',
-        { error },
-      )
+      ;(log ?? processLog({ role: 'apply', level: 'error' })).write('process_stopped', { error })
       process.exit(1)
     },
   ),

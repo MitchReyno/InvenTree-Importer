@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -21,9 +20,9 @@ import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
-import { createSessionAttempt } from '#/processing/session-attempts.service.ts'
+import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { describe } from 'node:test'
 
@@ -289,8 +288,7 @@ describe('agent-effort', () => {
     const stateRoot = await mkdtemp(join(tmpdir(), 'agent-effort-'))
     release(() => rm(stateRoot, { recursive: true, force: true }))
     const server = await startSessionToolServer({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,
@@ -375,8 +373,7 @@ describe('agent-effort', () => {
     const stateRoot = await mkdtemp(join(tmpdir(), 'agent-effort-'))
     release(() => rm(stateRoot, { recursive: true, force: true }))
     const server = await startSessionToolServer({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

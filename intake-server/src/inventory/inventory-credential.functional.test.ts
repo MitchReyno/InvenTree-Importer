@@ -1,5 +1,6 @@
-import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -54,6 +55,8 @@ import { clientLevel } from '#test/support/client-level.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
 import { describe } from 'node:test'
 
+useSystemClock()
+
 describe('inventory-credential', () => {
   const ENVIRONMENT_TOKEN = 'environment-token-synthetic'
   // Planted so every response and log line can be searched for it.
@@ -98,7 +101,7 @@ describe('inventory-credential', () => {
   }
 
   async function credentialServer(overrides: Overrides = {}) {
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     const probes: string[] = []
     let changes = 0
     let fences = 0
@@ -120,7 +123,7 @@ describe('inventory-credential', () => {
       changed: () => {
         changes += 1
       },
-      log: overrides.log ?? discardLog(systemClock),
+      log: overrides.log ?? discardLog(),
     })
     // Reading bootstrap boots the server, so it comes after every route is registered.
     const csrf = (
@@ -282,7 +285,7 @@ describe('inventory-credential', () => {
     await writeFile(join(dist, 'index.html'), '<!doctype html>')
     await symlink(join(directory, CREDENTIAL_FILE), join(dist, 'token.txt'))
     await symlink(directory, join(dist, 'linked'))
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     await registerFrontendAssets(app, dist, directory)
 
     const page = await app.inject({ url: '/', headers: { host: '127.0.0.1:4334' } })
@@ -318,17 +321,10 @@ describe('inventory-credential', () => {
 
   test('repeated resets never hold a status request: it answers unobserved and the next read probes', async () => {
     const releases: (() => void)[] = []
-    const status = connectionStatus(
-      binding,
-      'https://inventory.example.invalid/',
-      async () => {
-        await new Promise<void>((resolve) => releases.push(resolve))
-        return json(200)
-      },
-      undefined,
-      undefined,
-      systemClock,
-    )
+    const status = connectionStatus(binding, 'https://inventory.example.invalid/', async () => {
+      await new Promise<void>((resolve) => releases.push(resolve))
+      return json(200)
+    })
 
     const waiting = status()
     for (let reset = 0; reset < 3; reset += 1) {
@@ -742,7 +738,7 @@ describe('inventory-credential', () => {
 
   test('a candidate token its probe error quotes is redacted from the probe failure record', async (t) => {
     const candidate = 'candidate-quoted-by-probe-0123456789'
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const server = await credentialServer({
       secretsDir: await secretsDir(t),
       log,
@@ -791,7 +787,7 @@ describe('inventory-credential', () => {
       ],
     ]
     for (const [label, answer, context] of answers) {
-      const log = recordingLog({ clock: systemClock })
+      const log = recordingLog()
       const server = await credentialServer({
         secretsDir: await secretsDir(t),
         log,
@@ -808,7 +804,7 @@ describe('inventory-credential', () => {
   })
 
   test('a check answer that is not valid UTF-8 keeps the decoder error as its cause', async (t) => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const server = await credentialServer({
       secretsDir: await secretsDir(t),
       log,
@@ -1167,8 +1163,9 @@ describe('inventory-credential', () => {
     assert.equal(response.headers.get('content-type'), 'application/json')
   })
 
-  test('a reset ends the forced-check window and an older probe never lands', async () => {
+  test('a reset ends the forced-check window and an older probe never lands', async (t) => {
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const outcomes = [json(200), json(401), json(200), json(200)]
     let release: () => void = () => undefined
     const holder = new CredentialHolder(ENVIRONMENT_TOKEN, null)
@@ -1186,7 +1183,6 @@ describe('inventory-credential', () => {
       },
       undefined,
       holder,
-      { epochMs: Date.now, now: () => clock },
     )
 
     // A forced check opens the 5-second window.

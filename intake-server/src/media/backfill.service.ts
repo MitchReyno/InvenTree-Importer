@@ -20,9 +20,9 @@ import {
   type BackfillCandidate,
 } from './rendition-backfill.repository.ts'
 import { insertRenditionIfAbsent } from './previews.repository.ts'
-import { BlobCorruptError, BlobStore } from './blob-store.service.ts'
-import { lockBlob } from './blob-locks.service.ts'
-import { retainBlob } from './blob-reference.service.ts'
+import { BlobCorruptError, BlobStore } from './blobs/blob-store.service.ts'
+import { lockBlob } from './blobs/blob-locks.service.ts'
+import { retainBlob } from './blobs/blob-reference.service.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { renderIsolated } from './decoder-runner.ts'
 import { processMediaCommand } from './worker.service.ts'
@@ -143,7 +143,7 @@ export async function backfillRenditions(
   options: BackfillOptions = {},
 ): Promise<BackfillOutcome | null> {
   const ownerId = randomUUID()
-  const runs = options.runs ?? backfillRuns(options.log ?? discardLog(clock))
+  const runs = options.runs ?? backfillRuns(options.log ?? discardLog())
   await recoverAbandoned(pool, binding, clock.wallNow())
   const candidates = await selectEligiblePreviews(
     pool,
@@ -333,7 +333,7 @@ export async function mediaWorkerStep(
   image: string,
   options: BackfillOptions = {},
 ): Promise<WorkerStep> {
-  const log = options.log ?? discardLog(clock)
+  const log = options.log ?? discardLog()
   const runs = options.runs ?? backfillRuns(log)
   if (await processMediaCommand(pool, store, binding, image, { log })) {
     return 'decoded'

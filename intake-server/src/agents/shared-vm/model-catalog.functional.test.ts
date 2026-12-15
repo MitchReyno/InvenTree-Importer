@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -13,10 +13,10 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { startSessionBridge, type BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import { claudeStatusReader, startStatusService } from '#/agents/shared-vm/credential-status.ts'
-import { catalogByMethod, keyCatalogReader, keyRunner } from './api-key.ts'
-import { claudeCatalogReader, startCatalogService } from '#/agents/shared-vm/credential-catalog.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
+import { claudeStatusReader, startStatusService } from './credentials/credential-status.ts'
+import { catalogByMethod, keyCatalogReader, keyRunner } from './credentials/api-key.ts'
+import { claudeCatalogReader, startCatalogService } from './credentials/credential-catalog.ts'
 import {
   CATALOG_PROTOCOL,
   LEGACY_CATALOG_PROTOCOL,
@@ -24,6 +24,8 @@ import {
 } from '#/agents/shared-vm/model-catalog.ts'
 import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('model-catalog', () => {
   const relay = resolve(import.meta.dirname, '../../../../tooling/deployment/bridge/relay.mjs')
@@ -111,7 +113,7 @@ exec sleep 600
       claudeStatusReader(tokens),
       guestPair,
       join(sockets, 'bench-claude-management.sock'),
-      discardLog(systemClock),
+      discardLog(),
     )
     const catalog = await startCatalogService(
       'claude',
@@ -121,7 +123,7 @@ exec sleep 600
       ),
       guestPair,
       join(sockets, 'bench-claude-catalog.catalog.sock'),
-      discardLog(systemClock),
+      discardLog(),
     )
     assert.ok(status && catalog)
     t.after(() => status.close())
@@ -476,7 +478,7 @@ exec sleep 600
         huge,
         join(root, 'bench-guest'),
         socket,
-        discardLog(systemClock),
+        discardLog(),
       )
       assert.ok(server)
       t.after(() => server.close())

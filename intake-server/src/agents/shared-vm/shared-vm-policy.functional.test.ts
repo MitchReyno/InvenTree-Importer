@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { createServer as httpServer } from 'node:http'
-import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
+import { evidenceFormatHeader } from './evidence/evidence-release.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -28,8 +27,8 @@ import { GUEST_LANE } from '#test/support/vm-hops.ts'
 import sharp from 'sharp'
 import { freePort } from '@invimport/test-kit/io'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
@@ -38,9 +37,9 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { serveGuestTurn } from './turns/guest-turn.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import type { nativeTurn } from './turns/native-turn.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { describe } from 'node:test'
 
@@ -258,8 +257,7 @@ describe('shared-vm-policy', () => {
             [randomUUID(), job, evidence, photo.version],
           )
           return startSessionToolServer({
-            clock: systemClock,
-            log: discardLog(systemClock),
+            log: discardLog(),
             pool: fixture.runner.pool,
             config: fixture.config,
             store,

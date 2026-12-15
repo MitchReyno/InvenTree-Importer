@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -6,6 +7,8 @@ import {
   type VmReapProof,
 } from '#/agents/held-capacity.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('held-capacity', () => {
   const attemptId = '7a1f0c52-9e1d-4c35-8b3f-0d2b6e5a4c91'

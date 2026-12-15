@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -12,9 +13,11 @@ import {
 } from '#/agents/model-catalog/normalise.ts'
 import { guestReader, type GuestCatalog } from '#/agents/model-catalog/readers.ts'
 import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
-import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import { guestCatalogAnswer } from '#/agents/shared-vm/model-catalog.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('model-catalog-normalise', () => {
   function fixture(name: string) {

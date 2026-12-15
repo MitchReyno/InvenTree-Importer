@@ -1,9 +1,8 @@
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { runMediaCommand } from '#/media/worker.service.ts'
 
 /** How long a retry of a busy or deferred decode may still start, and the pause between tries. */
@@ -26,7 +25,7 @@ export async function decodeQueuedMedia(
   const deadline = performance.now() + DECODE_WAIT_MS
   for (;;) {
     const outcome = await runMediaCommand(pool, store, binding, image, {
-      log: discardLog(systemClock),
+      log: discardLog(),
     })
     if (outcome === 'decoded') {
       return
@@ -54,7 +53,7 @@ export async function expectNoQueuedMedia(
   const deadline = performance.now() + DECODE_WAIT_MS
   for (;;) {
     const outcome = await runMediaCommand(pool, store, binding, image, {
-      log: discardLog(systemClock),
+      log: discardLog(),
     })
     if (outcome === 'idle') {
       return

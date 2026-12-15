@@ -6,7 +6,7 @@ import {
 } from '@invimport/contracts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
-import { MAX_UPLOAD_BYTES } from '#/media/blob-store.service.ts'
+import { MAX_UPLOAD_BYTES } from '#/media/blobs/blob-store.service.ts'
 import { assertResearchActive, refuseResearch } from './errors.ts'
 import { MAX_RESEARCH_CHUNK_BYTES } from './limits.ts'
 import { awaitResearchResult } from './abort.ts'

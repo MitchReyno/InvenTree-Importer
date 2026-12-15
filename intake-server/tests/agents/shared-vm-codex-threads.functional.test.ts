@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Codex threads outlive the sign-in they started under (design decision 7): the turn keeper binds
 // the durable thread store over the thread paths of the fixed `CODEX_HOME`, so replacing the
 // sign-in version, and deleting the old one, leaves every thread resumable. Here a symbolic link
@@ -12,10 +13,12 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { FIXTURES } from '#test/support/paths.ts'
 import { controlledProxy } from '#test/support/vm-hops.ts'
-import { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
 import { laneManifest, laneTurn, laneContext } from '#test/support/vm-lanes.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { VersionStore } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-codex-threads', () => {
   const FAKE = join(FIXTURES, 'session-agent.cjs')

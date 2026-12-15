@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import { selectMediaBatch } from './batches.repository.ts'
-import { selectBlobPage } from './blobs.repository.ts'
+import { selectBlobPage } from './blobs/blobs.repository.ts'
 import {
   selectBatchEvidenceLabels,
   selectEvidenceLabels,

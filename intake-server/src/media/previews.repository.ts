@@ -11,7 +11,7 @@ import {
   mediaPreviews,
   mediaVersions,
 } from './schema.ts'
-import { versionRemovedSql } from './removals.repository.ts'
+import { versionRemovedSql } from './removal/removals.repository.ts'
 
 export function selectBatchPreviews(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(

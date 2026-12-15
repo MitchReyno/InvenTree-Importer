@@ -14,14 +14,14 @@ import {
 } from './currentness.service.ts'
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { checkJobCapacity, queueJob, supersedeJobAttempts } from './job-queue.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
+import { checkJobCapacity, queueJob, supersedeJobAttempts } from './jobs/job-queue.service.ts'
 import { correctedIdentity, correctionStands } from './match/correction.service.ts'
 import { lockMatch, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
-import { isSessionProfile } from './session-policy.ts'
+import { isSessionProfile } from './sessions/session-policy.ts'
 import { batchInputVersion, configuredInputVersion } from './stage-policy.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
@@ -39,9 +39,9 @@ import {
   selectOtherLotIdentities,
   selectFreshJobProposals,
   selectStableLotIdentity,
-} from './attempt-currentness.repository.ts'
+} from './attempts/attempt-currentness.repository.ts'
 import { selectProposalAttemptId } from './proposals.repository.ts'
-import { selectFreshSuccessorStages } from './jobs.repository.ts'
+import { selectFreshSuccessorStages } from './jobs/jobs.repository.ts'
 
 export { SUCCESSOR_STAGES } from './supersede.service.ts'
 

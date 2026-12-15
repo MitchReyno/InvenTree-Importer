@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -12,9 +13,11 @@ import {
 import { CatalogReadError, claudeCliModels, codexModels } from '#/agents/model-catalog/normalise.ts'
 import { hostClaudeApiReader, hostCodexApiReader } from '#/agents/model-catalog/readers.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { FIXTURES } from '#test/support/paths.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('model-catalog-cli', () => {
   const fakeCli = join(FIXTURES, 'model-catalog-cli.cjs')

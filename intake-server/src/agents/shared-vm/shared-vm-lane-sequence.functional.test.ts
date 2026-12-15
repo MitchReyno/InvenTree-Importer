@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // A seeded randomised sequence over lanes started for one credential version (design decision 6).
 // Credential saves, sign-outs, retirements, dropped connections and held removals are injected
 // between the coordinator's calls inside one dispatch: after the start line and before the
@@ -11,8 +12,8 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import type { nativeTurn } from './turns/native-turn.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import {
   laneContext,
@@ -25,6 +26,8 @@ import {
   type StartedLane,
 } from '#test/support/vm-lanes.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-lane-sequence', () => {
   const SEEDS = Number(process.env.LANE_SEQUENCE_SEEDS ?? '8')

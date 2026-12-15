@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { Id } from '@invimport/contracts'
 import { canonicalMedia } from './encoding.service.ts'
-import { blobLockCoordinates } from './blob-digest.ts'
-import { lockBlob } from './blob-locks.service.ts'
+import { blobLockCoordinates } from './blobs/blob-digest.ts'
+import { lockBlob } from './blobs/blob-locks.service.ts'
 import {
   advisoryLockInputHandle,
   selectHeldAdvisoryLock,

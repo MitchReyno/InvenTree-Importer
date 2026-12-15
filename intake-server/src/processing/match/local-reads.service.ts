@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { MatchKeyDto } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { companiesAgree, mpnKey, strongKey } from './keys.ts'
 import { decodeRequest, type MatchRequest } from './state.service.ts'
 import { selectCompetingLots, selectContributionApprovals } from './local-reads.repository.ts'

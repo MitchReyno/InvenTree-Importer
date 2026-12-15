@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's sealed and fallback notes, and which readings they let it cite.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -25,6 +26,8 @@ import {
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('synthetic-lead.notes', () => {
   test('a reading whose note was edited before a replacement attempt is not cited', async () => {

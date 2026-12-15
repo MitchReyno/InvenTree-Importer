@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { cameraPhotos, recordPublicationTimes } from './media-load-fixtures.ts'
 // Explicit disposable workload. Invoke once per profile so each run gets fresh database and RSS counters.
 import { decoderResources } from './decoder-resources.ts'
@@ -19,8 +18,8 @@ import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { database, transaction } from '#/db/database.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { processMediaCommand } from '#/media/worker.service.ts'
 import { scopedConnectionStatus } from '#/header/binding.service.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
@@ -31,8 +30,8 @@ import {
   enqueueFigureRenders,
   renderFigureStep,
   sweepFigureRenders,
-} from '#/media/figure-renders.service.ts'
-import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
+} from '#/media/figure-renders/figure-renders.service.ts'
+import { isolatedViewRenderer } from '#/media/figure-renders/figure-render-consumer.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantFoundation, grantProjection } from '#/operations/grants.ts'
 import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
@@ -84,12 +83,12 @@ async function run() {
     credentialRef: 'synthetic',
     apiKey: 'synthetic',
   }
-  const app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
+  const app = createServer(config, { mediaEnabled: true }, discardLog())
   const store = await BlobStore.initialize(
     join(root, 'blobs'),
     await readMediaStoreIdentity(db.pool),
   )
-  registerCapture(app, ordinary.pool, config, undefined, undefined, undefined, systemClock)
+  registerCapture(app, ordinary.pool, config)
   registerMediaRoutes(app, ordinary.pool, config, store)
   const stop = new AbortController()
   let targetDown = profile === 'adverse'
@@ -110,7 +109,6 @@ async function run() {
     (signal) => fetch(targetOrigin + '/api/', { signal }),
     undefined,
     (outcome, ms) => outcomes.push({ outcome, ms, at: Date.now() }),
-    systemClock,
   )
   const engine = process.env.INTAKE_BENCH_ENGINE_SOCKET
   assert.ok(engine, 'Select the local engine socket for synthetic container metrics')
@@ -203,7 +201,7 @@ async function run() {
     const seed = await upload(maintenance.id, 1, data)
     assert.equal(
       await processMediaCommand(media.pool, store, binding, image!, {
-        log: discardLog(systemClock),
+        log: discardLog(),
       }),
       true,
     )
@@ -342,15 +340,7 @@ async function run() {
     worker = (
       profile === 'original'
         ? legacy()
-        : drainMedia(
-            media.pool,
-            store,
-            binding,
-            image!,
-            slots,
-            stop.signal,
-            discardLog(systemClock),
-          )
+        : drainMedia(media.pool, store, binding, image!, slots, stop.signal, discardLog())
     ).catch((e) => {
       workerFailure ??= e
       stop.abort()

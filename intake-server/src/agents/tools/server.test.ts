@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { recordingLog } from '#/events/log.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 
 useSystemClock()
 
@@ -23,9 +22,8 @@ describe('session tool server', () => {
         },
       },
     ])
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const server = await startSessionToolServer({
-      clock: systemClock,
       pool,
       // Never read: the request fails before a tool runs.
       config: {} as ProcessingConfig,

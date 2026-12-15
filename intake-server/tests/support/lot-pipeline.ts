@@ -17,8 +17,8 @@ import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.service.ts'
 import sharp from 'sharp'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
@@ -40,18 +40,11 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
     const settled = await settlePendingSearches(
       fixture.api.pool,
       fixture.config,
-      matchSearch(fixture.api.pool, fixture.config, reader, undefined, systemClock),
-      undefined,
-      undefined,
-      systemClock,
+      matchSearch(fixture.api.pool, fixture.config, reader),
     )
     if (!settled.length && !scan.pageFilled) {
       // Lots Match queued wait unclaimed; the session worker's claim groups them.
-      await claimLotGroups(
-        fixture.writer.pool,
-        fixture.config,
-        lotClaimRuns(discardLog(systemClock)),
-      )
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
       return outcomes
     }
     outcomes.push(...settled)
@@ -81,16 +74,9 @@ export async function settleClear(fixture: Fixture) {
         verdict: 'none',
         notes: [],
       }),
-      undefined,
-      undefined,
-      systemClock,
     )
     if (!settled.length && !scan.pageFilled) {
-      await claimLotGroups(
-        fixture.writer.pool,
-        fixture.config,
-        lotClaimRuns(discardLog(systemClock)),
-      )
+      await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
       return
     }
   }
@@ -200,7 +186,7 @@ export async function formedBatch(
     config: fixture.config,
     store,
     statusIntervalMs: 0,
-    log: discardLog(systemClock),
+    log: discardLog(),
     clock: systemClock,
   }
   const server = await startSessionToolServer(serverOptions)
@@ -234,7 +220,7 @@ export async function formedBatch(
   await photoWithNote(fixture, batchId, 'Tray', note, store)
   await beforeExamine?.(fixture, batchId)
   await triggerExamine(fixture.writer.pool, fixture.config, {
-    log: discardLog(systemClock),
+    log: discardLog(),
     quietMs: 0,
   })
   const lead = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
@@ -264,7 +250,7 @@ export async function formedBatch(
   const lot = async (label: string) => (await read()).lots.find((item) => item.label === label)!
   const successors = async (lotId: string) => {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
     return (
       await fixture.db.pool.query<Successor>(
         `SELECT j.id AS job_id,j.stage,j.state AS job_state,a.id AS attempt_id,a.state AS attempt_state,

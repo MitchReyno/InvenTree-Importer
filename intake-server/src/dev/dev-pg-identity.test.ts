@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
@@ -15,6 +16,8 @@ import {
 import { developmentStateRoot } from '#/dev/target.ts'
 import { assertStateServer } from '#/dev/state.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('dev-pg-identity', () => {
   const state = {

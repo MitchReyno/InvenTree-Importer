@@ -10,11 +10,11 @@ Paths are relative to the repository root. Line references are to `9db1921e` and
 
 | Term | Meaning |
 | --- | --- |
-| Stage | One of `examine`, `research`, `images`, `inventory` (`contracts/src/agents.ts` `AGENT_SETTINGS_STAGES`). Examine is batch-level; the others are per lot (`LOT_STAGES`, `intake-server/src/processing/session-attempts.service.ts`). |
+| Stage | One of `examine`, `research`, `images`, `inventory` (`contracts/src/agents.ts` `AGENT_SETTINGS_STAGES`). Examine is batch-level; the others are per lot (`LOT_STAGES`, `intake-server/src/processing/sessions/session-attempts.service.ts`). |
 | Job | One stage for one subject (`processing_job`): the batch for Examine, a lot for the others. A job's session lineage id is the job id. |
 | Attempt | One run of a job against one sealed input (`processing_attempt`). A job's current attempt is `current_attempt_id`. |
 | Session | The provider conversation for an attempt (`agent_session`), resumable across turns. |
-| Profile | The sealed instruction text, digest and tool profile a session runs under (`processing_profile`; `intake-server/src/processing/session-policy.ts`). |
+| Profile | The sealed instruction text, digest and tool profile a session runs under (`processing_profile`; `intake-server/src/processing/sessions/session-policy.ts`). |
 | Input manifest | The sealed, digested JSON an attempt is pinned to (`processing_input`; `ProcessingInputV6`, `contracts/src/processing.ts:119-205`). |
 | Opening | The first user message of a fresh session, rendered from the manifest (`openingText`, `intake-server/src/agents/session/session-runner.service.ts`). |
 | Outbox | What a session emits, in order (`agent_session_outbox`; kinds in `contracts/src/sessions.service.ts`). |
@@ -57,8 +57,8 @@ The rules behind the diagram:
   - A successor that is queued but has never run, or that is `superseded`, `cancelled` or `failed`, gets a new attempt, subject to provider availability.
   - Any other successor gets a `revision` inbox item instead (`onLeadIdentity` in `stable-identity.service.ts`).
   - An identity citing an older version is stale at once (`lot_regrouped`).
-- **Inventory is never queued by the pipeline.** Only operator Start (`startProcessing` in `intake-server/src/processing/jobs.service.ts`) and session replacement queue it. Its claim waits for `successorsCurrent`: a non-stale proposal on the current attempt of both Research and Images (`stable-identity.service.ts`; `session-runner.service.ts`).
-- **Operator Start can bypass the lead.** Start queues Research and Images with no pinned identity (`startProcessing` in `jobs.service.ts`). With a session profile it sends all stages at once, and the whole request fails with 409 `inventory_waiting` if Research and Images aren't current (`frontend/src/components/processing/ProcessingWorkspace.tsx:395-401`).
+- **Inventory is never queued by the pipeline.** Only operator Start (`startProcessing` in `intake-server/src/processing/jobs/jobs.service.ts`) and session replacement queue it. Its claim waits for `successorsCurrent`: a non-stale proposal on the current attempt of both Research and Images (`stable-identity.service.ts`; `session-runner.service.ts`).
+- **Operator Start can bypass the lead.** Start queues Research and Images with no pinned identity (`startProcessing` in `intake-server/src/processing/jobs/jobs.service.ts`). With a session profile it sends all stages at once, and the whole request fails with 409 `inventory_waiting` if Research and Images aren't current (`frontend/src/components/processing/ProcessingWorkspace.tsx:395-401`).
 - **At claim** (`session-runner.service.ts`):
   - a paused batch's sessions stay queued;
   - a stale pinned identity cancels a session that hasn't run a turn yet (`turnCount === 0`, `session-runner.service.ts`); once it has run, a revised identity reaches it as an inbox item instead;
@@ -178,11 +178,11 @@ The rules behind the diagram:
 | Operator moves, splits or merges | Research and Images through observation notices; lead only if one of its identities went stale (`lotRegroupedNotices` in `currentness.service.ts`) | `revision` | Relying identities: `lot_regrouped` | Partly |
 | Operator corrects a lot's identity or quantity | Sessions relying on the field, matched by subject | `revision` from `fieldsSuperseded` (`tellChangedLots` in `intake-server/src/capture/capture.service.ts`) | Relying proposals | Yes |
 | Examine publishes another stable identity | The lot's Research and Images that have run and aren't superseded, cancelled or failed | `revision` with "The lot's identity was revised: ‹summary›" (`onLeadIdentity` in `stable-identity.service.ts`) | None for the earlier identity; a new identity citing an older observation set is stale at once (`lot_regrouped`). Regrouping, not publication, makes relying proposals stale (`lotRegrouped` in `regroup.service.ts`). | Yes; unstarted, superseded, cancelled and failed successors get a new attempt instead |
-| Answer to a session question | The asker, plus sessions relying on the fields | `answer` (asker) and `revision` (others) (`answerSessionQuestion` in `intake-server/src/processing/session-answers.service.ts`) | Relying proposals | Yes |
+| Answer to a session question | The asker, plus sessions relying on the fields | `answer` (asker) and `revision` (others) (`answerSessionQuestion` in `intake-server/src/processing/sessions/session-answers.service.ts`) | Relying proposals | Yes |
 | Chat message | That session | `chat` (`intake-server/src/processing/routes.ts:128-146`) | None | Yes |
 | Batch or group instruction | Each job's current session in the batch, except cancelling, cancelled and failed sessions (`intake-server/src/agents/instructions.service.ts`) | `instruction` (`intake-server/src/agents/instructions.service.ts`) | None | Yes |
 | Pause or Resume | Sessions of the batch | Claim gate (`intake-server/src/agents/pause.service.ts`; `session-runner.service.ts`) | None | Resume releases queued claims |
-| Start fresh (replace session) | A new attempt | `session-replacement.service.ts` | Old attempt's proposals superseded | New session |
+| Start fresh (replace session) | A new attempt | `intake-server/src/processing/sessions/session-replacement.service.ts` | Old attempt's proposals superseded | New session |
 
 `onLeadIdentity`'s identity notices never reach Inventory, and `ProcessingField` has no `inventory` field (`contracts/src/processing.ts:327`). A superseded field can still reach an Inventory proposal that relies on it, because `fieldsSuperseded` selects owners by subject and field, not stage (`currentness.service.ts`).
 
@@ -210,7 +210,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `queued` | `queued` | No |
 | `running`, `cancelling` | `running` | Yes |
-| `running` (cancellation pending reap) | `cancelled`, committed before the reap (`cancelProcessing` in `processing/jobs.service.ts`, `session-runner.service.ts`) | Yes, until the reap is confirmed |
+| `running` (cancellation pending reap) | `cancelled`, committed before the reap (`cancelProcessing` in `processing/jobs/jobs.service.ts`, `session-runner.service.ts`) | Yes, until the reap is confirmed |
 | `waiting_input` | `waiting_for_user` | No |
 | `finished` | `ready` | No |
 | `cancelled` | `cancelled` | No |
@@ -223,7 +223,7 @@ A held slot records its turn and what the turn started outside the worker: `none
 
 Claims, child records, the `/1` lane claim and settlement each check, in their own transaction, that their worker still holds the actor's supervisor lock (settlement: that no other worker does), and a new worker waits for such writes already in flight before it checks held capacity, so a worker that lost its lock commits none of them after a replacement's check (`intake-server/src/agents/supervisor-fence.service.ts`).
 
-A full lane leaves a claimed session `queued` (`session-runner.service.ts`); the runner doesn't set `waiting_for_capacity` for it. A VM turn that finds every connection of its route busy also goes back to `queued`, as if it hadn't run: same turn count, at the back of the queue, no diagnostic and no slot (`SessionCapacityUnavailable` in `intake-server/src/agents/shared-vm/coordinator.ts`). A tool turn whose relay isn't connected fails with `agent_vm_unavailable`. A worker with a VM bridge also claims no slot past what the agent VM holds, which its guests report as the VM's memory, so a session past it stays `queued` with no slot (`intake-server/src/agents/shared-vm/turn-capacity.ts`). One VM turn starts at a time, until its provider accepts the session (`startup-gate.ts`). A turn whose Claude CLI takes over 45 s to accept its setup (Codex has no such deadline) goes back to `queued` as a new turn, twice in a row at most, and then fails with `agent_admission_timeout` ("The provider CLI didn't start in time."). A new inbox item resumes `waiting_input`, `finished` and `interrupted` sessions (`session-runner.service.ts`; `intake-server/src/agents/session/session-execution.service.ts`). A running session receives it in its turn. Once a turn has settled, its bounded, redacted raw output record can be stored with the state it settled to, in a transaction of its own, so it never changes the state; a turn requeued without starting keeps none, and neither does a stale settlement, one that finds another claim has already moved past its turn. A turn that settled before the next claim keeps its record even if that claim lands before the store runs (`intake-server/src/agents/raw-output-storage.service.ts`). Reads stop showing a record 14 days after capture, an hourly sweep deletes it after that, and a worker that can't open its raw output connection at startup, or loses it later (`raw_output_disabled`), stores and sweeps nothing until it restarts.
+A full lane leaves a claimed session `queued` (`session-runner.service.ts`); the runner doesn't set `waiting_for_capacity` for it. A VM turn that finds every connection of its route busy also goes back to `queued`, as if it hadn't run: same turn count, at the back of the queue, no diagnostic and no slot (`SessionCapacityUnavailable` in `intake-server/src/agents/shared-vm/coordinator.ts`). A tool turn whose relay isn't connected fails with `agent_vm_unavailable`. A worker with a VM bridge also claims no slot past what the agent VM holds, which its guests report as the VM's memory, so a session past it stays `queued` with no slot (`intake-server/src/agents/shared-vm/turns/turn-capacity.ts`). One VM turn starts at a time, until its provider accepts the session (`startup-gate.ts`). A turn whose Claude CLI takes over 45 s to accept its setup (Codex has no such deadline) goes back to `queued` as a new turn, twice in a row at most, and then fails with `agent_admission_timeout` ("The provider CLI didn't start in time."). A new inbox item resumes `waiting_input`, `finished` and `interrupted` sessions (`session-runner.service.ts`; `intake-server/src/agents/session/session-execution.service.ts`). A running session receives it in its turn. Once a turn has settled, its bounded, redacted raw output record can be stored with the state it settled to, in a transaction of its own, so it never changes the state; a turn requeued without starting keeps none, and neither does a stale settlement, one that finds another claim has already moved past its turn. A turn that settled before the next claim keeps its record even if that claim lands before the store runs (`intake-server/src/agents/raw-output-storage.service.ts`). Reads stop showing a record 14 days after capture, an hourly sweep deletes it after that, and a worker that can't open its raw output connection at startup, or loses it later (`raw_output_disabled`), stores and sweeps nothing until it restarts.
 
 ## 1.7 Event mapping
 
@@ -243,7 +243,7 @@ A full lane leaves a claimed session `queued` (`session-runner.service.ts`); the
 
 | Kind | Senders | Receivers |
 | --- | --- | --- |
-| `answer` | `answerSessionQuestion` in `session-answers.service.ts` | The asking session |
+| `answer` | `answerSessionQuestion` in `intake-server/src/processing/sessions/session-answers.service.ts` | The asking session |
 | `chat` | `processing/routes.ts:137` | One session |
 | `evidence` | `triggerExamine` in `examine-trigger.service.ts`, `currentness.service.ts` (observation added, evidence restored) | Lead; the lot's Research and Images |
 | `instruction` | `agents/instructions.service.ts` | Each job's current session, except cancelling, cancelled and failed ones |
@@ -268,7 +268,7 @@ A full lane leaves a claimed session `queued` (`session-runner.service.ts`); the
 - a migration inserting its bytes and digest;
 - a CHECK combination;
 - a contract literal;
-- a `session-policy.ts` entry;
+- a `intake-server/src/processing/sessions/session-policy.ts` entry;
 - a `config.ts` allow-list entry.
 
 **What admission pins** (`intake-server/src/agents/session/session-admission.ts`, `claude-session-admission.ts`):
@@ -587,7 +587,7 @@ The skills' deterministic scripts become intake MCP tools, run by the app on the
 
 **Where they run.** In the media decoder, which already owns orientation, crops and renditions. The decoder is TypeScript on `sharp` and `@napi-rs/canvas`, so the Python scripts are reimplemented there rather than called, and the ports are tested against the scripts' outputs. The logo set is bundled read-only with the decoder image.
 
-**Delivery.** Tool replies with images use the same size limits as `fetch_evidence`. On the VM relay only `fetch_evidence` gets the larger image envelope today (`intake-server/src/agents/shared-vm/evidence-request.ts`), and only its replies are staged into the guest, so the relay is extended to `inspect_region`, `preview_images` and `match_logo` with one aggregate per-run image budget. Montages and logo sheets are tested over the real relay.
+**Delivery.** Tool replies with images use the same size limits as `fetch_evidence`. On the VM relay only `fetch_evidence` gets the larger image envelope today (`intake-server/src/agents/shared-vm/evidence/evidence-request.ts`), and only its replies are staged into the guest, so the relay is extended to `inspect_region`, `preview_images` and `match_logo` with one aggregate per-run image budget. Montages and logo sheets are tested over the real relay.
 
 **Parity.** Parity with the scripts is checked on the rendered crop pixels, before labels, downscaling or delivery encoding, for crop and quarter turns. Straightening has no exact parity with crop.py, whose resampler differs: straightened crops are judged against ground truth, the scene rendered with exact geometry directly onto the crop's grid, and against crop.py only for gross geometry errors. White balance keeps the script's per-channel gains, bounded to ±15%, and a guard scales them back until saturated colours such as resistor bands shift at most 5° in hue; parity holds only when the guard leaves the gains intact. Contrast, gamma and sharpening are luminance versions of their own, tested for hue retention rather than parity. Hue is protected only above the 8-bit floor: a colour whose brightest channel or channel spread is below 16 levels has no hue protected.
 

@@ -7,11 +7,11 @@ import { validate, type ProcessingCommandV5Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { verifyBytes } from '#/db/authority.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { groupNeedsWake } from './lot-delivery.service.ts'
-import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
+import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/sessions/session-policy.ts'
 import {
   queueSessionResume,
   runSessionTurn,

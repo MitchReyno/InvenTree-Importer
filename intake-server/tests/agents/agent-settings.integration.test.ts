@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -24,13 +23,13 @@ import {
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
-import { createSessionAttempt } from '#/processing/session-attempts.service.ts'
+import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { sessionProfiles } from '#/processing/session-policy.ts'
+import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { discardLog, recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
@@ -381,7 +380,7 @@ describe('agent-settings', () => {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
       await triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
         quietMs: 0,
       })
       const lead = await fixture.db.pool.query<{ input_id: string }>(
@@ -405,7 +404,7 @@ describe('agent-settings', () => {
     try {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      const log = recordingLog({ clock: systemClock })
+      const log = recordingLog()
       // An earlier sweep's failure left the batch to retry.
       const retrying = new Set([capture.batch.id])
       const sweep = () =>

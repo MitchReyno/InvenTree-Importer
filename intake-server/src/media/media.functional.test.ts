@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -15,7 +14,7 @@ import {
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
-import { blobReferenced, retainBlob } from '#/media/blob-reference.service.ts'
+import { blobReferenced, retainBlob } from './blobs/blob-reference.service.ts'
 import { lockMediaBatch, lockMediaRevision } from '#/media/batches.service.ts'
 import { lockMediaInputs } from '#/media/locked-inputs.service.ts'
 import { canonical } from '@invimport/contracts/json'
@@ -66,8 +65,8 @@ describe('media', () => {
     let loseReceipt = false
 
     async function start() {
-      const app = createServer(config, { mediaEnabled: true }, discardLog(systemClock), systemClock)
-      registerCapture(app, runtime.pool, config, undefined, undefined, undefined, systemClock)
+      const app = createServer(config, { mediaEnabled: true }, discardLog())
+      registerCapture(app, runtime.pool, config)
       registerMediaRoutes(app, runtime.pool, config, store)
       app.addHook('onSend', async (request, reply, payload) => {
         if (loseReceipt && request.url.endsWith('/media/originals')) {

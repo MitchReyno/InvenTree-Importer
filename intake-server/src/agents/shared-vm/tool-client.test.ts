@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -9,10 +9,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
 import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
+import { evidenceRequest } from './evidence/evidence-request.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-tool-client', () => {
   /**
@@ -60,7 +62,7 @@ describe('shared-vm-tool-client', () => {
           version_id: '1'.repeat(32),
           run_id: '00000000-0000-4000-8000-000000000000',
         },
-        discardLog(systemClock),
+        discardLog(),
       )(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async (operation) => {
         forwarded.push(operation)
         return answer(operation)

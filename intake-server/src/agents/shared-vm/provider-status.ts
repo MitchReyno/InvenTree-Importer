@@ -10,7 +10,11 @@ import { settled } from '#/events/settled.ts'
 import type { EventLog } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { decodeDefaultFact, VERSION_ID_PATTERN, type DefaultFact } from './credential-versions.ts'
+import {
+  decodeDefaultFact,
+  VERSION_ID_PATTERN,
+  type DefaultFact,
+} from './credentials/credential-versions.ts'
 
 export const STATUS_PROTOCOL = 'bench-provider-status/2'
 /** The protocol an outdated guest greets with; the coordinator refuses it and reports it outdated. */

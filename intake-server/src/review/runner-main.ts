@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { DISPATCH_QUEUE } from './recovery-command.ts'
 import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
 import { bindDesignatedProfile } from '#/execution/designation.service.ts'
@@ -99,14 +98,9 @@ async function main() {
   }
 }
 
-runEntrypoint(
-  'runner',
-  main,
-  () =>
-    writeMarker(
-      'stderr',
-      'Manual runner stopped; inspect retained original-run authority before recovery.',
-    ),
-  undefined,
-  systemClock,
+runEntrypoint('runner', main, () =>
+  writeMarker(
+    'stderr',
+    'Manual runner stopped; inspect retained original-run authority before recovery.',
+  ),
 )

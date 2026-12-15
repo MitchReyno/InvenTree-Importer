@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -21,7 +20,7 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { answerMemberBytes } from '#/processing/answer-summary.ts'
+import { answerMemberBytes } from '#/processing/questions/answer-summary.ts'
 import { describe } from 'node:test'
 
 useSystemClock()
@@ -66,8 +65,7 @@ describe('answered-questions', () => {
   ) {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 60_000,

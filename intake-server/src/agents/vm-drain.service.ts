@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { lockDrainFence, lockDrainFenceShared } from './vm-drain.repository.ts'
 import { transaction } from '#/db/database.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { EventLog } from '#/events/log.ts'

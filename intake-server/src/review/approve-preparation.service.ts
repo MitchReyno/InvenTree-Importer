@@ -16,7 +16,7 @@ import { fail } from '#/capture/model.ts'
 import { loadRun, reserveApprovedStock } from '#/execution/authority.service.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
-import { removedVersionIds } from '#/media/removal.service.ts'
+import { removedVersionIds } from '#/media/removal/removal.service.ts'
 import { preparedPlan } from './media-plan.ts'
 import {
   lockedCapture,

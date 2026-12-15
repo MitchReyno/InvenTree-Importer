@@ -4,8 +4,8 @@ import type {
   SessionHistoryBriefDto,
   SessionHistoryBriefRefDto,
 } from '@invimport/contracts'
-import { sealedBriefPage } from '#/processing/brief-pages.service.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
+import { sealedBriefPage } from '#/processing/brief/brief-pages.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
 
 /** A `/7` attempt's sealed brief, where its input keeps it, and when the attempt was queued. */
 export interface AttemptBrief {

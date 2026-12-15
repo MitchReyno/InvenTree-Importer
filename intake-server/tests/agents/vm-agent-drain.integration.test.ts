@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -24,16 +23,16 @@ import {
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
+import { cancelProcessing, startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { transaction } from '#/db/database.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
@@ -79,8 +78,7 @@ describe('vm-agent-drain', () => {
     t.after(() => rm(root, { recursive: true, force: true }))
     // The real session tool server, so a turn's inbox reads go through `read_inbox`.
     const tools = await startSessionToolServer({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -246,7 +244,7 @@ describe('vm-agent-drain', () => {
     const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     try {
       await recoverHeldCapacity(lock.owner, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
         confirmVmReaped: async () => true,
       })
     } finally {
@@ -315,7 +313,7 @@ describe('vm-agent-drain', () => {
       { code: 'vm_agent_draining', statusCode: 409 },
     )
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [])
@@ -372,7 +370,7 @@ describe('vm-agent-drain', () => {
     )) as { attempt_id: string }
     assert.notEqual(replaced.attempt_id, interrupted.attempt)
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(swept.created.length, 1)
@@ -895,7 +893,7 @@ describe('vm-agent-drain', () => {
     assert.equal(
       (
         await triggerExamine(fixture.writer.pool, fixture.config, {
-          log: discardLog(systemClock),
+          log: discardLog(),
           quietMs: 0,
         })
       ).created.length,
@@ -933,7 +931,7 @@ describe('vm-agent-drain', () => {
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Front')
     const trigger = () =>
       triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
         quietMs: 0,
       })
     assert.equal((await trigger()).created.length, 1)
@@ -961,7 +959,7 @@ describe('vm-agent-drain', () => {
     await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 }, 'Tape front')
     const trigger = () =>
       triggerExamine(fixture.writer.pool, fixture.config, {
-        log: discardLog(systemClock),
+        log: discardLog(),
         quietMs: 0,
       })
     assert.equal((await trigger()).created.length, 1)

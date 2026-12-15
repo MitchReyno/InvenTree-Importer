@@ -1,6 +1,6 @@
-import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, useClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -20,16 +20,19 @@ import { declaredString } from '#test/support/declared-constant.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
+import { CodexAccount } from './shared-vm/credentials/codex-login.ts'
 import {
   claudeStatusReader,
   codexStatusReader,
   startStatusService,
-} from '#/agents/shared-vm/credential-status.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
-import { claudeVersionRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import { lastSignInFailures } from '#/agents/sign-in-failures.service.ts'
+} from './shared-vm/credentials/credential-status.ts'
+import { serveProviderStatusRequests } from './providers/provider-status-channel.ts'
+import {
+  claudeVersionRunner,
+  startCommandService,
+} from './shared-vm/credentials/credential-command.ts'
+import { VersionStore } from './shared-vm/credentials/credential-versions.ts'
+import { lastSignInFailures } from './failures/sign-in-failures.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()
@@ -100,9 +103,8 @@ exec sleep 600
       await chmod(join(bin, 'limactl'), 0o755)
 
       // The two credential services, as the provisioning scripts start them.
-      const tokens = new VersionStore(join(root, 'claude-versions', 'token'), {
-        now: () => new Date('2026-11-23T22:00:00.000Z'),
-      })
+      useClock(t, { ...systemClock, wallNow: () => new Date('2026-11-23T22:00:00.000Z') })
+      const tokens = new VersionStore(join(root, 'claude-versions', 'token'))
       await tokens.setDefault(
         await tokens.createSecret({
           secret: 'sk-ant-oat01-topology-sentinel-token',
@@ -137,7 +139,7 @@ exec sleep 600
           read,
           guestPair,
           join(sockets, `bench-${provider}-management.sock`),
-          discardLog(systemClock),
+          discardLog(),
         )
         assert.ok(server)
         own(async () => {
@@ -353,7 +355,7 @@ exec sleep 600
         claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
         join(root, 'bench-guest'),
         join(sockets, 'bench-claude-management.sock'),
-        discardLog(systemClock),
+        discardLog(),
       )
       assert.ok(server)
       t.after(() => server.close())
@@ -411,7 +413,7 @@ exec sleep 600
         claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
         join(root, 'bench-guest'),
         join(sockets, 'bench-claude-management.sock'),
-        discardLog(systemClock),
+        discardLog(),
       )
       assert.ok(server)
       t.after(() => server.close())

@@ -1,8 +1,7 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { drainMedia } from '#/media/drain.ts'
 import { localSlots } from '#/media/local-launcher.ts'
 import { stopReport, stopSummary } from '#/media/stop-report.ts'
@@ -55,5 +54,4 @@ runEntrypoint(
   main, // The summary is built from the redacted report, so it is written as it stands.
   (error) => writeWhole(2, `${stopSummary(stopReport(error))}\n`),
   'development_decoder_stopped',
-  systemClock,
 )

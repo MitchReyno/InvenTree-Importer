@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -12,8 +11,8 @@ import { leadSession, lotSession, seedPhoto } from '#test/support/sessions.ts'
 import { mediaEditor, photoBytes } from '#test/support/media-removal.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { resolveMediaInputs } from '#/media/inputs.service.ts'
 import { leadBatchView } from '#/capture/evidence-observations.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
@@ -35,9 +34,9 @@ import { nativeProfileId } from '#/agents/policy.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { stageNativePrompt, verifyInspectedSources } from '#/agents/prompt.service.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { claimProcessingCommand } from '#/processing/runner.service.ts'
-import type { BlobStore as Store } from '#/media/blob-store.service.ts'
+import type { BlobStore as Store } from '#/media/blobs/blob-store.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 
@@ -398,13 +397,13 @@ describe('media-removal-processing', () => {
     const media = mediaEditor(fixture.api.pool, fixture.config, capture.batch.id)
     await media.applied({ kind: 'remove', evidence_ids: [photo.evidence] })
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [], 'removed evidence never wakes the lead')
     await media.applied({ kind: 'restore', evidence_ids: [photo.evidence] })
     const woken = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(woken.created.length, 1)

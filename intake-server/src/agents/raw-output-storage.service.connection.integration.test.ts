@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
@@ -48,7 +47,7 @@ describe('raw-output-connection', () => {
       return true
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
-    const restoreLog = rawOutputEvents.attach(recordingLog({ clock: systemClock, level: 'debug' }))
+    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)

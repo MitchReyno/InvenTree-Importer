@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // What a Processing stage may publish, and the typed outputs it stores.
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -17,7 +16,7 @@ import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { lockBlob } from '#/media/blob-locks.service.ts'
+import { lockBlob } from '#/media/blobs/blob-locks.service.ts'
 import { currentBinding } from '#/processing/match/state.service.ts'
 import type { PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -379,7 +378,7 @@ describe('stage-outputs-publication', () => {
     await photoWithNote(fixture, batchId, 'Bag', '10k resistor', batch.store)
     await photoWithNote(fixture, batchId, 'Box', '1N4148 diode', batch.store)
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     const versions = await fixture.db.pool.query<{

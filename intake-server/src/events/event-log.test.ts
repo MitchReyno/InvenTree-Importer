@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { describe, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
@@ -24,7 +23,7 @@ import { ProjectionAborted } from '#/live/projection-gate.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
-import { BlobCorruptError } from '#/media/blob-store.service.ts'
+import { BlobCorruptError } from '#/media/blobs/blob-store.service.ts'
 import { SecretStoreError } from '#/inventory/credential-store.ts'
 import { TokenEchoError, InventoryTransportError } from '#/inventory/transport.ts'
 import { BoundedBodyError } from '#/capture/bounded-body.ts'
@@ -38,11 +37,11 @@ import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
 import { TurnAttemptNotRunning } from '#/agents/session/slots.service.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
 import { SupervisorLockLostError } from '#/agents/supervisor-fence.service.ts'
-import { VersionLimitError } from '#/agents/shared-vm/credential-versions.ts'
+import { VersionLimitError } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { WalkRefused } from '#/agents/raw-output-frames.ts'
 import { RawOutputUnavailable } from '#/agents/raw-output-storage.service.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 
 useSystemClock()
 
@@ -77,7 +76,6 @@ describe('event-log', () => {
     const log = processLog({
       role: 'web',
       level,
-      clock: systemClock,
       fd,
       redactor: new LogRedactor(),
     })
@@ -131,7 +129,7 @@ describe('event-log', () => {
   })
 
   test('drain progress is written at the highest minimum, as the cutover waits on it', () => {
-    const log = recordingLog({ clock: systemClock, level: 'error' })
+    const log = recordingLog({ level: 'error' })
     const counts = { running: 0, queued: 0, held_slots: 0, held_lanes: 0 }
     log.write('vm_agent_drain_waiting', { ...counts, running: 1, setting: 'INTAKE_VM_AGENT_DRAIN' })
     log.write('vm_agent_drain_complete', { ...counts, setting: 'INTAKE_VM_AGENT_DRAIN' })
@@ -142,10 +140,10 @@ describe('event-log', () => {
   })
 
   test('a lower level for one record is filtered like any other', () => {
-    const log = recordingLog({ clock: systemClock, level: 'info' })
+    const log = recordingLog({ level: 'info' })
     log.write('request_completed', { status: 200 }, { level: 'debug' })
     assert.equal(log.records.length, 0)
-    const verbose = recordingLog({ clock: systemClock, level: 'debug' })
+    const verbose = recordingLog({ level: 'debug' })
     verbose.write('request_completed', { status: 200 }, { level: 'debug' })
     assert.equal(single(verbose).level, 'debug')
   })
@@ -166,7 +164,7 @@ describe('event-log', () => {
   })
 
   test('a child binds its fields to every record, and only declared bindings', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const child = log.child({ request_id: 'r-1', ...({ secret_header: 'x' } as object) })
     child.write('request_aborted', { method: 'GET' })
     const record = single(log)
@@ -180,7 +178,6 @@ describe('event-log', () => {
     const log = processLog({
       role: 'web',
       level: 'debug',
-      clock: systemClock,
       fd,
       redactor: new LogRedactor(),
     })
@@ -189,7 +186,7 @@ describe('event-log', () => {
   })
 
   test('an undeclared or wrongly typed field is dropped and counted', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const fields = { outcome: 'reachable', elapsedMs: 'slow', extra: 1 }
     log.write('target_health', fields as never)
     const record = single(log)
@@ -200,7 +197,7 @@ describe('event-log', () => {
   })
 
   test('typechecking refuses an undeclared field and a field of the wrong kind', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     // @ts-expect-error `extra` is not declared for target_health.
     log.write('target_health', { extra: 1 })
     // @ts-expect-error `elapsedMs` is a number.
@@ -208,7 +205,7 @@ describe('event-log', () => {
   })
 
   test('strings are clipped at 4096 characters and stacks at 16384, with how much was cut', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const error = new TestFailure('m'.repeat(5000))
     error.stack = 's'.repeat(20000)
     log.write('match_scan_failed', { error })
@@ -328,7 +325,7 @@ describe('event-log', () => {
   })
 
   test('a record that fits once causes are reduced keeps every cause identity', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     // Each message is 4096 characters JSON writes as six bytes, so removing stacks is not enough.
     const causes = Array.from({ length: 5 }, (_, index) =>
       Object.assign(new Error('\u0001'.repeat(4096)), { code: `c${index}` }),
@@ -362,7 +359,7 @@ describe('event-log', () => {
   }
 
   test('a record that cannot fit falls back to the fixed small record, within the byte cap', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     log
       .child(OVERSIZED_BINDINGS)
       .write('match_scan_failed', { error: new TestFailure('t'.repeat(4096)) })
@@ -375,7 +372,7 @@ describe('event-log', () => {
 
   test('the fixed small record holds only the base envelope, the leading identity and what was omitted', () => {
     for (const fields of [{ error: new TestFailure('m') }, {}]) {
-      const log = recordingLog({ clock: systemClock })
+      const log = recordingLog()
       log.child(OVERSIZED_BINDINGS).write('match_scan_failed', fields)
       const record = single(log)
       const { time: _time, ...rest } = record
@@ -392,7 +389,7 @@ describe('event-log', () => {
   })
 
   test('failureRun writes one failed record per run and one recovered record after it', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const run = failureRun(log, { failed: 'match_scan_failed', recovered: 'match_scan_recovered' })
     run.succeeded()
     run.failed({ error: new TestFailure('a') })
@@ -408,7 +405,7 @@ describe('event-log', () => {
   })
 
   test('keyedFailureRun warns once per failing key and recovers each key on its own success', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const run = keyedFailureRun(log, {
       failed: 'lot_claim_retrying',
       recovered: 'lot_claim_recovered',
@@ -441,7 +438,7 @@ describe('event-log', () => {
     const KEYS = ['a', 'b', 'c']
     for (let seed = 1; seed <= 200; seed += 1) {
       const random = generator(seed)
-      const log = recordingLog({ clock: systemClock })
+      const log = recordingLog()
       const run = keyedFailureRun(log, {
         failed: 'lot_claim_retrying',
         recovered: 'lot_claim_recovered',
@@ -487,7 +484,7 @@ describe('event-log', () => {
   })
 
   test('the Fastify adapter writes framework events and never runs Fastify serializers', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const adapter = fastifyLogger(log)
     for (const method of ['info', 'error', 'debug', 'fatal', 'warn', 'trace', 'child'] as const) {
       assert.equal(typeof adapter[method], 'function')
@@ -528,7 +525,7 @@ describe('event-log', () => {
   })
 
   test('Fastify accepts the adapter as its logger instance and never calls its serializers', async () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     let serialized = 0
     const count = () => {
       serialized += 1
@@ -592,7 +589,7 @@ describe('event-log', () => {
       [new NativeSessionError('turn_failed'), 'turn_failed'],
     ]
     for (const [error, code] of instances) {
-      const log = recordingLog({ clock: systemClock })
+      const log = recordingLog()
       log.write('match_scan_failed', { error })
       assert.equal((single(log).error as ErrorRecord).code, code, error.constructor.name)
     }

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -8,6 +9,8 @@ import { freePort } from '@invimport/test-kit/io'
 import { captureProcess } from '#test/support/capture-process.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('inventory-credential-process', () => {
   const PLANTED = 'planted-replacement-0123456789abcdef'

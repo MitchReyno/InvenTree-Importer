@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { replaceSession } from './sessions/session-replacement.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { describe } from 'node:test'
 

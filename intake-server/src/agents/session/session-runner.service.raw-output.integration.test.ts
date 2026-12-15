@@ -13,7 +13,7 @@ import {
   type RawOutputTurn,
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
 import { describe } from 'node:test'
 

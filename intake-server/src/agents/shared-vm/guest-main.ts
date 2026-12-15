@@ -1,16 +1,15 @@
 // Entrypoint for one paired session turn. The operator transports opaque TLS bytes over
 // stdio into the network-disabled guest. No host socket or host directory enters the container.
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { once } from 'node:events'
 import { Duplex } from 'node:stream'
 import { connect } from 'node:tls'
 import { guestMemoryBytes } from './guest-memory.ts'
-import { serveGuestTurn } from './guest-turn.ts'
+import { serveGuestTurn } from './turns/guest-turn.ts'
 import { pairing } from './pair.ts'
 import { startGuestProvider } from './provider-proxy.ts'
-import { TURN_POLICY_PATH } from './turn-policy.ts'
-import { TURN_CLAIMED_MARKER } from './turn-claimed.ts'
+import { TURN_POLICY_PATH } from './turns/turn-policy.ts'
+import { TURN_CLAIMED_MARKER } from './turns/turn-claimed.ts'
 import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
@@ -63,4 +62,4 @@ async function main(log: EventLog) {
   }
 }
 
-runEntrypoint('vm-guest', main, undefined, 'guest_turn_refused', systemClock)
+runEntrypoint('vm-guest', main, undefined, 'guest_turn_refused')

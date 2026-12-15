@@ -13,7 +13,7 @@ import type {
   PreparationTreeDto,
   OperatorReviewDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
 import { systemClock } from '#/time/clock.ts'
@@ -91,16 +91,7 @@ describe('stage-preparation', () => {
       const settled = await settlePendingSearches(
         fixture.api.pool,
         processing(fixture),
-        matchSearch(
-          fixture.api.pool,
-          processing(fixture),
-          fixture.matchReader,
-          undefined,
-          systemClock,
-        ),
-        undefined,
-        undefined,
-        systemClock,
+        matchSearch(fixture.api.pool, processing(fixture), fixture.matchReader),
       )
       if (!settled.length && !scan.pageFilled) {
         return
@@ -842,10 +833,7 @@ describe('stage-preparation', () => {
     await settlePendingSearches(
       fixture.api.pool,
       processing(fixture),
-      matchSearch(fixture.api.pool, processing(fixture), undefined, undefined, systemClock),
-      undefined,
-      undefined,
-      systemClock,
+      matchSearch(fixture.api.pool, processing(fixture), undefined),
     )
     assert.equal(
       (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)?.state,

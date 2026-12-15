@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { AgentChild } from '#/agents/child.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,11 +10,13 @@ import { randomUUID } from 'node:crypto'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import { validate } from '@invimport/contracts'
 import { agentEnvironment, nativeAgentHost } from '#/agents/environment.ts'
-import { runCodex } from '#/agents/codex.ts'
-import { runClaude } from '#/agents/claude.ts'
+import { runCodex } from './providers/codex.ts'
+import { runClaude } from './providers/claude.ts'
 import { decodeNativeResult } from '#/agents/result.ts'
 import { unsavedAgentSettings } from '#/agents/settings.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agents', () => {
   async function fixture(mode = 'success') {

@@ -1,12 +1,11 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { processLog } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { writeMarker } from '#/events/interface-lines.ts'
-import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
+import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turns/turn-claimed.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 
 /** A child that logs, then ends the way its first argument names. Used by the log process tests. */
@@ -18,7 +17,6 @@ class ChildFailure extends IntakeError {
 const log = processLog({
   role: 'test-child',
   level: 'debug',
-  clock: systemClock,
   redactor: new LogRedactor(),
 })
 const mode = process.argv[2]
@@ -50,11 +48,7 @@ if (mode === 'large' || mode === 'large-nonblocking') {
       const server = createServer().listen(0, '127.0.0.1')
       await once(server, 'listening')
       throw new ChildFailure('startup failed after listening')
-    },
-    undefined,
-    undefined,
-    systemClock,
-  )
+    })
 } else if (mode === 'exit') {
   log.write('match_scan_failed', { error: new ChildFailure('before exit') })
   process.exit(1)

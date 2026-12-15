@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -26,7 +25,7 @@ import { transaction } from '#/db/database.ts'
 import { requireDrainComplete, retainedVmWork } from '#/agents/vm-drain.service.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
+import { cancelProcessing, startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
@@ -771,8 +770,7 @@ describe('vm-agent-drain-workers', () => {
       profile: vm1,
     })
     const tools = await startSessionToolServer({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -930,7 +928,7 @@ describe('vm-agent-drain-workers', () => {
       const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
       try {
         await recoverHeldCapacity(lock.owner, fixture.config, {
-          log: discardLog(systemClock),
+          log: discardLog(),
           confirmVmReaped: async () => true,
         })
       } finally {

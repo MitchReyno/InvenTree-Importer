@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import {
   RAW_OUTPUT_RETENTION,
   RAW_OUTPUT_STORE_DEADLINE_MS,
@@ -25,7 +24,7 @@ import {
   restoreIdleExpiry,
 } from '#/db/database.ts'
 import { cutoverPhase, devConfig, processingConfig } from '#/config.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import {
   DRAINED_PROFILE,
@@ -37,8 +36,8 @@ import {
   admitSwitchedChild,
 } from '#/agents/vm-drain.service.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import { processingApplication } from '#/processing/queue.ts'
@@ -47,7 +46,7 @@ import {
   sessionCommandQueue,
   sessionHandlerVersion,
   vmAgentProfile,
-} from '#/processing/session-policy.ts'
+} from '#/processing/sessions/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import {
@@ -64,7 +63,7 @@ import {
   type HeldCapacityChecks,
 } from '#/agents/held-capacity.service.ts'
 import { evidenceImageMode } from '#/agents/tools/handlers.service.ts'
-import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
+import { evidenceDelivery } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'
 import { drivingTurns } from './driving-turns.ts'
@@ -81,13 +80,13 @@ import {
 } from './session-execution.service.ts'
 import { deliverMissingInstructions } from '#/agents/instructions.service.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import { serveProviderStatusRequests } from '#/agents/providers/provider-status-channel.ts'
 import {
   COMMAND_REQUEST_CHANNEL,
   credentialCommandServer,
   type WorkerCommandAnswer,
-} from '#/agents/credential-command-channel.ts'
-import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+} from '#/agents/credentials/credential-command-channel.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
@@ -356,7 +355,6 @@ async function main(log: EventLog) {
       : undefined
     tools = await startSessionToolServer({
       log,
-      clock: systemClock,
       evidenceImage,
       evidenceDelivery: evidenceDeliveryMode,
       pool: db.pool,
@@ -585,7 +583,7 @@ async function main(log: EventLog) {
         })
         // Research's amendments and match notes, recorded on the runner connection, are merged
         // here; a piece that fails stays pending for the next pass.
-        await applyPendingIdentityWork(writer.pool, config, undefined, identityWork, systemClock)
+        await applyPendingIdentityWork(writer.pool, config, undefined, identityWork)
         // Unclaimed `/7` lots are grouped into sessions here, after Match has had its say.
         await claimLotGroups(writer.pool, config, claimRuns)
       }
@@ -769,13 +767,7 @@ function sessionStopCode(error: unknown) {
   return code
 }
 
-runEntrypoint(
-  'session-worker',
-  main,
-  undefined,
-  {
-    event: 'session_agent_stopped',
-    code: sessionStopCode,
-  },
-  systemClock,
-)
+runEntrypoint('session-worker', main, undefined, {
+  event: 'session_agent_stopped',
+  code: sessionStopCode,
+})

@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
@@ -15,6 +15,8 @@ import {
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-intent', () => {
   type BatchSettingsChange = Extract<CaptureEditDto['change'], { kind: 'batch_settings' }>
@@ -49,7 +51,7 @@ describe('capture-intent', () => {
       db,
       identity,
       get repo() {
-        return captureService(runtime.pool, binding, undefined, systemClock)
+        return captureService(runtime.pool, binding)
       },
       runtime: () => runtime,
       async restart() {
@@ -701,7 +703,7 @@ describe('capture-intent', () => {
         targetId: identity.target,
         targetContextId: identity.context,
       }
-      let repo = captureService(db.pool, binding, undefined, systemClock)
+      let repo = captureService(db.pool, binding)
       let saved = await checked(repo.read(batchId))
       assert.deepEqual(
         Object.keys(saved).sort(),
@@ -786,7 +788,7 @@ describe('capture-intent', () => {
       await db.close()
       const reopened = database(db.url)
       try {
-        repo = captureService(reopened.pool, binding, undefined, systemClock)
+        repo = captureService(reopened.pool, binding)
         assert.deepEqual(await repo.read(batchId), saved)
         assert.deepEqual(
           (

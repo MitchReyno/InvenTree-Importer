@@ -1,7 +1,7 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Lanes started for one credential version (design decision 6): start lines, greetings bound to
 // their offer, the turn command's credential, and probes that read the keeper's removal records.
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -12,17 +12,17 @@ import { connect as netConnect } from 'node:net'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { commandDigest } from '#/agents/shared-vm/journal.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/guest-turn.ts'
+import { serveGuestTurn, type GuestTurnOptions } from './turns/guest-turn.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { freePort } from '@invimport/test-kit/io'
 import { FIXTURES } from '#test/support/paths.ts'
-import { nativeTurn } from './native-turn.ts'
+import { nativeTurn } from './turns/native-turn.ts'
 import { startGuestProvider } from './provider-proxy.ts'
-import { openToolWorker, runToolWorker } from './worker-turn.ts'
+import { openToolWorker, runToolWorker } from './turns/worker-turn.ts'
 import { isolatedToolTurnAt } from './tool-client.ts'
 import {
   closes,
@@ -45,6 +45,8 @@ import {
   type LaneKind,
 } from '#test/support/vm-lanes.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-lanes', () => {
   const V1 = '11111111111111111111111111111111'
@@ -189,7 +191,7 @@ describe('shared-vm-lanes', () => {
                 isolatedToolTurnAt(
                   join(root, 'run/turn/worker.sock'),
                   worker.credential,
-                  discardLog(systemClock),
+                  discardLog(),
                 ),
               ),
             ])
@@ -281,7 +283,7 @@ describe('shared-vm-lanes', () => {
               await realGuest(
                 world,
                 started,
-                isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog(systemClock)),
+                isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog()),
               )
               await worker.running
             } else {

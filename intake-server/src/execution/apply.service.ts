@@ -2,7 +2,7 @@ import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts
 import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { cancellationVersion } from './cancellation.service.ts'
 import { applySupportedEffects } from './effects/effects-apply.service.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { applyAttachments } from './attachments/attachment-apply.service.ts'
 import type { AttachmentRecovery } from './attachments/attachment-recovery.service.ts'
 import { randomUUID } from 'node:crypto'

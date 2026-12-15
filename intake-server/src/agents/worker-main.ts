@@ -1,13 +1,12 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
 import { database } from '#/db/database.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import {
   dispatchProcessingCommands,
   executeProcessingCommand,
@@ -173,5 +172,4 @@ runEntrypoint(
       'Native agent supervisor stopped. Inspect retained sessions and confirm child termination before recovering an occupied lane.',
     ),
   { event: 'native_agent_stopped', code: nativeStopCode },
-  systemClock,
 )

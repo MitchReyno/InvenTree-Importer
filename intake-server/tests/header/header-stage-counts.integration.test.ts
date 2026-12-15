@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -16,7 +15,7 @@ import { grantManual } from '#/review/grants.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, lotSession } from '#test/support/sessions.ts'
 import { describe } from 'node:test'
@@ -62,8 +61,7 @@ describe('header-stage-counts', () => {
   /** The lead session asks one clarification about the whole batch through its tools. */
   async function askLead(fixture: Fixture, attemptId: string) {
     const server = await startSessionToolServer({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -175,8 +173,7 @@ describe('header-stage-counts', () => {
         records: { records: [] } as unknown as BatchRecordsDto,
         processing: await jobs.read(batchId),
       }),
-      discardLog(systemClock),
-      systemClock,
+      discardLog(),
     )
   }
 
@@ -240,12 +237,7 @@ describe('header-stage-counts', () => {
         // D is live with no job anywhere yet: the stage counts nothing, not done.
         inventory: none,
       }
-      const header = await headerWork(
-        fixture.api.pool,
-        headerConfig(fixture),
-        open.batch.id,
-        systemClock,
-      )
+      const header = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', header)
       const entry = counted(header, open.batch.id)
       assert.deepEqual(
@@ -276,12 +268,7 @@ describe('header-stage-counts', () => {
       )
 
       await setBatchPause(fixture.db.pool, fixture.config, open.batch.id, false)
-      const resumed = await headerWork(
-        fixture.api.pool,
-        headerConfig(fixture),
-        open.batch.id,
-        systemClock,
-      )
+      const resumed = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       assert.equal(counted(resumed, open.batch.id)?.paused, false)
       assert.equal((await attention(fixture)(open.batch.id)).processing.paused, false)
       assert.deepEqual(resumed.paused_batches, [])
@@ -299,12 +286,7 @@ describe('header-stage-counts', () => {
       await setState(fixture, await lotSession(fixture, other, other.packetA), 'failed')
       await lotSession(fixture, other, other.packetA, { stage: 'images' })
 
-      const header = await headerWork(
-        fixture.api.pool,
-        headerConfig(fixture),
-        open.batch.id,
-        systemClock,
-      )
+      const header = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', header)
       const entry = counted(header, other.batch.id)
       assert.equal(entry?.paused, false)
@@ -339,12 +321,7 @@ describe('header-stage-counts', () => {
         working.push(capture.batch.id)
       }
 
-      const seven = await headerWork(
-        fixture.api.pool,
-        headerConfig(fixture),
-        open.batch.id,
-        systemClock,
-      )
+      const seven = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', seven)
       // Five batches fill the step counts, yet every paused batch is listed for Resume.
       assert.equal(seven.batch_steps?.length, 5)
@@ -366,12 +343,7 @@ describe('header-stage-counts', () => {
         assert.equal(created.status, 201)
         await pause((created.value as CaptureSnapshotDto).id)
       }
-      const many = await headerWork(
-        fixture.api.pool,
-        headerConfig(fixture),
-        open.batch.id,
-        systemClock,
-      )
+      const many = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', many)
       assert.equal(many.paused_batches.length, 20)
       assert.equal(many.paused_truncated, true)
@@ -383,26 +355,15 @@ describe('header-stage-counts', () => {
         change: { kind: 'batch', archived: true },
       })
       assert.equal(archived.status, 200, JSON.stringify(archived.value))
-      const after = await headerWork(
-        fixture.api.pool,
-        headerConfig(fixture),
-        undefined,
-        systemClock,
-      )
+      const after = await headerWork(fixture.api.pool, headerConfig(fixture))
       assert.equal(after.paused_truncated, false)
       assert.equal(
         after.paused_batches.some((batch) => batch.batch_id === empty.batch.id),
         false,
       )
       assert.equal(
-        (
-          await headerWork(
-            fixture.api.pool,
-            { ...headerConfig(fixture), actorId: randomUUID() },
-            undefined,
-            systemClock,
-          )
-        ).paused_batches.length,
+        (await headerWork(fixture.api.pool, { ...headerConfig(fixture), actorId: randomUUID() }))
+          .paused_batches.length,
         0,
       )
     } finally {

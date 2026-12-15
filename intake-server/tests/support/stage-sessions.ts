@@ -1,4 +1,3 @@
-import { systemClock } from '#/time/clock.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { SealedMatchDto, SessionToolResultDto } from '@invimport/contracts'
@@ -7,7 +6,7 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { closeWithin } from '#/agents/session/session-runner.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { queueJob } from '#/processing/job-queue.service.ts'
+import { queueJob } from '#/processing/jobs/job-queue.service.ts'
 import { currentBinding, currentOutcome, readMatch } from '#/processing/match/state.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
 import type { Fixture } from './lot-pipeline.ts'
@@ -133,7 +132,7 @@ export async function receiptAttempts(fixture: Fixture, receipt: unknown): Promi
   if (attemptIds.length) {
     return attemptIds
   }
-  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
   const rows = await fixture.db.pool.query<{ id: string; attempt: string }>(
     'SELECT id, current_attempt_id AS attempt FROM processing_job WHERE id = ANY($1::uuid[])',
     [jobIds],

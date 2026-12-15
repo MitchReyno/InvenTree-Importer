@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { holdInGroups } from '#/processing/lot-groups.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -9,7 +9,7 @@ import { appendEvent, sha256 } from '#/db/authority.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
@@ -429,7 +429,6 @@ export async function settleWithoutReads(
   config: ProcessingConfig,
   request: MatchRequest,
   notes: MatchResult['notes'] = [],
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   const result: MatchResult = {
     schema_version: 'bench-intake-match-result/1',
@@ -442,7 +441,7 @@ export async function settleWithoutReads(
     verdict: 'none',
     notes,
   }
-  await recordSettlement(client, request, 'settled', result, clock)
+  await recordSettlement(client, request, 'settled', result)
   return result
 }
 
@@ -451,7 +450,6 @@ async function recordSettlement(
   request: MatchRequest,
   settlement: 'settled' | 'unavailable' | 'discarded',
   result: MatchResult | undefined,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   const bytes = result ? Buffer.from(canonicalRecord(result)) : null
   await updateSearchSettled(
@@ -471,7 +469,6 @@ async function updateRow(
   values: Partial<
     Pick<MatchRow, 'settledGeneration' | 'outcomeRevision' | 'state' | 'waits' | 'questionId'>
   >,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   await updateMatch(client, values, lotId, clock.wallNow())
 }
@@ -486,7 +483,6 @@ export async function settleInTransaction(
   config: ProcessingConfig,
   request: MatchRequest,
   result: MatchResult,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   const peek = await captureInTransaction(client, config, request.batch_id, true)
   const capture = peek.snapshot.archived
@@ -501,7 +497,7 @@ export async function settleInTransaction(
   const row = await lockMatch(client, request.lot_id)
   const generation = BigInt(request.generation)
   if (!row || row.searchGeneration !== generation || row.settledGeneration >= generation) {
-    await recordSettlement(client, request, 'discarded', result, clock)
+    await recordSettlement(client, request, 'discarded', result)
     return 'discarded' as const
   }
   const standing = await standingOf(client, row, snapshot)
@@ -511,50 +507,35 @@ export async function settleInTransaction(
   let outcomeRevision = row.outcomeRevision
   switch (step.kind) {
     case 'unavailable': {
-      await updateRow(
-        client,
-        row.lotId,
-        {
-          settledGeneration: generation,
-          state: 'unavailable',
-          waits: [...LOT_STAGES],
-        },
-        clock,
-      )
-      await recordSettlement(client, request, 'unavailable', result, clock)
+      await updateRow(client, row.lotId, {
+        settledGeneration: generation,
+        state: 'unavailable',
+        waits: [...LOT_STAGES],
+      })
+      await recordSettlement(client, request, 'unavailable', result)
       break
     }
     case 'keep_question': {
-      await updateRow(
-        client,
-        row.lotId,
-        {
-          settledGeneration: generation,
-          state: 'question',
-          waits: [...LOT_STAGES],
-        },
-        clock,
-      )
-      await recordSettlement(client, request, 'settled', result, clock)
+      await updateRow(client, row.lotId, {
+        settledGeneration: generation,
+        state: 'question',
+        waits: [...LOT_STAGES],
+      })
+      await recordSettlement(client, request, 'settled', result)
       break
     }
     case 'question': {
       const question = matchQuestion(step.questionKind, lotLabel, result)
       const opened = await openMatchQuestion(client, row, question, generation)
       outcomeRevision = opened.revision
-      await updateRow(
-        client,
-        row.lotId,
-        {
-          settledGeneration: generation,
-          outcomeRevision,
-          state: 'question',
-          waits: [...LOT_STAGES],
-          questionId: opened.id,
-        },
-        clock,
-      )
-      await recordSettlement(client, request, 'settled', result, clock)
+      await updateRow(client, row.lotId, {
+        settledGeneration: generation,
+        outcomeRevision,
+        state: 'question',
+        waits: [...LOT_STAGES],
+        questionId: opened.id,
+      })
+      await recordSettlement(client, request, 'settled', result)
       break
     }
     case 'keep': {
@@ -579,18 +560,13 @@ export async function settleInTransaction(
         })
         outcomeRevision = BigInt(outcome.revision)
       }
-      await updateRow(
-        client,
-        row.lotId,
-        {
-          settledGeneration: generation,
-          outcomeRevision,
-          state: outcomeState(outcome),
-          waits: outcomeWaits(outcome),
-        },
-        clock,
-      )
-      await recordSettlement(client, request, 'settled', result, clock)
+      await updateRow(client, row.lotId, {
+        settledGeneration: generation,
+        outcomeRevision,
+        state: outcomeState(outcome),
+        waits: outcomeWaits(outcome),
+      })
+      await recordSettlement(client, request, 'settled', result)
       await settleOutcomeStages(
         client,
         config,
@@ -612,19 +588,14 @@ export async function settleInTransaction(
       })
       outcomeRevision = BigInt(outcome.revision)
       await closeQuestion(client, row, 'superseded')
-      await updateRow(
-        client,
-        row.lotId,
-        {
-          settledGeneration: generation,
-          outcomeRevision,
-          state: 'identifying',
-          waits: outcomeWaits(outcome),
-          questionId: null,
-        },
-        clock,
-      )
-      await recordSettlement(client, request, 'settled', result, clock)
+      await updateRow(client, row.lotId, {
+        settledGeneration: generation,
+        outcomeRevision,
+        state: 'identifying',
+        waits: outcomeWaits(outcome),
+        questionId: null,
+      })
+      await recordSettlement(client, request, 'settled', result)
       await settleOutcomeStages(
         client,
         config,
@@ -649,19 +620,14 @@ export async function settleInTransaction(
       })
       outcomeRevision = BigInt(outcome.revision)
       await closeQuestion(client, row, 'superseded')
-      await updateRow(
-        client,
-        row.lotId,
-        {
-          settledGeneration: generation,
-          outcomeRevision,
-          state: outcomeState(outcome),
-          waits: outcomeWaits(outcome),
-          questionId: null,
-        },
-        clock,
-      )
-      await recordSettlement(client, request, 'settled', result, clock)
+      await updateRow(client, row.lotId, {
+        settledGeneration: generation,
+        outcomeRevision,
+        state: outcomeState(outcome),
+        waits: outcomeWaits(outcome),
+        questionId: null,
+      })
+      await recordSettlement(client, request, 'settled', result)
       await settleOutcomeStages(
         client,
         config,
@@ -726,13 +692,13 @@ async function deferRequest(pool: Pool, lotId: string, generation: string) {
 }
 
 /** Discards a request a newer one has replaced, without reading anything for it. */
-async function discardIfReplaced(pool: Pool, request: MatchRequest, clock: Pick<Clock, 'wallNow'>) {
+async function discardIfReplaced(pool: Pool, request: MatchRequest) {
   return transaction(pool, async (client) => {
     const row = await lockMatch(client, request.lot_id)
     if (row && row.searchGeneration === BigInt(request.generation)) {
       return false
     }
-    await recordSettlement(client, request, 'discarded', undefined, clock)
+    await recordSettlement(client, request, 'discarded', undefined)
     return true
   })
 }
@@ -771,7 +737,6 @@ export async function settlePendingSearches(
   search: MatchSearch,
   limit = MATCH_SWEEP_LIMIT,
   onOutcome: (outcome: MatchOutcome) => void = () => undefined,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   const outcomes: string[] = []
   let failure: unknown
@@ -783,14 +748,14 @@ export async function settlePendingSearches(
         throw new Error('match_request_corrupt')
       }
       const request = decodeRequest(pending.request_bytes)
-      if (await discardIfReplaced(pool, request, clock)) {
+      if (await discardIfReplaced(pool, request)) {
         outcomes.push('discarded')
         onOutcome({ ...key, kind: 'superseded' })
         continue
       }
       const result = await search(request)
       const settled = await transaction(pool, (client) =>
-        settleInTransaction(client, config, request, result, clock),
+        settleInTransaction(client, config, request, result),
       )
       outcomes.push(settled)
       // A newer request can replace this one while it searched; the transaction says which.
