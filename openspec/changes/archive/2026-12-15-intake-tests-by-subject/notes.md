@@ -2,7 +2,13 @@
 
 ## Open items
 
-None. This change fixes no known issue. Related: #634, #635 and #643.
+Final, at archive. This change fixes no known issue and leaves none: no finding about merged behaviour is open. Related: #634, #635 and #643.
+
+- **Delivered.** The plan in #831, the rules and table in #848, the move in #864, the splits in #865 and the CI checks named by kind in #863. 285 intake test files sit beside the code and 92 are under `tests/`, each listed in the register. Before, it was 168 and 204.
+- **The ruleset.** Mitch approved the change on 2026-12-15. "Require CI checks to pass" now requires `Test / Packages and tooling`, `Intake Tests / Unit`, `Intake Tests / Policy`, `Intake Tests / Integration` and `Intake Tests / Functional` in place of the three old names. Nothing else in it changed. A pull request opened before #863 merged reports the old names and merges only after it takes `main`.
+- **Not shown by any run** (limits, not defects): GitHub's conclusions for the rollups on a really cancelled run, and a rerun of only the failed shards. If a partial rerun did not find the earlier attempts' reports, the rollup would fail and a full rerun would clear it.
+- **The register can go stale in meaning.** Nothing detects a listed reason that no longer holds; review does, as the design says.
+- **Seen during delivery, already tracked:** the intermittent provider-status case (#659) failed once in #863's CI and once in a base baseline run, and the tooling job hung once on #673.
 
 ## PR-C: the splits
 

@@ -18,7 +18,7 @@ No product behaviour changes. Every test keeps its cases and assertions.
 ## Change identity and linked items
 
 - Change name: `intake-tests-by-subject`. Branches and subjects use it, for example `test/intake-tests-by-subject-rules` and `test(intake-tests-by-subject): place intake tests by subject`.
-- Linked item: BI-061 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked item: BI-061 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Known issues this change fixes: none.
 - Related issues this change does not close: #634 and #635 (forms the placement guard and check miss) and #643 (unit files near the unit budget).
 - Follows BI-060 (`intake-tests-by-name`), which is Done. Coordinates with BI-052 (`intake-services-and-repositories`); see [Impact and dependencies](#impact-and-dependencies).
@@ -28,7 +28,7 @@ No product behaviour changes. Every test keeps its cases and assertions.
 Measured on `main` at `7472713c8` (2026-12-14).
 
 - **Layout.** 363 intake test files: 161 under `src/` and 202 under `tests/<area>/`. The 202 are 39 unit, 3 policy, 88 integration, 68 functional and 4 serial.
-- **The rule.** The [intake testing guide](../../../intake-server/TESTING.md#layout-and-scripts) says: "Put tests of several modules together in their closest common area under `src/`. Cross-area tests go directly in `tests/<area>/`." BI-060's table took "modules" to be the modules a file imports.
+- **The rule.** The [intake testing guide](../../../../intake-server/TESTING.md#layout-and-scripts) says: "Put tests of several modules together in their closest common area under `src/`. Cross-area tests go directly in `tests/<area>/`." BI-060's table took "modules" to be the modules a file imports.
 - **What the 202 files use.** A count of how often each file's cases use the names it imports at run time from `src`, leaving out `config.ts`, the model files and `errors`, and counting each area-specific support helper as its area:
 
   | Group                              | Files |
