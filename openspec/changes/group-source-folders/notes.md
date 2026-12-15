@@ -126,7 +126,7 @@ Reviewed on `eecb3b7b4` (2026-12-15): no blocking finding; one wording note on t
 
 ## PR-B: agents shared-vm
 
-Base `eca4ab329` (after #903). 38 of the folder's 86 files moved: `credentials` 23 (14 source, 9 tests), `turns` 12 (9 source, 3 tests), `evidence` 3 (source only). 48 stay at the top level. (39 as first committed; round 1 moved one test back.)
+Base `eca4ab329` (after #903). 39 of the folder's 86 files moved: `credentials` 23 (14 source, 9 tests), `turns` 13 (9 source, 4 tests), `evidence` 3 (source only). 47 stay at the top level. (Round 1 moved one test back to the top level; round 3 moved another into `turns`.)
 
 Task 2.1's lists:
 
@@ -171,3 +171,9 @@ The fix was confirmed. One finding marked blocking: `codex-login.catalog-read.te
 This is the second PR-B round with a placement finding, and the two differ: round 1's was a test the move itself misplaced (fixed, with the sibling check above); this one predates the move.
 
 Non-blocking, fixed: four more bare file names in the agents architecture now carry their folders. One provenance comment inside a test file is left, so the test's diff stays a pure rename.
+
+### Round 3 (PR-B, commit 8f9f469fd, 2026-12-15)
+
+No blocking finding. Two notes, fixed: `guest-turn.claim.functional.test.ts` has one subject, `turns/guest-turn.ts`, and uses `frames.ts` and `pair.ts` only to build its peer, so it moves beside its subject; and the remaining bare names of moved files in the live docs carry their folders.
+
+That test loads the `vm-hops` and `vm-pairing` support modules, which round 1's sibling search would have flagged. The difference is what it asserts on: only `serveGuestTurn`'s `onClaimed` callback, with the support modules building the test peer; it does not drive the coordinator.
