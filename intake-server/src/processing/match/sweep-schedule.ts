@@ -46,10 +46,10 @@ type Listening = 'pending' | 'up' | 'down'
 export function scheduleSweep(
   pass: SweepPass,
   subscribe: SubscribeToCommits,
-  log: EventLog,
+  _log: EventLog,
   clock: Clock,
 ) {
-  const listen = failureRun(log, {
+  const listen = failureRun(undefined, {
     failed: 'match_listen_failed',
     recovered: 'match_listen_recovered',
   })

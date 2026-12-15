@@ -62,10 +62,13 @@ export interface LotClaimRuns {
   settle: KeyedFailureRun<'failed_group_retrying', 'failed_group_recovered'>
 }
 
-export function lotClaimRuns(log: EventLog): LotClaimRuns {
+export function lotClaimRuns(_log: EventLog): LotClaimRuns {
   return {
-    claim: keyedFailureRun(log, { failed: 'lot_claim_retrying', recovered: 'lot_claim_recovered' }),
-    settle: keyedFailureRun(log, {
+    claim: keyedFailureRun(undefined, {
+      failed: 'lot_claim_retrying',
+      recovered: 'lot_claim_recovered',
+    }),
+    settle: keyedFailureRun(undefined, {
       failed: 'failed_group_retrying',
       recovered: 'failed_group_recovered',
     }),

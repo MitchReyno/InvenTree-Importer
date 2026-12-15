@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { Socket } from 'node:net'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
 import { settled } from '#/events/settled.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { log, discardLog, type EventLog } from '#/events/log.ts'
 
 const limit = Math.max(MEDIA_LIMITS.sourceBytes, MEDIA_LIMITS.outputBytes) + 8192
 
@@ -40,7 +40,7 @@ export function createDecoderDispatcher(
   image: string | undefined,
   capacity: 1 | 2,
   launch: (image: string, packet: Buffer) => Promise<Buffer>,
-  log: EventLog = discardLog(),
+  _log: EventLog = discardLog(),
 ) {
   type Lease = {
     token: string
@@ -167,7 +167,7 @@ export function createDecoderDispatcher(
           await decode(req, res, length, (packet) => launch(requested, packet))
         } catch (error) {
           // The client sees only a 502, so the failure (its input or the launch) is recorded here.
-          log.write('decoder_decode_failed', { error })
+          log.warn({ event: 'decoder_decode_failed', error })
           if (!res.headersSent) {
             res.writeHead(502)
           }
@@ -185,7 +185,7 @@ export function createDecoderDispatcher(
         }
       },
       (error, _req, res) => {
-        log.write('decoder_request_escaped', { error })
+        log.error({ event: 'decoder_request_escaped', error })
         res.destroy()
       },
     ),

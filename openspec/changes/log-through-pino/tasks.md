@@ -127,10 +127,10 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Verification: the affected unit files with `npx vitest run --project unit <file>` from `intake-server`, the affected integration and functional files with `pnpm db:intake test:files`, typecheck and lint; the full tiers in CI. Build the decoder image first if a PostgreSQL or process file needs it.
 - Risks and decisions: the media drain, dispatcher and render worker default to `discardLog` at five sites, so their records become visible to any caller that relied on the default.
 
-- [ ] 4.1 Run the codemod over `src/media` and `src/processing`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
-- [ ] 4.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside these paths.
-- [ ] 4.3 Search these paths for `.write('` and for uses of a logger parameter, record and resolve each.
-- [ ] 4.4 Run the verification commands.
+- [x] 4.1 Run the codemod over `src/media` and `src/processing`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
+- [x] 4.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside these paths.
+- [x] 4.3 Search these paths for `.write('` and for uses of a logger parameter, record and resolve each.
+- [x] 4.4 Run the verification commands.
 
 ## 5. Convert agents, the guest and raw-output events
 
