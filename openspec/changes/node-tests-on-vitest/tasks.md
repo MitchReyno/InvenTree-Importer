@@ -31,7 +31,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 | PR-A | Shared runner, setup, guard policy, context adapter, lint rule and codemod; `test-kit` and `media-decoder` on Vitest | 1 | The pieces every later PR uses, proved on the two smallest packages | None | `main`, `test/node-tests-on-vitest-shared`, `test(node-tests-on-vitest): shared runner pieces and the small packages (PR-A)` | Review clean on the exact head; CI green |
 | PR-B | `contracts` on Vitest | 2 | One package, no database | PR-A | `main`, `test/node-tests-on-vitest-contracts`, `test(node-tests-on-vitest): contracts (PR-B)` | As PR-A |
 | PR-C | Intake unit and policy on Vitest, with their CI jobs, budgets and coverage | 3 | The fast tiers, runnable locally in full | PR-A and the three other changes' work named in task 3 | `main`, `test/node-tests-on-vitest-intake-fast`, `test(node-tests-on-vitest): intake unit and policy (PR-C)` | As PR-A |
-| PR-D | Intake integration on Vitest, with shards and reports | 4 | First tier that needs the database and CI shards | PR-C | `main`, `test/node-tests-on-vitest-intake-integration`, `test(node-tests-on-vitest): intake integration (PR-D)` | As PR-A, plus the CI case-list comparison |
+| PR-D | Intake integration on Vitest, with shards, reports and its deep-workflow entries | 4 | First tier that needs the database and CI shards | PR-C | `main`, `test/node-tests-on-vitest-intake-integration`, `test(node-tests-on-vitest): intake integration (PR-D)` | As PR-A, plus the CI case-list comparison and a dispatched deep run |
 | PR-E | Intake functional on Vitest; the nine mounted files in their own script | 5 | Child processes and the serial group | PR-D | `main`, `test/node-tests-on-vitest-intake-functional`, `test(node-tests-on-vitest): intake functional (PR-E)` | As PR-D |
 | PR-F | Old reporters, flags and codemod removed; guides updated | 6 | Removal after nothing uses them | PR-B and PR-E | `main`, `chore/node-tests-on-vitest-cleanup`, `chore(node-tests-on-vitest): remove the built-in runner's tooling (PR-F)` | As PR-A |
 | PR-Z | Archive | 7 | Final step | PR-A to PR-F merged | `main`, `docs/node-tests-on-vitest-archive`, `docs(node-tests-on-vitest): sync specs and archive` | Review clean on the exact head; CI green |
@@ -45,12 +45,13 @@ Complete and verify a checkbox action, then check it before committing the work,
 
 - [ ] 1.1 Move the Vitest runner to `tooling/test-placement/` and point the frontend at it, with the frontend suite unchanged.
 - [ ] 1.2 Add the shared setup that returns to real timers, and the leak test.
-- [ ] 1.3 Make `vitest-guard.mjs` take the package's policy, with a guarded fixture per package.
+- [ ] 1.3 Make `vitest-guard.mjs` take the package's policy, with a guarded fixture per package, and move the collection check and the static placement checker to read Vitest projects.
 - [ ] 1.4 Add the top-level-case check to the runner and re-point the ESLint rule.
-- [ ] 1.5 Add `testCleanup` to `test-kit` and use it in `ownedResources` and the seven support modules, importing nothing from `vitest`. Search for tests that register several cleanup hooks and depend on order.
+- [ ] 1.5 Write the characterisation test of teardown order. Add `testCleanup` to `test-kit` and use it in `ownedResources` and the seven support modules, importing nothing from `vitest`. Search for tests that register several cleanup hooks and depend on order.
 - [ ] 1.6 Bring the codemod from the trial branch under `tooling/`, with tests for each row of the conversion table.
-- [ ] 1.7 Convert `test-kit` and `media-decoder`, their scripts, budgets and coverage, with the case-list comparison and the two mutations.
-- [ ] 1.8 Prove `--shard`, `globalSetup`, `fileParallelism: false` and the case-list reporter on these packages, and record a CI timing.
+- [ ] 1.7 Extend the budget report to take several package-labelled Vitest reports beside JUnit, with the over-budget and missing-report fixtures, and write the case-list comparator with its mapping input and its delete and duplicate tests.
+- [ ] 1.9 Convert `test-kit` and `media-decoder`, their scripts, workflow steps, budgets and coverage, updating the tooling tests that quote the old flags. Keep `test-kit`'s `node:test` file for `ownedResources` and add the Vitest pair. Run the comparison, the two mutations and `pnpm coverage`.
+- [ ] 1.8 Prove `--shard`, `globalSetup`, `fileParallelism: false`, a suite-level timeout and the case-list reporter on these packages, and record a CI timing.
 
 ## 2. Contracts
 
@@ -69,8 +70,8 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Verification: `pnpm test:intake`, `pnpm lint`, `pnpm lint:tests`, `pnpm typecheck:intake`, `pnpm test:tooling`.
 
 - [ ] 3.1 Confirm the prerequisites and tell the three other changes' sessions the PR is opening.
-- [ ] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand.
-- [ ] 3.3 Add the `unit` and `policy` projects, the scripts and the collection check that no file runs under both runners or neither.
+- [ ] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping.
+- [ ] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point.
 - [ ] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names.
 - [ ] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
 
@@ -82,7 +83,8 @@ Complete and verify a checkbox action, then check it before committing the work,
 
 - [ ] 4.1 Fetch the base's tier reports with `pnpm tier:reports`.
 - [ ] 4.2 Convert the files, add the `integration` project with its `globalSetup`, and move `test:pg` and `test:files`.
-- [ ] 4.3 Move the shard jobs, the inventory reporter and `shard_report.py`, with their tests.
+- [ ] 4.3 Move the shard jobs, the inventory reporter, the shard summaries' budget input and `shard_report.py`, with their tests.
+- [ ] 4.5 Move the integration entries of `deep.yml` and `run-media-pg.cjs`, and dispatch the deep workflow on the PR's head.
 - [ ] 4.4 Compare the tier's case lists from CI and record the timing.
 
 ## 5. Intake functional
@@ -92,8 +94,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Verification: as task 4, with the smoke scripts unchanged.
 
 - [ ] 5.1 Fetch the base's tier reports.
-- [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, and move the scripts.
-- [ ] 5.3 Add `test:process:mounted` and list the nine files in the collection check.
+- [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, and move the scripts. Make the runner give the functional rule's verdict, with its three fixtures.
+- [ ] 5.3 Add `test:process:mounted` to `test:process` and to the serial CI job, with the merge step and its test, and list the nine files in the collection check.
+- [ ] 5.5 Move the functional entries of `deep.yml`, and dispatch the deep workflow on the PR's head.
 - [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing.
 
 ## 6. Clean up and guides
