@@ -9,7 +9,7 @@ import { once } from 'node:events'
 import { performance } from 'node:perf_hooks'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { TestContext } from 'node:test'
+import type { TestHooks } from '@invimport/test-kit'
 import { processingFixture } from './processing.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { freePort } from '@invimport/test-kit/io'
@@ -190,7 +190,7 @@ async function claimWitness(pool: Pool) {
  * Records when each turn's driver is entered and counts each call of its real `recordChild`, and
  * sees the route's open lane offers through a pass-through in front of the bridge.
  */
-export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
+export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
   // Each release stands alone (a socket, a directory, a sandbox database), so one that fails
   // doesn't keep the rest, the run's directory under `smoke.sh`'s state among them.
   const own = ownedResources(t, { continuePastFailure: true })

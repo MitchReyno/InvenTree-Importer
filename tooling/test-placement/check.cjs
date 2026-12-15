@@ -13,6 +13,8 @@ const ts = require('typescript')
 const { headerAllowances } = require('./allow.cjs')
 const { COVERAGE } = require('./coverage.cjs')
 const { subjectPlacement } = require('./intake-rules.cjs')
+const { isVitestRun, vitestCommand, words } = require('./node-collection.cjs')
+const { PROJECTS } = require('./node-projects.cjs')
 
 const ROOT = resolve(__dirname, '../..')
 
@@ -570,6 +572,33 @@ const INTAKE_CI_SCRIPTS = [
   'test:process:serial',
 ]
 
+/**
+ * The globs of the Vitest projects a script runs: those it names with `--project`, or every
+ * project of the package. A file kept on the built-in runner is inside them and is run by the
+ * script's own built-in-runner command, which the collection check holds to one runner.
+ */
+function vitestGlobs(script, packageName) {
+  const projects = PROJECTS[packageName] ?? []
+  const globs = []
+  for (const command of script.split('&&')) {
+    const parsed = words(command)
+    if (!isVitestRun(parsed.tokens)) {
+      continue
+    }
+    // An argument the collection check cannot read may narrow the run, so it owns no file here.
+    const { named, refused } = vitestCommand(parsed, projects)
+    if (refused.length > 0) {
+      continue
+    }
+    for (const project of projects) {
+      if (named.length === 0 || named.includes(project.name)) {
+        globs.push(...project.include)
+      }
+    }
+  }
+  return globs
+}
+
 /** The test files each CI script selects, as patterns over package-relative paths. */
 function collectedPatterns(directory, packageName) {
   const owners = packageName === 'intake-server' ? INTAKE_CI_SCRIPTS : CI_TEST_SCRIPTS
@@ -582,6 +611,9 @@ function collectedPatterns(directory, packageName) {
   for (const [name, script] of Object.entries(scripts)) {
     if (!owners.includes(name)) {
       continue
+    }
+    for (const glob of vitestGlobs(script, packageName)) {
+      patterns.set(name, [...(patterns.get(name) ?? []), glob])
     }
     for (const token of script.split(/\s+/)) {
       const quoted = /^['"]/.test(token)

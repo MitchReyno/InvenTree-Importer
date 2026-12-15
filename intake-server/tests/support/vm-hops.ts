@@ -1,6 +1,6 @@
 // Each VM hop's real endpoints with the test in place of its peer: the tool worker with a
 // controlled turn, the guest's turn handler on a paired TLS socket, and raw frame I/O.
-import type { TestContext } from 'node:test'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
@@ -148,12 +148,12 @@ export async function viaProxy(port: number) {
 
 /** A real provider proxy and a disposable upstream socket for one guest. */
 export async function controlledProxy(
-  t: TestContext,
+  t: TestHooks,
   provider: Provider,
   authentication: 'subscription' | 'api_key' = 'subscription',
 ) {
   const root = await mkdtemp(join(tmpdir(), 'egress-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
   const egressRoot = join(root, 'egress')
   await mkdir(egressRoot)
   const upstream = createNetServer((socket) => {
@@ -162,7 +162,7 @@ export async function controlledProxy(
   })
   upstream.listen(join(egressRoot, provider + '.sock'))
   await once(upstream, 'listening')
-  t.after(() => upstream.close())
+  testCleanup(t).after(() => upstream.close())
   const port = await freePort()
   const env =
     authentication === 'api_key'
@@ -174,7 +174,7 @@ export async function controlledProxy(
   const { proxy, selected } = await startGuestProvider(env, { port, egressRoot })
   if (!proxy || selected?.provider !== provider || selected.authentication !== authentication)
     throw new Error('wrong_guest_proxy')
-  t.after(() => proxy.close())
+  testCleanup(t).after(() => proxy.close())
 
   return { proxy, port }
 }
@@ -187,7 +187,7 @@ export type ControlledTurn = (proxyPort: number, events: string[]) => typeof nat
  * worker writes, its end of the connection and the proxy's close; the turn may add its own.
  */
 export async function toolWorkerListening(
-  t: TestContext,
+  t: TestHooks,
   turn: ControlledTurn,
   provider: Provider,
   rawOutputHandshake?: boolean,
@@ -201,7 +201,7 @@ export async function toolWorkerListening(
   },
 ) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-tool-worker-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
   const { proxy, port } = await controlledProxy(t, provider, authentication)
   const events: string[] = []
   const server = createNetServer()
@@ -220,7 +220,7 @@ export async function toolWorkerListening(
   const socketPath = join(root, 'worker.sock')
   server.listen(socketPath)
   await once(server, 'listening')
-  t.after(() => server.close())
+  testCleanup(t).after(() => server.close())
 
   const credential = turnCredential(lane)
   const running = runToolWorker({
@@ -244,13 +244,13 @@ export async function toolWorkerListening(
 
 /** The entrypoint as above, with the test as its supervisor, the command already sent. */
 export async function toolWorker(
-  t: TestContext,
+  t: TestHooks,
   turn: ControlledTurn,
   provider: Provider = 'claude',
 ) {
   const worker = await toolWorkerListening(t, turn, provider)
   const supervisor = createConnection(worker.socketPath)
-  t.after(() => supervisor.destroy())
+  testCleanup(t).after(() => supervisor.destroy())
   await once(supervisor, 'connect')
   const peer = wire(supervisor)
   // The supervisor's command, as isolatedToolTurnAt sends it (tool-client.ts).
@@ -264,7 +264,7 @@ export async function toolWorker(
 }
 
 /** A paired TLS server standing in for the coordinator, and a connected guest socket. */
-export async function pairedGuestSocket(t: TestContext, root: string) {
+export async function pairedGuestSocket(t: TestHooks, root: string) {
   const accepted: TLSSocket[] = []
   const server = createServer({
     ...(await pairing(join(root, 'bench-coordinator'))),
@@ -273,28 +273,28 @@ export async function pairedGuestSocket(t: TestContext, root: string) {
   server.on('secureConnection', (socket) => accepted.push(socket))
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => server.close())
+  testCleanup(t).after(() => server.close())
   const socket = connect({
     ...(await pairing(join(root, 'bench-guest'))),
     port: (server.address() as AddressInfo).port,
     host: '127.0.0.1',
     servername: 'bench-coordinator',
   })
-  t.after(() => socket.destroy())
+  testCleanup(t).after(() => socket.destroy())
   await once(socket, 'secureConnect')
   while (!accepted.length) {
     await new Promise((settle) => setTimeout(settle, 10))
   }
   const coordinator = wire(accepted[0])
-  t.after(() => accepted[0].destroy())
+  testCleanup(t).after(() => accepted[0].destroy())
   /** Closes the coordinator's end, as a coordinator that shuts down does. */
   const close = () => accepted[0].destroy()
   return { socket, coordinator, close }
 }
 
-export async function guestRoot(t: TestContext) {
+export async function guestRoot(t: TestHooks) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-guest-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   await mkdir(join(root, 'sessions'))
   return root
@@ -337,9 +337,9 @@ export const TIMING = {
   startedIdleMs: 1000,
 }
 
-export async function bridgeFixture(t: TestContext) {
+export async function bridgeFixture(t: TestHooks) {
   const root = await mkdtemp(join(tmpdir(), 'turn-end-bridge-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   await mkdir(join(root, 'runs'))
   const keeper = new FakeKeeper(join(root, 'runs'))
@@ -356,7 +356,7 @@ export async function bridgeFixture(t: TestContext) {
     undefined,
     TIMING,
   )
-  t.after(() => bridge.close())
+  testCleanup(t).after(() => bridge.close())
 
   const relay = laneRelay(t, { port, root, keeper })
 
@@ -373,7 +373,7 @@ export async function bridgeFixture(t: TestContext) {
     const offered = await relay.offer(provider, 'plain')
     const greeted = offered.started.then(async (started) => {
       const socket: TLSSocket = started.socket
-      t.after(() => socket.destroy())
+      testCleanup(t).after(() => socket.destroy())
       const frames = new Frames(socket)
       await frames.send({
         ready: protocol,

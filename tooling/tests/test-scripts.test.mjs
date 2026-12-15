@@ -9,6 +9,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const { scriptRunnerArguments } = require('../test-placement/check.cjs')
+const { checkCollection, scriptRuns } = require('../test-placement/node-collection.cjs')
+const { PROJECTS } = require('../test-placement/node-projects.cjs')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -121,12 +123,43 @@ const EXPECTED = {
     ),
     'test:policy': local('/policy/'),
   },
+}
+
+// Vitest packages: what each script's projects select from the same fixture tier.
+const VITEST_EXPECTED = {
   'media-decoder': {
-    test: local('/local/'),
-    'test:unit': local('/unit/', '/policy/'),
-    'test:policy': local('/policy/'),
+    test: local('/unit/local/', '/policy/local/'),
+    'test:unit': local('/unit/local/', '/policy/local/'),
+    'test:policy': local('/policy/local/'),
+  },
+  'test-kit': {
+    test: local('/unit/local/', '/integration/local/'),
+    'test:unit': local('/unit/local/'),
   },
 }
+
+for (const [pkg, scripts] of Object.entries(VITEST_EXPECTED)) {
+  for (const [name, expected] of Object.entries(scripts)) {
+    test(`${pkg} ${name} collects its projects' tests at any depth and nothing else`, () => {
+      const directory = tierFixture(false)
+      const manifest = JSON.parse(readFileSync(join(root, pkg, 'package.json'), 'utf8'))
+      const packages = new Map([
+        [
+          pkg,
+          { name: pkg, directory, scripts: manifest.scripts, kept: [], projects: PROJECTS[pkg] },
+        ],
+      ])
+      const { runs, unknown } = scriptRuns({ packages }, pkg, name)
+      rmSync(directory, { recursive: true, force: true })
+      assert.deepEqual(unknown, [])
+      assert.deepEqual(runs.map(({ file }) => file).sort(), [...expected].sort())
+    })
+  }
+}
+
+test('the collection check follows every package script the fixtures name', () => {
+  assert.deepEqual(checkCollection().problems, [])
+})
 
 for (const [pkg, scripts] of Object.entries(EXPECTED)) {
   for (const [name, expected] of Object.entries(scripts)) {

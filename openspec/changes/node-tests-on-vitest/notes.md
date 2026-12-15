@@ -2,8 +2,229 @@
 
 ## Open items
 
+- [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
+- Deferred limit, in `design.md`'s risks: until task 4.3 compares the shards' case lists with the collection list, a workflow edit that makes the intake shard jobs run the wrong files is not caught. Task 4.3 owns it.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
 - The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
+
+## Implementation
+
+### PR-A, task 1
+
+- 2026-12-15T18:07:28+11:00, task 1.2. Departure: real timers are put back by the shared runner, not a setup file. A setup file's `afterEach` runs before a test's `onTestFinished` hooks, and the leak fixture has a hook that still reads the fake clock. A Node package's project opts in with `TEST_RUNNER_NODE_PACKAGE` in `test.env`, so the frontend keeps its timing. `design.md` now says so.
+- 2026-12-15T18:07:28+11:00, task 1.3. A forked Vitest worker does not run `process.on('exit')` listeners. The plan expected a launch from one to be refused; it never happens. The fixture is now a characterisation of that, and a second fixture launches from a timer that outlives the file. That one passed unrefused while the runner deactivated the guard after the verdict, so a Node package's project now keeps the guard on (`seal`).
+- 2026-12-15T18:07:28+11:00, task 1.3. The functional rule's verdict needs the case count PR-E builds. Until then the intake policy fails a functional file run under Vitest, so one cannot pass unchecked. No intake file is in a Vitest project yet.
+- 2026-12-15T18:07:28+11:00, task 1.3. The collection check is a new file, `tooling/test-placement/node-collection.cjs`; the frontend's `vitest-collection.cjs` is unchanged. It follows the package scripts by reading them, and compares the result with `vitest list`. `vitest list` ignores `--shard`, so the shard proof in task 1.8 reads the files from real runs.
+- 2026-12-15T18:07:28+11:00, task 1.5. Departure: under Vitest `testCleanup` registers one `onTestFinished` hook per context and runs the helper's hooks in registration order. Calling `onTestFinished` once per hook would reverse `vm-hops.ts` and `vm-lanes.ts`, which register several. Search for tests that register several cleanup hooks in one test: `grep -n "onTestFinished\|afterAll\|afterEach" test-kit/tests/*/local/*.test.ts media-decoder/tests/*/local/*.test.ts`. Matches: `io.test.ts:11`, `integration/local/owned.test.ts:16`, `owned-cleanup.test.ts:65` and `:80`. Each test registers one hook, so none depends on order.
+- 2026-12-15T18:07:28+11:00, task 1.8. Vitest gives a `describe`'s timeout to each case; the built-in runner bounds the suite. The fixture's two cases exceed it only in sum and both pass. One suite in the repository sets one, `intake-server/src/processing/match/ui-events-channel.test.ts`; task 3.2 now owns it.
+- 2026-12-15T18:07:28+11:00, task 1.9. The kept `tests/unit/local/owned.test.ts` is byte-identical, and the Vitest pair is a new file, `owned-cleanup.test.ts`. The comparison's mapping therefore lists nine added rows and no folded ones. Case lists: `test-kit` 39 cases in 7 files with those nine entries, `media-decoder` 114 cases in 8 files, both equal to the base at `eca4ab329`.
+- 2026-12-15T18:07:28+11:00, task 1.9. Coverage measures the Vitest run only, so the kept file adds nothing to `test-kit`'s figure. It adds no covered file: `src/owned.ts` is loaded by the Vitest tests too. Covered source files, against a run of the base at `eca4ab329`: `test-kit` has the base's seven plus the new `src/cleanup.ts`; `media-decoder` has twelve of the base's thirteen. The one lost is `src/decoder-main.ts`, which the functional test runs as a child process: the built-in runner's coverage follows children and Vitest's does not. The figures also count differently (the decoder's lines went from 3,207 to 1,159 counted), so they are not comparable across the change. Coverage has no threshold and is not a required check; `TESTING.md` names the limit. Vitest's coverage needed `exclude: ['tests/**']` with no `include`: `include: ['src/**']` counted every file under `src`, loaded or not, and the decoder's 483 logo images with them.
+- 2026-12-15T18:07:28+11:00, task 1.9. Neither package has a mock or fake-timer test, so the two mutations were source lines the converted tests assert on: `sha256Hex` returning base64 failed 1 test, and `roundHalfEven` always rounding down failed 5. Both restored from copies. The runner's own leak and teardown tests cover mocks and timers. A third mutation, `fraction >= 0.5`, passed: nothing tests the tie. That gap is in merged code and predates this change.
+- 2026-12-15T18:07:28+11:00, task 1.10. The launcher resolved `vitest/vitest.mjs`, which the package does not export, so its Vitest path would have thrown on first use. It now finds the binary through the package's manifest, and a test runs it.
+- 2026-12-15T18:07:28+11:00, task 1.10. Callers the launcher changes: a filter that runs no case fails, where `run-media-pg.cjs` passed with none; `run-media-pg.cjs`, the deep workflow and the contention check now load the placement guard; `test:files` with a serial file runs the others two at a time first. PR-D's `globalSetup` must skip the sweep under `INTAKE_TEST_NO_SWEEP`; task 4.2 says so.
+
+- 2026-12-15T19:05:00+11:00, task 1.10. The contention check ran from this branch against a checkout of `eca4ab329`, which has no launcher: both cases arrived on their own sockets and the check exited 0. `pnpm db:intake test:files` ran one integration and one functional file through the launcher, 6 and 16 cases passed. The deep workflow dispatch waits for the pushed head.
+- 2026-12-15T19:05:00+11:00, task 1.3. The runner probes first wrote into the real package test directories. The collection check, run in parallel by `pnpm test:tooling`, saw one and failed. They now run in a stand-in directory under `.temp/`, built from the same project definitions.
+- 2026-12-15T19:05:00+11:00, task 1.9. `media-decoder` no longer uses `tsx`; the unused-code check refused the leftover dependency, so it and its lockfile entry are removed.
+
+### PR-A review
+
+#### Adversarial pass before round 1 (2026-12-15)
+
+What the change does: one Vitest runner for every project; a guard that applies the intake policy and the `execve` wrapper under either runner; an ownership list that the configs, the static checker, the collection check and the launcher read; `testCleanup`; the codemod; the report's package-labelled inputs and the comparator; the launcher and its four callers; two packages converted.
+
+Tried, and what each found:
+
+- A launch after the file's verdict, from a timer. Passed unrefused; fixed by keeping the guard on (`seal`). Replacing `seal` with `deactivate` fails the fixture.
+- A helper that registers three hooks under Vitest. Ran in reverse; fixed in `testCleanup`.
+- Removing the timer reset from the runner. The leak and teardown-order fixtures fail.
+- The collection check against a script that calls another twice, a root script that reaches a package twice, a file under the wrong runner, a file in no script, a command it cannot follow, a script that calls itself and a workflow naming a script it does not follow. Each is reported. A `--project=<name>` spelling or a file argument is read as the whole package, so it over-counts and fails rather than passes.
+- The collection check while probes are written. Found the race above.
+- The launcher's Vitest path with the real binary. Found the unexported path above.
+- A name filter that matches nothing, a functional file filtered to a case that starts nothing, and a filtered integration case that spawns. Fails, passes and refused, as intended.
+- The test kit's `test` script when Vitest fails: the kept file does not run and its report is missing. The job is already failing, so nothing passes that should not.
+- Coverage with `include: ['src/**']`. Counted every file under `src`; fixed. The child-process limit is recorded above.
+- `Set(['node:test', 'vitest'])` in the lint rule matched the policy test's argument-list pattern. Rewritten as a predicate; the policy test's detector is textual and stays so.
+- The executed lines under Vitest's default reporter. They still start their line, so `executed-summary.cjs` reads them.
+
+Not run locally: the full PostgreSQL and process tiers, `run-media-pg.cjs` for real, and the deep workflow. CI and the dispatch cover them.
+
+#### Round 1 (commit f4ae35cc7, 2026-12-15)
+
+2026-12-15T18:54:37+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol. Seven blocking findings and one non-blocking.
+
+1. The collection check read a run with a narrowing argument (`--test-shard=1/2`, a file after `vitest run`) as running every file. Fixed: every word of a runner command must be one the check knows, and anything else fails as an argument it cannot read. The static checker reads Vitest commands through the same parser. A shard set from the environment is allowed, and the check then requires the workflow to list every shard of one count.
+2. Entry points sat outside the check: root `test:policy`, workflow calls written `pnpm --filter … run <script>` or through a matrix variable, and package `test` scripts the list did not name. Fixed: the check follows every `test` script of a package and every root script, and resolves a workflow's variable call through its matrix. The hand-kept lists of partial and root scripts are gone.
+3. The launcher passed a file its runner reported nothing for, and accepted a directory. Fixed: a file with no result line fails with a message, the reporter writes a line for a file left with no case, and an argument must be a regular `.test.ts` file.
+4. A launch after a file's verdict was refused but left the Vitest run green. Fixed: the guard raises it as an uncaught exception under Vitest, and the fixture asserts the exit code.
+5. A functional file whose cases all skip passes the interim refusal. Kept: the rule exempts such a file under both runners. The design now says so, and a fixture pins it.
+6. The one-suite rule was switched on only by the probe. Fixed: the shared project builder sets it for the intake server, and the probe builds its project through that builder.
+7. The codemod turned `context.mock.method(...)` into `context.vi.spyOn(...)`. Fixed: it converts a tracker call on any receiver, and names a tracker or context member it has no row for.
+8. Non-blocking: the test kit's case list leaves out the file kept on the built-in runner. Kept: that file never changes runner, so it is outside the comparison; the design says so.
+
+Findings 1 and 2 are one class. The shared rule: the collection check fails on anything it cannot read, and finds entry points by reading the manifests and workflows instead of a list someone keeps.
+
+#### Impact check and adversarial pass before round 2 (2026-12-15)
+
+2026-12-15T18:54:37+11:00, PR-A, task 1.
+
+Readers of what the fixes changed, found with `git grep -n "ROOT_SCRIPTS\|workflowText\|partial:\|vitestProjects(\|file-results-reporter\|verdictGiven" -- tooling .github intake-server/scripts '*/vitest.config.ts'`:
+
+- `ROOT_SCRIPTS` and `workflowText`: no reader left. `partial` is now worked out in `loadPackages` only.
+- `vitestProjects`: the two package configs, which are not in the one-suite set and so are unchanged, and the probe.
+- `file-results-reporter.mjs`: read by the launcher only. Its new whole-file lines are counted by `resultCounts`, which fails a file only on a `fail` line.
+- `verdictGiven` in the guard: set in one place and read in `block()`. The frontend runs the same guard, so its suite was re-run.
+- `check.cjs` now imports the collection check's parser; `node-collection.cjs` does not import `check.cjs`, so there is no cycle.
+
+Siblings: the built-in and Vitest command parsers follow the same rule (known words only). The launcher's two result readers (its reporter, and the summary it reads from a checkout without one) both return no entry for a file the runner did not finish.
+
+Tried, and what each found:
+
+- A file whose only suite is skipped (`describe.skip`), through the launcher. The first version of fix 3 reported nothing for it and failed it. Fixed: the reporter writes a skipped suite as its file's line. A real-run test pins it.
+- A root script that starts a runner inside a package through `pnpm --filter … exec vitest run <file>`. Went unseen; now refused, with a test.
+- A quoted package filter in a root script or a workflow. Went unseen; now read, with tests.
+- `vitest run --project gone`, `--project=unit`, a conditional `--testNamePattern`, `--test-name-pattern`, and a non-test path after a built-in command. All refused.
+- A workflow that lists shards 1/3 and 3/3, and one that lists 2/2 twice. Both refused.
+- A name filter across two real files that matches no case. Both files get a line with no case counted, and the run fails on the filter, as before.
+- An unknown project name was first reported as two arguments. Now one.
+
+Left as it is: a workflow whose matrix is written in another YAML form reads as having no matrix script and fails, which is the safe side. A Vitest file whose cases a filter all leaves out must still appear in Vitest's report or the launcher fails it; no intake file is on Vitest yet, so task 3.3 checks this on a real file.
+
+Checks on the working tree before the commit: `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`, `pnpm test:intake`, `pnpm test:formatting` and `pnpm test:unused` passed. `pnpm test:frontend` failed with ten timeouts at a load average of 50 from other sessions; those ten files passed when run alone (145 tests). CI runs the whole frontend suite.
+
+#### Round 2 (commit 9229f7df1, 2026-12-15)
+
+2026-12-15T19:06:02+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol. Five blocking findings.
+
+1. A root script could pass an argument on to a package script (`… test --project unit`) and narrow it unseen. Fixed: an argument after the script's name is refused, in a root script and in a workflow line.
+2. The workflow checks read names and shard labels, not what runs: a call repeated in a job, or a shard number fixed in place of the matrix value, passed. Not fixed by more parsing. See the rule below.
+3. The launcher's Vitest step took Vitest's own worker count when no concurrency was given, and swept again after a built-in step had. Task 4.2 would hit both. Fixed: the same default of two for either runner, and one sweep for the selection, by the first step that reaches the database.
+4. A name filter lifted the interim refusal of a functional file under Vitest. Fixed: the refusal is checked first, with a fixture.
+5. The codemod converted one of a file's two runner import lines and left the other. Many intake files have two. Fixed: every line is merged into one Vitest import, and a type-only import line leaves the file for a person.
+
+Findings 1 and 2 are the class round 1 found, so the loop was not converging on it. The rule, now in `design.md`: the collection check proves the scripts and fails on what it cannot read; it does not model a workflow's jobs, conditions or environment, so it does not prove CI ran every file. The runs prove that: the speed report against the collection list in the packages job, and from task 4.3 the shard summary against the collection list in the sharded tiers. The workflow reading that remains is a cheap early check and is described as one. A call repeated in a job runs files twice and skips none, so it is left to the runs. The fixed shard number is how the tiers could already go wrong before this change, in workflows PR-A does not edit; it is a deferred limit under the design's risks, owned by task 4.3.
+
+#### Impact check and adversarial pass before round 3 (2026-12-15)
+
+2026-12-15T19:06:02+11:00, PR-A, task 1.
+
+Readers: `vitestStep` is called from `plan` only. `filteredScript` from `rootRuns` only. The policy's `finish` from the guard's `fileVerdict` only; under the built-in runner `uncounted` is false, so its order there is unchanged. The codemod's `IMPORT` pattern is read in `convert` only. Found with `git grep -n "vitestStep\|filteredScript\|\.finish()\|IMPORT\b" -- tooling intake-server/scripts`.
+
+Siblings: the launcher's two step builders now share the default concurrency and one sweep flag. The root-script and workflow readers both refuse an argument after a script's name.
+
+Tried, and what each found:
+
+- Selections through the launcher's plan: Vitest unit with built-in functional, Vitest integration with built-in serial, Vitest unit only, three Vitest projects, and `--no-sweep`. One sweep at most, by the first step that reaches the database; none with `--no-sweep`.
+- The codemod on `intake-server/src/agents/container-memory.test.ts`, which has two import lines, and on two identical import lines. One Vitest import, no runner import left.
+- Workflow lines that end in a redirect, a pipe, `&&` or the closing quote of a timed command. Read as before. `-- <file>` and `--project unit` after a script. Refused.
+- A filtered functional probe under Vitest. Refused. An all-skipped one still passes.
+
+#### Round 3 (commit 39b46bcf8, 2026-12-15)
+
+2026-12-15T19:29:34+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol. Seven blocking findings and one non-blocking.
+
+1. An argument could still reach a package script through a root alias (`pnpm run kit --project unit`) or a conditional word. Fixed: any call from a root script that reaches a package's tests may carry nothing after the script's name, set or conditional, at every hop. This is the class of rounds 1 and 2, within the scope the design kept (scripts).
+2. A root aggregate could drop a package unseen. Fixed: `test`, `test:all` and `test:intake` must reach every package.
+3. `import { execve } from 'node:process'` was reported to bypass the guard's wrapper. Not reproduced: fixtures under both runners show the named import refused with and without the change. The guard now re-syncs the built-in exports after wrapping anyway, and both fixtures stay.
+4. A serial-only Vitest selection would not be swept, because the design gave `functional-serial` no `globalSetup`. Fixed in the plan, where the behaviour is still unbuilt: that project gets the sweep too, `test:process:serial` turns it off for the tier, and task 5.2 shows a serial-only selection swept once. The launcher's code already treats every project that reaches the database as sweeping.
+5. The codemod removed `{ concurrency: 1 }` from a fixture call. Fixed: runner options change only on `describe`, `suite`, `test` and `it` calls.
+6. The codemod turned a test's `t.after` hooks into `onTestFinished`, which reverses them; 57 intake files register two or more. Fixed by changing the conversion: `t.after(fn)` becomes `testCleanup(t).after(fn)`, which keeps the order and shares one queue with the helpers. The design's table and hook-order section say so.
+7. The packages job left `contracts` out of the report reconciliation. Fixed: `--package contracts`. Run locally with both contracts reports: passes; without the deep report: fails.
+8. Non-blocking: `testCleanup` kept its queue across a Vitest retry. Fixed, with a test.
+
+#### Impact check and adversarial pass before round 4 (2026-12-15)
+
+2026-12-15T19:29:34+11:00, PR-A, task 1.
+
+Readers: `rootRuns` is called from `checkCollection` and itself. The codemod's `runnerOptions` and `cleanupHooks` from `convert` only. `testCleanup` from `ownedResources` and seven intake support modules; each registers within one attempt, so dropping the queue when its hook runs changes nothing for them. The guard's extra sync runs once a process, where the wrapper is installed. Found with `git grep -n "rootRuns\|runnerOptions\|cleanupHooks\|testCleanup(" -- tooling test-kit/src intake-server/tests/support`.
+
+Siblings: a root call to a package script and a root call to a root alias go through one helper, so both refuse the same arguments.
+
+Tried, and what each found:
+
+- The codemod over all 431 intake and contracts test files. None throws. On `vm-agent-drain.integration.test.ts` both fixture `concurrency` options stay and its two `t.after` hooks go through `testCleanup`.
+- A file that already imports `testCleanup`, one that imports another name from the test kit, and `time.clock.after(1)`. Import reused, name added, call left.
+- `pnpm run lint --fix` in a root script. Not refused, because it reaches no package test.
+- Removing the guard's new sync. Both `execve` fixtures still pass, which is why finding 3 is recorded as not reproduced.
+- The speed report with `--package contracts` and one report missing. Fails and names the deep file.
+
+#### Round 4 (commit 8e3d5d41f, 2026-12-15)
+
+2026-12-15T19:44:47+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, with the bar applied strictly: a finding blocks only when an existing file or a numbered task hits it. Three blocking findings and two non-blocking.
+
+1. The launcher swept, and so needed the database, for a selection of unit files alone. Fixed: a step sweeps only when one of its files reaches the database, under either runner.
+2. The codemod left a skip reason chosen by a condition (`skip: image ? false : '…'`), which Vitest's types refuse, without naming it. Fixed: such a file is named. Twelve intake files are.
+3. Task 5.3 did not say the static placement check needs the mounted script as an owner. Fixed in the plan.
+4. Non-blocking: a package alias could carry a conditional word. Fixed, same rule as the root scripts.
+5. Non-blocking: the design described workflow checking two ways. Fixed.
+
+#### Impact check and adversarial pass before round 5 (2026-12-15)
+
+2026-12-15T19:44:47+11:00, PR-A, task 1.
+
+Readers: the launcher's `plan` is the only place a sweep is chosen; both step builders take the choice as an argument. `hasSkipReason` is read in `convert` only. Found with `git grep -n "sweptBy\|hasSkipReason\|nodeTestStep(\|vitestStep(" -- tooling intake-server/scripts`.
+
+Tried, and what each found:
+
+- `node scripts/run-test-files.cjs src/config.test.ts` with no database flag. Passes with no sweep.
+- Plans for a unit file with a serial file, and a serial file alone. The serial step sweeps in both.
+- The codemod over all 431 files, counting notes: 12 skip reasons, 11 with subtests, 13 context members, 3 mock calls. A skip reason inside a nested call's options is not named.
+- A conditional word on a package alias. Refused.
+
+Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test:formatting`, `pnpm test:unused` and `pnpm test:tooling` passed. `pnpm test:intake` failed once on two cases of `src/agents/raw-output.test.ts`, the known flake [#777](https://github.com/MitchReyno/InvenTree-Importer/issues/777), which this change does not touch; the file passed twice alone and the whole command passed when run again.
+
+#### Round 5 (commit f7f9b16c4, 2026-12-15)
+
+2026-12-15T19:58:58+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, on the round-4 fixes only. Two findings it called blocking and two non-blocking.
+
+1. The codemod does not name a skip reason held in a variable (`{ skip }`, `{ skip: skipDecoder }`), in five files task 5.2 converts. Not fixed in the codemod, and not blocking: the conversion is not silent. A probe file with such a variable fails `pnpm typecheck` (TS2769), and the design already makes typecheck the net for what the codemod's text matching cannot see. The table row now says which skip reasons the codemod names and which typecheck names. This is the second round with a finding about skip reasons; the shared rule is that the codemod names only what is written in the options, and typecheck covers the rest.
+2. The plan had only the collection check learn the `INTAKE_TEST_NO_SWEEP=1` prefix, so the static placement check would drop the serial command. Fixed in the plan: the parser both checks share learns it, with a fixture in each (task 5.2).
+3. Non-blocking: a boolean comparison that contains a quoted word (`skip || provider !== 'claude'`) is named though it needs no change. Kept: the note asks a person to look, and the file it names stays on the built-in runner.
+4. Non-blocking: the launcher's path for a checkout without a launcher still swept for a unit file. First given the main path's rule, then put back after round 6: see below.
+
+#### Impact check and adversarial pass before round 6 (2026-12-15)
+
+2026-12-15T19:58:58+11:00, PR-A, task 1.
+
+Readers: `reachesDatabase` was used by `plan` and `legacyPlan`, the two places a sweep is chosen (round 6 took it out of `legacyPlan` again). `legacyPlan` is called from `runTestFiles` for a checkout without a launcher; its one caller in the repository, the contention check, names functional files, whose first file still sweeps. Found with `git grep -n "reachesDatabase\|legacyPlan(" -- tooling intake-server`.
+
+Tried: legacy plans for a unit file alone (no sweep), a unit file before a functional and a serial file (the functional file sweeps), and the earlier functional-then-serial case (unchanged). A probe test with `{ skip }` holding `string | false` under `pnpm --filter @invimport/test-kit typecheck`: refused, then removed.
+
+#### Round 6 (commit 7257cf67b, 2026-12-15)
+
+2026-12-15T20:05:59+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, on the round-5 fixes only. One blocking finding.
+
+1. Round 5's change to the launcher's path for a checkout without a launcher read each file's kind from its name. An older checkout names its files by directory (`tests/pg/media-executor.test.ts`), so the contention check against one lost its sweep. Fixed by putting that path back as it was: it always sweeps before its first file. `intake-server/TESTING.md` says so, and a test uses that file path.
+
+Impact check and adversarial pass on this fix: `legacyPlan` is back to the code rounds 1 to 4 reviewed, plus a comment. `reachesDatabase` is now read by `plan` only, which runs in a checkout that has the launcher and therefore the name suffixes. Tried the legacy plan with an old-style path first and a functional file second: the first sweeps, the second does not. `pnpm lint`, `pnpm test:formatting` and the launcher's tests pass.
+
+#### Round 7 (commit 45100bd32, 2026-12-15)
+
+2026-12-15T20:13:17+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, on the round-6 fix only. No blocking finding. One non-blocking: the testing guide said a checkout without a launcher is always swept, and `--no-sweep` still turns it off. The wording is fixed in the commit that adds this entry, which changes no code and was not reviewed again.
+
+A correction to the checks behind 45100bd32: the `pnpm test:tooling` run made just before that commit failed in one file, `tooling/tests/turn-keeper-install.test.cjs`, where a stand-in `rc-service` call was ended by its alarm. That is the known load flake [#917](https://github.com/MitchReyno/InvenTree-Importer/issues/917) in code this change does not touch. The file passed alone, and the whole suite passed when run again on the same content (53 of 53 files). The impact note recorded for that commit, and the round-7 brief, said the suite had passed; it had not yet.
+
+The loop took seven rounds. Rounds 1 to 3 each found the same class in the collection check, so the design was changed in round 2 to say what the check proves (the scripts) and what the runs prove (that CI ran every file), and the bar was applied strictly from round 4. Rounds 4 to 6 found single, unrelated items, the last of them a regression from a round-5 fix to a non-blocking finding.
+
+#### After round 7: main merged, and a CI failure fixed (2026-12-15)
+
+2026-12-15T20:25:50+11:00, PR-A, task 1. The pull request had conflicted with `main` since `9229f7df1`, so CI had not run on the later commits. `main` is merged in `37ebc6e08`. Two support modules conflicted, `tests/support/guest-turn.ts` and `tests/support/vm-hops.ts`: `main` dropped their `systemClock` import and this branch replaced their `TestContext` import, so each keeps this branch's test-kit import and no clock import.
+
+CI's last run, on `9229f7df1`, had failed in the packages job: two cases of `tooling/tests/case-list.test.mjs` that run Vitest for real match its summary line as plain text, and Vitest colours its output when `CI` is set. The speed report then failed only because the step before it had. Fixed: the two test helpers that run Vitest for real turn colour off. Running the tooling suite with `FORCE_COLOR=1` then showed the launcher's path for a checkout without a launcher misreading the built-in runner's coloured summary and failing the file; the launcher now turns colour off for that one path, whose output it reads. Real CI does not set `FORCE_COLOR`, so this second one was not failing there.
+
+Impact check and adversarial pass: the launcher's environment change applies only where `step.reads` is `spec`, the legacy path; the other steps inherit the caller's environment as before. Tried the four tooling tests that run a runner for real under `FORCE_COLOR=1 CI=true` and under `CI=true GITHUB_ACTIONS=true`, with and without the fix: `case-list` fails without it and passes with it. The whole tooling suite passes under `FORCE_COLOR=1 CI=true` on the merged tree (52 of 52 files), and `pnpm lint`, `pnpm typecheck`, `pnpm test:formatting`, `pnpm test:unused` and `pnpm test:intake` pass there.
+
+#### Round 8 (commit f0d9620f3, 2026-12-15)
+
+2026-12-15T20:30:04+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, on the merge's two conflict resolutions and the colour fix. No blocking finding. One non-blocking: no test held the launcher's colour suppression, because the fixture inherited the caller's settings. Added in the commit that adds this entry: the launcher's real-run fixture forces colour, and with the suppression removed its case for a checkout without a launcher fails. That commit changes one test line and these notes, and was not reviewed again.
+
+#### CI on the reviewed head (commit 60f94ef66, 2026-12-15)
+
+2026-12-15T20:56:38+11:00, PR-A, tasks 1.8 and 1.10. CI run 49508492846 and Deep run 49508492948 both succeeded on `60f94ef66`. The Deep run covers the launcher on real files: the intake unit and policy jobs, three named integration files and two named functional files. That closes task 1.10. `Lint / Typecheck` and `Test / Shared workflow sync` were skipped by their own path rules; the frontend and intake jobs typecheck when they run, and no skill or agent changed.
+
+One job needed a second attempt. `Intake Tests / Integration (2/4)` failed once in `src/agents/provider-status.service.integration.test.ts`, which saw two status requests where it expects one. That is known issue [#659](https://github.com/MitchReyno/InvenTree-Importer/issues/659); this change touches neither the test nor the service, and the job passed when run again.
+
+CI timing for task 1.8, from the packages job, against main's run 49505141886 where the two packages still ran on the built-in runner: the media decoder's tests took 18 s (21 s on main), the test kit's under 3 s (2 s), and the step that times each package's unit run 49 s (64 s). The tooling step took 111 s (118 s) with this change's eight added test files.
 
 ## Plan review
 

@@ -11,3 +11,4 @@ export {
   type Profile,
 } from './profile.ts'
 export { EXECUTED_PREFIX, compactTuples, executedTuples } from './executed.ts'
+export { testCleanup, type TestCleanup, type TestHooks } from './cleanup.ts'

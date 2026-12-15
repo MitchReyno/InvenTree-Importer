@@ -149,8 +149,15 @@ function countCases(record) {
   })
 }
 
+const INTAKE_TEST_FILE = /\/intake-server\/((?:src|tests)\/.+\.test\.ts)$/
+
+/** Whether a path is an intake-server test file, which the intake policy places. */
+export function isIntakeTestFile(file) {
+  return INTAKE_TEST_FILE.test(file)
+}
+
 export function intakePolicy(file) {
-  const match = /\/intake-server\/((?:src|tests)\/.+\.test\.ts)$/.exec(file)
+  const match = INTAKE_TEST_FILE.exec(file)
   if (!match) {
     return null
   }
@@ -158,7 +165,13 @@ export function intakePolicy(file) {
   const kind = kinds.intakeKind(relative)
   const functional = kind === 'functional' || kind === 'serial'
   const record = { ran: 0, launched: false }
-  if (functional) {
+  // The named-file launcher sets this for a run with a name filter: one selected case may rightly
+  // start nothing, so only whole-file runs get the functional verdict. Read before the file loads.
+  const filtered = process.env.INTAKE_TEST_CASE_FILTER === '1'
+  // Only the built-in runner has a case counter, so under Vitest a functional file fails rather
+  // than pass with its rule unchecked.
+  const uncounted = functional && Boolean(process.env.VITEST)
+  if (functional && !uncounted) {
     countCases(record)
   }
   const network = observeNetwork()
@@ -225,6 +238,12 @@ export function intakePolicy(file) {
       return writeTargets(call, args, receiver).every(owned)
     },
     finish() {
+      if (uncounted) {
+        return 'test_placement_guard: functional files are not checked under Vitest: ' + relative
+      }
+      if (filtered) {
+        return
+      }
       if (functional && record.ran > 0 && !record.launched) {
         return 'test_placement_guard: functional file started no process in ' + relative
       }

@@ -1,5 +1,5 @@
 import { discardLog } from '#/events/log.ts'
-import type { TestContext } from 'node:test'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,7 +23,7 @@ import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
  * Max; `events` is what the fake CLI logged, including its opening.
  */
 export async function guestTurn(
-  t: TestContext,
+  t: TestHooks,
   {
     runNative,
     runSynthetic,
@@ -59,7 +59,7 @@ export async function guestTurn(
   process.env.INTAKE_CLAUDE_EXECUTABLE = executable
   process.env.INTAKE_VM_API_KEY_PROVIDER = 'claude'
   process.env.ANTHROPIC_API_KEY = 'ambient-key'
-  t.after(() => {
+  testCleanup(t).after(() => {
     for (const name of [
       'INTAKE_CLAUDE_EXECUTABLE',
       'INTAKE_VM_API_KEY_PROVIDER',

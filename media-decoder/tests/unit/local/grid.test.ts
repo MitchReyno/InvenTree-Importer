@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { MEDIA_TOOLCHAIN } from '@invimport/contracts/media'
