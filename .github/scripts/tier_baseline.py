@@ -41,6 +41,7 @@ def problems(
         name = shard.get("name", metadata.parent.name)
         if shard.get("sha") != expected_sha:
             issues.append(f"{name} measured {shard.get('sha')!r}, not {expected_sha}")
+        # TODO(#882): a JUnit file cut short by a dead runner is accepted.
         if not (metadata.parent / "junit.xml").is_file():
             issues.append(f"{name} has no JUnit report")
         if inventory:
