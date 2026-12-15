@@ -50,7 +50,7 @@ export interface CatalogReader {
    */
   fenced: boolean
   /** Throws `CatalogReadError`; must stop and reap any process when `signal` aborts. */
-  read(signal: AbortSignal): Promise<CatalogRead>
+  read(signal: AbortSignal, selectedVersion?: string): Promise<CatalogRead>
   /** The current sign-in generation, starting no CLI; null when the reader isn't fenced. */
   generation(signal: AbortSignal): Promise<string | null>
 }
@@ -131,8 +131,8 @@ export function guestReader(
     readIn: 'vm',
     source: 'cli',
     fenced: true,
-    async read(signal) {
-      const versionId = await guestDefaultVersion(catalog, provider, method)
+    async read(signal, selectedVersion) {
+      const versionId = selectedVersion ?? (await guestDefaultVersion(catalog, provider, method))
       if (versionId === null) {
         throw new CatalogReadError('signed_out')
       }

@@ -97,7 +97,13 @@ describe('credential-versions', () => {
     assert.equal((await stat(secretPath)).mode & 0o777, 0o600)
     const listed = await store.list()
     assert.deepEqual(listed.versions, [
-      { version_id: id, created_at: clock().toISOString(), checked: 'provider', model_count: 14 },
+      {
+        version_id: id,
+        created_at: clock().toISOString(),
+        checked: 'provider',
+        model_count: 14,
+        owner_id: null,
+      },
     ])
     assert.doesNotMatch(JSON.stringify(listed), /sentinel/)
     // The metadata sits beside the version, where a turn mounting the version can't change it.
@@ -178,9 +184,9 @@ describe('credential-versions', () => {
       [kept],
     )
     assert.ok(!(await readdir(directory)).includes(`${gone}.json`))
-    // The default is refused unless the caller knows an in-use row has replaced it.
+    // The shared default is refused unless allowDefault is explicitly set.
     assert.equal(await store.remove(kept), 'is_default')
-    assert.equal(await store.remove(kept, { inUseRowExists: true }), 'removed')
+    assert.equal(await store.remove(kept, { allowDefault: true }), 'removed')
     assert.equal((await store.list()).default, null)
   })
 

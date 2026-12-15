@@ -1,3 +1,5 @@
+import { requestVersionRead } from './vm-catalog.repository.ts'
+import { vmCatalogRows } from './vm-catalog.service.ts'
 // `GET /api/v1/agents/models` and `POST /api/v1/agents/models/refresh`. The API reads the rows the
 // worker wrote and may only request a read; the catalogue never changes a saved setting.
 import type { Pool } from 'pg'
@@ -100,9 +102,10 @@ export async function readModelCatalog(
   pool: Pool,
   config: ProcessingConfig,
 ): Promise<AgentModelCatalogDto> {
-  const [settings, rows] = await Promise.all([
+  const [settings, scoped, versions] = await Promise.all([
     readAgentSettings(pool, config),
     readCatalogRows(pool, config),
+    catalogRoute(config.profileId, 'subscription') === 'guest' ? vmCatalogRows(pool) : [],
   ])
 
   const forProvider = (provider: CatalogProvider) => {
@@ -111,7 +114,7 @@ export async function readModelCatalog(
     // another route belongs to another sign-in, and a mode with no route keeps the built-in list.
     const route = catalogRoute(config.profileId, authentication)
     const readIn = route === 'guest' ? 'vm' : route
-    const row = rows.find(
+    const row = [...versions, ...scoped].find(
       (candidate) => candidate.provider === provider && candidate.authentication === authentication,
     )
     if (!readIn || !row) {
@@ -137,6 +140,20 @@ export async function refreshModelCatalog(
   const authentication =
     request.authentication ??
     (await readAgentSettings(pool, config)).providers[request.provider].authentication
+  if (catalogRoute(config.profileId, authentication) === 'guest') {
+    const rows = await vmCatalogRows(pool)
+    const current = rows.find(
+      (row) => row.provider === request.provider && row.authentication === authentication,
+    )
+    if (current?.latestGeneration) {
+      await requestVersionRead(pool, {
+        provider: request.provider,
+        authentication,
+        version_id: current.latestGeneration,
+      })
+      return { provider: request.provider, authentication, stale_sign_in: current.staleSignIn }
+    }
+  }
   const stale = await requestCatalogRefresh(
     pool,
     config,

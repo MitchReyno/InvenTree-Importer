@@ -156,16 +156,26 @@ describe('shared-vm-codex-login', () => {
     )
     await store.setDefault(inUse)
     const codex = fakeCodex()
+    const owner = '11111111-1111-4111-8111-111111111111'
+    const otherOwner = '22222222-2222-4222-8222-222222222222'
     const account = new CodexAccount(store, codex.factory)
-    const started = await account.action('start_sign_in_hold')
+    const started = await account.action('start_sign_in_hold', undefined, owner)
     assert.equal(started.state, 'pending')
+    // Another database cannot poll or cancel this pending login.
+    await assert.rejects(account.action('poll_sign_in_hold', id, otherOwner))
+    await assert.rejects(account.action('cancel_sign_in_hold', id, otherOwner))
     codex.state.completion = { loginId: id, success: true }
-    const held = await account.action('poll_sign_in_hold', id)
+    const held = await account.action('poll_sign_in_hold', id, owner)
     assert.ok(held.state === 'held')
     assert.notEqual(held.versionId, inUse)
     assert.equal((await store.list()).default, inUse)
-    // A later poll, under any dispatch key, answers the same version; the device code is kept nowhere.
-    assert.deepEqual(await account.action('poll_sign_in_hold', id), held)
+    const created = (await store.list()).versions.find((v) => v.version_id === held.versionId)
+    assert.equal(created?.owner_id, owner)
+    // A later poll by the owner answers the same version; another database sees expired.
+    assert.deepEqual(await account.action('poll_sign_in_hold', id, owner), held)
+    assert.deepEqual(await account.action('poll_sign_in_hold', id, otherOwner), {
+      state: 'expired',
+    })
     const stored = await readdir(store.directory)
     for (const name of stored.filter((entry) => entry.endsWith('.json'))) {
       assert.doesNotMatch(await readFile(join(store.directory, name), 'utf8'), /ABCD-1234/)
@@ -175,20 +185,26 @@ describe('shared-vm-codex-login', () => {
   test('closing the dialog cancels a pending hold, and nothing is left of it', async (t) => {
     const store = await signins(t)
     const codex = fakeCodex()
+    const owner = '11111111-1111-4111-8111-111111111111'
     const account = new CodexAccount(store, codex.factory)
-    await account.action('start_sign_in_hold')
-    assert.deepEqual(await account.action('cancel_sign_in_hold', id), { state: 'disconnected' })
+    await account.action('start_sign_in_hold', undefined, owner)
+    assert.deepEqual(await account.action('cancel_sign_in_hold', id, owner), {
+      state: 'disconnected',
+    })
     assert.ok(codex.calls.some((call) => call.method === 'account/login/cancel'))
-    assert.deepEqual(await account.action('poll_sign_in_hold', id), { state: 'expired' })
+    assert.deepEqual(await account.action('poll_sign_in_hold', id, owner), { state: 'expired' })
     assert.deepEqual((await store.list()).versions, [])
   })
 
   test('deleting a sign-in version logs it out first, and a version a turn holds is refused', async (t) => {
     const store = await signins(t)
+    const owner = '11111111-1111-4111-8111-111111111111'
+    const otherOwner = '22222222-2222-4222-8222-222222222222'
     const make = () =>
       store.create(async (home) => writeFile(join(home, 'auth.json'), '{}'), {
         checked: 'provider',
         modelCount: null,
+        ownerId: owner,
         contentHash: String(Math.random()),
       })
     const held = await make()
@@ -196,9 +212,10 @@ describe('shared-vm-codex-login', () => {
     const codex = fakeCodex()
     const turnKeeper = keeper(new Set([held]))
     const account = new CodexAccount(store, codex.factory, { keeper: turnKeeper.client })
-    assert.equal(await account.deleteVersion(held, false), 'in_use')
+    assert.equal(await account.deleteVersion(spare, otherOwner), 'not_owned')
+    assert.equal(await account.deleteVersion(held, owner), 'in_use')
     assert.ok(!codex.calls.some((call) => call.method === 'account/logout'))
-    assert.equal(await account.deleteVersion(spare, false), 'deleted')
+    assert.equal(await account.deleteVersion(spare, owner), 'deleted')
     const logout = codex.calls.find((call) => call.method === 'account/logout')
     assert.equal(logout?.home, store.path(spare))
     assert.deepEqual(
@@ -278,13 +295,14 @@ describe('shared-vm-codex-login', () => {
     })
     await store.setDefault(chosen)
     const codex = fakeCodex()
+    const owner = '11111111-1111-4111-8111-111111111111'
     const account = new CodexAccount(store, codex.factory)
-    await account.action('start_sign_in_hold')
+    await account.action('start_sign_in_hold', undefined, owner)
     const answer = await Promise.race([
       account.readStatus(),
       new Promise((resolve) => setTimeout(() => resolve('spun'), 2000)),
     ])
     assert.notEqual(answer, 'spun')
-    await account.action('cancel_sign_in_hold', id)
+    await account.action('cancel_sign_in_hold', id, owner)
   })
 })

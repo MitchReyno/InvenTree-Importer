@@ -101,6 +101,7 @@ import {
   releaseSessionSlot,
   TurnAttemptNotRunning,
   type TurnChild,
+  type MountedCredential,
 } from './slots.ts'
 import {
   SessionCapacityUnavailable,
@@ -217,7 +218,7 @@ export interface SessionDriverContext {
    * Commits what the turn is about to start outside its worker, before starting it, so a restart
    * can confirm it gone. The runner provides it; a guest-side context has none.
    */
-  recordChild?: (child: TurnChild) => Promise<void>
+  recordChild?: (child: TurnChild, credential?: MountedCredential) => Promise<void>
   /**
    * Records that a photo view's image was handed to the provider, which a `/7` citation needs.
    * Called by a driver that hands images over itself, after it has; the runner provides it.
@@ -1483,9 +1484,16 @@ export async function runSessionTurn(
     const cwd = await privateDirectory(join(host.stateRoot, 'sessions', current.jobId))
     const turnNumber = current.turnCount + 1n
 
-    const recordChild = async (child: TurnChild) => {
+    const recordChild = async (child: TurnChild, credential?: MountedCredential) => {
       try {
-        await recordTurnChild(pool, attemptId, turnNumber, child, deps.fence)
+        await recordTurnChild(
+          pool,
+          attemptId,
+          turnNumber,
+          child,
+          deps.fence,
+          credential && { binding: config, credential },
+        )
       } catch (error) {
         // Settled as the cancellation it is, without waiting for the next poll to see it.
         if (error instanceof TurnAttemptNotRunning) {

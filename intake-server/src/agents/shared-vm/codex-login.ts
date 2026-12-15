@@ -38,6 +38,7 @@ type Login = {
   home: string
   expires: number
   promote: boolean
+  ownerId: string | null
 }
 
 /** How long a device code stays usable, and a completed login's answer is kept. */
@@ -227,7 +228,7 @@ export type CodexActionResult =
   | { state: 'expired' }
   | { state: 'version_limit' }
 
-export type CodexDeleteOutcome = 'deleted' | 'in_use' | 'is_default'
+export type CodexDeleteOutcome = 'deleted' | 'in_use' | 'is_default' | 'not_owned'
 
 /** The retire socket of a keeper that holds no run, for a process started without one. */
 const NO_KEEPER: RetireClient = {
@@ -311,7 +312,7 @@ export class CodexAccount {
    * Runs one sign-in action: today's `status`, `start`, `cancel` and `disconnect`, or the hold
    * flow's `start_sign_in_hold`, `poll_sign_in_hold` and `cancel_sign_in_hold`.
    */
-  async action(action: unknown, loginId?: unknown): Promise<CodexActionResult> {
+  async action(action: unknown, loginId?: unknown, ownerId?: string): Promise<CodexActionResult> {
     if (this.busy) {
       throw unavailable()
     }
@@ -325,7 +326,7 @@ export class CodexAccount {
         await this.stopCatalogRead()
         await this.resumeChange()
       }
-      return await this.perform(action, loginId)
+      return await this.perform(action, loginId, ownerId)
     } finally {
       if (changesSignIn) {
         this.forgetChecks()
@@ -335,18 +336,26 @@ export class CodexAccount {
   }
 
   /**
-   * Deletes a sign-in version: the keeper retires it, so no turn mounts it, then it is logged
-   * out and removed. A version a run holds is refused, as is the default without an in-use row.
+   * Deletes a sign-in version: verifies default and ownership before retiring in the keeper, then
+   * logs out and removes. A version a run holds is refused (`in_use`), the shared default is
+   * refused (`is_default`), and a foreign or unowned version is refused (`not_owned`).
    */
-  async deleteVersion(versionId: string, inUseRowExists: boolean): Promise<CodexDeleteOutcome> {
+  async deleteVersion(versionId: string, ownerId: string): Promise<CodexDeleteOutcome> {
     if (this.busy) {
       throw unavailable()
     }
     this.busy = true
     try {
       await this.resumeChange()
-      if ((await this.defaultVersion()) === versionId && !inUseRowExists) {
+      const info = await this.store.ownerOf(versionId)
+      if (info.isDefault) {
         return 'is_default'
+      }
+      if (!info.present) {
+        return 'deleted'
+      }
+      if (info.ownerId !== ownerId) {
+        return 'not_owned'
       }
       if ((await this.keeper.retire(versionId)) === 'in_use') {
         return 'in_use'
@@ -356,9 +365,12 @@ export class CodexAccount {
         this.forgetChecks()
       }
       await this.logOut(versionId)
-      const removed = await this.store.remove(versionId, { inUseRowExists })
+      const removed = await this.store.remove(versionId, { ownerId })
       await this.keeper.release(versionId)
-      return removed === 'is_default' ? 'is_default' : 'deleted'
+      if (removed === 'is_default' || removed === 'not_owned') {
+        return removed
+      }
+      return 'deleted'
     } finally {
       this.busy = false
     }
@@ -729,28 +741,32 @@ export class CodexAccount {
    * The version a login already completed into, until its deadline. The store keeps it, so a poll
    * retried after a restart gets the same answer.
    */
-  private async completedVersion(loginId: unknown) {
+  private async completedVersion(loginId: unknown, ownerId?: string | null) {
     if (typeof loginId !== 'string') {
       return undefined
     }
-    return this.store.completedLogin(loginId)
+    return this.store.completedLogin(loginId, ownerId)
   }
 
-  private async perform(action: unknown, loginId: unknown): Promise<CodexActionResult> {
+  private async perform(
+    action: unknown,
+    loginId: unknown,
+    ownerId?: string,
+  ): Promise<CodexActionResult> {
     if (action === 'poll_sign_in_hold') {
-      const earlier = await this.completedVersion(loginId)
+      const earlier = await this.completedVersion(loginId, ownerId ?? null)
       if (earlier !== undefined) {
         return { state: 'held', versionId: earlier }
       }
     }
     if (this.pending) {
-      return this.performPending(action, loginId, this.pending)
+      return this.performPending(action, loginId, this.pending, ownerId)
     }
     switch (action) {
       case 'start':
         return this.startLegacy()
       case 'start_sign_in_hold':
-        return this.startLogin(false)
+        return this.startLogin(false, ownerId ?? null)
       case 'status':
         return this.legacyStatus(loginId)
       case 'disconnect':
@@ -768,15 +784,21 @@ export class CodexAccount {
     action: unknown,
     loginId: unknown,
     login: Login,
+    ownerId?: string,
   ): Promise<CodexActionResult> {
     const named = loginId === undefined || loginId === login.device.loginId
     const cancels = action === 'cancel' || action === 'cancel_sign_in_hold'
     const polls = action === 'status' || action === 'poll_sign_in_hold'
+    const holdAction = action === 'poll_sign_in_hold' || action === 'cancel_sign_in_hold'
+    const ownerMatches = !holdAction || (ownerId !== undefined && login.ownerId === ownerId)
     // Any action that finds the login expired ends it first, and says so, as today's flow did.
     const expired = Date.now() >= login.expires
     if (
       !expired &&
-      (!named || (cancels && loginId !== login.device.loginId) || !(cancels || polls))
+      (!named ||
+        !ownerMatches ||
+        (cancels && loginId !== login.device.loginId) ||
+        !(cancels || polls))
     ) {
       throw unavailable()
     }
@@ -831,6 +853,7 @@ export class CodexAccount {
       version_id: login.versionId,
       expires: login.expires,
       promote: login.promote,
+      owner_id: login.ownerId,
     }
     await this.store.beginChange(completion)
     const settled = await settleLogin(this.store, completion)
@@ -931,7 +954,10 @@ export class CodexAccount {
   }
 
   /** Starts a device sign-in in a staging home the versions store reserved. */
-  private async startLogin(promote: boolean): Promise<CodexActionResult> {
+  private async startLogin(
+    promote: boolean,
+    ownerId: string | null = null,
+  ): Promise<CodexActionResult> {
     this.lastStatusLogin = undefined
     const { versionId, path: home } = await this.store.reserve()
     const rpc = this.rpc(home)
@@ -947,6 +973,7 @@ export class CodexAccount {
         home,
         expires: Date.now() + LOGIN_LIFETIME_MS,
         promote,
+        ownerId,
       }
       this.timer = setInterval(() => {
         if (this.pending && Date.now() >= this.pending.expires) {

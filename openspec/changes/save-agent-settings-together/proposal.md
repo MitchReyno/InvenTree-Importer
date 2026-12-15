@@ -44,7 +44,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
   The design log entry for 2026-12-09 records the approval.
 - Known issues addressed:
   - Fixed: #402, #496 and #502.
-  - Fixed because their commands are replaced: #475 and #495.
+  - Fixed because their commands are replaced: #495. Fixed in PR-C by bounding pool, lock and receipt writes to the route deadline: #475.
   - Fixed when the specs sync in PR-Z: #404. The shared VM's API-key routes get real lists, and "Models listed from each provider" is reworded to match the host and Codex API-key reads.
   - Related, not claimed fixed: #519, and #405. Setup-token lists come from the models endpoint, so the `not_listed` path #405 asks to see live becomes a fallback. It still ships, and no planned check exercises it live, so the issue stays open with its text updated.
 - Builds on BI-035 (`route-frontend-through-intake-api`, Done), which routes credential changes through the intake API and the paired session worker.

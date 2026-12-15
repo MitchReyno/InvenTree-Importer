@@ -1526,3 +1526,39 @@ The impact pass follows key existence through both HTTP and CLI awaits, error cl
 Review of 4c3322b92 accepted the bounded-filtering assessment but found the shared Claude projection newly copied malformed capabilities into subscription replies. The paired regression reproduced a literal synthetic token in the raw reply. Subscription reads now run the same catalogue normalizer in the guest before framing. Capability, effort and effort-level scalars are refused with only malformed; valid subscription lists still pass. This fixes the newly introduced projection regression; pre-existing reflection through valid subscription metadata remains #869.
 
 The impact pass follows shared trimming into both key and subscription readers and their paired response framing. The normalizer is reused rather than duplicating field rules; missing/null capabilities and ordinary supported effort levels keep their established meaning. The adversarial pass supplies the token at each malformed nesting level and checks the actual bridge answer, not a later host normalization error.
+
+### PR-C work in progress
+
+The legacy command path bounded the guest wait but not all pool, lock and receipt work (#475). The new tests cover blocked receipt inserts and late checkouts on either side of a guest answer. The page path keeps the scope lock before the credential lock. The public marker still refuses credential edits during the staged rollout. Transaction tests exercise the internal path including replay after a retired version has been deleted.
+
+Dispatch selects the version at lane acquisition. The sealed input still owns provider, authentication and model. An explicit removal must never select the guest default.
+
+Open decision for cleanup: a database lock cannot identify a version owned by a different database using the same guest. Confirm the pairing boundary before enabling deletion of unrecognised versions.
+
+### PR-C dispatch, status and cleanup
+
+The coordinator resolves the selected credential after admission to the startup gate. A removed credential now waits for login before any lane request. A missing mount keeps the same pre-command failure as PR-A2. The slot transaction records the mounted identity per attempt and turn to match the failure's turn number, including after a rotation. Readiness compares each fact against a snapshot taken after the guest reads. The historical card line remains subscription-only.
+
+The worker assigns request order before sending, reserving a range per worker start. Generation orders observations inside one epoch. A new epoch uses request order. Host workers report two presence booleans on the signed status channel. PR-C retains the previous Check again shapes for the current page, resolving PM-7. The PR-D switch removes them.
+
+Cleanup lists without the credential lock and rechecks selections, expiry and retirement under it. A missing version still receives the idempotent delete, even on a retry after a lost answer. The separate decision on versions whose ownership is unknown remains open.
+
+### PR-C status, checks and reconnects
+
+The agreed review covers tasks 4–6. Reproducible failures, credential exposure or incorrect selection, unsafe cleanup, partial saves or incorrect replay, existing client regressions, wrong readiness and absent required tests block release.
+
+The optional credentials query keeps the original status response for existing clients. The page can request version IDs and the last check of each API key. A replacement during a status read discards the earlier answer. The signed-in and disconnected Codex command replies now carry the observed default. Claude token checks need their own recorded result because the ordinary token status only reports presence. Readiness uses the latest completed explicit check for the selected ID.
+
+A reconnect after the rate limit but during a long cleanup pass used to be lost. It now queues one follow-up. The worker cancels outstanding cleanup commands on shutdown so that waiting for a guest cannot hold up the bridge shutdown.
+
+### PR-C multi-database ownership (2026-12-15)
+
+On 2026-12-15 Mitch approved multiple intake databases sharing one agent VM, with clean-up restricted to the owning database (superseding the open decision above). No database may delete unknown versions based only on age, nor delete a shared imported/legacy default.
+
+Design updates folded into `design.md`, `specs/shared-vm-execution/spec.md`, `tasks.md` and `proposal.md`:
+
+- Migration `0077` adds immutable singleton `agent_credential_owner(owner_id uuid)` (regenerated on isolated test-database clones, matching `media_store_identity`).
+- Check (`claude` token, `claude`/`codex` key) and Codex hold (`start_sign_in_hold`, `poll_sign_in_hold`, `cancel_sign_in_hold`) commands carry `owner_id`. The guest persists `owner_id` on `<version_id>.json`, across `complete_login` intent/crash recovery and `completed` login entries, and in `checks/<version_id>/owner` for API-key delete retries. Imported, legacy and pre-ownership versions have `owner_id: null`.
+- `list` reports each version's `owner_id`. `delete` replaces `in_use_row_exists` with `owner_id`. The guest refuses `is_default` and `not_owned` (including `null` and foreign UUIDs), revalidating under the store lock.
+- Server clean-up deletes only its own `agent_credential_hold` rows and listed versions with `owner_id === thisDb` past 1 hour (lost check/sign-in replies), without inserting rows for listed versions. `retireCredential` only retires previously `selected` rows and never synthesises an `imported` retirement row for a shared default.
+- Reconciled `#475`: PR-C closes `#475` (task 4.5) because PR-C already bounds pool, lock and receipt writes on both the new and legacy credential command paths and removes `TODO(#475)`.

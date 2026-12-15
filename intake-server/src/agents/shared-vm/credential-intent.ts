@@ -87,6 +87,7 @@ export async function settleLogin(
     placed = await store.adopt(login.version_id, {
       checked: 'provider',
       modelCount: null,
+      ownerId: login.owner_id,
       hashOf: signInContentHash,
     })
   } catch (error) {

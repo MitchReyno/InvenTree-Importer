@@ -61,6 +61,45 @@ describe('shared-vm-lanes', () => {
     return error instanceof NativeSessionError ? error.code : error
   }
 
+  test('dispatch reads the current selection before acquiring a lane, including removal', async (t) => {
+    let selected: string | null = V1
+    const world = await laneWorld(t, {}, { peerWaitMs: 500 }, async (kind) => {
+      assert.deepEqual(kind, { provider: 'codex', authentication: 'api_key' })
+      return selected
+    })
+    const turn = laneContext(laneManifest('codex', 'plain', 'api_key'), {})
+    const sealed = structuredClone(turn.value.manifest)
+    selected = null
+    const failed = await settledWith(world.bridge.driver(laneTurn, turn.value))
+    assert.equal(failureCode(failed), 'agent_login_required')
+    assert.deepEqual(turn.children, [])
+    selected = V2
+    await world.offer('codex-key', 'plain')
+    const running = settledWith(world.bridge.driver(laneTurn, turn.value))
+    const started = await world.started()
+    assert.equal(started.binding.selector, V2)
+    const frames = await rawGuest(started)
+    await assert.rejects(frames.read())
+    assert.equal(failureCode(await running), 'agent_login_required')
+    assert.deepEqual(turn.children, [])
+    selected = V1
+    world.keeper.versions.add(V1)
+    await world.offer('codex-key', 'plain')
+    const retry = settledWith(world.bridge.driver(laneTurn, turn.value))
+    const next = await world.started()
+    assert.equal(next.binding.selector, V1)
+    const peer = await rawGuest(next)
+    const command = await peer.read()
+    assert.deepEqual(command.credential, {
+      route: 'codex-key',
+      version_id: V1,
+      run_id: next.binding.run_id,
+    })
+    await peer.send({ done: true })
+    assert.equal(await retry, undefined)
+    assert.deepEqual(turn.value.manifest, sealed)
+  })
+
   test('an absent plain key relay reports VM unavailable before checking credentials', async (t) => {
     const world = await laneWorld(t, {}, { peerWaitMs: 50 })
     const turn = laneContext(laneManifest('codex', 'plain', 'api_key'), { credentialVersion: V1 })

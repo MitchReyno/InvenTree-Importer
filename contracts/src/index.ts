@@ -28,6 +28,8 @@ import { mediaSchemas } from './media.ts'
 import { processingSchemas, QuestionStepId } from './processing.ts'
 import { operatorReviewSchemas } from './operator-review.ts'
 import { researchSchemas } from './research.ts'
+import { PAGE_PROBLEM_CODES } from './agent-settings-page.ts'
+export * from './agent-settings-page.ts'
 import { agentSchemas } from './agents.ts'
 export * from './agents.ts'
 import { modelCatalogSchemas } from './agent-model-catalog.ts'
@@ -170,6 +172,15 @@ export const ErrorDto = object({
     (['refresh', 'wait', 'review', 'none'] as const).map((value) => Type.Literal(value)),
   ),
   correlation_id: Type.String({ maxLength: 64 }),
+  problems: Type.Optional(
+    Type.Array(
+      object({
+        field: Type.String({ minLength: 1, maxLength: 96 }),
+        code: Type.Union(PAGE_PROBLEM_CODES.map((code) => Type.Literal(code))),
+      }),
+      { minItems: 1, maxItems: 32 },
+    ),
+  ),
   /** `invalid_answer` only: the question step the refusal is about. */
   step_id: Type.Optional(QuestionStepId),
   /** `stock_field_changed` only: the stock fields saved since the edit's base was read. */

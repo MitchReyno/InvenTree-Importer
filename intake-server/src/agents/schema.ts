@@ -206,3 +206,88 @@ export const agentSessionRawOutput = pgTable(
     index('agent_session_raw_output_captured_at').on(table.capturedAt),
   ],
 )
+
+/** Opaque identifiers only. The guest owns all credential material. */
+function credentialKindColumns() {
+  return {
+    provider: text().$type<AgentSelectionDto['provider']>().notNull(),
+    authentication: text().$type<AgentSelectionDto['authentication']>().notNull(),
+  }
+}
+
+const credentialTime = (name: string) => timestamp(name, { withTimezone: true, precision: 3 })
+
+export const agentCredentialHolds = pgTable('agent_credential_hold', {
+  ...credentialKindColumns(),
+  versionId: text('version_id').primaryKey(),
+  checkedAt: credentialTime('checked_at').notNull(),
+  expiresAt: credentialTime('expires_at').notNull(),
+  checked: text().notNull(),
+  modelCount: integer('model_count'),
+  state: text().notNull(),
+  changedAt: credentialTime('changed_at').notNull(),
+  expired: boolean().notNull().default(false),
+})
+
+export const agentCredentialsInUse = pgTable(
+  'agent_credential_in_use',
+  {
+    ...credentialKindColumns(),
+    versionId: text('version_id'),
+    changedAt: credentialTime('changed_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.provider, table.authentication] })],
+)
+
+export const agentObservedDefaults = pgTable(
+  'agent_credential_observed_default',
+  {
+    ...credentialKindColumns(),
+    versionId: text('version_id'),
+    epoch: text().notNull(),
+    generation: bigint({ mode: 'bigint' }).notNull(),
+    requestOrder: bigint('request_order', { mode: 'bigint' }).notNull(),
+    observedAt: timestamp('observed_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.provider, table.authentication] })],
+)
+
+export const agentAttemptCredentials = pgTable(
+  'agent_attempt_credential',
+  {
+    ...credentialKindColumns(),
+    actorId: uuid('actor_id').notNull(),
+    targetId: uuid('target_id').notNull(),
+    targetContextId: uuid('target_context_id').notNull(),
+    attemptId: uuid('attempt_id').notNull(),
+    turnCount: bigint('turn_count', { mode: 'bigint' }).notNull(),
+    versionId: text('version_id'),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.attemptId, table.turnCount] })],
+)
+
+export const agentVmModelCatalog = pgTable(
+  'agent_vm_model_catalog',
+  {
+    ...credentialKindColumns(),
+    versionId: text('version_id').notNull(),
+    models: jsonb(),
+    cliVersion: text('cli_version'),
+    source: text(),
+    readAt: credentialTime('read_at'),
+    attemptedAt: credentialTime('attempted_at'),
+    failure: text(),
+    readingSince: credentialTime('reading_since'),
+    readSeq: bigint('read_seq', { mode: 'bigint' }).notNull().default(0n),
+    refreshRequestedAt: credentialTime('refresh_requested_at'),
+  },
+  (table) => [primaryKey({ columns: [table.provider, table.authentication, table.versionId] })],
+)
+
+export const agentTokenCheck = pgTable('agent_token_check', {
+  singleton: boolean().primaryKey(),
+  versionId: text('version_id').notNull(),
+  requestOrder: bigint('request_order', { mode: 'bigint' }).notNull(),
+  result: text().notNull(),
+})

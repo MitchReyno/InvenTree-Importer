@@ -2,7 +2,7 @@
 
 ### Requirement: Held credentials in the guest
 
-The guest SHALL keep each checked Claude token, Claude or OpenAI API key, or ChatGPT sign-in as a version with an opaque ID, never renamed, overwritten or answered with its secret, and SHALL delete a version only when the intake server asks. A held credential SHALL be a version no save has chosen; the server SHALL allow at most four per kind, for one hour after its check. No turn, tool worker or model-list read SHALL use a version unless asked for that version.
+The guest SHALL keep each checked Claude token, API key, or ChatGPT sign-in as a version with an opaque ID and its owning database's `owner_id` (none for imported or legacy versions), never renamed, overwritten or answered with its secret, and SHALL delete a version only when its owning database asks. A held credential SHALL be a version no save has chosen, up to four per kind for one hour. No turn, tool worker or model-list read SHALL use a version unless asked for it.
 
 #### Scenario: A hold isn't used
 
@@ -110,9 +110,15 @@ A page save SHALL choose which version each credential kind uses, or none, in th
 
 #### Scenario: A lost check answer
 
-- **GIVEN** a check whose version the guest stored but whose answer never reached the server
+- **GIVEN** a check whose version the guest stored with the calling database's `owner_id` but whose answer never reached that server
 - **WHEN** an hour has passed
-- **THEN** the server's clean-up deletes that version, and no save could have chosen it
+- **THEN** that owning database's clean-up deletes the version, no other database's clean-up can delete it, and no save could have chosen it
+
+#### Scenario: Two databases share one agent VM
+
+- **GIVEN** two intake databases A and B paired with the same agent VM, with an unowned shared default version, an active version owned by B that is over an hour old, and a retired version owned by A
+- **WHEN** A saves a replacement moving off the default and runs clean-up
+- **THEN** A deletes only its own eligible versions, B's active version and the shared default survive A's clean-up, and the guest refuses any delete naming a version owned by another database or the shared default
 
 #### Scenario: A launcher dies while its turn starts
 

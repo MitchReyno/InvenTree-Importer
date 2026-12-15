@@ -185,6 +185,91 @@ describe('credential-commands', () => {
     return assert.fail('expected a refusal')
   }
 
+  test('a stalled receipt checkout cannot outlive the route or write a late receipt', async (t) => {
+    const fixture = await fixtureFor(t)
+    const guest = guestStore()
+    const { context } = await stack(fixture, guest.run)
+    const body = {
+      idempotency_key: randomUUID(),
+      action: 'save' as const,
+      revision: guest.store.revision,
+      token,
+    }
+    // Block the lookup before sending, then block a separate checkout after acknowledgement.
+    const occupied = await context.pool.connect()
+    try {
+      assert.equal(
+        await refusal(changeClaudeCredential(context, body, performance.now() + 150)),
+        'credential_unavailable',
+      )
+    } finally {
+      occupied.release()
+    }
+    assert.equal(guest.store.generation, 0)
+    let release = () => {}
+    const blocked = {
+      ...context,
+      worker: {
+        send: async (command: CredentialCommand) => {
+          const answer = await guest.run(command)
+          const client = await context.pool.connect()
+          release = () => client.release()
+          return answer
+        },
+      },
+    }
+    try {
+      assert.equal(
+        await refusal(changeClaudeCredential(blocked, body, performance.now() + 3400)),
+        'credential_outcome_unknown',
+      )
+    } finally {
+      release()
+    }
+    assert.equal(guest.store.generation, 1)
+    await context.pool.query('SELECT 1')
+    assert.deepEqual(await receipts(fixture), [])
+  })
+
+  test('a blocked receipt insert is abandoned after acknowledgement', async (t) => {
+    const fixture = await fixtureFor(t)
+    const guest = guestStore()
+    const { context, guestCalls } = await stack(fixture, guest.run)
+    const body = {
+      idempotency_key: randomUUID(),
+      action: 'save' as const,
+      revision: guest.store.revision,
+      token,
+    }
+    // SHARE allows the replay lookup and blocks INSERT. Keep it until the route answers.
+    const blocker = await fixture.db.pool.connect()
+    try {
+      await blocker.query('BEGIN')
+      await blocker.query('LOCK TABLE idempotency_record IN SHARE MODE')
+      const deadline = performance.now() + 3500
+      assert.equal(
+        await refusal(changeClaudeCredential(context, body, deadline)),
+        'credential_outcome_unknown',
+      )
+      assert.ok(performance.now() < deadline + 1000, 'answered before the 5 s statement timeout')
+    } finally {
+      await blocker.query('ROLLBACK')
+      blocker.release()
+    }
+    assert.equal(guestCalls.length, 1)
+    assert.equal(guest.store.generation, 1)
+    // A conflicting lock waits for the abandoned transaction to finish before inspecting rows.
+    const fence = await fixture.db.pool.connect()
+    try {
+      await fence.query('BEGIN')
+      await fence.query('LOCK TABLE idempotency_record IN SHARE MODE')
+      assert.deepEqual(await receipts(fixture), [])
+    } finally {
+      await fence.query('ROLLBACK')
+      fence.release()
+    }
+  })
+
   test(
     'a save keeps a receipt with a digest and no token, and its replay does not reach the guest',
     { timeout: 90_000 },
@@ -239,7 +324,11 @@ describe('credential-commands', () => {
         { provider: 'claude', outcome: 'busy' },
         { provider: 'claude', outcome: 'lost' },
         { provider: 'codex', outcome: 'expired' },
-        { provider: 'codex', outcome: 'connected' },
+        {
+          provider: 'codex',
+          outcome: 'connected',
+          default: { epoch: 'e'.repeat(32), generation: 1, version_id: 'a'.repeat(32) },
+        },
         { provider: 'codex', outcome: 'expired' },
         { provider: 'codex', outcome: 'unavailable' },
       ]

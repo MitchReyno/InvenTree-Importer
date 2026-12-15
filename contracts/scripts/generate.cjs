@@ -348,6 +348,20 @@ async function main() {
           ],
         },
       },
+      '/api/v1/agents/providers/{provider}/check': {
+        post: {
+          ...post('ProviderCheck', 'ProviderCheckResult', '200', credentialTimeout('codex')),
+          parameters: [
+            {
+              name: 'provider',
+              in: 'path',
+              required: true,
+              schema: schemas.ProviderCheckResult.properties.provider,
+            },
+          ],
+        },
+      },
+      '/api/v1/agents/readiness': { get: get('AgentReadiness', CAPTURE_TIMEOUT_MS) },
       '/api/v1/agents/provider-status': {
         get: {
           ...get('ProviderStatus', CAPTURE_TIMEOUT_MS),
@@ -358,8 +372,32 @@ async function main() {
               description: 'Asks for a fresh check; the answer still comes from the last one.',
               schema: schemas.ProviderStatusQuery.properties.refresh,
             },
+            {
+              name: 'credentials',
+              in: 'query',
+              description: 'Include version identities and API key status.',
+              schema: schemas.ProviderStatusQuery.properties.credentials,
+            },
           ],
         },
+      },
+      '/api/v1/agents/credentials/holds': {
+        get: get('CredentialHolds', CAPTURE_TIMEOUT_MS),
+        post: post('CredentialCheck', 'CredentialHold', '200', credentialTimeout('codex')),
+      },
+      '/api/v1/agents/credentials/holds/release': {
+        post: post('CredentialRelease', 'CredentialReleased', '200', credentialTimeout('claude')),
+      },
+      '/api/v1/agents/credentials/holds/codex': {
+        post: post(
+          'CodexHoldCommand',
+          'CodexSignInCommandResult',
+          '200',
+          credentialTimeout('codex'),
+        ),
+      },
+      '/api/v1/agents/credentials/holds/codex/status': {
+        post: post('CodexHoldPoll', 'CodexHoldStatus', '200', credentialTimeout('codex')),
       },
       '/api/v1/agents/credentials/claude': {
         get: get('ClaudeCredential', credentialTimeout('claude')),

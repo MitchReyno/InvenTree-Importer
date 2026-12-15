@@ -443,8 +443,14 @@ describe('shared-vm-credential-intent', () => {
         const keeper = turnKeeper()
         const setup = g.store('signin')
         const stopped = g.store('signin', crash.checkpoint)
+        const owner = '11111111-1111-4111-8111-111111111111'
+        const otherOwner = '22222222-2222-4222-8222-222222222222'
         const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
-        await account.action(promote ? 'start' : 'start_sign_in_hold')
+        await account.action(
+          promote ? 'start' : 'start_sign_in_hold',
+          undefined,
+          promote ? undefined : owner,
+        )
         const staged = (await readdir(setup.directory)).filter((name) =>
           name.startsWith('.incoming-'),
         )
@@ -461,7 +467,11 @@ describe('shared-vm-credential-intent', () => {
 
         let answer: Awaited<ReturnType<CodexAccount['action']>> | undefined
         const finished = await runStopped(crash, async () => {
-          answer = await account.action(promote ? 'status' : 'poll_sign_in_hold', loginId)
+          answer = await account.action(
+            promote ? 'status' : 'poll_sign_in_hold',
+            loginId,
+            promote ? undefined : owner,
+          )
         })
         const restarted = g.store('signin')
         const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
@@ -483,8 +493,13 @@ describe('shared-vm-credential-intent', () => {
         } else {
           assert.deepEqual(placed.sort(), [earlier, reserved].sort())
           assert.equal(listed.default, earlier)
+          const saved = listed.versions.find((version) => version.version_id === reserved)
+          assert.equal(saved?.owner_id, owner)
           const expected = { state: 'held', versionId: reserved }
-          assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId), expected)
+          assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, owner), expected)
+          assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, otherOwner), {
+            state: 'expired',
+          })
           if (finished) {
             assert.deepEqual(answer, expected)
           }
@@ -510,10 +525,14 @@ describe('shared-vm-credential-intent', () => {
     // Stopped right after the completion was recorded.
     const crash = crashAfter(1)
     const stopped = g.store('signin', crash.checkpoint)
+    const owner = '11111111-1111-4111-8111-111111111111'
     const account = new CodexAccount(stopped, codex.factory, { keeper: keeper.client })
-    await account.action('start_sign_in_hold')
+    await account.action('start_sign_in_hold', undefined, owner)
     codex.state.completion = { loginId, success: true }
-    assert.equal(await runStopped(crash, () => account.action('poll_sign_in_hold', loginId)), false)
+    assert.equal(
+      await runStopped(crash, () => account.action('poll_sign_in_hold', loginId, owner)),
+      false,
+    )
     const recorded = (await g.store('signin').intent()).pending
     assert.equal(recorded?.op, 'complete_login')
 
@@ -524,7 +543,14 @@ describe('shared-vm-credential-intent', () => {
     assert.ok(existsSync(join(restarted.directory, `.incoming-${versionId}`)))
     const fresh = new CodexAccount(restarted, codex.factory, { keeper: keeper.client })
     await startCodex(g, restarted, fresh, keeper)
-    assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId), { state: 'held', versionId })
+    assert.deepEqual(await fresh.action('poll_sign_in_hold', loginId, owner), {
+      state: 'held',
+      versionId,
+    })
+    assert.equal(
+      (await restarted.list()).versions.find((v) => v.version_id === versionId)?.owner_id,
+      owner,
+    )
   })
 
   test('a recorded sign-out a turn still holds stays recorded, reads as signed out, and the next command finishes it', async (t) => {
@@ -553,13 +579,14 @@ describe('shared-vm-credential-intent', () => {
     // Settings shows the sign-out asked for, not a sign-in the next turn will lose.
     assert.deepEqual(await fresh.readStatus(), { state: 'signed_out', ageMs: 0, refreshing: false })
     assert.deepEqual(await fresh.action('status'), { state: 'disconnected' })
-    await assert.rejects(fresh.action('start_sign_in_hold'))
+    const owner = '11111111-1111-4111-8111-111111111111'
+    await assert.rejects(fresh.action('start_sign_in_hold', undefined, owner))
 
     keeper.inUse.delete(held)
-    assert.equal((await fresh.action('start_sign_in_hold')).state, 'pending')
+    assert.equal((await fresh.action('start_sign_in_hold', undefined, owner)).state, 'pending')
     assert.equal((await restarted.list()).default, null)
     assert.ok(!existsSync(restarted.path(held)))
-    await fresh.action('cancel_sign_in_hold', loginId)
+    await fresh.action('cancel_sign_in_hold', loginId, owner)
   })
 
   test("a recorded sign-out the keeper can't answer is retried at start, which fails rather than serve it", async (t) => {

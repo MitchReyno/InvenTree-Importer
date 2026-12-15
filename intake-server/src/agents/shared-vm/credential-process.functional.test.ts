@@ -209,8 +209,9 @@ describe('shared-vm-credential-process', () => {
     t.after(() => bridge.close())
     await relaySocket(t, where.commandSocket, port)
     await relaySocket(t, where.catalogSocket, port)
+    const owner_id = '11111111-1111-4111-8111-111111111111'
     const check = await bridge.credentialCommand(
-      { provider: 'codex', kind: 'key', action: 'check', key },
+      { provider: 'codex', kind: 'key', action: 'check', key, owner_id },
       10000,
     )
     assert.ok(check.outcome === 'held', check.outcome)
@@ -254,7 +255,7 @@ describe('shared-vm-credential-process', () => {
                 kind: 'key',
                 action: 'delete',
                 version_id: check.version_id,
-                in_use_row_exists: false,
+                owner_id,
               },
               10000,
             )
@@ -270,7 +271,7 @@ describe('shared-vm-credential-process', () => {
       await t.test('deletion during the CLI list reports signed_out: ' + mode, async () => {
         heldHttp = false
         const held = await bridge.credentialCommand(
-          { provider: 'codex', kind: 'key', action: 'check', key },
+          { provider: 'codex', kind: 'key', action: 'check', key, owner_id },
           10000,
         )
         assert.ok(held.outcome === 'held')
@@ -295,7 +296,7 @@ describe('shared-vm-credential-process', () => {
               kind: 'key',
               action: 'delete',
               version_id: held.version_id,
-              in_use_row_exists: false,
+              owner_id,
             },
             10000,
           )

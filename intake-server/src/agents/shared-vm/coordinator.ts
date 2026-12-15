@@ -1,3 +1,4 @@
+import type { DefaultFact } from './credential-versions.ts'
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence-release.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
@@ -10,7 +11,7 @@ import type { SessionDriver, SessionDriverContext } from '#/agents/session/sessi
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
-import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
+import { MAX_SESSION_SLOTS } from '#/agents/session/slots.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
@@ -73,6 +74,17 @@ import {
 } from './model-catalog.ts'
 
 export interface SessionBridgeOptions {
+  commandAvailable?: () => void
+  /** Allocate the observation order at send time, before replies can cross. */
+  beginObservation?: (
+    provider: StatusProvider,
+    method: 'subscription' | 'api_key',
+  ) => (fact: DefaultFact) => Promise<void>
+  /** Resolve after waiting for startup. Null means the user removed this credential. */
+  selectVersion?: (kind: {
+    provider: 'claude' | 'codex'
+    authentication: 'api_key' | 'subscription'
+  }) => Promise<string | null | undefined>
   /** Where the bridge's records go; none are kept by default. */
   log?: EventLog
   /** Grants a confirmed release: the version to the job, and its page to the attempt that saw it. */
@@ -222,14 +234,26 @@ type UnknownStatus = { state: 'unknown'; reason: BridgeStatusUnknownReason }
  * is when the guest established a known state, on this server's clock.
  */
 export type ClaudeBridgeStatus =
-  | { state: 'saved'; revision: string; saved_at: string | null; checked_at: string }
-  | { state: 'not_saved'; revision: string; checked_at: string }
+  | {
+      state: 'saved'
+      version_id?: string | null
+      revision: string
+      saved_at: string | null
+      checked_at: string
+    }
+  | { state: 'not_saved'; version_id?: string | null; revision: string; checked_at: string }
   | UnknownStatus
 export type CodexBridgeStatus =
-  | { state: 'signed_in' | 'signed_out' | 'signing_in'; checked_at: string; refreshing: boolean }
+  | {
+      state: 'signed_in' | 'signed_out' | 'signing_in'
+      version_id?: string | null
+      checked_at: string
+      refreshing: boolean
+    }
   | UnknownStatus
 
 export interface BridgeProviderStatuses {
+  hostKeys?: Record<StatusProvider, boolean>
   claude: ClaudeBridgeStatus
   codex: CodexBridgeStatus
 }
@@ -546,6 +570,7 @@ export async function startSessionBridge(
     socket.setTimeout(0)
     commandPeers[provider].set(socket, frames)
     outdated.command.delete(provider)
+    options?.commandAvailable?.()
   }
 
   /** Only an admitted peer proves reachability. Relay offers precede pairing. */
@@ -595,13 +620,18 @@ export async function startSessionBridge(
   async function credentialCommand(
     command: CredentialCommand,
     budgetMs: number,
+    cancel?: AbortSignal,
   ): Promise<BridgeCommandAnswer> {
     const provider = command.provider
     if (commandBorrowed[provider]) {
       return { provider, outcome: 'busy' }
     }
     commandBorrowed[provider] = true
-    const deadline = AbortSignal.any([AbortSignal.timeout(Math.max(0, budgetMs)), closing.signal])
+    const deadline = AbortSignal.any([
+      AbortSignal.timeout(Math.max(0, budgetMs)),
+      closing.signal,
+      ...(cancel ? [cancel] : []),
+    ])
     try {
       const peer = await commandPeer(provider, deadline)
       if (!peer) {
@@ -626,6 +656,10 @@ export async function startSessionBridge(
     let sent = false
     try {
       deadline.throwIfAborted()
+      const observe = options?.beginObservation?.(
+        provider,
+        'kind' in command && command.kind === 'key' ? 'api_key' : 'subscription',
+      )
       await frames.send({ credential_command: command }, COMMAND_FRAME_LIMIT)
       sent = true
       const frame = await frames.read(COMMAND_FRAME_LIMIT)
@@ -634,6 +668,10 @@ export async function startSessionBridge(
         throw new Error('invalid_credential_answer')
       }
       const answer = commandAnswer(command, frame.credential_answer)
+      if ('default' in answer) {
+        await observe?.(answer.default)
+        deadline.throwIfAborted()
+      }
       commandPeers[provider].set(socket, frames)
       return answer
     } catch {
@@ -787,6 +825,7 @@ export async function startSessionBridge(
     provider: StatusProvider,
     deadlineMs: number,
     refresh: boolean,
+    version?: string,
   ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
     const deadline = AbortSignal.timeout(deadlineMs)
     const endsAt = Date.now() + deadlineMs
@@ -805,15 +844,30 @@ export async function startSessionBridge(
       const withinMs = Math.max(0, endsAt - Date.now() - GUEST_ANSWER_MARGIN_MS)
       // Only Codex answers from an earlier check; Claude reads its store on every request.
       const request = refresh && provider === 'codex' ? { refresh: true } : {}
-      await frames.send({ status: true, within_ms: withinMs, ...request }, STATUS_FRAME_LIMIT)
+      const observe = options?.beginObservation?.(provider, 'subscription')
+      await frames.send(
+        { status: true, within_ms: withinMs, ...request, version_id: version },
+        STATUS_FRAME_LIMIT,
+      )
       const answer = await frames.read(STATUS_FRAME_LIMIT)
       if (!('provider_status' in answer) || Object.keys(answer).length !== 1) {
         throw new Error('invalid_provider_status')
       }
       const status = guestProviderStatus(provider, answer.provider_status)
+      if ('default' in status) {
+        const expected = version ?? status.default.version_id
+        if (status.version_id !== null && status.version_id !== expected) {
+          throw new Error('unexpected_status_version')
+        }
+        await observe?.(status.default)
+      }
       deadline.throwIfAborted()
       statusPeers[provider].set(socket, frames)
-      return bridgeStatus(status, Date.now())
+      const view = bridgeStatus(status, Date.now())
+      if (options?.selectVersion && 'default' in status && view.state !== 'unknown') {
+        return { ...view, version_id: version ?? status.default.version_id }
+      }
+      return view
     } catch {
       socket.destroy()
       return { state: 'unknown', reason: deadline.aborted ? 'timeout' : 'service_unavailable' }
@@ -829,15 +883,26 @@ export async function startSessionBridge(
    * Concurrent plain callers share one read per provider. A Check again reads anew, waiting for
    * the status connection a read in flight returns.
    */
-  function sharedRead(provider: StatusProvider, deadlineMs: number, refresh: boolean) {
+  async function sharedRead(
+    provider: StatusProvider,
+    deadlineMs: number,
+    refresh: boolean,
+  ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
+    const version = await options?.selectVersion?.({ provider, authentication: 'subscription' })
+    if (version === null) {
+      const checked_at = new Date().toISOString()
+      return provider === 'claude'
+        ? { state: 'not_saved', revision: '', checked_at, version_id: null }
+        : { state: 'signed_out', refreshing: false, checked_at, version_id: null }
+    }
     // Check again never joins a read in flight, which may predate a sign-in change.
     if (refresh) {
-      return readProvider(provider, deadlineMs, true)
+      return readProvider(provider, deadlineMs, true, version)
     }
-    const key = provider
+    const key = provider + (version ?? 'default')
     let read = reads.get(key)
     if (!read) {
-      read = readProvider(provider, deadlineMs, refresh).finally(() => reads.delete(key))
+      read = readProvider(provider, deadlineMs, refresh, version).finally(() => reads.delete(key))
       reads.set(key, read)
     }
     return read
@@ -1149,7 +1214,14 @@ export async function startSessionBridge(
     // One turn at a time starts on the VM, from its guest's start to its provider's admission.
     const started = await enterStartup(context.signal)
     try {
-      return await runTurn(turn, { ...context, recordChild }, route, started)
+      const credentialVersion =
+        route.kind && options?.selectVersion
+          ? await options.selectVersion(route.kind)
+          : context.credentialVersion
+      if (credentialVersion === null) {
+        throw new NativeSessionError('agent_login_required')
+      }
+      return await runTurn(turn, { ...context, credentialVersion, recordChild }, route, started)
     } finally {
       started()
     }
@@ -1178,7 +1250,9 @@ export async function startSessionBridge(
   /** One turn on a connection of its route; `admitted` ends its hold on the startup gate. */
   async function runTurn(
     turn: SessionTurn,
-    context: SessionDriverContext & { recordChild: (child: TurnChild) => Promise<void> },
+    context: SessionDriverContext & {
+      recordChild: NonNullable<SessionDriverContext['recordChild']>
+    },
     route: GuestRoute,
     admitted: () => void,
   ) {
@@ -1287,7 +1361,9 @@ export async function startSessionBridge(
       context.signal.throwIfAborted()
       // Committed before the guest can start anything, so a restart can ask about this command;
       // the keeper's removal record of its run answers even if the guest never read it.
-      await context.recordChild({ kind: 'vm', command: JSON.stringify(command) })
+      const mounted =
+        route.kind && lane.version_id ? { ...route.kind, version_id: lane.version_id } : undefined
+      await context.recordChild({ kind: 'vm', command: JSON.stringify(command) }, mounted)
       // A cancellation during the write already closed the connection: nothing was sent.
       context.signal.throwIfAborted()
       if (socket.destroyed) {
@@ -1630,9 +1706,13 @@ function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
     vmAgentProfile(profile) &&
     (agent?.provider === 'claude' || agent?.provider === 'codex') &&
     (agent.authentication === 'api_key' || agent.authentication === 'subscription')
-      ? providerRoute(agent.provider, agent.authentication)
+      ? ({ provider: agent.provider, authentication: agent.authentication } as const)
       : undefined
-  return { toolWorker: vmToolProfile(profile), providerRoute: selected }
+  return {
+    toolWorker: vmToolProfile(profile),
+    kind: selected,
+    providerRoute: selected && providerRoute(selected.provider, selected.authentication),
+  }
 }
 
 /** `receivedAt` dates a guest's answer; Codex's comes from a check `age_ms` before it. */

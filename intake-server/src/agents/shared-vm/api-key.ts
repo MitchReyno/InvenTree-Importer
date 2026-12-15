@@ -2,7 +2,7 @@ import { ResearchReapPendingError } from '#/research/errors.ts'
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
@@ -29,6 +29,7 @@ import {
 } from './credential-command.ts'
 import {
   defaultOf,
+  OWNER_ID_PATTERN,
   replaceDurably,
   syncDirectory,
   VersionLimitError,
@@ -248,30 +249,58 @@ async function status(
   return { ...base, result, checked_at, saved_at: version.created_at }
 }
 
+const OWNER_FILE = 'owner'
+
+async function readCheckOwner(directory: string): Promise<string | null> {
+  try {
+    const text = (await readFile(join(directory, OWNER_FILE), 'utf8')).trim()
+    return OWNER_ID_PATTERN.test(text) ? text : null
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null
+    }
+    throw error
+  }
+}
+
 // A keeper retirement is global. Only a version in this store can start one.
-// The checks directory survives removal until release succeeds, so an interrupted
-// delete can finish without retiring an unknown ID on a retry.
+// The checks directory (with its owner file) survives removal until release succeeds,
+// so an interrupted delete can finish without retiring an unknown ID or another DB's key.
 async function deleteKey(
   store: VersionStore,
   keeper: RetireClient,
   id: string,
-  inUseRowExists: boolean,
+  ownerId: string | undefined,
 ) {
   const directory = checks(store, id)
   await mkdir(store.directory, { recursive: true, mode: 0o700 })
   const files = await readdir(store.directory)
-  if (!files.includes(id) && !files.includes(id + '.json')) {
+  const hasDir = files.includes(id)
+  const hasRecord = files.includes(id + '.json')
+  let verifiedByChecks = false
+  if (!hasRecord) {
+    let hasChecks = true
     try {
       await readdir(directory)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return 'deleted'
+        hasChecks = false
+      } else {
+        throw error
       }
-      throw error
+    }
+    if (!hasDir && !hasChecks) {
+      return 'deleted'
+    }
+    if (ownerId !== undefined) {
+      if (!hasChecks || (await readCheckOwner(directory)) !== ownerId) {
+        return 'not_owned'
+      }
+      verifiedByChecks = true
     }
   }
   // Ownership alone never proves a run has released the version.
-  const outcome = await deleteVersion({ store, keeper }, id, inUseRowExists)
+  const outcome = await deleteVersion({ store, keeper }, id, verifiedByChecks ? undefined : ownerId)
   if (outcome !== 'deleted') {
     return outcome
   }
@@ -284,7 +313,7 @@ async function deleteKey(
 
 export async function sweepIncompleteKeys(store: VersionStore, keeper: RetireClient) {
   await store.sweepIncomplete(async (id) => {
-    await deleteKey(store, keeper, id, false)
+    await deleteKey(store, keeper, id, undefined)
   })
 }
 
@@ -302,12 +331,15 @@ export function keyRunner(
     const signal = AbortSignal.timeout(CREDENTIAL_COMMAND_BUDGET_MS[provider] - 3000)
     if (command.action === 'list') {
       const list = await store.list('secret')
-      const versions = list.versions.map(({ version_id, created_at, checked, model_count }) => ({
-        version_id,
-        age_ms: Math.max(0, Date.now() - Date.parse(created_at)),
-        checked,
-        model_count,
-      }))
+      const versions = list.versions.map(
+        ({ version_id, created_at, checked, model_count, owner_id }) => ({
+          version_id,
+          age_ms: Math.max(0, Date.now() - Date.parse(created_at)),
+          checked,
+          model_count,
+          owner_id,
+        }),
+      )
       return { ...base, outcome: 'versions', default: defaultOf(list), versions }
     }
     if (command.action === 'check') {
@@ -320,9 +352,11 @@ export function keyRunner(
           secret: command.key,
           checked: 'provider',
           modelCount: count,
+          ownerId: command.owner_id,
           prepareCheck: async (id) => {
             prepared = checks(store, id)
             await mkdir(prepared, { recursive: true, mode: 0o700 })
+            await replaceDurably(join(prepared, OWNER_FILE), command.owner_id)
             checked_at = await record(store, id, 'accepted', await checkOrder(prepared))
             // The result syncs its own directory. Persist the new ID in its parent too.
             await syncDirectory(join(store.directory, 'checks'))
@@ -350,7 +384,7 @@ export function keyRunner(
     }
     const { version_id } = command
     if (command.action === 'delete') {
-      const outcome = await deleteKey(store, keeper, version_id, command.in_use_row_exists)
+      const outcome = await deleteKey(store, keeper, version_id, command.owner_id)
       if (outcome !== 'deleted') {
         return { ...base, outcome }
       }

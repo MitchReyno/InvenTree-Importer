@@ -1,3 +1,5 @@
+import { vmCatalogRows, readVersion } from './vm-catalog.service.ts'
+import { requestVersionRead } from './vm-catalog.repository.ts'
 // The session worker's model catalogue schedule: when each provider's list is read, and how a
 // read is published under the sign-in it belongs to.
 import type { Pool } from 'pg'
@@ -35,6 +37,7 @@ export interface CatalogProviderSetting extends CatalogKey {
 }
 
 export interface CatalogWorkerOptions {
+  versioned?: boolean
   /** Where the worker's records go; none are kept by default. */
   log?: EventLog
   pool: Pool
@@ -180,10 +183,63 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     }
   }
 
+  async function versionPass() {
+    const rows = await vmCatalogRows(pool)
+    for (const provider of ['claude', 'codex'] as const) {
+      if (running.has(provider)) {
+        continue
+      }
+      const due = rows.filter((row) => {
+        if (row.provider !== provider || !row.latestGeneration) {
+          return false
+        }
+        // An earlier list is for display only. Its age cannot delay the selected version.
+        return catalogReadDue(row.staleSignIn ? { ...row, readAt: null } : row, now(), 'vm')
+      })
+      if (!due.length) {
+        continue
+      }
+
+      const run = async () => {
+        for (const row of due) {
+          if (stopping.signal.aborted) {
+            return
+          }
+          const key = { provider, authentication: row.authentication }
+          const reader = options.reader(key)
+          if (!reader || !row.latestGeneration) {
+            continue
+          }
+          const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(HOST_READ_MS)])
+          try {
+            await readVersion(
+              pool,
+              { ...key, version_id: row.latestGeneration },
+              reader,
+              signal,
+              now,
+            )
+            readRuns.succeeded(keyName(key), { ...key })
+          } catch (error) {
+            readRuns.failed(keyName(key), { ...key, error })
+          }
+        }
+      }
+
+      running.set(
+        provider,
+        run().finally(() => running.delete(provider)),
+      )
+    }
+  }
+
   /** One round. A provider still reading from an earlier round is left to finish. */
   async function pass() {
     if (stopping.signal.aborted) {
       return
+    }
+    if (options.versioned) {
+      return versionPass()
     }
     cleared ??= clearStaleReads(pool, scope).catch((error: unknown) => {
       cleared = undefined
@@ -252,11 +308,22 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     authentication: CatalogAuthentication,
     version: string,
   ) {
-    const rows = await readCatalogRows(pool, scope)
+    const rows = options.versioned ? await vmCatalogRows(pool) : await readCatalogRows(pool, scope)
     const row = rows.find((candidate) => sameKey(candidate, { provider, authentication }))
-    const name = keyName({ provider, authentication })
+    const name = keyName({ provider, authentication }) + (row?.latestGeneration ?? '')
     const unchanged = row?.cliVersion === version || versionRequested.get(name) === version
     if (!row?.models || row.source === 'api' || unchanged) {
+      return
+    }
+    if (options.versioned) {
+      if (row.latestGeneration) {
+        await requestVersionRead(pool, {
+          provider,
+          authentication,
+          version_id: row.latestGeneration,
+        })
+        versionRequested.set(name, version)
+      }
       return
     }
     await pool.query(

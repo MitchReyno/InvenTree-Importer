@@ -1,3 +1,6 @@
+import { requestCleanup } from './credential-cleanup.service.ts'
+import { readReadiness } from './agent-readiness.service.ts'
+import { InvalidAgentPage } from './agent-page.service.ts'
 import { forReadLevel } from '#/api/read-level.ts'
 import { readSessionFailure } from './failures.ts'
 import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.ts'
@@ -51,11 +54,12 @@ export function registerAgents(
 ) {
   app.register(async (scope) => {
     scope.setErrorHandler((error, request, reply) => {
-      if (!(error instanceof ProcessingError)) {
+      if (!(error instanceof ProcessingError) && !(error instanceof InvalidAgentPage)) {
         throw error
       }
       reply.code(error.statusCode).send({
         code: error.code,
+        ...(error instanceof InvalidAgentPage ? { problems: error.problems } : {}),
         message: 'Agent request could not be accepted.',
         recovery: RELOAD_RECOVERY.has(error.code) ? 'refresh' : 'none',
         correlation_id: request.id,
@@ -64,7 +68,10 @@ export function registerAgents(
     scope.get(
       '/api/v1/agent-settings',
       { schema: { response: { 200: schemas.AgentSettings } } },
-      () => readAgentSettings(pool, config),
+      () => {
+        requestCleanup(pool, config.profileId)
+        return readAgentSettings(pool, config)
+      },
     )
     scope.put<{ Body: AgentSettingsUpdateDto }>(
       '/api/v1/agent-settings',
@@ -74,7 +81,24 @@ export function registerAgents(
           response: { 200: schemas.AgentSettingsSaveResult },
         },
       },
-      (request) => saveAgentSettings(pool, config, request.body),
+      async (request) => {
+        const hostKeys =
+          config.profileId === 'native-agent/2' && request.body.page_save
+            ? ((await guestStatus(false)).statuses?.hostKeys ?? {})
+            : undefined
+        const result = await saveAgentSettings(pool, config, request.body, hostKeys)
+        requestCleanup(pool, config.profileId)
+        guestStatus.invalidate?.()
+        return result
+      },
+    )
+    scope.get(
+      '/api/v1/agents/readiness',
+      { schema: { response: { 200: schemas.AgentReadiness } } },
+      () => {
+        requestCleanup(pool, config.profileId)
+        return readReadiness(pool, config, guestStatus, credentials?.worker)
+      },
     )
     scope.get<{ Querystring: ProviderStatusQueryDto }>(
       '/api/v1/agents/provider-status',
@@ -84,10 +108,17 @@ export function registerAgents(
           response: { 200: schemas.ProviderStatus },
         },
       },
-      (request) => readProviderStatus(pool, config, guestStatus, request.query.refresh === 'true'),
+      (request) =>
+        readProviderStatus(
+          pool,
+          config,
+          guestStatus,
+          request.query.refresh === 'true',
+          request.query.credentials === 'true' ? { worker: credentials?.worker } : undefined,
+        ),
     )
     if (credentials) {
-      registerCredentialRoutes(scope, { pool, config, ...credentials })
+      registerCredentialRoutes(scope, { pool, config, ...credentials }, guestStatus.invalidate)
     }
     // Stored session state only, so a live hint can refresh it without probing a provider.
     scope.get(

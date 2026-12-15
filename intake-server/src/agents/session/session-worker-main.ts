@@ -1,4 +1,9 @@
 import {
+  CLEANUP_CHANNEL,
+  cleanCredentials,
+  scheduleCleanup,
+} from '../credential-cleanup.service.ts'
+import {
   RAW_OUTPUT_RETENTION,
   RAW_OUTPUT_STORE_DEADLINE_MS,
   RawOutputConnection,
@@ -9,6 +14,11 @@ import {
   type RawOutputWriter,
 } from '#/agents/raw-output-storage.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import {
+  dispatchVersion,
+  nextObserver,
+  observeDefault,
+} from '#/agents/credential-holds.repository.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { join } from 'node:path'
@@ -233,6 +243,7 @@ async function main(log: EventLog) {
   let bridge: Awaited<ReturnType<typeof startSessionBridge>> | undefined
   let statusRequests: ReturnType<typeof serveProviderStatusRequests> | undefined
   let credentialCommands: ReturnType<typeof credentialCommandServer> | undefined
+  let cleanup: ReturnType<typeof scheduleCleanup> | undefined
   let catalog: ModelCatalogWorker | undefined
   let launched = false
   const shutdown = new AbortController()
@@ -267,10 +278,18 @@ async function main(log: EventLog) {
     }
     // Pairing files and the listener are checked before recovery changes any retained session.
     if (vmBridge) {
+      // Reserve a distinct range for every worker lifetime, including after restarts.
+      let order = (await nextObserver(db.pool)) << 32n
       bridge = await startSessionBridge(vmBridge.pair, vmBridge.port, {
         log,
         evidenceImage,
         protectedHosts: vmBridge.protectedHosts,
+        commandAvailable: () => cleanup?.request(),
+        beginObservation(provider, authentication) {
+          const requested = ++order
+          return (fact) => observeDefault(db.pool, { provider, authentication }, fact, requested)
+        },
+        selectVersion: (kind) => dispatchVersion(db.pool, kind),
         confirmEvidence: (job, version, delivered) => {
           if (!tools) {
             throw new Error('session_tools_unavailable')
@@ -293,6 +312,7 @@ async function main(log: EventLog) {
       return
     }
     catalog = modelCatalogWorker({
+      versioned: vmAgentProfile(config.profileId),
       log,
       pool: db.pool,
       scope: config,
@@ -416,12 +436,35 @@ async function main(log: EventLog) {
     })
     // Started only once raw output's connection is settled: its LISTEN connection then comes from
     // the pool's open connections, never a dial still in flight while the budget is counted.
+    if (bridge && vmAgentProfile(config.profileId)) {
+      const send = bridge.credentialCommand
+      cleanup = scheduleCleanup(
+        () =>
+          cleanCredentials(
+            db.pool,
+            (command, budget) => send(command, budget, shutdown.signal),
+            shutdown.signal,
+          ),
+        () => log.write('credential_cleanup_failed'),
+      )
+    }
     statusRequests = serveProviderStatusRequests(
       db.pool,
       config,
-      bridge?.providerStatus ?? statusNotConfigured,
+      bridge?.providerStatus ??
+        (async () => {
+          const status = await statusNotConfigured()
+          if (config.profileId === 'native-agent/2') {
+            status.hostKeys = {
+              claude: Boolean(host.env.ANTHROPIC_API_KEY?.trim()),
+              codex: Boolean(host.env.OPENAI_API_KEY?.trim()),
+            }
+          }
+          return status
+        }),
       {
         [MODEL_CATALOG_CHANNEL]: catalogPass,
+        [CLEANUP_CHANNEL]: () => cleanup?.request(),
         [COMMAND_REQUEST_CHANNEL]: credentialCommands.receive,
       },
     )
@@ -616,6 +659,7 @@ async function main(log: EventLog) {
     // First, so a stopping worker holds no connection it isn't using.
     await statusRequests?.close()
     await credentialCommands?.close()
+    await cleanup?.close()
     // Before the bridge closes, so a guest read in flight ends by its abort, not a lost peer.
     await catalog?.close()
     await scheduler?.destroy()

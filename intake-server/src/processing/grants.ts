@@ -35,11 +35,12 @@ export async function grantProcessing(
     throw new Error('invalid_runtime_role')
   }
   await grantResearch(pool, role, purpose)
-  await pool.query(`GRANT SELECT ON schema_migration,agent_settings,agent_provider_settings,agent_session,
+  await pool.query(`GRANT SELECT ON agent_attempt_credential,agent_credential_owner,agent_credential_hold,agent_credential_in_use,agent_credential_observed_default,
+    schema_migration,agent_settings,agent_provider_settings,agent_session,
     agent_session_outbox,agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,agent_session_failure,processing_proposal_stale,
     agent_batch_pause,processing_question_replacement,processing_question_figure,processing_figure_render,
     processing_stage_instructions,processing_stage_guide,processing_input_page,processing_brief_view,agent_session_inbox_withdrawal,
-    agent_session_inbox_release,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,
+    agent_session_inbox_release,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,agent_vm_model_catalog,
     processing_proposal_image,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
     processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
@@ -67,7 +68,11 @@ export async function grantProcessing(
         manual_preparation TO ${role};`)
     // Operators queue inbox items and mark proposals stale by correction; agents write the outbox.
     await pool.query(
-      `GRANT INSERT ON agent_settings,agent_provider_settings,agent_session,agent_session_inbox,processing_proposal_stale TO ${role};
+      `GRANT USAGE ON SEQUENCE agent_token_check_order TO ${role};
+      GRANT SELECT,INSERT,UPDATE ON agent_token_check TO ${role};
+      GRANT INSERT,UPDATE ON agent_credential_hold,agent_credential_in_use TO ${role};
+      GRANT INSERT(provider,authentication,version_id,refresh_requested_at),UPDATE(refresh_requested_at) ON agent_vm_model_catalog TO ${role};
+      GRANT INSERT ON agent_settings,agent_provider_settings,agent_session,agent_session_inbox,processing_proposal_stale TO ${role};
       -- Ungrouping withdraws a group's pending instruction items from stage sessions.
       GRANT INSERT ON agent_session_inbox_withdrawal TO ${role};
       GRANT INSERT, DELETE ON agent_batch_pause TO ${role};
@@ -117,6 +122,11 @@ export async function grantProcessing(
       -- A brief's current views, kept per attempt within a bound.
       GRANT INSERT, DELETE, UPDATE(read_at) ON processing_brief_view TO ${role};
       -- Each provider's model list as this worker reads it.
+      GRANT USAGE ON SEQUENCE agent_credential_observer TO ${role};
+      GRANT DELETE ON agent_credential_hold TO ${role};
+      GRANT INSERT ON agent_attempt_credential TO ${role};
+      GRANT INSERT, UPDATE ON agent_credential_hold,agent_credential_observed_default TO ${role};
+      GRANT INSERT, UPDATE, DELETE ON agent_vm_model_catalog TO ${role};
       GRANT INSERT, UPDATE ON agent_model_catalog TO ${role};
       -- Raw output records: stored and swept by key and age, their text never read back.
       GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};

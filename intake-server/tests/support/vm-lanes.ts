@@ -28,7 +28,11 @@ import { freePort } from '@invimport/test-kit/io'
 import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordinator.ts'
+import {
+  startSessionBridge,
+  type SessionBridgeOptions,
+  type TurnTiming,
+} from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
@@ -338,6 +342,7 @@ export async function laneWorld(
   t: TestContext,
   options: LaneRelayOptions = {},
   timing: Partial<TurnTiming> = {},
+  selectVersion?: SessionBridgeOptions['selectVersion'],
 ) {
   const root = await mkdtemp(join(tmpdir(), 'vm-lanes-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -351,7 +356,7 @@ export async function laneWorld(
   const bridge = await startSessionBridge(
     join(root, 'bench-coordinator'),
     port,
-    { protectedHosts: [] },
+    { protectedHosts: [], selectVersion },
     undefined,
     undefined,
     { ...TIMING, ...timing },

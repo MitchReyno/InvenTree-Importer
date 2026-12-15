@@ -50,11 +50,13 @@ describe('shared-vm-api-key', () => {
       { retire: async () => 'retired', release: async () => {} },
       async () => Response.json({ data: [] }),
     )
+    const owner_id = '11111111-1111-4111-8111-111111111111'
     const check = {
       provider: 'codex',
       kind: 'key',
       action: 'check',
       key: 'sk-proj-publication-fixture',
+      owner_id,
     } as const
     assert.equal((await run(check)).outcome, 'unavailable')
     assert.ok(failedId)
@@ -81,8 +83,14 @@ describe('shared-vm-api-key', () => {
       { retire: async () => 'retired', release: async () => {} },
       async () => (refused ? new Response(null, { status: 403 }) : Response.json({ data: [] })),
     )
+    const owner_id = '11111111-1111-4111-8111-111111111111'
     const base = { provider: 'claude', kind: 'key' } as const
-    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-prune-fixture' })
+    const held = await run({
+      ...base,
+      action: 'check',
+      key: 'sk-ant-api03-prune-fixture',
+      owner_id,
+    })
     assert.equal(held.outcome, 'held')
     refused = true
     const original = fs.rm
@@ -118,7 +126,8 @@ describe('shared-vm-api-key', () => {
       { retire: async () => 'retired', release: async () => {} },
       fetcher,
     )
-    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
+    const owner_id = '11111111-1111-4111-8111-111111111111'
+    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk', owner_id })
     assert.equal(held.outcome, 'held')
     const version_id = held.version_id
     const recheck = () => run({ ...base, action: 'recheck', version_id })
@@ -185,8 +194,14 @@ describe('shared-vm-api-key', () => {
     const fetcher = async () => Response.json({ data, has_more: false })
     const keeper = { retire: async () => 'retired' as const, release: async () => {} }
     const run = keyRunner('claude', store, keeper, fetcher)
+    const owner_id = '11111111-1111-4111-8111-111111111111'
     const base = { provider: 'claude', kind: 'key' } as const
-    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-aaaaaaaaaaaa' })
+    const held = await run({
+      ...base,
+      action: 'check',
+      key: 'sk-ant-api03-aaaaaaaaaaaa',
+      owner_id,
+    })
     assert.equal(held.outcome, 'held')
     assert.equal(held.provider, 'claude')
     assert.equal(held.model_count, 201)
@@ -212,7 +227,13 @@ describe('shared-vm-api-key', () => {
       { retire: async () => 'retired', release: async () => {} },
       async () => new Response(body),
     )
-    const held = await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
+    const owner_id = '11111111-1111-4111-8111-111111111111'
+    const held = await run({
+      ...base,
+      action: 'check',
+      key: 'sk-ant-api03-abcdefghijk',
+      owner_id,
+    })
     assert.equal(held.outcome, 'held')
     const deep = '['.repeat(50000) + '0' + ']'.repeat(50000)
     body = '{"data":[{"id":"model-one","capabilities":{"effort":' + deep + '}}]}'
@@ -221,7 +242,7 @@ describe('shared-vm-api-key', () => {
       assert.ok(answer.outcome === 'checked' && answer.result === 'unavailable')
     }
     assert.equal(
-      (await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })).outcome,
+      (await run({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk', owner_id })).outcome,
       'unavailable',
     )
     assert.equal((await store.list()).versions.length, 1)
@@ -238,7 +259,8 @@ describe('shared-vm-api-key', () => {
       { retire: async () => 'retired', release: async () => {} },
       async () => Response.json({ data: [] }),
     )
-    const check = () => run({ ...base, action: 'check', key: 'sk-proj-capacity-fixture' })
+    const owner_id = '11111111-1111-4111-8111-111111111111'
+    const check = () => run({ ...base, action: 'check', key: 'sk-proj-capacity-fixture', owner_id })
     const ids = new Set<string>()
     for (let index = 0; index < MAX_VERSIONS_PER_KIND; index++) {
       const held = await check()
@@ -296,14 +318,23 @@ describe('shared-vm-api-key', () => {
       keyRunner('claude', new VersionStore(join(root, 'key')), keeper, async () =>
         Response.json({ data: [] }),
       )
+    const owner_id = '11111111-1111-4111-8111-111111111111'
+    const otherOwner = '22222222-2222-4222-8222-222222222222'
     const base = { provider: 'claude', kind: 'key' } as const
-    const remove = (version_id: string) =>
-      runner()({ ...base, action: 'delete', version_id, in_use_row_exists: true })
+    const remove = (version_id: string, owner = owner_id) =>
+      runner()({ ...base, action: 'delete', version_id, owner_id: owner })
     assert.equal((await remove(foreign)).outcome, 'deleted')
     assert.deepEqual(calls, [])
-    const held = await runner()({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
+    const held = await runner()({
+      ...base,
+      action: 'check',
+      key: 'sk-ant-api03-abcdefghijk',
+      owner_id,
+    })
     assert.equal(held.outcome, 'held')
     const id = held.version_id
+    assert.equal((await remove(id, otherOwner)).outcome, 'not_owned')
+    assert.deepEqual(calls, [])
     const directory = join(root, 'key')
     const handle = await open(directory, 'r')
     const prototype = Object.getPrototypeOf(handle) as FileHandle
@@ -329,11 +360,17 @@ describe('shared-vm-api-key', () => {
     assert.equal((await remove(id)).outcome, 'deleted')
     assert.deepEqual(calls, ['retire ' + id, 'release ' + id, 'retire ' + id, 'release ' + id])
 
-    const partial = await runner()({ ...base, action: 'check', key: 'sk-ant-api03-abcdefghijk' })
+    const partial = await runner()({
+      ...base,
+      action: 'check',
+      key: 'sk-ant-api03-abcdefghijk',
+      owner_id,
+    })
     assert.equal(partial.outcome, 'held')
     // VersionStore.removeFiles stopped at its unrecord checkpoint.
     await rm(join(root, 'key', partial.version_id + '.json'))
     const reopened = new VersionStore(join(root, 'key'))
+    assert.equal((await remove(partial.version_id, otherOwner)).outcome, 'not_owned')
     busy = true
     await sweepIncompleteKeys(reopened, keeper)
     assert.ok(await reopened.readSecret(partial.version_id))
@@ -359,8 +396,9 @@ describe('shared-vm-api-key', () => {
           { retire: async () => 'retired', release: async () => {} },
           async () => Response.json({ data: [] }),
         )
+        const owner_id = '11111111-1111-4111-8111-111111111111'
         const key = provider === 'claude' ? 'sk-ant-api03-abcdefg12345' : 'sk-proj-abcdefg12345'
-        const held = await run({ ...base, action: 'check', key })
+        const held = await run({ ...base, action: 'check', key, owner_id })
         assert.equal(held.outcome, 'held')
         const status = () => run({ ...base, action: 'status', version_id: held.version_id })
         const before = await status()
@@ -419,8 +457,9 @@ describe('shared-vm-api-key', () => {
           provider,
           await run(credentialCommand(provider, { provider, kind: 'key', ...fields })),
         )
+      const owner_id = '11111111-1111-4111-8111-111111111111'
       const key = provider === 'claude' ? 'sk-ant-api03-aaaaaaaaaaaa' : 'sk-proj-bbbbbbbbbbbb'
-      const check = { action: 'check', key }
+      const check = { action: 'check', key, owner_id }
       const wire = { provider, kind: 'key', ...check }
       assert.throws(() =>
         credentialCommand(provider, { ...wire, key: 'sk-ant-oat01-invalid-for-key' }),
@@ -597,8 +636,7 @@ describe('shared-vm-api-key', () => {
       }
       for (let i = 0; i < 2; i++)
         assert.equal(
-          (await command({ action: 'delete', version_id: old.version_id, in_use_row_exists: true }))
-            .outcome,
+          (await command({ action: 'delete', version_id: old.version_id, owner_id })).outcome,
           'deleted',
         )
       assert.equal(await store.readSecret(old.version_id), undefined)
@@ -620,8 +658,14 @@ describe('shared-vm-api-key', () => {
       const base = { provider: 'codex', kind: 'key' } as const
       const ok = () => Response.json({ data: [{ id: 'model-one' }] })
       // Reopen the store as a restarted management process would on every observation.
+      const owner_id = '11111111-1111-4111-8111-111111111111'
       const management = () => keyRunner('codex', new VersionStore(root), keeper, async () => ok())
-      const held = await management()({ ...base, action: 'check', key: 'sk-proj-aaaaaaaaaaaa' })
+      const held = await management()({
+        ...base,
+        action: 'check',
+        key: 'sk-proj-aaaaaaaaaaaa',
+        owner_id,
+      })
       assert.ok(held.outcome === 'held')
       const version_id = held.version_id
       const pending: Array<{ order: number; refused: boolean; finish: () => Promise<void> }> = []
@@ -688,7 +732,7 @@ describe('shared-vm-api-key', () => {
         ...base,
         action: 'delete',
         version_id,
-        in_use_row_exists: true,
+        owner_id,
       })
       assert.equal(removed.outcome, 'deleted')
       deleted = true

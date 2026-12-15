@@ -2,6 +2,7 @@
 // processes already share the database and the Processing channel secret, and nothing else.
 // Any role on the database can see these messages, so they carry only display states, and a MAC
 // over each one keeps other roles from asking or answering.
+import { isVersionId } from './shared-vm/lane-binding.ts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -30,10 +31,11 @@ type UnknownStatus = { state: 'unknown'; reason: BridgeStatusUnknownReason }
 
 /** What the worker tells the API: Claude's credential revision stays with the worker. */
 export type ClaudeDisplayStatus =
-  | { state: 'saved'; saved_at: string | null; checked_at: string }
-  | { state: 'not_saved'; checked_at: string }
+  | { state: 'saved'; version_id?: string | null; saved_at: string | null; checked_at: string }
+  | { state: 'not_saved'; version_id?: string | null; checked_at: string }
   | UnknownStatus
 export interface DisplayProviderStatuses {
+  hostKeys?: BridgeProviderStatuses['hostKeys']
   claude: ClaudeDisplayStatus
   codex: CodexBridgeStatus
 }
@@ -168,6 +170,21 @@ function codexStatus(value: Record<string, unknown>): CodexBridgeStatus | undefi
 }
 
 /** The worker's statuses for request `id`, checked again here, or undefined. */
+function versionedStatus<T extends { state: string }>(
+  value: Record<string, unknown>,
+  decode: (body: Record<string, unknown>) => T | undefined,
+) {
+  if (!('version_id' in value)) {
+    return decode(value)
+  }
+  const { version_id, ...rest } = value
+  if (version_id !== null && !isVersionId(version_id)) {
+    return undefined
+  }
+  const status = decode(rest)
+  return status && status.state !== 'unknown' ? { ...status, version_id } : undefined
+}
+
 function replyStatus(value: unknown, id: string): DisplayProviderStatuses | undefined {
   const reply = record(value)
   const status = record(reply?.status)
@@ -176,9 +193,27 @@ function replyStatus(value: unknown, id: string): DisplayProviderStatuses | unde
   if (reply?.id !== id || !claude || !codex) {
     return undefined
   }
-  const statuses = { claude: claudeStatus(claude), codex: codexStatus(codex) }
+  const statuses = {
+    claude: versionedStatus(claude, claudeStatus),
+    codex: versionedStatus(codex, codexStatus),
+  }
   if (!statuses.claude || !statuses.codex) {
     return undefined
+  }
+  if (status?.hostKeys !== undefined) {
+    const keys = record(status.hostKeys)
+    if (
+      typeof keys?.claude !== 'boolean' ||
+      typeof keys.codex !== 'boolean' ||
+      Object.keys(keys).length !== 2
+    ) {
+      return undefined
+    }
+    return {
+      claude: statuses.claude,
+      codex: statuses.codex,
+      hostKeys: { claude: keys.claude, codex: keys.codex },
+    }
   }
   return { claude: statuses.claude, codex: statuses.codex }
 }
@@ -186,18 +221,28 @@ function replyStatus(value: unknown, id: string): DisplayProviderStatuses | unde
 /** The coordinator's statuses without Claude's credential revision. */
 export function displayStatuses(statuses: BridgeProviderStatuses): DisplayProviderStatuses {
   const claude = statuses.claude
+  const version = 'version_id' in claude ? { version_id: claude.version_id } : {}
   switch (claude.state) {
     case 'saved':
       return {
-        claude: { state: 'saved', saved_at: claude.saved_at, checked_at: claude.checked_at },
+        claude: {
+          ...version,
+          state: 'saved',
+          saved_at: claude.saved_at,
+          checked_at: claude.checked_at,
+        },
         codex: statuses.codex,
       }
     case 'not_saved':
       return {
-        claude: { state: 'not_saved', checked_at: claude.checked_at },
+        claude: { ...version, state: 'not_saved', checked_at: claude.checked_at },
         codex: statuses.codex,
       }
     case 'unknown':
+      if (statuses.hostKeys) {
+        const { claude: hasClaude, codex: hasCodex } = statuses.hostKeys
+        return { claude, codex: statuses.codex, hostKeys: { claude: hasClaude, codex: hasCodex } }
+      }
       return { claude, codex: statuses.codex }
   }
 }

@@ -1,3 +1,5 @@
+import { recordCredentialTurn } from '../agent-readiness.repository.ts'
+import type { CredentialKind } from '../credential-holds.repository.ts'
 import { drainFenced, notParked } from '#/agents/vm-drain.ts'
 import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -222,6 +224,7 @@ export async function recordSlotTurn(client: PoolClient, attemptId: string, turn
 }
 
 /** What a turn is about to start outside its worker: a host process, or a command to the VM. */
+export type MountedCredential = CredentialKind & { version_id: string }
 export type TurnChild = { kind: 'host' } | { kind: 'vm'; command: string }
 
 /** Another change holds the turn's slot row (`55P03`), so the turn is put back rather than wait. */
@@ -299,6 +302,7 @@ export async function recordTurnChild(
   turn: bigint,
   child: TurnChild,
   fence: SupervisorFence | undefined,
+  mounted?: { binding: ProcessingConfig; credential: MountedCredential },
 ) {
   await transaction(pool, async (client) => {
     await requireSupervisorFence(client, fence, 'ownership')
@@ -314,6 +318,17 @@ export async function recordTurnChild(
     )
     if (!recorded.length) {
       throw new Error('turn_child_unrecorded')
+    }
+    if (mounted) {
+      const { binding, credential } = mounted
+      await recordCredentialTurn(
+        client,
+        binding,
+        attemptId,
+        turn,
+        credential,
+        credential.version_id,
+      )
     }
   })
 }

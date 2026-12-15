@@ -69,8 +69,12 @@ function refusedSignIn(provider: StatusProvider, row: LatestSessionRow) {
   if (!row.diagnostic) {
     return false
   }
-  validate('SessionFailure', row.diagnostic)
-  const error = row.diagnostic.provider_error
+  return providerRefused(provider, row.diagnostic)
+}
+
+export function providerRefused(provider: StatusProvider, diagnostic: SessionFailureDto) {
+  validate('SessionFailure', diagnostic)
+  const error = diagnostic.provider_error
   if (!error) {
     return false
   }

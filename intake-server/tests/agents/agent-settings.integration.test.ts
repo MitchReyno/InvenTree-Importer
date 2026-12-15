@@ -9,6 +9,11 @@ import type {
   AgentSettingsUpdateDto,
   SessionInputDto,
 } from '@invimport/contracts'
+import {
+  dispatchVersion,
+  observeDefault,
+  credentialResolutions,
+} from '#/agents/credential-holds.repository.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
@@ -17,6 +22,7 @@ import {
   lotsPerSession,
   readAgentSettings,
   saveAgentSettings,
+  saveAgentPage,
   unsavedAgentSettings,
 } from '#/agents/settings.ts'
 import { transaction } from '#/db/database.ts'
@@ -110,6 +116,295 @@ describe('agent-settings', () => {
     )
     return decodeSessionInput(row.rows[0].manifest_bytes, row.rows[0].manifest_digest)
   }
+
+  test('page saves report every problem, check revision first and keep credential changes off', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const save = (input: AgentSettingsUpdateDto) =>
+      saveAgentSettings(fixture.api.pool, fixture.config, input)
+    const page: AgentSettingsUpdateDto = { ...bothProviders('0'), page_save: 1 }
+    page.providers.codex.enabled = false
+    page.default_provider = 'codex'
+    page.providers.claude.default_model = ''
+    await assert.rejects(save(page), {
+      code: 'invalid_agent_settings',
+      statusCode: 422,
+      problems: [
+        { field: 'providers.claude.default_model', code: 'invalid_model' },
+        { field: 'default_provider', code: 'provider_off' },
+        { field: 'stage_selections.research', code: 'provider_off' },
+      ],
+    })
+    const off: AgentSettingsUpdateDto = {
+      ...bothProviders('0'),
+      page_save: 1,
+      default_provider: null,
+      stage_selections: {},
+    }
+    off.providers.claude.enabled = false
+    off.providers.codex.enabled = false
+    await assert.rejects(save(off), {
+      code: 'invalid_agent_settings',
+      problems: [{ field: 'providers', code: 'no_provider' }],
+    })
+    for (const page_save of [undefined, 1] as const) {
+      await assert.rejects(
+        save({
+          ...bothProviders('0'),
+          ...(page_save ? { page_save } : {}),
+          credentials: { claude: { subscription: { remove: true } } },
+        }),
+        { code: 'credential_changes_disabled' },
+      )
+    }
+    for (const table of [
+      'agent_settings',
+      'agent_settings_save_receipt',
+      'agent_credential_in_use',
+    ]) {
+      assert.equal((await fixture.db.pool.query('SELECT * FROM ' + table)).rows.length, 0)
+    }
+    const valid = { ...bothProviders('0'), page_save: 1 as const }
+    assert.equal((await save(valid)).revision, '1')
+    assert.deepEqual(await save(valid), { save_id: valid.save_id, replayed: true, revision: '1' })
+    await assert.rejects(save(page), { code: 'revision_conflict', statusCode: 412 })
+    const legacy = { ...off, expected_revision: '1' }
+    delete legacy.page_save
+    assert.equal((await save(legacy)).revision, '2')
+  })
+
+  test('host page saves use only key presence reported by the worker', async (t) => {
+    const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
+    t.after(() => fixture.dispose())
+    const page = { ...bothProviders('0'), page_save: 1 as const }
+    const save = (codex: boolean) =>
+      saveAgentSettings(fixture.api.pool, fixture.config, page, { codex })
+    await assert.rejects(save(false), {
+      problems: [{ field: 'credentials.codex.api_key', code: 'missing_credential' }],
+    })
+    assert.equal((await save(true)).revision, '1')
+    assert.equal((await save(false)).revision, '1')
+  })
+
+  test('a late default cannot undo removal or a guest reset and never overrides dispatch', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const kind = { provider: 'claude', authentication: 'subscription' } as const
+    const runner = fixture.runner.pool
+    const a = 'a'.repeat(32)
+    const b = 'b'.repeat(32)
+    const read = () => transaction(fixture.api.pool, credentialResolutions)
+    const observe = (order: number, epoch: string, generation: number, version_id: string | null) =>
+      observeDefault(runner, kind, { epoch, generation, version_id }, BigInt(order))
+    await observe(1, a, 1, a)
+    await observe(3, a, 2, null)
+    await observe(2, a, 1, a)
+    assert.deepEqual(await read(), [{ ...kind, selected: false, version_id: null }])
+    await observe(5, b, 0, b)
+    await observe(4, a, 3, a)
+    assert.deepEqual(await read(), [{ ...kind, selected: false, version_id: b }])
+    assert.equal(await dispatchVersion(runner, kind), undefined)
+    await fixture.db.pool.query(
+      "INSERT INTO agent_credential_in_use(provider, authentication) VALUES ('claude','subscription')",
+    )
+    assert.equal(await dispatchVersion(runner, kind), null)
+    await observe(6, b, 1, a)
+    assert.deepEqual(await read(), [{ ...kind, selected: true, version_id: null }])
+  })
+
+  async function credentialPageFixture(t: import('node:test').TestContext) {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const holds = ['a'.repeat(32), 'b'.repeat(32)]
+    for (const id of holds) {
+      await fixture.db.pool.query(
+        `INSERT INTO agent_credential_hold
+        (version_id,provider,authentication,checked_at,expires_at,checked,state)
+        VALUES ($1,'claude','subscription',now(),now()+interval '1 hour','provider','held')`,
+        [id],
+      )
+    }
+    const page = (hold_id: string): AgentSettingsUpdateDto => ({
+      ...bothProviders('0'),
+      page_save: 1,
+      credentials: { claude: { subscription: { hold_id } } },
+    })
+    return { fixture, first: page(holds[0]), second: page(holds[1]) }
+  }
+
+  test('released and deleting versions cannot be adopted or produce a receipt', async (t) => {
+    const { fixture, first } = await credentialPageFixture(t)
+    for (const state of ['released', 'deleting', 'deleted']) {
+      await fixture.db.pool.query('UPDATE agent_credential_hold SET state=$1', [state])
+      await assert.rejects(saveAgentPage(fixture.api.pool, fixture.config, first), {
+        problems: [{ field: 'credentials.claude.subscription', code: 'invalid_hold' }],
+      })
+    }
+    assert.equal(
+      (await fixture.db.pool.query('SELECT * FROM agent_settings_save_receipt')).rowCount,
+      0,
+    )
+  })
+
+  test('offline removal retires the selected version and blocks re-enabling without a credential', async (t) => {
+    const { fixture, first } = await credentialPageFixture(t)
+    const save = (input: AgentSettingsUpdateDto) =>
+      saveAgentPage(fixture.api.pool, fixture.config, input)
+    await save(first)
+    const removal = bothProviders('1')
+    removal.providers.claude.enabled = false
+    removal.default_provider = 'codex'
+    await save({
+      ...removal,
+      page_save: 1,
+      credentials: { claude: { subscription: { remove: true } } },
+    })
+    assert.equal(
+      await dispatchVersion(fixture.runner.pool, {
+        provider: 'claude',
+        authentication: 'subscription',
+      }),
+      null,
+    )
+    assert.equal(
+      (
+        await fixture.db.pool.query(
+          "SELECT version_id FROM agent_credential_hold WHERE state='retired'",
+        )
+      ).rows[0].version_id,
+      'a'.repeat(32),
+    )
+    await assert.rejects(save({ ...bothProviders('2'), page_save: 1 }), {
+      problems: [{ field: 'credentials.claude.subscription', code: 'missing_credential' }],
+    })
+  })
+
+  for (const outcome of ['COMMIT', 'ROLLBACK'] as const) {
+    test('a lost page commit answer settles by receipt after ' + outcome, async (t) => {
+      const { fixture, first } = await credentialPageFixture(t)
+      const pool = fixture.api.pool
+      const client = await pool.connect()
+      // database.transaction sends COMMIT only after the settings, adoption and receipt writes.
+      const lost = new Proxy(client, {
+        get(target, key) {
+          if (key === 'query')
+            return async (...args: unknown[]) => {
+              if (args[0] === 'COMMIT') {
+                await target.query(outcome)
+                throw new Error('connection_lost')
+              }
+              return Reflect.apply(target.query, target, args)
+            }
+          const value: unknown = Reflect.get(target, key)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+      const disconnected = new Proxy(pool, {
+        get(target, key) {
+          return key === 'connect' ? async () => lost : Reflect.get(target, key)
+        },
+      })
+      await assert.rejects(saveAgentPage(disconnected, fixture.config, first), /connection_lost/)
+      const expected = outcome === 'COMMIT' ? 1 : 0
+      for (const table of [
+        'agent_settings',
+        'agent_settings_save_receipt',
+        'agent_credential_in_use',
+        'agent_vm_model_catalog',
+      ]) {
+        assert.equal((await pool.query('SELECT * FROM ' + table)).rowCount, expected, table)
+      }
+      assert.equal(
+        (await pool.query("SELECT * FROM agent_credential_hold WHERE state='adopted'")).rowCount,
+        expected,
+      )
+      const result = await saveAgentPage(pool, fixture.config, first)
+      assert.equal('replayed' in result, outcome === 'COMMIT')
+      assert.equal(result.revision, '1')
+    })
+  }
+
+  test('two settings scopes serialize competing adoptions and retire only the displaced version', async (t) => {
+    const { fixture, first, second } = await credentialPageFixture(t)
+    const actorId = randomUUID()
+    await fixture.db.pool.query('INSERT INTO operator VALUES ($1,$2,$3)', [
+      actorId,
+      'development',
+      'fixture-' + actorId,
+    ])
+    const pool = fixture.api.pool
+    const other = { ...fixture.config, actorId }
+    const saves = await Promise.all([
+      saveAgentPage(pool, fixture.config, first),
+      saveAgentPage(pool, other, second),
+    ])
+    assert.deepEqual(
+      saves.map((result) => result.revision),
+      ['1', '1'],
+    )
+    const rows =
+      await pool.query(`SELECT state,u.version_id IS NOT NULL AS selected FROM agent_credential_hold h
+      LEFT JOIN agent_credential_in_use u ON u.version_id=h.version_id ORDER BY state`)
+    assert.deepEqual(rows.rows, [
+      { state: 'adopted', selected: true },
+      { state: 'retired', selected: false },
+    ])
+  })
+
+  test('page transaction adopts once, retires a replaced credential and replays after deletion', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const pool = fixture.db.pool
+    const save = (input: AgentSettingsUpdateDto) =>
+      saveAgentPage(fixture.api.pool, fixture.config, input)
+    const a = 'a'.repeat(32)
+    const b = 'b'.repeat(32)
+    const expired = 'e'.repeat(32)
+    for (const version of [a, b, expired]) {
+      await pool.query(
+        `INSERT INTO agent_credential_hold
+        (version_id,provider,authentication,checked_at,expires_at,checked,model_count,state)
+        VALUES ($1,'claude','subscription',now()-interval '2 hours',
+        CASE WHEN $2 THEN now()-interval '1 minute' ELSE now()+interval '1 hour' END,'provider',7,'held')`,
+        [version, version === expired],
+      )
+    }
+    const page = (rev: string, hold_id: string): AgentSettingsUpdateDto => ({
+      ...bothProviders(rev),
+      page_save: 1,
+      credentials: { claude: { subscription: { hold_id } } },
+    })
+    const first = page('0', a)
+    const selected = async () =>
+      (await pool.query('SELECT version_id FROM agent_credential_in_use')).rows
+    const state = async (id: string) =>
+      (await pool.query('SELECT state FROM agent_credential_hold WHERE version_id=$1', [id]))
+        .rows[0].state
+    assert.equal((await save(first)).revision, '1')
+    assert.deepEqual(await selected(), [{ version_id: a }])
+    assert.equal(await state(a), 'adopted')
+    await assert.rejects(save(page('1', expired)), {
+      problems: [{ field: 'credentials.claude.subscription', code: 'expired_hold' }],
+    })
+    await assert.rejects(
+      save({ ...page('1', b), credentials: { codex: { api_key: { hold_id: b } } } }),
+      { code: 'invalid_agent_settings' },
+    )
+    await assert.rejects(
+      save({ ...page('1', b), credentials: { claude: { subscription: { remove: true } } } }),
+      { code: 'invalid_agent_settings' },
+    )
+    assert.deepEqual(await selected(), [{ version_id: a }])
+    assert.equal(await state(b), 'held')
+    assert.equal((await save(page('1', b))).revision, '2')
+    assert.equal(await state(a), 'retired')
+    assert.equal(await state(b), 'adopted')
+    assert.deepEqual(await selected(), [{ version_id: b }])
+    await pool.query("UPDATE agent_credential_hold SET state='deleted' WHERE version_id=$1", [a])
+    assert.deepEqual(await save(first), { save_id: first.save_id, revision: '1', replayed: true })
+    assert.deepEqual(await selected(), [{ version_id: b }])
+    assert.equal((await pool.query('SELECT * FROM agent_settings_save_receipt')).rows.length, 2)
+  })
 
   test('both providers, step choices and the new fields round-trip under one revision', async () => {
     const fixture = await processingFixture()
