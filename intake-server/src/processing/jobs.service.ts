@@ -17,7 +17,7 @@ import { checkJobCapacity, queueJob, supersedeJobAttempts } from './job-queue.se
 import { lotGroupOf } from './lot-groups.service.ts'
 import { endUnclaimedLot, leaveGroup } from './lot-work.service.ts'
 import { successorsCurrent } from './stable-identity.service.ts'
-import { startMatchedStages } from './match/start.ts'
+import { startMatchedStages } from './match/start.service.ts'
 import { refuseWhileDraining } from './session-attempts.service.ts'
 import { fail, stageOrder } from './model.ts'
 import { commandScope, lockLane } from './scope.service.ts'

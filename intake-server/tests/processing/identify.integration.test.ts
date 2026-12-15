@@ -11,10 +11,14 @@ import type {
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { validationStanding } from '#/processing/match/validation.ts'
-import { matchOwningStage, readMatchWork, researchOwnedLots } from '#/processing/match/work.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { validationStanding } from '#/processing/match/validation.service.ts'
+import {
+  matchOwningStage,
+  readMatchWork,
+  researchOwnedLots,
+} from '#/processing/match/work.service.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'

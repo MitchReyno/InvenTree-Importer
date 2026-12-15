@@ -101,6 +101,9 @@ function compare(base, head) {
   const baseOwner = ownersIn(base)
   const headOwner = ownersIn(head)
   const ownerOf = new Map([...headOwner].filter(([table, owner]) => baseOwner.get(table) === owner))
+  // TODO(#874): credit trusts the analyser's normalised fingerprint, not byte-identical SQL.
+  // TODO(#875): same-fingerprint producers are grouped under one name, hiding a replacement.
+  // TODO(#876): a standalone copy left beside the extracted producer is not subtracted.
   const legacyBehind = new Map()
   for (const entry of base.legacy ?? []) {
     if (!removed.has(entry.fingerprint)) continue

@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import type { FillSourceDto, MediaSnapshotDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
-import { fillTargetOf } from '#/processing/match/read.ts'
+import { fillTargetOf } from '#/processing/match/read.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { latestFillConfirmations, lotParts } from '#/capture/reads.service.ts'
 

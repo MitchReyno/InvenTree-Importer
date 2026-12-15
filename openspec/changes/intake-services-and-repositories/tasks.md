@@ -220,18 +220,18 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - PR delivery: PR-G.
 - Outcome: the `match` tables are reached, for single-owner statements, through match repositories and services under `processing/match`, and `match/commands.ts` is replaced by `match.service.ts` or aggregate services.
-- Scope and approach: the standard owner move for the tables declared in `processing/match/schema.ts`. Match's joined reads of capture and agent tables (`local-reads.ts`, `held.ts`, `modes.ts`) move into match repositories and are listed under `joined`, apart from listed fragment producers such as `held.ts`'s `matchHolds()` and `attemptNotHeld()`, which keep their `fragments` entries.
+- Scope and approach: the standard owner move for the tables declared in `processing/match/schema.ts`. Match's joined reads of capture and agent tables move into match repositories (`local-reads`, `attempt-modes`, `match`, `identity-work`, `outcomes`, `searches` and `stage-work`) and are listed under `joined`. `held.ts` becomes `held.repository.ts`, which holds only fragment producers. The fragment producers keep their `fragments` entries: `held.repository.ts`'s `matchHolds()` and `attemptNotHeld()`, and `MATCH_ITEMS` in `attempt-modes.repository.ts`, whose two consumers sit in the same file. `selectPendingMatchItems` there stays under `legacy` as agents' carry-over until PR-H.
 - Prerequisites: task 6.
 - Acceptance: the owner PR gates, which include the legacy conditions for `match`.
 - TDD approach: as task 2.
 - Verification: the owner PR gates. The Match validation journal (intents and results bound into the preparation seal) is covered by the review PG tests.
-- Risks and decisions: Match searches run outside locks, and validation reruns them under locks. That split must stay exactly where it is.
+- Risks and decisions: Match searches run outside locks. Validation reads the lot's standing under its locks, reruns the remote reads between transactions, then rechecks the pins under locks before publication or approval. Those phases must stay exactly where they are.
 
-- [ ] 7.1 Inventory match's SQL and group its tables.
-- [ ] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.
-- [ ] 7.3 Switch the single-owner statements of `review`'s match-gate callers and other consumers to match services.
-- [ ] 7.4 Update tests, the map's `migratedModules` and cited paths.
-- [ ] 7.5 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 7.1 Inventory match's SQL and group its tables.
+- [x] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.
+- [x] 7.3 Switch the single-owner statements of `review`'s match-gate callers and other consumers to match services.
+- [x] 7.4 Update tests, the map's `migratedModules` and cited paths.
+- [x] 7.5 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 8. `agents`
 
@@ -301,7 +301,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - after this pull request merges into `main`, the change's worktrees and local branches are removed and the change is fully archived.
 
 - [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. Run `pnpm test:tooling` and the lint workflow's checks.
+- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. Run `pnpm test:tooling` and the lint workflow's checks. Removing it fixes the extraction-allowance known issues #874, #875 and #876, so PR-Z's body closes them and removes their TODOs with the file.
 - [ ] 10.3 Run `pnpm openspec:overlap --change intake-services-and-repositories`. The change declares `skip_specs: true`, so there is nothing to sync.
 - [ ] 10.4 Record the final open items in `notes.md`, including the design's follow-ups with the item that owns each. Archive the change and update BI-052's link and status.
 

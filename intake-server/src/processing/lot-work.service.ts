@@ -1,5 +1,5 @@
 import type { AgentSettingsDto, SealedMatchDto } from '@invimport/contracts'
-import { effectiveMatch } from './match/modes.ts'
+import { effectiveMatch } from './match/modes.service.ts'
 import { decodeSessionInput } from './session-input.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'

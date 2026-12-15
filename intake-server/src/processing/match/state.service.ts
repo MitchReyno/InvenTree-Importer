@@ -1,5 +1,4 @@
 import type { PoolClient } from 'pg'
-import { and, desc, eq } from 'drizzle-orm'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
@@ -8,9 +7,17 @@ import {
   type MatchKeyDto,
   type MatchOutcomeDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
-import { processingMatches, processingMatchOutcomes, processingMatchSearches } from './schema.ts'
+import type { processingMatches } from './schema.ts'
+import { insertSearch, selectKeysDigest, selectRequestBytes } from './searches.repository.ts'
+import {
+  lockMatchRow,
+  selectBinding,
+  selectMatch,
+  updateMatchBinding,
+  upsertMatchSearching,
+} from './match.repository.ts'
+import { selectCurrentOutcome, selectLatestOutcome } from './outcomes.repository.ts'
 
 /**
  * Why a search was requested: Check again is the operator's, an amendment or a match note
@@ -52,6 +59,9 @@ export interface MatchRequest {
 }
 
 export type MatchRow = typeof processingMatches.$inferSelect
+
+/** A lot's first search request. */
+const FIRST_SEARCH_GENERATION = 1
 
 /**
  * What a lot is, as its identity revision counts it: the base and its amendments. Match notes add
@@ -104,19 +114,15 @@ export async function requestSearch(
   const identity = Buffer.from(canonicalRecord(input.identity))
   // A new lot's stages wait for its first search; a known lot keeps its waits and state until
   // the new search settles, since claims and answers already wait for a pending search.
-  const rows = await client.query<{ generation: string }>(
-    `INSERT INTO public.processing_match
-       (lot_id,batch_id,search_generation,state,waits,identity_bytes,binding,identity_revision)
-     VALUES ($1,$2,1,'searching',ARRAY['research','images']::text[],$3,
-       public.processing_match_binding($1),$4)
-     ON CONFLICT (lot_id) DO UPDATE
-       SET search_generation=processing_match.search_generation+1,
-           identity_bytes=EXCLUDED.identity_bytes,
-           binding=EXCLUDED.binding,
-           identity_revision=EXCLUDED.identity_revision,
-           updated_at=now()
-     RETURNING search_generation::text AS generation`,
-    [input.lotId, input.batchId, identity, identityRevision.toString()],
+  const rows = await upsertMatchSearching(
+    client,
+    input.lotId,
+    input.batchId,
+    identity,
+    identityRevision.toString(),
+    FIRST_SEARCH_GENERATION,
+    'searching',
+    ['research', 'images'],
   )
   const generation = rows.rows[0].generation
   // Rechecks retain a chosen Part only while Capture still binds the lot to that decision.
@@ -127,10 +133,7 @@ export async function requestSearch(
       outcome?.targetPartPk === existing.binding.part_pk &&
       sameBinding(existing.binding, await currentBinding(client, input.lotId))
     ) {
-      const origin = await client.query<{ request_bytes: Buffer }>(
-        'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
-        [input.lotId, outcome.generation.toString()],
-      )
+      const origin = await selectRequestBytes(client, input.lotId, outcome.generation.toString())
       if (
         origin.rows[0] &&
         decodeRequest(origin.rows[0].request_bytes).reason === 'operator_choice'
@@ -150,18 +153,14 @@ export async function requestSearch(
     ...(chosenPartPk ? { chosen_part_pk: chosenPartPk } : {}),
   }
   const bytes = Buffer.from(canonicalRecord(request))
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(processingMatchSearches)
-      .values({
-        lotId: input.lotId,
-        generation: BigInt(generation),
-        batchId: input.batchId,
-        requestBytes: bytes,
-        requestDigest: sha256(bytes),
-        keysDigest: keysDigest(input.coreKeys ?? input.keys),
-      }),
-  )
+  await insertSearch(client, {
+    lotId: input.lotId,
+    generation: BigInt(generation),
+    batchId: input.batchId,
+    requestBytes: bytes,
+    requestDigest: sha256(bytes),
+    keysDigest: keysDigest(input.coreKeys ?? input.keys),
+  })
   return { generation, request, identityRevision }
 }
 
@@ -173,10 +172,7 @@ export function keysDigest(keys: readonly MatchKeyDto[]) {
 
 /** The core key digest of the lot's request at a generation; none before migration 0051. */
 export async function requestKeysDigest(client: PoolClient, lotId: string, generation: bigint) {
-  const rows = await client.query<{ keys_digest: Buffer | null }>(
-    'SELECT keys_digest FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
-    [lotId, generation.toString()],
-  )
+  const rows = await selectKeysDigest(client, lotId, generation.toString())
   return rows.rows[0]?.keys_digest ?? undefined
 }
 
@@ -209,24 +205,13 @@ export function nextIdentityRevision(row: MatchRow | undefined, identity: MatchI
 
 /** The lot's Match row, locked for a decision; none for a lot Match hasn't seen. */
 export async function lockMatch(client: PoolClient, lotId: string): Promise<MatchRow | undefined> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatches)
-      .where(eq(processingMatches.lotId, lotId))
-      .for('update'),
-  )
+  const rows = await lockMatchRow(client, lotId)
   return rows[0]
 }
 
 /** The lot's Match row as read, for gates that decide without changing it. */
 export async function readMatch(client: PoolClient, lotId: string): Promise<MatchRow | undefined> {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatches)
-      .where(eq(processingMatches.lotId, lotId)),
-  )
+  const rows = await selectMatch(client, lotId)
   return rows[0]
 }
 
@@ -269,17 +254,7 @@ export async function currentOutcome(client: PoolClient, row: MatchRow) {
   if (row.outcomeRevision === 0n) {
     return undefined
   }
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchOutcomes)
-      .where(
-        and(
-          eq(processingMatchOutcomes.lotId, row.lotId),
-          eq(processingMatchOutcomes.revision, row.outcomeRevision),
-        ),
-      ),
-  )
+  const rows = await selectCurrentOutcome(client, row.lotId, row.outcomeRevision)
   // Opening a question advances the revision without an outcome, so a lot with an open question
   // has none until it is answered.
   const latest = rows[0]
@@ -306,14 +281,7 @@ export async function currentOutcome(client: PoolClient, row: MatchRow) {
 
 /** The lot's latest recorded outcome, in force or not; none before the first. */
 export async function latestOutcome(client: PoolClient, lotId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchOutcomes)
-      .where(eq(processingMatchOutcomes.lotId, lotId))
-      .orderBy(desc(processingMatchOutcomes.revision))
-      .limit(1),
-  )
+  const rows = await selectLatestOutcome(client, lotId)
   const latest = rows[0]
   if (!latest) {
     return undefined
@@ -328,10 +296,7 @@ export async function latestOutcome(client: PoolClient, lotId: string) {
 
 /** The lot's Capture binding now, as Match and stage attempts record it. */
 export async function currentBinding(client: PoolClient, lotId: string): Promise<MatchBindingDto> {
-  const rows = await client.query<{ binding: MatchBindingDto | null }>(
-    'SELECT public.processing_match_binding($1) AS binding',
-    [lotId],
-  )
+  const rows = await selectBinding(client, lotId)
   return (
     rows.rows[0]?.binding ?? { part_subject_id: null, part_pk: null, operator: false, draft: null }
   )
@@ -355,9 +320,5 @@ export function sameBinding(a: MatchBindingDto | undefined, b: MatchBindingDto |
 
 /** Records the lot's Capture binding now as Match's, after a decision of Match's own bound it. */
 export async function adoptBinding(client: PoolClient, lotId: string) {
-  await client.query(
-    `UPDATE public.processing_match SET binding=public.processing_match_binding($1), updated_at=now()
-     WHERE lot_id=$1`,
-    [lotId],
-  )
+  await updateMatchBinding(client, lotId)
 }

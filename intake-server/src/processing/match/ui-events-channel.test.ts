@@ -4,7 +4,11 @@ import type { Pool } from 'pg'
 import { deferred } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { manualClock } from '#test/support/clocks.ts'
-import { MATCH_LISTEN_TIMEOUT_MS, subscribeToCommits, UI_EVENT_CHANNEL } from './sweep.ts'
+import {
+  MATCH_LISTEN_TIMEOUT_MS,
+  subscribeToCommits,
+  UI_EVENT_CHANNEL,
+} from './ui-events-channel.ts'
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 
