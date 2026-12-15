@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import { test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { errorRecord } from '#/events/error-record.ts'
-import { recordingLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 import { reserveLocalDecoder } from '#/media/local-launcher.ts'
 import {
   ownerFailure,
@@ -545,9 +546,13 @@ describe('stop-report', () => {
       () => assert.fail('the election succeeded'),
       (failure: unknown) => failure,
     )
-    const log = recordingLog({ role: 'dev-media' })
-    log.write('development_decoder_stopped', { error })
-    return { line: log.lines[0]!, record: log.records[0]!.error as Record<string, unknown> }
+    const capture = startLogCapture({ role: 'dev-media' })
+    log.error({ event: 'development_decoder_stopped', error })
+    capture.stop()
+    return {
+      line: capture.lines[0]!,
+      record: capture.records[0]!.error as Record<string, unknown>,
+    }
   }
 
   test(

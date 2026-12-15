@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, type TestContext, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
@@ -69,7 +68,7 @@ describe('credential-routes', () => {
     profile: ProcessingConfig = processing,
     pool: Pool = noDatabase,
   ) {
-    const app = createServer(config, undefined, discardLog())
+    const app = createServer(config)
     const sent: Sent[] = []
     const worker = {
       send: async (command: CredentialCommand, dispatchKey: string | null, budgetMs: number) => {

@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { registerHeader } from './header/routes.ts'
 import { scopedConnectionStatus, targetHealthReport } from './header/binding.service.ts'
 import { headerWork } from './header/work.service.ts'
@@ -68,13 +67,7 @@ import { configureReadTarget, readTargetBinding } from './inventory/read-target.
 import { registerInventoryCredential } from './inventory/credential-routes.ts'
 import { IntakeError } from './errors/intake-error.ts'
 import { writeMarker } from './events/interface-lines.ts'
-import {
-  InvalidLogLevel,
-  discardLog,
-  processLog,
-  processLogFromEnvironment,
-  type EventLog,
-} from './events/log.ts'
+import { InvalidLogLevel, configureLog, configureLogFromEnvironment } from './events/log.ts'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { exitAfterDrainDeadline } from '#/drain-deadline.ts'
@@ -157,9 +150,7 @@ function bindReadOnlyTarget(
   }
 }
 
-async function main(_log: EventLog) {
-  // Raw output's events are discarded in this process.
-  rawOutputEvents.attach(discardLog())
+async function main() {
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
@@ -229,15 +220,11 @@ async function main(_log: EventLog) {
     }
     // A restore happens only while this process is stopped, so one read serves its lifetime.
     const historyId = db ? await readHistoryId(db.pool) : undefined
-    server = createServer(
-      config,
-      {
-        mediaEnabled: mediaStore !== undefined,
-        noDatabase: db === undefined,
-        historyId,
-      },
-      _log,
-    )
+    server = createServer(config, {
+      mediaEnabled: mediaStore !== undefined,
+      noDatabase: db === undefined,
+      historyId,
+    })
     server.addHook('onClose', releaseStore)
     registerReadiness(
       server,
@@ -248,7 +235,7 @@ async function main(_log: EventLog) {
       process.env.INTAKE_DEPLOYMENT_ID,
     )
     if (db) {
-      registerLive(server, projectionDb!.pool, config, historyId, _log)
+      registerLive(server, projectionDb!.pool, config, historyId)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)
@@ -259,13 +246,12 @@ async function main(_log: EventLog) {
             contextId: config.targetContextId,
           })
         : undefined
-      const read = targetReads ? captureRead(targetReads.read, _log) : undefined
+      const read = targetReads ? captureRead(targetReads.read) : undefined
       const catalogue = targetReads
         ? catalogueReader({
             list: targetReads.list,
             read: targetReads.read,
             targetContextId: config.targetContextId,
-            log: _log,
           })
         : undefined
       const processing = processingConfig(config, process.env)
@@ -286,7 +272,7 @@ async function main(_log: EventLog) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, _log, clock)
+      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, clock)
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
@@ -304,7 +290,7 @@ async function main(_log: EventLog) {
         targetReads?.probe,
         targetReads?.serverVersion,
         readTarget?.holder,
-        targetHealthReport(_log),
+        targetHealthReport(),
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
@@ -316,7 +302,6 @@ async function main(_log: EventLog) {
         target: readTarget,
         fence: () => requireCurrentTargetContext(db.pool, config),
         changed: () => connection.reset(),
-        log: _log,
       })
       if (mediaStore) {
         // Region crops are cached privately beside, never inside, the blob store.
@@ -336,7 +321,7 @@ async function main(_log: EventLog) {
         server,
         config,
         // The attention reads write no records.
-        attentionReader(db.pool, manualConfig, readRecords.withProcessing, discardLog()),
+        attentionReader(db.pool, manualConfig, readRecords.withProcessing),
       )
       registerRecords(
         server,
@@ -350,16 +335,9 @@ async function main(_log: EventLog) {
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
       )
-      registerManual(
-        server,
-        db.pool,
-        manualConfig,
-        read,
-        targetReads?.attachments,
-        processing,
-        { reader },
-        _log,
-      )
+      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing, {
+        reader,
+      })
     }
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)
@@ -367,7 +345,7 @@ async function main(_log: EventLog) {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
         log.info({ event: 'web_draining' })
-        exitAfterDrainDeadline(_log)
+        exitAfterDrainDeadline()
         void server!.close()
       })
     }
@@ -395,22 +373,22 @@ async function main(_log: EventLog) {
   }
 }
 
-/** The root logger, or a refusal already written when `INTAKE_LOG_LEVEL` names no level. */
-function rootLog(): EventLog | undefined {
+/** Configures the logger; false, with the refusal written, when `INTAKE_LOG_LEVEL` names no level. */
+function logConfigured() {
   try {
-    return processLogFromEnvironment('web', process.env)
+    configureLogFromEnvironment('web', process.env)
+    return true
   } catch (error) {
-    // No minimum level exists yet; lifecycle records are written at any level.
-    processLog({ role: 'web', level: 'error' })
+    // No minimum level exists yet, so the refusal is written under the strictest one.
+    configureLog({ role: 'web', level: 'error' })
     log.error({ event: 'web_startup_refused', code: startupFailureCode(error) })
     process.exitCode = 1
-    return undefined
+    return false
   }
 }
 
-const webLog = rootLog()
-if (webLog) {
-  main(webLog).catch((error: unknown) => {
+if (logConfigured()) {
+  main().catch((error: unknown) => {
     log.error({ event: 'web_startup_refused', code: startupFailureCode(error), error })
     process.exitCode = 1
   })

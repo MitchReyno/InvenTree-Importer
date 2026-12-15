@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -60,7 +59,6 @@ describe('header-stage-counts', () => {
   /** The lead session asks one clarification about the whole batch through its tools. */
   async function askLead(fixture: Fixture, attemptId: string) {
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -162,18 +160,13 @@ describe('header-stage-counts', () => {
     const config = headerConfig(fixture)
     // Only the Processing counts are under test; Records reads its own target.
     const jobs = processingService(fixture.api.pool, config, lockCaptureForEdit)
-    return attentionReader(
-      fixture.api.pool,
-      config,
-      async (batchId) => ({
-        match: undefined,
-        matchWork: undefined,
-        stageWork: undefined,
-        records: { records: [] } as unknown as BatchRecordsDto,
-        processing: await jobs.read(batchId),
-      }),
-      discardLog(),
-    )
+    return attentionReader(fixture.api.pool, config, async (batchId) => ({
+      match: undefined,
+      matchWork: undefined,
+      stageWork: undefined,
+      records: { records: [] } as unknown as BatchRecordsDto,
+      processing: await jobs.read(batchId),
+    }))
   }
 
   async function batchWithLots(capture: Capture) {

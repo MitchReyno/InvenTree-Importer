@@ -10,7 +10,6 @@ import { CATALOG_FAILURES, type AgentCatalogFailure } from '@invimport/contracts
 import { settled } from '#/events/settled.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { CatalogReadError, isProviderAnswer } from '#/agents/model-catalog/normalise.ts'
-import type { EventLog } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { Frames } from './frames.ts'
 import type { StatusProvider } from './provider-status.ts'
@@ -136,8 +135,6 @@ export interface CatalogServiceOptions {
   pairing: ConnectionOptions
   socketPath: string
   reader: GuestCatalogReader
-  /** Where an unexpected read failure is recorded before it is answered `unavailable`. */
-  log: EventLog
 }
 
 /**
@@ -146,7 +143,7 @@ export interface CatalogServiceOptions {
  */
 export async function serveModelCatalog(options: CatalogServiceOptions): Promise<Server> {
   const { provider, socketPath } = options
-  const reads = failureRun(undefined, {
+  const reads = failureRun({
     failed: 'guest_catalog_read_retrying',
     recovered: 'guest_catalog_read_recovered',
   })
@@ -217,7 +214,7 @@ async function answerRequest(
 }
 
 type ReadOutcome = { read: GuestCatalogRead } | { failure: AgentCatalogFailure }
-type CatalogReadRun = FailureRun<'guest_catalog_read_retrying', 'guest_catalog_read_recovered'>
+type CatalogReadRun = FailureRun
 
 /**
  * Answers `timeout` only once the abandoned reader is confirmed reaped; a budget with no room for

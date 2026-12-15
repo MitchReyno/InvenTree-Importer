@@ -13,12 +13,11 @@ import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeTurnClaimed } from '#/events/interface-lines.ts'
-import type { EventLog } from '#/events/log.ts'
 
 /** Where the keeper binds its removal records into a probe's guest (`container-specs.mjs`). */
 const REMOVAL_RECORDS = '/run/keeper-runs'
 
-async function main(log: EventLog) {
+async function main() {
   rawOutputEvents.enable()
   const socket = connect({
     ...(await pairing('/run/bench-pair')),
@@ -53,7 +52,6 @@ async function main(log: EventLog) {
       memoryBytes: await guestMemoryBytes(),
       lane,
       ...(lane.selector === 'probe' ? { removalRecords: REMOVAL_RECORDS } : {}),
-      log,
     })
   } catch (error) {
     socket.destroy()

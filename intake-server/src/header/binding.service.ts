@@ -1,6 +1,5 @@
 import { clock } from '#/time/clock.ts'
 import { failureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
 import type { Pool, PoolClient } from 'pg'
 import { selectTargetContext } from '#/db/targets.repository.ts'
 import { fail } from '#/capture/model.ts'
@@ -37,8 +36,8 @@ export function statusBinding(binding: StatusBinding) {
  * Logs each health poll's outcome, and a failed scope read as a failure run: one warning with
  * its cause when reads start failing, and one recovery once a read works again.
  */
-export function targetHealthReport(_log: EventLog) {
-  const scopeRead = failureRun(undefined, {
+export function targetHealthReport() {
+  const scopeRead = failureRun({
     failed: 'target_health_scope_failed',
     recovered: 'target_health_scope_recovered',
   })

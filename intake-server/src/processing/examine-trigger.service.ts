@@ -15,7 +15,6 @@ import { DRAINED_PROFILE, drainFenceSet, drainFenced } from '#/agents/vm-drain.s
 import { configuredInputVersion } from './stage-policy.service.ts'
 import { isSessionProfile, type SessionProfileId } from './sessions/session-policy.ts'
 import { instructNewSession } from '#/agents/instructions.service.ts'
-import type { EventLog } from '#/events/log.ts'
 import { batchStream } from '#/capture/reads.service.ts'
 import { insertLeadJob, lockLeadJob } from './jobs/jobs.repository.ts'
 import {
@@ -80,12 +79,10 @@ export async function triggerExamine(
   pool: Pool,
   config: ProcessingConfig,
   {
-    log: _log,
     quietMs = EXAMINE_QUIET_PERIOD_MS,
     skipped = new Map<string, string>(),
     retrying = new Set<string>(),
   }: {
-    log: EventLog
     quietMs?: number
     /** Batches that failed, by evidence signature; the worker keeps one map across sweeps. */
     skipped?: Map<string, string>

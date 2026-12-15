@@ -78,7 +78,7 @@ The clocks to install:
 
 Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires the timers set through its own `after`, and does not fire `setTimeout`; a test that must control timers too still fakes them, with `vi.useFakeTimers`, or `t.mock.timers` in a `vm-mounted` file. The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real. Give a value's producer and its readers the same clock.
 
-The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server through `withLegacyClock(fn, ...args)` and `...legacyClockOption` where an image built while those functions took a clock still needs it. A current build ignores the extra argument. Do not use them elsewhere.
+The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server with its current signatures, so the image must be built from the same checkout as the tests. An image built while those functions took a logger or a clock fails on its first call.
 
 ## Distinct test tiers
 

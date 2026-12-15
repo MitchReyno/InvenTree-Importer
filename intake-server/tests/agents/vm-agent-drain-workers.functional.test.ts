@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
@@ -770,7 +769,6 @@ describe('vm-agent-drain-workers', () => {
       profile: vm1,
     })
     const tools = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
@@ -928,7 +926,6 @@ describe('vm-agent-drain-workers', () => {
       const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
       try {
         await recoverHeldCapacity(lock.owner, fixture.config, {
-          log: discardLog(),
           confirmVmReaped: async () => true,
         })
       } finally {

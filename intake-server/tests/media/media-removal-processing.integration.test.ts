@@ -37,7 +37,6 @@ import { stageNativePrompt, verifyInspectedSources } from '#/agents/prompt.servi
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { claimProcessingCommand } from '#/processing/runner.service.ts'
 import type { BlobStore as Store } from '#/media/blobs/blob-store.service.ts'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -396,13 +395,11 @@ describe('media-removal-processing', () => {
     const media = mediaEditor(fixture.api.pool, fixture.config, capture.batch.id)
     await media.applied({ kind: 'remove', evidence_ids: [photo.evidence] })
     const swept = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     assert.deepEqual(swept.created, [], 'removed evidence never wakes the lead')
     await media.applied({ kind: 'restore', evidence_ids: [photo.evidence] })
     const woken = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(woken.created.length, 1)

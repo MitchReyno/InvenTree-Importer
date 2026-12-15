@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
@@ -30,7 +29,6 @@ describe('step-instructions', () => {
     const fixture = await processingFixture()
     own(() => fixture.dispose())
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

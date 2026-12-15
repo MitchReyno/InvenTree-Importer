@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
-import { discardLog, log, type EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
 import { requestLogging } from '#/events/log-controller.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
@@ -106,7 +106,6 @@ const apiMiss = (request: FastifyRequest) =>
 export function createServer(
   config: DevConfig,
   features: RuntimeFeatures = { mediaEnabled: false },
-  _log: EventLog = discardLog(),
 ) {
   const app = Fastify({
     ...requestLogging(),
@@ -127,7 +126,7 @@ export function createServer(
   )
   installContracts(app)
   // First, so a request the guards below refuse is still recorded.
-  installRequestRecorder(app, _log, { quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
+  installRequestRecorder(app, { quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
   app.addHook('onRequest', async (req, reply) => {
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
     if (

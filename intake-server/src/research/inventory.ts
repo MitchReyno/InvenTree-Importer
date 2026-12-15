@@ -1,4 +1,3 @@
-import type { EventLog } from '#/events/log.ts'
 import {
   validate,
   type ResearchInventoryLookupDto,
@@ -15,8 +14,8 @@ export type ResearchInventoryRead = (operation: {
 }) => Promise<Response>
 
 /** This closure contains no mutation methods or credentials; parsing reuses qualified capture reads. */
-export function researchInventoryReader(read: ResearchInventoryRead, log: EventLog) {
-  const observe = captureRead(researchInventoryReadAdapter(read), log)
+export function researchInventoryReader(read: ResearchInventoryRead) {
+  const observe = captureRead(researchInventoryReadAdapter(read))
   return async function lookupInventory(
     request: ResearchInventoryLookupDto,
     signal: AbortSignal,

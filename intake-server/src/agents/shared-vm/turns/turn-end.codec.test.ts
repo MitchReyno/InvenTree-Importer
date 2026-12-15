@@ -1,4 +1,4 @@
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 // Table tests of the turn-end codec: one fact per turn end, and per envelope what is sent and
 // what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.functional.test.ts.
@@ -483,12 +483,12 @@ describe('shared-vm-turn-end-codec', () => {
   })
 
   test('a dropped field is logged as a fixed event without its value', (t) => {
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     // injected: a forged peer's cause
     const end = readFinalFrame(
       { failure: 'agent_turn_failed', cause: 'API Error: secret-value' },
       'claude',
-      dropReporter(log),
+      dropReporter(),
     )
     assert.deepEqual(end, { outcome: 'agent_turn_failed' })
     assert.equal(log.lines.length, 1)

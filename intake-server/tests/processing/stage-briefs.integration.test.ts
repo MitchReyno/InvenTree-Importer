@@ -67,7 +67,6 @@ import {
   type SessionDriverContext,
 } from '#/agents/session/session-runner.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -852,7 +851,6 @@ describe('stage-briefs', () => {
     // Read from the label, since a note delivered after sealing is not citable (#389).
     await seedPhoto(fixture, batchId, { width: 768, height: 512 }, '10k resistor')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
@@ -887,7 +885,6 @@ describe('stage-briefs', () => {
     // A later photo of the same reel joins the lot: the lead regroups it and republishes.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
@@ -1462,7 +1459,6 @@ describe('stage-briefs', () => {
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))

@@ -4,7 +4,6 @@ import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { discardLog } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -30,7 +29,6 @@ describe('session tool server', () => {
       // Never read: the request fails before a tool runs.
       config: {} as ProcessingConfig,
       statusIntervalMs: 0,
-      log: discardLog(),
     })
     return { server, log }
   }

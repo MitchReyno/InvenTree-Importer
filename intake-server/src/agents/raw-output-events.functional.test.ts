@@ -13,7 +13,7 @@ import {
   RawOutputEvents,
   type EventWriter,
 } from '#/agents/raw-output-events.ts'
-import { MAX_STRING_CHARS, recordingLog } from '#/events/log.ts'
+import { MAX_STRING_CHARS } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
@@ -91,16 +91,6 @@ describe('raw-output-events', () => {
     emit(sink, 'kept')
     await held.drain()
     assert.deepEqual(events(held.lines), [{ event: 'kept' }])
-  })
-
-  test('attaching a logger switches nothing on', async () => {
-    const held = heldWriter()
-    const sink = new RawOutputEvents(held.writer)
-    // A recorder would format the event, so an attach that still used its logger would queue it.
-    sink.attach(recordingLog())
-    emit(sink, 'early')
-    await held.drain()
-    assert.deepEqual(events(held.lines), [])
   })
 
   test('an event below the process’s minimum level is never queued', async (t) => {

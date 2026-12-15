@@ -1,10 +1,8 @@
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import { type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -139,17 +137,14 @@ describe('shared-vm-provider-status', () => {
     provider: 'claude' | 'codex',
     read: StatusReader,
     deadlineMs?: number,
-    log?: EventLog,
   ) {
     const socketPath = join(root, provider + '-status', 'status.sock')
     const server = await serveProviderStatus({
-      log: discardLog(),
       provider,
       pairing: await pairing(join(root, 'bench-guest')),
       socketPath,
       read,
       deadlineMs,
-      ...(log ? { log } : {}),
     })
     testCleanup(t).after(() => new Promise<void>((resolve) => server.close(() => resolve())))
     return socketPath
@@ -465,7 +460,7 @@ describe('shared-vm-provider-status', () => {
     let failing = false
     let clock = 0
     useClock(t, { ...systemClock, now: () => clock })
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     const account = new CodexAccount(
       store,
       () => {
@@ -482,7 +477,7 @@ describe('shared-vm-provider-status', () => {
           request: async () => device,
         }
       },
-      { status: { freshMs: 0, minRefreshIntervalMs: 300 }, log },
+      { status: { freshMs: 0, minRefreshIntervalMs: 300 } },
     )
     assert.equal((await checked(account)).state, 'signed_in')
     failing = true
@@ -886,11 +881,10 @@ process.stdin.on('data', (chunk) => {
     const store = signins(root)
     await signIn(store)
     await writeFile(join(store.directory, 'refuse'), '')
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     // A long interval, so the failed check isn't started again while the test waits.
     const account = new CodexAccount(store, undefined, {
       status: { refreshTimeoutMs: 3000, minRefreshIntervalMs: 60_000 },
-      log,
     })
     await account.readStatus()
     await waitFor(() => log.records.length > 0, 'the failed check', 10_000)
@@ -1533,7 +1527,7 @@ process.stdin.on('data', (chunk) => {
   test('a status read that fails unexpectedly answers unavailable and keeps its error', async (t) => {
     const root = await scratch(t, 'status-read-failed-')
     const { bridge, port } = await coordinator(t, root)
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     let fails = true
     const socketPath = await statusService(
       t,
@@ -1546,7 +1540,6 @@ process.stdin.on('data', (chunk) => {
         return { provider: 'claude', state: 'not_saved', revision: randomUUID(), ...noVersion }
       },
       undefined,
-      log,
     )
     await relayStatus(t, socketPath, port)
     // The coordinator shows a guest's `unavailable` as unknown.

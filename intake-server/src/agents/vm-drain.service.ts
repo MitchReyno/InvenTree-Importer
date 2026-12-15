@@ -4,7 +4,6 @@ import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import type { EventLog } from '#/events/log.ts'
 import { log } from '#/events/log.ts'
 import { lockBatchNoKey } from '#/capture/reads.service.ts'
 import {
@@ -255,7 +254,7 @@ async function strandedReason(
  * Logs the drain's progress for the operator, once per change: the retained work while it waits,
  * then `vm_agent_drain_complete` once there is none. Only while the fence is set.
  */
-export function drainProgressReporter(pool: Pool, actorId: string, _log: EventLog) {
+export function drainProgressReporter(pool: Pool, actorId: string) {
   let last = ''
   return async () => {
     if (!(await drainFenceSet(pool, actorId))) {

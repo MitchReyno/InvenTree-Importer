@@ -7,7 +7,6 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { connect, type ConnectionOptions } from 'node:tls'
 import { Frames } from './frames.ts'
 import { settled } from '#/events/settled.ts'
-import type { EventLog } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import {
@@ -210,7 +209,7 @@ export type StatusReader = (
   versionId?: string,
 ) => Promise<GuestProviderStatus>
 
-type StatusReadRun = FailureRun<'provider_status_read_retrying', 'provider_status_read_recovered'>
+type StatusReadRun = FailureRun
 
 export interface StatusServiceOptions {
   provider: StatusProvider
@@ -219,8 +218,6 @@ export interface StatusServiceOptions {
   socketPath: string
   read: StatusReader
   deadlineMs?: number
-  /** Where an unexpected read failure is recorded before it is answered `unavailable`. */
-  log: EventLog
 }
 
 /**
@@ -230,7 +227,7 @@ export interface StatusServiceOptions {
 export async function serveProviderStatus(options: StatusServiceOptions): Promise<Server> {
   const { provider, socketPath } = options
   const deadlineMs = options.deadlineMs ?? GUEST_STATUS_DEADLINE_MS
-  const reads = failureRun(undefined, {
+  const reads = failureRun({
     failed: 'provider_status_read_retrying',
     recovered: 'provider_status_read_recovered',
   })

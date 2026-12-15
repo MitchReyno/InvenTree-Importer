@@ -93,8 +93,14 @@ function answerCodex(message) {
   if (message.method === 'model/list') {
     if (mode === 'key-error') {
       const key = process.env.OPENAI_API_KEY
-      send({ id: message.id, error: { code: -32000, message: 'fixture catalogue error',
-        data: { chunks: key.match(/.{1,9}/g) } } })
+      send({
+        id: message.id,
+        error: {
+          code: -32000,
+          message: 'fixture catalogue error',
+          data: { chunks: key.match(/.{1,9}/g) },
+        },
+      })
       return
     }
     const page = JSON.parse(readFileSync(join(fixtures, 'codex-model-list-0.166.0.json'), 'utf8'))

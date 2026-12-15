@@ -21,7 +21,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { transaction } from '#/db/database.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -142,7 +141,6 @@ describe('send-gate-sequence', () => {
     const capture = await fixture.seedCapture()
     await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     const {
@@ -272,7 +270,6 @@ describe('send-gate-sequence', () => {
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
     const removed = await photoWithNote(fixture, batchId, 'Reel', 'Capacitor 100n ×4000')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     const {
@@ -385,7 +382,6 @@ describe('send-gate-sequence', () => {
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
     await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(),
       quietMs: 0,
     })
     const {

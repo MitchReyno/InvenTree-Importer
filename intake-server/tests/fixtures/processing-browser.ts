@@ -1,6 +1,4 @@
 import '#/time/install.ts'
-import { discardLog } from '#/events/log.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { createServer } from 'node:net'
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
@@ -24,7 +22,6 @@ import { processingMediaFixture } from '../support/processing-media.ts'
 import { processingCheckpoint } from '../support/processing-process.ts'
 
 // Raw output's events are discarded in this process.
-rawOutputEvents.attach(discardLog())
 
 /** Explicit qualification entrypoint only. Never imported by an application or normal test. */
 async function availablePort(): Promise<number> {

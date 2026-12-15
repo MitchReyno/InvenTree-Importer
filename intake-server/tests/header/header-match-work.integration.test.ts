@@ -21,7 +21,6 @@ import { manualFixture } from '#test/support/manual.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { READ_LEVEL_HEADER } from '@invimport/contracts'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -199,7 +198,7 @@ describe('header-match-work', () => {
     // Once packet B's Research has run, a new search for it is Research's, and one InvenTree
     // couldn't answer stays Research's. Its finished Research isn't held; its Images still is.
     // The session worker's claim gives the queued job its attempt, which then finishes.
-    await claimLotGroups(fixture.writer!.pool, processing(fixture), lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer!.pool, processing(fixture), lotClaimRuns())
     const ran = await fixture.api.pool.query<{ id: string; current_attempt_id: string }>(
       "SELECT id,current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
       [capture.b.id],

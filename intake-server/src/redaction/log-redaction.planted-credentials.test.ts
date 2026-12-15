@@ -2,7 +2,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { recordingLog, type LogRecord } from '#/events/log.ts'
+import { log, withLogContext, type LogRecord } from '#/events/log.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { quotingUndone } from '#/redaction/raw-output-redaction.ts'
 
@@ -202,13 +203,17 @@ describe('log-redaction-property', () => {
       cause: random.int(2) === 0 ? aggregate : leaf,
       context: { lot_id: next() },
     })
-    const log = recordingLog({ role: 'web', redactor })
-    log.child({ request_id: next() }).write('match_settle_failed', {
-      lot_id: next(),
-      generation: next(random.pick(caps)),
-      error,
-    })
-    return { log, plants, inputs: { registered, plants } }
+    const captured = startLogCapture({ role: 'web', redactor })
+    withLogContext({ request_id: next() }, () =>
+      log.warn({
+        event: 'match_settle_failed',
+        lot_id: next(),
+        generation: next(random.pick(caps)),
+        error,
+      }),
+    )
+    captured.stop()
+    return { log: captured, plants, inputs: { registered, plants } }
   }
 
   test('no planted credential survives in any record, and every record is one valid JSON line', () => {

@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
@@ -105,14 +104,9 @@ describe('agents', () => {
       assert.ok(claimed)
       const manifest = claimed.manifest
       assert.equal(manifest.schema_version, 'bench-intake-input/4')
-      await assert.rejects(
-        acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-          log: discardLog(),
-        }),
-        {
-          message: 'agent_reap_confirmation_required',
-        },
-      )
+      await assert.rejects(acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}), {
+        message: 'agent_reap_confirmation_required',
+      })
       history = await listAgentSessions(fixture.api.pool, fixture.config)
       assert.equal(history.sessions[0].occupies_lane, true)
       await acceptEnvelope(fixture.runner.pool, fixture.config, claimed.channelToken, {
@@ -183,24 +177,15 @@ describe('agents', () => {
   test('a second native supervisor cannot acquire the actor lock even with no queued work', async () => {
     const fixture = await processingFixture({ profileId: nativeProfileId })
     try {
-      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-        log: discardLog(),
-      })
+      const { owner } = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {})
       try {
-        await assert.rejects(
-          acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-            log: discardLog(),
-          }),
-          {
-            message: 'agent_supervisor_already_running',
-          },
-        )
+        await assert.rejects(acquireAgentSupervisor(fixture.runner.pool, fixture.config, {}), {
+          message: 'agent_supervisor_already_running',
+        })
       } finally {
         owner.release(true)
       }
-      const replacement = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {
-        log: discardLog(),
-      })
+      const replacement = await acquireAgentSupervisor(fixture.runner.pool, fixture.config, {})
       replacement.owner.release(true)
     } finally {
       await fixture.dispose()

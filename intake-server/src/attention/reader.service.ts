@@ -1,4 +1,3 @@
-import type { EventLog } from '#/events/log.ts'
 import type { Pool } from 'pg'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
@@ -15,10 +14,9 @@ export function attentionReader(
   pool: Pool,
   manualConfig: ManualConfig,
   readRecords: ReturnType<typeof recordsReader>['withProcessing'],
-  log: EventLog,
 ) {
   const review = operatorReviewService(pool, manualConfig)
-  const manual = manualService(pool, manualConfig, undefined, undefined, undefined, log)
+  const manual = manualService(pool, manualConfig, undefined, undefined)
 
   return async (batchId: string): Promise<BatchAttentionDto> => {
     const [operatorReview, workspace, { records, processing, match, matchWork, stageWork }] =

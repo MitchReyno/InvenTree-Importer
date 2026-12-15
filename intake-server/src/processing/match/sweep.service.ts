@@ -13,7 +13,6 @@ import {
   type MatchSearch,
 } from './settle.service.ts'
 import { failureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
 import { requestDriftedSearches } from './match.service.ts'
 import { driftMemory } from './drift-memory.ts'
 import type { Clock } from '#/time/clock.ts'
@@ -52,11 +51,10 @@ export function startMatchSweep(
   pool: Pool,
   config: ProcessingConfig,
   search: MatchSearch,
-  log: EventLog,
   options: SweepOptions,
 ) {
-  const { pass } = matchSweepRuns(pool, config, search, log, options)
-  return scheduleSweep(pass, subscribeToCommits(pool, options.clock), log, options.clock)
+  const { pass } = matchSweepRuns(pool, config, search, options)
+  return scheduleSweep(pass, subscribeToCommits(pool, options.clock), options.clock)
 }
 
 /** One sweep pass at a time, with its two failure runs; `startMatchSweep` drives it on a timer. */
@@ -64,14 +62,13 @@ export function matchSweepRuns(
   pool: Pool,
   config: ProcessingConfig,
   search: MatchSearch,
-  log: EventLog,
   { clock, driftLimit }: SweepOptions,
 ) {
-  const scan = failureRun(undefined, {
+  const scan = failureRun({
     failed: 'match_scan_failed',
     recovered: 'match_scan_recovered',
   })
-  const settle = settleFailures(log)
+  const settle = settleFailures()
   const looked = driftMemory(clock)
 
   const pass = async (): Promise<SweepPassResult> => {
@@ -116,7 +113,7 @@ export function matchSweepRuns(
 }
 
 /** The settle run: the requests whose settlement failed, and how each has since left. */
-function settleFailures(_log: EventLog) {
+function settleFailures() {
   const failed = new Map<string, MatchRequestKey>()
   let settled = 0
   let superseded = 0
@@ -178,14 +175,13 @@ export function registerMatchSweep(
   databaseUrl: string,
   config: ProcessingConfig,
   reader: MatchReader | undefined,
-  log: EventLog,
   clock: Clock,
 ) {
   let own: ReturnType<typeof database> | undefined
   let sweep: ReturnType<typeof startMatchSweep> | undefined
   server.addHook('onReady', async () => {
     own = database(databaseUrl, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
-    sweep = startMatchSweep(own.pool, config, matchSearch(own.pool, config, reader), log, { clock })
+    sweep = startMatchSweep(own.pool, config, matchSearch(own.pool, config, reader), { clock })
   })
   server.addHook('preClose', async () => {
     await sweep?.stop()

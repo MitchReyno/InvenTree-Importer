@@ -5,23 +5,17 @@ import { IntakeError } from '#/errors/intake-error.ts'
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
 import { processRedactor, registerEnvironmentSecrets } from '#/redaction/secrets.ts'
 import { clock } from '#/time/clock.ts'
-import {
-  BINDINGS,
-  LEVELS,
-  eventSpec,
-  type Binding,
-  type EventCode,
-  type FieldsOf,
-  type Level,
-} from './catalogue.ts'
 import { errorRecord } from './error-record.ts'
-import { finishedLine, type Envelope, type LogRecord } from './record-line.ts'
+import { finishedLine, LEVELS, type Binding, type Envelope, type Level } from './record-line.ts'
 
 export {
+  BINDINGS,
   MAX_IDENTITY_CHARS,
   MAX_RECORD_BYTES,
   MAX_STACK_CHARS,
   MAX_STRING_CHARS,
+  type Binding,
+  type Level,
   type LogRecord,
 } from './record-line.ts'
 
@@ -420,117 +414,11 @@ export function formatRecord(level: Level, fields: Record<string, unknown>): str
   return line
 }
 
-// The old interface, kept until every area writes through `log`.
-
-export interface WriteOptions {
-  /** Overrides the event's level for this record, such as health requests at `debug`. */
-  level?: Level
-}
-
-export interface EventLog {
-  write<E extends EventCode>(event: E, fields?: FieldsOf<E>, options?: WriteOptions): void
-  /** A logger whose records also carry these bindings. */
-  child(bindings: Partial<Record<Binding, string>>): EventLog
-  /**
-   * This logger with each formatted line handed to `sink` instead of written, for records a
-   * process writes off the event loop.
-   */
-  redirect(sink: (line: string) => void): EventLog
-  enabled(level: Level): boolean
-}
-
-function onlyBindings(bindings: Partial<Record<Binding, string>>) {
-  const kept: Partial<Record<Binding, string>> = {}
-  for (const name of BINDINGS) {
-    const value = bindings[name]
-    if (typeof value === 'string') {
-      kept[name] = value
-    }
-  }
-  return kept
-}
-
-function eventLog(
-  target: Channel,
-  bindings: Partial<Record<Binding, string>>,
-  sink?: (line: string) => void,
-): EventLog {
-  // Made from the root each time, so a rebound name is written once.
-  const logger = Object.keys(bindings).length > 0 ? target.logger.child(bindings) : target.logger
-  return {
-    write(event, fields = {}, options = {}) {
-      const level = options.level ?? eventSpec(event).level
-
-      const write = () => logger[level]({ event, ...fields })
-
-      if (sink) {
-        redirected(target, sink, write)
-      } else {
-        write()
-      }
-    },
-    child(childBindings) {
-      return eventLog(target, { ...bindings, ...onlyBindings(childBindings) }, sink)
-    },
-    redirect(nextSink) {
-      return eventLog(target, bindings, nextSink)
-    },
-    enabled(level) {
-      return rank(level) >= rank(target.minimum)
-    },
-  }
-}
-
-export interface ProcessLogOptions {
-  role: string
-  level: Level
-}
-
-/** Configures the process's logger and returns it behind the old interface. */
-export function processLog(options: ProcessLogOptions): EventLog {
-  configureLog(options)
-  return eventLog(root, {})
-}
-
 /**
- * The root logger for a process configured by its environment: it registers the environment's
- * credentials first, then reads `INTAKE_LOG_LEVEL`. Throws `InvalidLogLevel` for an unknown level,
- * after which the caller writes its refusal with `processLog({ role, level: 'error' })`.
+ * Configures the process's logger from its environment: registers the environment's credentials
+ * first, then reads `INTAKE_LOG_LEVEL`. Throws `InvalidLogLevel` for an unknown level.
  */
-export function processLogFromEnvironment(role: string, env: NodeJS.ProcessEnv): EventLog {
+export function configureLogFromEnvironment(role: string, env: NodeJS.ProcessEnv) {
   registerEnvironmentSecrets(env)
-  return processLog({ role, level: parseLogLevel(env.INTAKE_LOG_LEVEL) })
-}
-
-let discarding: EventLog | undefined
-
-/** A logger that writes nothing, for servers built where no record matters. */
-export function discardLog(): EventLog {
-  discarding ??= eventLog(
-    new Channel({ role: 'discard', level: 'error' }, processRedactor(), undefined),
-    {},
-  )
-  return discarding
-}
-
-export interface RecordingLog extends EventLog {
-  /** Each record written, parsed back from its line. */
-  readonly records: LogRecord[]
-  /** Each line as it would be written. */
-  readonly lines: string[]
-}
-
-/** A logger for tests: it formats records exactly as the process's logger does and keeps them. */
-export function recordingLog(
-  options: { role?: string; level?: Level; redactor?: LogRedactor } = {},
-): RecordingLog {
-  const lines: string[] = []
-  const records: LogRecord[] = []
-  const redactor = options.redactor ?? processRedactor()
-  const stream = recordStream(redactor, (line) => {
-    lines.push(line)
-    records.push(JSON.parse(line) as LogRecord)
-  })
-  const settings = { role: options.role ?? 'test', level: options.level ?? 'debug' }
-  return Object.assign(eventLog(new Channel(settings, redactor, stream), {}), { records, lines })
+  configureLog({ role, level: parseLogLevel(env.INTAKE_LOG_LEVEL) })
 }

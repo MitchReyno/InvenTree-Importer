@@ -1,6 +1,5 @@
 import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
-import type { EventLog } from '#/events/log.ts'
 import { readPreparationIssues } from './preparation-issues.service.ts'
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { FastifyInstance } from 'fastify'
@@ -50,22 +49,14 @@ export function registerManual(
    * of the operator's confirmed key-parameter fills.
    */
   match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
-  log: EventLog,
 ) {
-  const repository = manualService(
-    pool,
-    config,
-    read,
-    attachmentRead,
-    {
-      processing,
-      reader: match.reader,
-      confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
-    },
-    log,
-  )
+  const repository = manualService(pool, config, read, attachmentRead, {
+    processing,
+    reader: match.reader,
+    confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
+  })
   const configured = bootstrap(config).status === 'configured'
-  registerOperatorReview(app, pool, config, log)
+  registerOperatorReview(app, pool, config)
   app.register(async (scope) => {
     scope.addHook('preHandler', async () => {
       if (!configured) {

@@ -1,5 +1,4 @@
 import { clock } from '#/time/clock.ts'
-import type { EventLog } from '#/events/log.ts'
 import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_QUERY_MAX_CHARACTERS,
@@ -37,7 +36,6 @@ interface CatalogueTarget {
   list: (operation: ListOperation, timeoutMs: number) => Promise<Response>
   read: (operation: ReadOperation) => Promise<Response>
   targetContextId: string
-  log: EventLog
 }
 
 const PAGE_BODY_MAX_BYTES = 512 * 1024

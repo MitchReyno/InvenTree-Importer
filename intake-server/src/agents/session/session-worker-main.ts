@@ -102,7 +102,6 @@ import {
   modelCatalogWorker,
   type ModelCatalogWorker,
 } from '#/agents/model-catalog/worker.service.ts'
-import type { EventLog } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
@@ -179,7 +178,7 @@ async function drainPass(
   pool: Pool,
   config: ProcessingConfig,
   report: ReturnType<typeof drainProgressReporter>,
-  run: FailureRun<'vm_agent_drain_pass_retrying', 'vm_agent_drain_pass_recovered'>,
+  run: FailureRun,
 ) {
   try {
     if (await drainFenceSet(pool, config.actorId)) {
@@ -193,7 +192,7 @@ async function drainPass(
 }
 
 /** Explicit supervised process for the session profiles. The web process never launches it. */
-async function main(_log: EventLog) {
+async function main() {
   rawOutputEvents.enable()
   // First: the drain setting on a build without the drain refuses before anything opens.
   const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
@@ -255,8 +254,8 @@ async function main(_log: EventLog) {
   const shutdown = new AbortController()
   const examineSkipped = new Map<string, string>()
   const examineRetrying = new Set<string>()
-  const claimRuns = lotClaimRuns(_log)
-  const identityWork = identityWorkRuns(_log)
+  const claimRuns = lotClaimRuns()
+  const identityWork = identityWorkRuns()
   const turns = drivingTurns()
   let ownerLost = false
   let ownerError: unknown
@@ -287,7 +286,6 @@ async function main(_log: EventLog) {
       // Reserve a distinct range for every worker lifetime, including after restarts.
       let order = (await nextObserver(db.pool)) << 32n
       bridge = await startSessionBridge(vmBridge.pair, vmBridge.port, {
-        log: _log,
         evidenceImage,
         protectedHosts: vmBridge.protectedHosts,
         commandAvailable: () => cleanup?.request(),
@@ -309,7 +307,6 @@ async function main(_log: EventLog) {
       confirmVmReaped: bridge?.confirmReaped,
       // Losing the lock ends the checks; the releases run on its connection and fail with it.
       signal: shutdown.signal,
-      log: _log,
     }
     const recovered = await requireFreeCapacity(owner, config, capacityChecks)
     // Recover-only mode (`pnpm agents:reap`) stops here, its released sessions already interrupted.
@@ -319,7 +316,6 @@ async function main(_log: EventLog) {
     }
     catalog = modelCatalogWorker({
       versioned: vmAgentProfile(config.profileId),
-      log: _log,
       pool: db.pool,
       scope: config,
       reader: profileCatalogReaders({
@@ -338,7 +334,7 @@ async function main(_log: EventLog) {
       },
     })
 
-    const catalogRuns = failureRun(undefined, {
+    const catalogRuns = failureRun({
       failed: 'model_catalog_pass_retrying',
       recovered: 'model_catalog_pass_recovered',
     })
@@ -361,7 +357,7 @@ async function main(_log: EventLog) {
     // The scheduler takes over recovered work, so it must accept a connection first.
     await schedulerReachable(schedulerUrl)
     // This process now owns the actor, so no other worker can be running these turns.
-    await interruptRunningSessions(db.pool, config, lock.fence, _log)
+    await interruptRunningSessions(db.pool, config, lock.fence)
     // A switched start admits only once no `/3` work is left; crash-left turns are settled above.
     if (phase === 'switched') {
       await admitSwitchedChild(db.pool, config.actorId, 'worker')
@@ -373,7 +369,6 @@ async function main(_log: EventLog) {
         )
       : undefined
     tools = await startSessionToolServer({
-      log: _log,
       evidenceImage,
       evidenceDelivery: evidenceDeliveryMode,
       pool: db.pool,
@@ -475,7 +470,6 @@ async function main(_log: EventLog) {
       },
     )
     const deps: SessionRunnerDeps = {
-      log: _log,
       pool: db.pool,
       config,
       host,
@@ -575,7 +569,7 @@ async function main(_log: EventLog) {
       rawOutputSweep = startRawOutputSweep(rawOutputConnection, shutdown.signal)
     }
 
-    const recheckRuns = failureRun(undefined, {
+    const recheckRuns = failureRun({
       failed: 'agent_reap_recheck_retrying',
       recovered: 'agent_reap_recheck_recovered',
     })
@@ -611,12 +605,12 @@ async function main(_log: EventLog) {
         })
     }
 
-    const reportDrain = drainProgressReporter(db.pool, config.actorId, _log)
-    const drainRuns = failureRun(undefined, {
+    const reportDrain = drainProgressReporter(db.pool, config.actorId)
+    const drainRuns = failureRun({
       failed: 'vm_agent_drain_pass_retrying',
       recovered: 'vm_agent_drain_pass_recovered',
     })
-    const relayRuns = failureRun(undefined, {
+    const relayRuns = failureRun({
       failed: 'instruction_relay_retrying',
       recovered: 'instruction_relay_recovered',
     })
@@ -624,7 +618,6 @@ async function main(_log: EventLog) {
       if (writer) {
         // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
         await triggerExamine(writer.pool, config, {
-          log: _log,
           skipped: examineSkipped,
           retrying: examineRetrying,
         })
