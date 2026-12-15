@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import type { TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -13,7 +14,6 @@ import { lotSession } from '#test/support/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -77,7 +77,7 @@ exit 2
   }
 
   /** Two queued Claude tool sessions, a coordinator and a relay whose guests behave as `guest` says. */
-  async function twoSessions(t: TestContext, guest: GuestOptions) {
+  async function twoSessions(t: TestHooks, guest: GuestOptions) {
     const own = ownedResources(t)
     // Short: the pairing directory sits in it.
     const root = await mkdtemp('/tmp/relay-turns-')

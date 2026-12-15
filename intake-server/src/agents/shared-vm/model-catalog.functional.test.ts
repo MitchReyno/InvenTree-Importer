@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -23,7 +24,6 @@ import {
   type GuestCatalogReader,
 } from '#/agents/shared-vm/model-catalog.ts'
 import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -82,10 +82,10 @@ exec sleep 600
   }
 
   /** A Claude credential service with its status and catalogue endpoints, a bridge and a relay. */
-  async function topology(t: TestContext, readMs = CATALOG_TIMING.readMs): Promise<Topology> {
+  async function topology(t: TestHooks, readMs = CATALOG_TIMING.readMs): Promise<Topology> {
     // Short: a Unix socket path is limited to about 100 bytes.
     const root = await mkdtemp('/tmp/catalog-')
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const bin = join(root, 'bin')
     const sockets = join(root, 'sockets')
@@ -126,8 +126,8 @@ exec sleep 600
       discardLog(),
     )
     assert.ok(status && catalog)
-    t.after(() => status.close())
-    t.after(() => catalog.close())
+    testCleanup(t).after(() => status.close())
+    testCleanup(t).after(() => catalog.close())
 
     const port = await freePort()
     const bridge = await startSessionBridge(
@@ -137,7 +137,7 @@ exec sleep 600
       undefined,
       { ...CATALOG_TIMING, readMs },
     )
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     startRelay(t, bin, sockets, port)
     // The relay's catalogue connection comes up within a few seconds.
     let answer: BridgeCatalogAnswer | undefined
@@ -233,7 +233,7 @@ exec sleep 600
     )
 
     for (const width of [9, 1]) {
-      await t.test('key fragments interspersed with ordinary names: ' + width, async () => {
+      await testStep('key fragments interspersed with ordinary names: ' + width, async () => {
         const chunks = Array.from({ length: Math.ceil(key.length / width) }, (_, i) =>
           key.slice(i * width, (i + 1) * width),
         )
@@ -252,7 +252,7 @@ exec sleep 600
       })
     }
     for (const capabilities of [[], 'invalid', 1]) {
-      await t.test('malformed capabilities: ' + JSON.stringify(capabilities), async () => {
+      await testStep('malformed capabilities: ' + JSON.stringify(capabilities), async () => {
         world.endpoint.answer = async () =>
           Response.json({
             data: [{ id: MODEL_IDS[0], display_name: 'Claude Opus', capabilities }],
@@ -281,7 +281,7 @@ exec sleep 600
     return { answer, asked, release }
   }
 
-  function startRelay(t: TestContext, bin: string, sockets: string, port: number) {
+  function startRelay(t: TestHooks, bin: string, sockets: string, port: number) {
     const child = spawn(
       process.execPath,
       [relay, 'bench-agent-test', String(port), '/guest', 'runner:test'],
@@ -295,7 +295,7 @@ exec sleep 600
         },
       },
     )
-    t.after(() => {
+    testCleanup(t).after(() => {
       try {
         process.kill(-child.pid!, 'SIGKILL')
       } catch {
@@ -393,7 +393,7 @@ exec sleep 600
     { timeout: 120000 },
     async (t) => {
       const root = await mkdtemp('/tmp/catalog-limits-')
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
       const port = await freePort()
       const bridge = await startSessionBridge(
@@ -403,7 +403,7 @@ exec sleep 600
         undefined,
         CATALOG_TIMING,
       )
-      t.after(() => bridge.close())
+      testCleanup(t).after(() => bridge.close())
       const versionId = 'd4'.repeat(16)
       // Nothing paired is connected.
       assert.deepEqual(await bridge.modelCatalog('codex', versionId), {
@@ -418,7 +418,7 @@ exec sleep 600
         host: '127.0.0.1',
         servername: 'bench-coordinator',
       })
-      t.after(() => older.destroy())
+      testCleanup(t).after(() => older.destroy())
       older.on('error', () => older.destroy())
       await once(older, 'secureConnect')
       await new Frames(older).send({ ready: LEGACY_CATALOG_PROTOCOL, provider: 'codex' })
@@ -436,7 +436,7 @@ exec sleep 600
         host: '127.0.0.1',
         servername: 'bench-coordinator',
       })
-      t.after(() => silent.destroy())
+      testCleanup(t).after(() => silent.destroy())
       await once(silent, 'secureConnect')
       await new Frames(silent).send({ ready: CATALOG_PROTOCOL, provider: 'claude' })
       let received = 0
@@ -482,11 +482,11 @@ exec sleep 600
         discardLog(),
       )
       assert.ok(server)
-      t.after(() => server.close())
+      testCleanup(t).after(() => server.close())
       const { connect: connectNet } = await import('node:net')
       const pump = connectNet(socket)
       const coordinator = connectNet(port, '127.0.0.1')
-      t.after(() => {
+      testCleanup(t).after(() => {
         pump.destroy()
         coordinator.destroy()
       })

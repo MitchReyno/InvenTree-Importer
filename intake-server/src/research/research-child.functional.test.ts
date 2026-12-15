@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { controlledResearchSession } from '#/research/child-transport.ts'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
 import type { ProcessingEnvelopeDto } from '@invimport/contracts'
 import { researchInputFixture } from '#test/support/research-input.ts'
 import { validateProposalSources } from '#/processing/provenance.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

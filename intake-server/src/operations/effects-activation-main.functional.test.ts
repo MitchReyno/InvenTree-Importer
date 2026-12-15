@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { provisionStageRunnerConnections } from '#/dev/connection-limit.ts'
@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url'
 import type { EffectsActivation } from '#/operations/effects-activation.service.ts'
 import { manualProcess } from '#test/support/manual-process.ts'
 import { approved, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

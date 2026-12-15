@@ -1,9 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import { sha256Hex } from '@invimport/test-kit'
+import { sha256Hex, testCleanup } from '@invimport/test-kit'
 import {
   validate,
   type CaptureSnapshotDto,
@@ -20,13 +20,13 @@ import { dropMediaRoles, mediaWorld, openMediaRole } from '#test/support/media-w
 import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('media-image-selection', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  const skipDecoder = image ? false : 'Explicit decoder image needed for PG/decoder boundary'
+  // 'Explicit decoder image needed for PG/decoder boundary'
+  const skipDecoder = !image
 
   type Photo = Awaited<ReturnType<typeof seedStoredPhoto>>
   type SelectImages = Extract<MediaEditDto['change'], { kind: 'select_images' }>
@@ -478,7 +478,7 @@ describe('media-image-selection', () => {
     { skip: skipDecoder },
     async (t) => {
       // A shared owner may already be serving another file. Launch this case's real decoder here.
-      t.after(await installPrivateDispatcher())
+      testCleanup(t).after(await installPrivateDispatcher())
       const fixture = await selectionFixture()
       const decoderRole = await openMediaRole(fixture.db.pool, fixture.db.url, {
         purpose: 'decoder',

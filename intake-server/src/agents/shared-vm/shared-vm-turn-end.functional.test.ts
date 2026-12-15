@@ -4,7 +4,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // and the probe answer. Expected values are written out; none is computed by the code under test.
 // Each fixture row names its source: `produced` cites the code that sends it today, and
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -13,7 +13,7 @@ import { createConnection, createServer as createNetServer, type Socket } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
-import { deferred } from '@invimport/test-kit'
+import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from './turns/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
@@ -39,7 +39,6 @@ import {
   coordinatorContext,
   coordinatorTurn,
 } from '#test/support/vm-hops.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -460,13 +459,13 @@ describe('shared-vm-turn-end', () => {
 
   /** The supervisor's reading of one worker frame, through its real relay. */
   async function supervisorReads(
-    t: TestContext,
+    t: TestHooks,
     frame: Record<string, unknown>,
     provider: Provider = 'claude',
     log: EventLog = discardLog(),
   ) {
     const root = await mkdtemp(join(tmpdir(), 'turn-end-worker-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const socketPath = join(root, 'worker.sock')
     let closed: Promise<void> | undefined
     const worker = createNetServer((socket: Socket) => {
@@ -479,7 +478,7 @@ describe('shared-vm-turn-end', () => {
     })
     worker.listen(socketPath)
     await once(worker, 'listening')
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     const context = {
       manifest: { agent: { provider } } as unknown as SessionInputDto,
       cwd: root,
@@ -685,7 +684,7 @@ describe('shared-vm-turn-end', () => {
    * coordinator then reads: the final frame, and the answer a later probe of the same command gets.
    */
   async function guestEnds(
-    t: TestContext,
+    t: TestHooks,
     root: string,
     profile: 'shared-vm-agent/1' | 'synthetic-session/1',
     error: unknown,

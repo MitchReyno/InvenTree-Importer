@@ -3,7 +3,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // the durable thread store over the thread paths of the fixed `CODEX_HOME`, so replacing the
 // sign-in version, and deleting the old one, leaves every thread resumable. Here a symbolic link
 // stands in for the keeper's bind mount (`container-specs.mjs` `versionMounts`).
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -16,7 +17,6 @@ import { controlledProxy } from '#test/support/vm-hops.ts'
 import { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
 import { laneManifest, laneTurn, laneContext } from '#test/support/vm-lanes.ts'
 import { VersionStore } from '#/agents/shared-vm/credentials/credential-versions.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -43,9 +43,9 @@ describe('shared-vm-codex-threads', () => {
     throw new Error('no answer')
   }
 
-  async function scratch(t: TestContext) {
+  async function scratch(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'codex-threads-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     return root
   }
 
@@ -106,7 +106,7 @@ describe('shared-vm-codex-threads', () => {
           ]) {
             const previous = process.env[key]
             process.env[key] = value
-            t.after(() => {
+            testCleanup(t).after(() => {
               if (previous === undefined) delete process.env[key]
               else process.env[key] = previous
             })

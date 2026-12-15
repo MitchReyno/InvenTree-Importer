@@ -129,6 +129,14 @@ function concurrentTasks(tasks) {
   ])
 }
 
+/** The cases under a task that ran to a pass or a failure: a skipped case started nothing. */
+function casesRun(task) {
+  if (task.type === 'test') {
+    return ['pass', 'fail'].includes(task.result?.state) ? 1 : 0
+  }
+  return (task.tasks ?? []).reduce((count, child) => count + casesRun(child), 0)
+}
+
 function topLevelCases(file) {
   return file.tasks.filter((task) => task.type === 'test').map((task) => task.name)
 }
@@ -179,7 +187,7 @@ export default class PackageRunner extends TestRunner {
   async onAfterRunSuite(suite) {
     if (suite.file === suite) {
       try {
-        const problems = fileVerdict()
+        const problems = fileVerdict(casesRun(suite))
         if (problems.length > 0) {
           failFile(suite, problems)
         }

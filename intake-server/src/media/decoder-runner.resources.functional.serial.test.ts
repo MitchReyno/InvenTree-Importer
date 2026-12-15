@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -8,7 +8,6 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -108,7 +107,7 @@ describe('media-resources', () => {
   ) {
     test(
       name,
-      { skip: image ? false : 'Explicit test-only INTAKE_MEDIA_PROBE_IMAGE required' },
+      { skip: !image /* 'Explicit test-only INTAKE_MEDIA_PROBE_IMAGE required' */ },
       async (context) => {
         if (needsVerifiedContainment && !containmentVerified) {
           context.skip('sandbox must be independently verified before resource fault injection')

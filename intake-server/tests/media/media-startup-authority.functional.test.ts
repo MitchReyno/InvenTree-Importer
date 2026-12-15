@@ -4,11 +4,10 @@ import { once } from 'node:events'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { freePort, until } from '@invimport/test-kit/io'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { describe } from 'node:test'
 
 describe('media-startup-authority', () => {
   async function startMain(

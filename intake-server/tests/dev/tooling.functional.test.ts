@@ -1,4 +1,5 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import {
   mkdtempSync,
@@ -17,7 +18,6 @@ import { spawnSync } from 'node:child_process'
 
 import { DOCKER_NOT_RUNNING_STATUS } from '#/dev/docker-cli.ts'
 import { FIXTURES, PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('tooling', () => {
   const owned = { 'bench-intake.owner': 'inventree-dev' }
@@ -473,7 +473,7 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
     // A directory in the package with a matching name; untracked files there are ignored.
     const directory = `node_modules/.refused-${process.pid}.integration.test.ts`
     mkdirSync(join(PACKAGE_ROOT, directory))
-    t.after(() => {
+    testCleanup(t).after(() => {
       rmSync(outside, { recursive: true })
       rmSync(join(PACKAGE_ROOT, directory), { recursive: true })
     })

@@ -429,10 +429,13 @@ export function takeViolations() {
   return violations
 }
 
-/** Everything that fails the current file: its violations and its policy's own verdict. */
-export function fileVerdict() {
+/**
+ * Everything that fails the current file: its violations and its policy's own verdict. `ran` is
+ * the number of its cases that ran and did not skip, from a runner that counts them itself.
+ */
+export function fileVerdict(ran) {
   const violations = fileViolations()
-  const failure = guardState().policy?.finish()
+  const failure = guardState().policy?.finish(ran)
   if (failure) {
     violations.push(failure)
   }

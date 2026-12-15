@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -24,7 +25,6 @@ import { createSessionAttempt } from '#/processing/sessions/session-attempts.ser
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -257,9 +257,9 @@ describe('agent-effort', () => {
    * Registers one teardown that releases what the test acquires, newest first. Every step runs
    * even if an earlier one fails; the failures are reported together.
    */
-  function teardown(t: TestContext) {
+  function teardown(t: TestHooks) {
     const steps: (() => Promise<unknown>)[] = []
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       const failures: unknown[] = []
       for (const step of steps.reverse()) {
         try {
@@ -281,7 +281,7 @@ describe('agent-effort', () => {
    * Runs one turn of a queued `native-agent/2` session through the real driver and the fake CLI
    * in `mode`, and returns the session row's recorded effort.
    */
-  async function runSealedTurn(t: TestContext, agent: AgentSelectionDto, mode = 'normal') {
+  async function runSealedTurn(t: TestHooks, agent: AgentSelectionDto, mode = 'normal') {
     const release = teardown(t)
     const fixture = await processingFixture({ profileId: 'native-agent/2' })
     release(() => fixture.dispose())

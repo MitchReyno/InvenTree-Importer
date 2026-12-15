@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { barrier } from '#test/support/test-barrier.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -16,7 +16,6 @@ import { processMediaCommand } from '#/media/worker.service.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

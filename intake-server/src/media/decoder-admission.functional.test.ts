@@ -13,11 +13,11 @@ import { reservedLauncher, withWaitingAdmission } from '#/media/decoder-admissio
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { Agent, request } from 'node:http'
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import type { AddressInfo } from 'node:net'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -33,7 +33,7 @@ describe('decoder-admission', () => {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const clients = Array.from({ length: 3 }, () => new Agent({ keepAlive: true, maxSockets: 1 }))
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       for (const client of clients) client.destroy()
       await new Promise<void>((resolve) => server.close(() => resolve()))
     })
@@ -89,7 +89,7 @@ describe('decoder-admission', () => {
     const server = createDecoderDispatcher(image, 1, async (_image, packet) => packet)
     server.listen(socket)
     await once(server, 'listening')
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()))
       await rm(root, { recursive: true, force: true })
     })
@@ -116,7 +116,7 @@ describe('decoder-admission', () => {
     const server = createDecoderDispatcher(image, 1, async (_image, packet) => packet)
     server.listen(socket)
     await once(server, 'listening')
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       await server.drain()
       await rm(root, { recursive: true, force: true })
     })
@@ -124,9 +124,9 @@ describe('decoder-admission', () => {
     assert.ok(held)
     try {
       // TODO(#902): the expiry timer was scheduled before this mock, so the tick does not fire it.
-      t.mock.timers.enable({ apis: ['setTimeout'] })
-      t.mock.timers.tick(12_000)
-      t.mock.timers.reset()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      vi.advanceTimersByTime(12_000)
+      vi.useRealTimers()
       assert.deepEqual(await held.run(Buffer.from('staged')), Buffer.from('staged'))
       assert.equal(await reserveDispatcher(socket, image), null)
     } finally {
@@ -236,7 +236,7 @@ describe('decoder-admission', () => {
     })
     server.listen(socket)
     await once(server, 'listening')
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()))
       await rm(root, { recursive: true, force: true })
     })
@@ -284,7 +284,7 @@ describe('decoder-admission', () => {
     )
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
-    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+    testCleanup(t).after(() => new Promise<void>((resolve) => server.close(() => resolve())))
     const status = await new Promise<number | undefined>((resolve, reject) => {
       const req = request(
         {

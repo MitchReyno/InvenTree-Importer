@@ -87,3 +87,16 @@ export async function cleanupScope<T>(work: (t: TestCleanup) => Promise<T>): Pro
   await cleanUp()
   return result
 }
+
+/**
+ * A named step of one test, where the built-in runner had a subtest. It runs in a `cleanupScope`,
+ * and a failure names the step, with the step's own error as its cause. The test stops at the
+ * first step that fails.
+ */
+export async function testStep<T>(name: string, work: (t: TestCleanup) => Promise<T>): Promise<T> {
+  try {
+    return await cleanupScope(work)
+  } catch (error) {
+    throw new Error(`test_step_failed: ${name}`, { cause: error })
+  }
+}

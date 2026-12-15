@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -21,7 +22,6 @@ import {
   serveModelCatalog,
   type GuestCatalogReader,
 } from '#/agents/shared-vm/model-catalog.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -82,9 +82,9 @@ describe('shared-vm-claude-catalog', () => {
 
   const json = (status: number, body: unknown) => () => Response.json(body, { status })
 
-  async function tokens(t: TestContext) {
+  async function tokens(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'claude-catalog-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     return new VersionStore(join(root, 'claude-versions', 'token'))
   }
 
@@ -263,9 +263,9 @@ describe('shared-vm-claude-catalog', () => {
    * A catalogue endpoint serving `reader`, and the paired coordinator's side of one connection to
    * it, driven by the test. `close` ends the connection, which the endpoint's cleanup waits for.
    */
-  async function pairedCatalog(t: TestContext, reader: GuestCatalogReader, log?: EventLog) {
+  async function pairedCatalog(t: TestHooks, reader: GuestCatalogReader, log?: EventLog) {
     const root = await mkdtemp(join(tmpdir(), 'catalog-endpoint-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const socketPath = join(root, 'catalog.sock')
     const endpoint = await serveModelCatalog({
@@ -276,12 +276,12 @@ describe('shared-vm-claude-catalog', () => {
       reader,
       ...(log ? { log } : {}),
     })
-    t.after(() => new Promise<void>((resolve) => endpoint.close(() => resolve())))
+    testCleanup(t).after(() => new Promise<void>((resolve) => endpoint.close(() => resolve())))
     const coordinator = createTlsServer({
       ...(await pairing(join(root, 'bench-coordinator'))),
       requestCert: true,
     })
-    t.after(() => coordinator.close())
+    testCleanup(t).after(() => coordinator.close())
     coordinator.listen(0, '127.0.0.1')
     await once(coordinator, 'listening')
     const accepted = once(coordinator, 'secureConnection') as Promise<[TLSSocket]>

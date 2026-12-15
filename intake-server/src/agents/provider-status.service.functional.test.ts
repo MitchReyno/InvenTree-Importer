@@ -1,7 +1,8 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -33,7 +34,6 @@ import {
 } from './shared-vm/credentials/credential-command.ts'
 import { VersionStore } from './shared-vm/credentials/credential-versions.ts'
 import { lastSignInFailures } from './failures/sign-in-failures.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -204,7 +204,7 @@ exec sleep 600
     async (t) => {
       // Short: a Unix socket path is limited to about 100 bytes.
       const root = await mkdtemp('/tmp/command-relay-')
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
       const bin = join(root, 'bin')
       const sockets = join(root, 'sockets')
@@ -224,11 +224,17 @@ exec sleep 600
         join(sockets, 'bench-claude-management.command.sock'),
       )
       assert.ok(server)
-      t.after(() => server.close())
+      testCleanup(t).after(() => server.close())
       const port = await freePort()
       const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
-      t.after(() => bridge.close())
-      startRelay((release) => t.after(release), bin, sockets, port, 'INTAKE_VM_CLAUDE_SUBSCRIPTION')
+      testCleanup(t).after(() => bridge.close())
+      startRelay(
+        (release) => testCleanup(t).after(release),
+        bin,
+        sockets,
+        port,
+        'INTAKE_VM_CLAUDE_SUBSCRIPTION',
+      )
 
       let read: Awaited<ReturnType<typeof bridge.credentialCommand>> | undefined
       for (let i = 0; i < 60; i++) {
@@ -345,7 +351,7 @@ exec sleep 600
     { timeout: 120000 },
     async (t) => {
       const root = await mkdtemp('/tmp/status-retry-')
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
       const bin = join(root, 'bin')
       const sockets = join(root, 'sockets')
@@ -361,12 +367,12 @@ exec sleep 600
         discardLog(),
       )
       assert.ok(server)
-      t.after(() => server.close())
+      testCleanup(t).after(() => server.close())
       const port = await freePort()
       const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
-      t.after(() => bridge.close())
+      testCleanup(t).after(() => bridge.close())
       const relayed = startRelay(
-        (release) => t.after(release),
+        (release) => testCleanup(t).after(release),
         bin,
         sockets,
         port,
@@ -401,7 +407,7 @@ exec sleep 600
     { timeout: 150000 },
     async (t) => {
       const root = await mkdtemp('/tmp/status-stuck-')
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
       const bin = join(root, 'bin')
       const sockets = join(root, 'sockets')
@@ -419,9 +425,9 @@ exec sleep 600
         discardLog(),
       )
       assert.ok(server)
-      t.after(() => server.close())
+      testCleanup(t).after(() => server.close())
       startRelay(
-        (release) => t.after(release),
+        (release) => testCleanup(t).after(release),
         bin,
         sockets,
         await freePort(),
@@ -488,9 +494,8 @@ exec sleep 600
     {
       timeout: 120000,
       // Any Node image works; the process tier already builds this one.
-      skip: process.env.INTAKE_MEDIA_DECODER_IMAGE
-        ? false
-        : 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image',
+      skip: !process.env
+        .INTAKE_MEDIA_DECODER_IMAGE /* 'Set INTAKE_MEDIA_DECODER_IMAGE to the explicitly built owned image' */,
     },
     async (t) => {
       const image = process.env.INTAKE_MEDIA_DECODER_IMAGE!
@@ -518,7 +523,7 @@ exec sleep 600
         ECHO_SERVICE,
       ])
       assert.equal(started.code, 0, started.stderr)
-      t.after(() => docker(['rm', '-f', name]))
+      testCleanup(t).after(() => docker(['rm', '-f', name]))
       for (let i = 0; i < 50; i++) {
         if ((await docker(['logs', name])).stdout.includes('listening')) {
           break

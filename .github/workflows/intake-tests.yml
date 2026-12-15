@@ -213,6 +213,16 @@ jobs:
           TEST_VITEST_JSON: ${{ github.workspace }}/.temp/ci-shard-reports/vitest.json
           TIER_SCRIPT: ${{ matrix.tier.script }}
         run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
+      # The serial job also runs the files kept on the built-in runner, which report beside
+      # its own files. A measured commit from before that has neither the tool nor the files.
+      - name: Join the mounted files' report to the shard's
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        env:
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+        run: |
+          if [ -f tooling/test-placement/merge-reports.cjs ]; then
+            node tooling/test-placement/merge-reports.cjs "$REPORT_DIR/inventory.jsonl" "$REPORT_DIR/junit.xml"
+          fi
       - name: Upload the shard report
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@v6
@@ -222,7 +232,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Parallel functional files in four shards, plus the serial functional files.
+  # Parallel functional files in four shards, plus the serial job: the serial functional files
+  # and then the files kept on the built-in runner.
   functional:
     name: Functional (${{ matrix.tier.label }})
     if: ${{ inputs.intake && !inputs.draft }}

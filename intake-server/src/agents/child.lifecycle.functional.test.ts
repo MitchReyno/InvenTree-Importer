@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe, vi } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -12,7 +13,6 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
 import type { ChildOutputTap } from '#/agents/raw-output.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -203,9 +203,9 @@ describe('agent-child-lifecycle', () => {
   }
 
   /** A temporary directory for release markers, removed after the test. */
-  async function markers(t: TestContext) {
+  async function markers(t: TestHooks) {
     const dir = await mkdtemp(join(tmpdir(), 'bench-child-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     return {
       path: (name: string) => join(dir, name),
       release: (name: string) => writeFile(join(dir, name), ''),
@@ -496,20 +496,20 @@ describe('agent-child-lifecycle', () => {
     const childProcess = createRequire(import.meta.url)('node:child_process') as {
       spawn: (...args: unknown[]) => unknown
     }
-    const spawn = t.mock.method(childProcess, 'spawn')
+    const spawn = vi.spyOn(childProcess, 'spawn')
     syncBuiltinESMExports()
-    t.after(() => {
-      t.mock.restoreAll()
+    testCleanup(t).after(() => {
+      vi.restoreAllMocks()
       syncBuiltinESMExports()
     })
     const controller = new AbortController()
     controller.abort()
     assert.throws(() => spawned('', { signal: controller.signal }), { name: 'AbortError' })
-    assert.equal(spawn.mock.callCount(), 0)
+    assert.equal(spawn.mock.calls.length, 0)
     // The control: the same turn not cancelled reaches the boundary once.
     const started = spawned('')
     await started.close()
-    assert.equal(spawn.mock.callCount(), 1)
+    assert.equal(spawn.mock.calls.length, 1)
   })
 
   test('a turn cancelled before any output stays cancelled, and output after it is discarded', async (t) => {
@@ -531,7 +531,7 @@ describe('agent-child-lifecycle', () => {
     }
   })
 
-  test('a cancelled group that ignores SIGTERM loses its queued output and is killed by the escalation', async (t) => {
+  test('a cancelled group that ignores SIGTERM loses its queued output and is killed by the escalation', async () => {
     const controller = new AbortController()
     const log: string[] = []
     const child = spawned(
@@ -540,7 +540,7 @@ describe('agent-child-lifecycle', () => {
     )
     const kill = process.kill.bind(process)
     const groupKills: string[] = []
-    t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
+    vi.spyOn(process, 'kill').mockImplementation((pid: number, signal?: string | number) => {
       if (pid < 0 && signal) {
         groupKills.push(String(signal))
       }
@@ -556,12 +556,12 @@ describe('agent-child-lifecycle', () => {
       assert.equal(child.killedForMemory, false)
       await assert.rejects(within(child.next()), /agent_cancelled/)
     } finally {
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await child.close()
     }
   })
 
-  test('a cancelled group that ignores SIGTERM gets 250 ms before the escalation kills it', async (t) => {
+  test('a cancelled group that ignores SIGTERM gets 250 ms before the escalation kills it', async () => {
     const controller = new AbortController()
     const log: string[] = []
     const child = spawned(
@@ -570,7 +570,7 @@ describe('agent-child-lifecycle', () => {
     )
     const kill = process.kill.bind(process)
     const groupKills: string[] = []
-    t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
+    vi.spyOn(process, 'kill').mockImplementation((pid: number, signal?: string | number) => {
       if (pid < 0 && signal) {
         groupKills.push(String(signal))
       }
@@ -579,20 +579,21 @@ describe('agent-child-lifecycle', () => {
     try {
       assert.deepEqual(await within(child.next()), { ready: true })
       // The escalation timer runs only when ticked; no close() runs its own kills meanwhile.
-      t.mock.timers.enable({ apis: ['setTimeout'] })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       controller.abort()
       assert.deepEqual(groupKills, ['SIGTERM'])
-      t.mock.timers.tick(249)
+      vi.advanceTimersByTime(249)
       assert.deepEqual(groupKills, ['SIGTERM'], 'killed before 250 ms')
-      t.mock.timers.tick(1)
+      vi.advanceTimersByTime(1)
       assert.deepEqual(groupKills, ['SIGTERM', 'SIGKILL'])
-      t.mock.timers.tick(1000)
+      vi.advanceTimersByTime(1000)
       assert.deepEqual(groupKills, ['SIGTERM', 'SIGKILL'], 'killed more than once')
-      t.mock.timers.reset()
+      vi.useRealTimers()
       await until(() => log.includes('exit'), 'the escalation kill')
       await assert.rejects(within(child.next()), /agent_cancelled/)
     } finally {
-      t.mock.reset()
+      vi.restoreAllMocks()
+      vi.useRealTimers()
       await child.close()
     }
   })
@@ -656,7 +657,7 @@ describe('agent-child-lifecycle', () => {
    * A tap that cancels the turn from inside a report sees the turn as it was before that report's
    * event changed anything, and the rest of the event runs on.
    */
-  test('a cancellation from inside a report is applied where the report was made', async (t) => {
+  describe('a cancellation from inside a report is applied where the report was made', () => {
     const twoLines = `process.stdout.write('{"a":1}\\n{"b":2}\\n'); setInterval(() => {}, 1000)`
     const cases: {
       name: string
@@ -719,7 +720,7 @@ describe('agent-child-lifecycle', () => {
       },
     ]
     for (const each of cases) {
-      await t.test(each.name, async () => {
+      test(each.name, async () => {
         const controller = new AbortController()
         const log: string[] = []
         let seen = 0
@@ -790,7 +791,7 @@ describe('agent-child-lifecycle', () => {
       await until(() => log.includes('line {"b":2}'), 'the last frame')
       await release('exit')
       await until(() => log.includes('close'), 'the close')
-      t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
+      vi.spyOn(process, 'kill').mockImplementation((pid: number, signal?: string | number) => {
         if (pid < 0 && signal) {
           groupSignals.push(String(signal))
         }
@@ -802,10 +803,10 @@ describe('agent-child-lifecycle', () => {
       // as "a turn cancelled before any output" and the escalation case show; neither happens.
       assert.deepEqual(log.slice(before), [])
       assert.deepEqual(groupSignals, [])
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       assert.deepEqual(await readAll(child, 2), { frames: [{ a: 1 }, { b: 2 }], ended: 'end' })
     } finally {
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await child.close()
     }
   })
@@ -893,7 +894,7 @@ describe('agent-child-lifecycle', () => {
    * The CLI exits once the descendant listens for SIGTERM, so Node's `close` arrives with the group
    * still there. Returns once that close is witnessed.
    */
-  async function closedWithGroupLeft(t: TestContext) {
+  async function closedWithGroupLeft(t: TestHooks) {
     const { path } = await markers(t)
     const log: string[] = []
     const descendant = `process.on('SIGTERM', () => {}); require('node:fs').writeFileSync(${JSON.stringify(path('listening'))}, ''); setInterval(() => {}, 1000)`
@@ -913,7 +914,7 @@ describe('agent-child-lifecycle', () => {
       // The first three kills do not take, as when the group has not yet gone.
       const kill = process.kill.bind(process)
       let groupKills = 0
-      t.mock.method(process, 'kill', (target: number, signal?: string | number) => {
+      vi.spyOn(process, 'kill').mockImplementation((target: number, signal?: string | number) => {
         if (target < 0 && signal === 'SIGKILL') {
           groupKills += 1
           if (groupKills <= 3) {
@@ -928,7 +929,7 @@ describe('agent-child-lifecycle', () => {
       assert.ok(Date.now() - started < 2000)
       assert.equal(groupThere(pid), false)
     } finally {
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await child.close()
     }
   })
@@ -938,14 +939,14 @@ describe('agent-child-lifecycle', () => {
     try {
       // No kill reaches the group, and it still answers as there, through the deadline.
       const kill = process.kill.bind(process)
-      t.mock.method(process, 'kill', (target: number, signal?: string | number) =>
+      vi.spyOn(process, 'kill').mockImplementation((target: number, signal?: string | number) =>
         target < 0 ? true : kill(target, signal),
       )
       const started = Date.now()
       await assert.rejects(within(child.close(), 5000), ResearchReapPendingError)
       assert.ok(Date.now() - started >= 2000, `${Date.now() - started} ms`)
     } finally {
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await child.close()
     }
     assert.equal(groupThere(pid), false)
@@ -1032,7 +1033,7 @@ describe('agent-child-lifecycle', () => {
     // A descendant holds the output, but not the input, open until released, so the close waits.
     // The refusal stops the group; those kills are held back so only the release ends it.
     const kill = process.kill.bind(process)
-    t.mock.method(process, 'kill', (pid: number, signal?: string | number) =>
+    vi.spyOn(process, 'kill').mockImplementation((pid: number, signal?: string | number) =>
       pid < 0 && signal ? true : kill(pid, signal),
     )
     const child = spawned(
@@ -1058,7 +1059,7 @@ describe('agent-child-lifecycle', () => {
       await until(() => log.includes('close'), 'the close')
       await assert.rejects(within(child.next()), /agent_memory_exhausted/)
     } finally {
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await child.close()
     }
   })
@@ -1113,10 +1114,10 @@ describe('agent-child-lifecycle', () => {
    * Runs the drain cases on a clock the test sets and mocked timers, so the 200 ms drain timer runs
    * only when the test ticks it. Returns the clock's setter.
    */
-  function drainClock(t: TestContext) {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
+  function drainClock() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     let now = performance.now()
-    t.mock.method(performance, 'now', () => now)
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
     return {
       get now() {
         return now
@@ -1144,7 +1145,7 @@ describe('agent-child-lifecycle', () => {
 
   test('queued frames are read after the drain deadline has passed by the clock, then the memory exit', async (t) => {
     const { path, release } = await markers(t)
-    const clock = drainClock(t)
+    const clock = drainClock()
     const log: string[] = []
     const child = killedForMemory([{ ready: true }, { last: true }], path, log)
     try {
@@ -1155,14 +1156,15 @@ describe('agent-child-lifecycle', () => {
       assert.deepEqual(await within(child.next()), { last: true })
       await assert.rejects(within(child.next(), 500), /agent_memory_exhausted/)
     } finally {
-      t.mock.reset()
+      vi.restoreAllMocks()
+      vi.useRealTimers()
       await child.close()
     }
   })
 
   test('output past the drain deadline is discarded before the timer runs', async (t) => {
     const { path, release } = await markers(t)
-    const clock = drainClock(t)
+    const clock = drainClock()
     const log: string[] = []
     // Malformed output, which would fail the turn if it were read.
     const child = killedForMemory(
@@ -1179,14 +1181,15 @@ describe('agent-child-lifecycle', () => {
       assert.deepEqual(await within(child.next()), { ready: true })
       await assert.rejects(within(child.next(), 500), /agent_memory_exhausted/)
     } finally {
-      t.mock.reset()
+      vi.restoreAllMocks()
+      vi.useRealTimers()
       await child.close()
     }
   })
 
   test('error output past the drain deadline is discarded before the timer runs', async (t) => {
     const { path, release } = await markers(t)
-    const clock = drainClock(t)
+    const clock = drainClock()
     const log: string[] = []
     // Error output beyond its limit, which would fail the turn if it were counted.
     const bytes = 256 * 1024
@@ -1208,7 +1211,8 @@ describe('agent-child-lifecycle', () => {
       assert.deepEqual(await within(child.next()), { ready: true })
       await assert.rejects(within(child.next(), 500), /agent_memory_exhausted/)
     } finally {
-      t.mock.reset()
+      vi.restoreAllMocks()
+      vi.useRealTimers()
       await child.close()
     }
   })
@@ -1216,7 +1220,7 @@ describe('agent-child-lifecycle', () => {
   test('close before or after the drain deadline still reads the queued frames, then the memory exit', async (t) => {
     const { path, release } = await markers(t)
     for (const afterDeadline of [false, true]) {
-      const clock = drainClock(t)
+      const clock = drainClock()
       const log: string[] = []
       const marker = (name: string) => path(`${afterDeadline}-${name}`)
       const child = killedForMemory([{ ready: true }, { last: true }], marker, log)
@@ -1232,7 +1236,8 @@ describe('agent-child-lifecycle', () => {
           ended: 'agent_memory_exhausted',
         })
       } finally {
-        t.mock.reset()
+        vi.restoreAllMocks()
+        vi.useRealTimers()
         await child.close()
       }
     }
@@ -1240,7 +1245,7 @@ describe('agent-child-lifecycle', () => {
 
   test('a drain timer that fires just before its deadline waits again, then ends the waiting read', async (t) => {
     const { path, release } = await markers(t)
-    const clock = drainClock(t)
+    const clock = drainClock()
     const log: string[] = []
     const child = killedForMemory([{ ready: true }], path, log)
     try {
@@ -1252,20 +1257,21 @@ describe('agent-child-lifecycle', () => {
       await until(() => child.killedForMemory, 'the memory exit')
       // The 200 ms timer fires a millisecond short of the deadline: the read keeps waiting.
       clock.set(exit + 199)
-      t.mock.timers.tick(200)
+      vi.advanceTimersByTime(200)
       assert.equal(await settled(pending), false)
       clock.set(exit + 200)
-      t.mock.timers.tick(1)
+      vi.advanceTimersByTime(1)
       await assert.rejects(within(pending, 500), /agent_memory_exhausted/)
     } finally {
-      t.mock.reset()
+      vi.restoreAllMocks()
+      vi.useRealTimers()
       await child.close()
     }
   })
 
   test('the drain is timed from after the memory exit is recorded, so output just past 200 ms of the exit is read', async (t) => {
     const { path, release } = await markers(t)
-    const clock = drainClock(t)
+    const clock = drainClock()
     const log: string[] = []
     let exitAt: number | undefined
     // The recorder takes 2 ms to report the exit's early end; only its first report moves the clock.
@@ -1305,7 +1311,8 @@ describe('agent-child-lifecycle', () => {
         ended: 'agent_memory_exhausted',
       })
     } finally {
-      t.mock.reset()
+      vi.restoreAllMocks()
+      vi.useRealTimers()
       await child.close()
     }
   })
@@ -1347,7 +1354,7 @@ describe('agent-child-lifecycle', () => {
     const earlyEnds = (log: string[]) => log.filter((entry) => entry === 'ended early').length
     for (const [name, { late, code, witness }] of Object.entries(failures)) {
       // The clock stands still, so the drain deadline is never reached, and its timer never runs.
-      drainClock(t)
+      drainClock()
       const controller = new AbortController()
       const log: string[] = []
       const marker = (suffix: string) => path(`${name}-${suffix}`)
@@ -1375,7 +1382,8 @@ describe('agent-child-lifecycle', () => {
         )
         assert.deepEqual(await readAll(child, 2), { frames: [], ended: code }, name)
       } finally {
-        t.mock.reset()
+        vi.restoreAllMocks()
+        vi.useRealTimers()
         await child.close()
       }
     }

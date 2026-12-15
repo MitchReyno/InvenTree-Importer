@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 
-import { cleanupScope } from '../../../src/index.ts'
+import { cleanupScope, testStep } from '../../../src/index.ts'
 
 describe('cleanupScope', () => {
   test('runs the cleanup in registration order once the work returns, and answers its result', async () => {
@@ -78,5 +78,38 @@ describe('cleanupScope', () => {
     })
 
     assert.deepEqual(order, ['inner', 'between', 'outer'])
+  })
+
+  test('a step answers its result and cleans up before the next step starts', async () => {
+    const order: string[] = []
+
+    const first = await testStep('first', async (t) => {
+      t.after(() => order.push('first cleaned'))
+      return 'done'
+    })
+    await testStep('second', async () => {
+      order.push('second ran')
+    })
+
+    assert.equal(first, 'done')
+    assert.deepEqual(order, ['first cleaned', 'second ran'])
+  })
+
+  test('a failed step is named, keeps its own error as the cause and still cleans up', async () => {
+    const failure = new Error('refused')
+    const order: string[] = []
+
+    const step = testStep('the refusal', async (t) => {
+      t.after(() => order.push('cleaned'))
+      throw failure
+    })
+
+    await assert.rejects(step, (error: unknown) => {
+      assert.ok(error instanceof Error)
+      assert.equal(error.message, 'test_step_failed: the refusal')
+      assert.equal(error.cause, failure)
+      return true
+    })
+    assert.deepEqual(order, ['cleaned'])
   })
 })

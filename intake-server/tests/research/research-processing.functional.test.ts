@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import sharp from 'sharp'
 import {
@@ -17,18 +17,17 @@ import { processingCheckpoint } from '#test/support/processing-process.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('research-processing', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
-  before(async () => {
+  beforeAll(async () => {
     hostDecoder = await installHostDecoder()
   })
 
-  after(async () => {
+  afterAll(async () => {
     await hostDecoder.restore()
   })
 

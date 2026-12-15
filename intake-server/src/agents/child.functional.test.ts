@@ -1,12 +1,12 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { AgentChild, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -206,7 +206,7 @@ describe('child', () => {
     // A descendant holding the CLI's output writes the last frame only once the test has seen the
     // CLI's memory exit, as bytes still in flight would arrive.
     const dir = await mkdtemp(join(tmpdir(), 'bench-late-frame-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const marker = join(dir, 'exit-seen')
     const descendant = `process.on('SIGTERM', () => {}); const wait = setInterval(() => { if (require('node:fs').existsSync(${JSON.stringify(marker)})) { clearInterval(wait); process.stdout.write(JSON.stringify({ last: true }) + '\\n'); setInterval(() => {}, 1000) } }, 5)`
     const child = ending(
@@ -225,13 +225,13 @@ describe('child', () => {
       }
       // Hold the clock so the drain time can't pass however slowly the descendant writes.
       const now = performance.now()
-      t.mock.method(performance, 'now', () => now)
+      vi.spyOn(performance, 'now').mockImplementation(() => now)
       await writeFile(marker, '')
       assert.deepEqual(await within(reading), { last: true })
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await assert.rejects(within(child.next()), /agent_memory_exhausted/)
     } finally {
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await child.close()
     }
   })
@@ -287,7 +287,7 @@ describe('child', () => {
     // The descendant writes bad output 50 ms after the test sees the exit, before the 200 ms timer;
     // the clock is moved past the deadline as a busy worker's would be.
     const dir = await mkdtemp(join(tmpdir(), 'bench-late-clock-'))
-    t.after(() => rm(dir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const marker = join(dir, 'exit-seen')
     const descendant = `process.on('SIGTERM', () => {}); const wait = setInterval(() => { if (require('node:fs').existsSync(${JSON.stringify(marker)})) { clearInterval(wait); setTimeout(() => process.stdout.write('not json\\n'), 50); setInterval(() => {}, 1000) } }, 5)`
     const child = ending(
@@ -301,18 +301,18 @@ describe('child', () => {
         await new Promise((resolve) => setTimeout(resolve, 5))
       }
       const now = performance.now()
-      t.mock.method(performance, 'now', () => now + 1000)
+      vi.spyOn(performance, 'now').mockImplementation(() => now + 1000)
       await writeFile(marker, '')
       await new Promise((resolve) => setTimeout(resolve, 150))
       assert.deepEqual(await within(child.next()), { ready: true })
       await assert.rejects(within(child.next()), /agent_memory_exhausted/)
     } finally {
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await child.close()
     }
   })
 
-  test('a drain timer that fires before its deadline still ends the read', async (t) => {
+  test('a drain timer that fires before its deadline still ends the read', async () => {
     // Timers run on a coarser clock than performance.now(), so the drain timer can fire just
     // before the deadline. Here the clock stays still until the drain timer has fired, then moves
     // on. A descendant holds the output open, so nothing else would wake the read.
@@ -323,7 +323,7 @@ describe('child', () => {
     const realNow = performance.now.bind(performance)
     const start = realNow()
     let frozen = true
-    t.mock.method(performance, 'now', () => (frozen ? start : realNow()))
+    vi.spyOn(performance, 'now').mockImplementation(() => (frozen ? start : realNow()))
     try {
       assert.deepEqual(await within(child.next()), { ready: true })
       const pending = child.next()
@@ -338,7 +338,7 @@ describe('child', () => {
       frozen = false
       await assert.rejects(within(pending), /agent_memory_exhausted/)
     } finally {
-      t.mock.restoreAll()
+      vi.restoreAllMocks()
       await child.close()
     }
   })

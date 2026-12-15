@@ -3,7 +3,7 @@
 ## Open items
 
 - [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
-- [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run; the functional tier is not converted yet.
+- [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run, before the functional tier was converted.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
 - The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
 
@@ -493,6 +493,39 @@ Impact check of the fixes: `predates_collection_list` and `inventory_files` are 
 - The sweep probe's stand-in package gained an empty `quiet-logs.ts`, since the project now loads one.
 
 The tier is 123 files. On the merged tree: typecheck, format, every lint, Python 146, tooling 53 of 53, the collection check (275 intake files on Vitest, 118 on the built-in runner), the fast suite (1,471 intake cases), and those five files with a logging functional file through the launcher: 98 integration cases and 5 functional, all passing. No review round has read the merge.
+
+### PR-E: intake functional
+
+2026-12-16T05:42:39+11:00, PR-E, task 5. Base `3c1f73726`, whose tier reports `pnpm tier:reports` took from `main`'s own run (49609483605): 1,245 cases in 118 functional files, 19 of them skipped.
+
+The codemod converted 109 files: 105 functional and the 4 serial ones. The nine `vm-mounted` files are unchanged. By hand afterwards:
+
+- **Subtests, in six files.** Five parents only looped over a fixed table. Each is now a `describe` with the parent's name, and its subtests are cases with their own names: two in `shared-vm-credential-command` (52 cases), one in `shared-vm-lanes` (12), one in `shared-vm-policy` (2) and one in `child.lifecycle` (5). The lanes parent imported the keeper's container specs once; each case imports them. The policy parent's 60-second deadline is on each case. Three parents did work their subtests shared (a paired bridge, a held key, a retained manifest), so each subtest is a `testStep` of the case: four in `credential-process` (5 rows), two in `shared-vm/model-catalog` (5) and one in `shared-vm-policy` (4). The mapping has 19 entries: the five parents, and the 14 step rows.
+- **Conditional skips.** The built-in runner takes `skip: 'reason'`; Vitest takes a boolean. Fourteen options and five skip variables in twelve files keep their condition, with the reason in a comment beside it.
+- **Mocks and diagnostics.** `t.mock.reset()` in `child-differential` and `child.lifecycle` (nine places) became `vi.restoreAllMocks()` with `vi.useRealTimers()`. Three `t.diagnostic` lines write the same text to standard output. `stale-slots` reads a spy's first result from `mock.results`.
+- **Types.** Helpers that took the built-in runner's context take `TestHooks`. Test callbacks and four helpers lost a context parameter nothing else read.
+
+Departures from the plan:
+
+- **`testStep` is new in `test-kit`.** It is a named `cleanupScope`: the error of a failed step names the step and carries the assertion as its cause. Three parents need it, at seven places, so it is one helper with its own two tests. A case stops at its first failed step, where the built-in runner ran the later subtests too.
+- **The shard job joins the mounted report, not `test:process:serial`.** The plan had the script run the mounted files and then join the two reports. A script is `a && b && c`, so a failed mounted run would skip the join and leave its failed cases out of the report. `test:process:mounted` writes its case list and JUnit beside the job's own, with `.mounted` added to each name, and a step of the shard job that runs whatever the tests did joins them with `tooling/test-placement/merge-reports.cjs` before the upload. The step is skipped on a measured commit from before the tool. `design.md` says so.
+- **The static placement check gives the nine files to `test:process:serial`.** The plan added `test:process:mounted` to the check's owner list. That list is the scripts a workflow names, and no workflow names the mounted script. The check now follows `pnpm run` from an owning script into the script it calls, takes the kept files out of the Vitest globs, and expects the serial script for them. Its fixture shows a mounted file owned once, by no script when the call is removed or the file is left out, and by two when a second script names it.
+- **The baseline verifier reads the runner from the tier scripts.** It asked whether the measured `package.json` named `INTAKE_TEST_INVENTORY`. The mounted script still does, so nothing changes today, but a commit whose tier scripts all run Vitest now counts as writing the case list whether or not any script names the variable.
+
+The functional rule under Vitest: the shared runner counts a file's cases that ran to a pass or a failure and hands the count to the intake policy, which fails a functional file that ran a case and started no process or worker. A file asked for a verdict with no count still fails, so the rule cannot pass unchecked. Fixtures run through the real `functional` and `functional-serial` projects: a case starting nothing fails its file while the case itself passes; one starting a process passes; a file whose cases skip, by `test.skip`, by option or as they run, passes; a failing case does not hide the verdict; and a name filter lifts it.
+
+Local runs, on the working tree before the commit, against `bench-intake-test-pg`: 32 files through the launcher in one selection (every hand-converted file, the four serial files and two mounted ones). 31 passed. `dev-environment.functional.serial.test.ts` failed one case once, its dev API child exiting 1 on `SIGTERM`; the child runs with an environment of its own, and the file passed 3 of 3 alone, twice. `decoder-runner.resources` skipped its four cases because the probe image does not build on this machine. The four files whose parents became `describe` groups then ran again: 36, 68, 48 and 26 cases, which is the base's count less the dropped rows.
+
+**Adversarial pass before round 1 (PR-E).** Made on the working tree before the first commit. What was tried, and what it found:
+
+- **The verdict's count.** A case counts when it ends in a pass or a failure. Tried: every case skipped three ways, a `todo`, a case failing before it starts anything, cases a `beforeAll` failure never ran, three files in one run, and a name filter. A skipped or unrun case is not counted; a failing one is, and its file has failed already. The policy is made per file, so one file's process cannot cover the next. Nothing to fix.
+- **Children of a functional test.** Vitest sets `NODE_ENV` and `VITEST` in the worker, and a child that inherits the environment sees them. Searched `intake-server/src` for both names outside tests: no reader. `execArgv` is not inherited by `spawn`, so no child loads the guard.
+- **The mounted files' report.** The rollup takes the tier's files from the collection list by suffix, so the nine are functional files and must be in exactly one shard's case list. They are in the serial shard's once the join runs, and the rollup fails if it did not. A file whose cases all skip is still listed, as the base's lists show. The join removes the `.mounted` file, so a second call adds nothing; with no report of the job's own it becomes the report. The join adds the mounted suites' counts to the counts on the Vitest report's root.
+- **A failed serial file.** `test:process:serial` stops at the first command that fails, so the mounted files do not run and the rollup names them as missing, beside the failure. They ran regardless when the parallel shards owned them. Left as it is: the job has failed either way, and the script parser reads no other way to chain commands.
+- **Who else starts these files.** Searched the workflows, `intake-server/scripts`, `tooling/dev`, `tooling/deployment` and `tests/qualification` for a direct `--test` call. The launcher's two steps, and the smoke scripts, which name only mounted files.
+- **The static check following `pnpm run`.** A package whose aggregate calls its other owners would gain their files under two names. The repository's own check passes, and the fixture shows a file named in two scripts is reported. Found: the kept-file rule first applied to every package and sent `test-kit`'s kept file to a script it does not have; it is now intake's alone.
+- **The no-sweep assignment.** Read only as the first word and only with the value `1`; any other assignment stops the check, and the same word later in the command is an argument it refuses.
+- **Sharding.** Vitest splits files by its own order, not by duration, so a functional shard may run longer than the built-in runner's did. CI's timing will show it; the job limit is 20 minutes.
 
 ## Plan review
 

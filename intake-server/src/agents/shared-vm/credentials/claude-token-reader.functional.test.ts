@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -10,7 +10,6 @@ import { promisify } from 'node:util'
 import type { Worker } from 'node:worker_threads'
 import { claudeTokenReader } from './claude-token-reader.ts'
 import { FIXTURES, PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('claude-token-reader', () => {
   const TOKEN = 'sk-ant-oat01-storeReaderCanary0123456789'

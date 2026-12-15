@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { closeSync, openSync, read, write, writeFileSync } from 'node:fs'
@@ -13,7 +14,6 @@ import {
   type EventWriter,
 } from '#/agents/raw-output-events.ts'
 import { MAX_STRING_CHARS, recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -138,7 +138,7 @@ describe('raw-output-events', () => {
 
   test('a write blocked on a stalled stderr leaves the event loop and file I/O running', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'raw-output-events-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const fifo = join(root, 'stderr')
     execFileSync('mkfifo', [fifo])
     // Read and write ends, so the write end opens; nothing reads until the test drains it.

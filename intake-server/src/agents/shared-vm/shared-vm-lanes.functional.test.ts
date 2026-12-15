@@ -2,7 +2,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // Lanes started for one credential version (design decision 6): start lines, greetings bound to
 // their offer, the turn command's credential, and probes that read the keeper's removal records.
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -44,7 +45,6 @@ import {
   type LaneBinding,
   type LaneKind,
 } from '#test/support/vm-lanes.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -156,7 +156,7 @@ describe('shared-vm-lanes', () => {
           ]) {
             const previous = process.env[key]
             process.env[key] = value
-            t.after(() => {
+            testCleanup(t).after(() => {
               if (previous === undefined) delete process.env[key]
               else process.env[key] = previous
             })
@@ -187,7 +187,7 @@ describe('shared-vm-lanes', () => {
             },
           )
           const closed = once(sidecar, 'close')
-          t.after(async () => {
+          testCleanup(t).after(async () => {
             sidecar.kill()
             await closed
           })
@@ -199,7 +199,7 @@ describe('shared-vm-lanes', () => {
               egressRoot: join(root, 'run/egress'),
             })
             assert.ok(proxy)
-            t.after(() => proxy.close())
+            testCleanup(t).after(() => proxy.close())
             await realGuest(world, started, (context, opening, request, tools, evidence) =>
               nativeTurn(context, opening, request, tools, evidence, root, port),
             )
@@ -212,13 +212,13 @@ describe('shared-vm-lanes', () => {
             })) {
               const previous = process.env[name]
               process.env[name] = value
-              t.after(() => {
+              testCleanup(t).after(() => {
                 if (previous === undefined) delete process.env[name]
                 else process.env[name] = previous
               })
             }
             const worker = await openToolWorker(root, port)
-            t.after(() => {
+            testCleanup(t).after(() => {
               worker.server.close()
               worker.proxy.close()
             })
@@ -704,13 +704,13 @@ describe('shared-vm-lanes', () => {
     assert.deepEqual(runs, ['ran'])
   })
 
-  test('keeper launch arguments let tool probes and missing credentials reach their supervisor', async (t) => {
-    const specs = await import(
-      join(import.meta.dirname, '../../../../tooling/deployment/keeper/container-specs.mjs')
-    )
+  describe('keeper launch arguments let tool probes and missing credentials reach their supervisor', () => {
     for (const route of ['claude', 'codex', 'claude-key', 'codex-key']) {
       for (const mode of ['probe', 'missing', 'selected']) {
-        await t.test(route + ' ' + mode, async (t) => {
+        test(route + ' ' + mode, async (t) => {
+          const specs = await import(
+            join(import.meta.dirname, '../../../../tooling/deployment/keeper/container-specs.mjs')
+          )
           const root = await guestRoot(t)
           await mkdir(join(root, 'run/turn'), { recursive: true })
           const spec = specs.toolTurn({
@@ -731,13 +731,13 @@ describe('shared-vm-lanes', () => {
             const [name, ...parts] = spec.worker.args[++i].split('=')
             const previous = process.env[name]
             process.env[name] = parts.join('=')
-            t.after(() => {
+            testCleanup(t).after(() => {
               if (previous === undefined) delete process.env[name]
               else process.env[name] = previous
             })
           }
           const worker = await openToolWorker(root, await freePort())
-          t.after(() => {
+          testCleanup(t).after(() => {
             worker.server.close()
             worker.proxy.close()
           })
@@ -747,7 +747,7 @@ describe('shared-vm-lanes', () => {
           }
           const serving = runToolWorker(worker)
           const socket = netConnect(join(root, 'run/turn/worker.sock'))
-          t.after(() => socket.destroy())
+          testCleanup(t).after(() => socket.destroy())
           await once(socket, 'connect')
           // Keeper can now observe the real socket and launch the supervisor, even without a key.
           const frames = new Frames(socket)
@@ -792,7 +792,7 @@ describe('shared-vm-lanes', () => {
           ...(variant === 'route' ? { route: 'codex-key' } : {}),
         }
         const socket = netConnect(worker.socketPath)
-        t.after(() => {
+        testCleanup(t).after(() => {
           socket.destroy()
         })
         await once(socket, 'connect')
@@ -1079,7 +1079,7 @@ describe('shared-vm-lanes', () => {
       host: '127.0.0.1',
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
     await frames.send({
@@ -1102,7 +1102,7 @@ describe('shared-vm-lanes', () => {
     await closes(socket)
     // The relay's next offer line, from this build, is kept.
     const current = netConnect(world.port, '127.0.0.1')
-    t.after(() => current.destroy())
+    testCleanup(t).after(() => current.destroy())
     await once(current, 'connect')
     current.write('bench-lane/2 claude subscription plain\n')
     await delay(200)

@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -30,7 +30,7 @@ import {
 import { NativeSessionError } from './failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { RawOutputRecorder } from '#/agents/raw-output.ts'
-import { executedTuples, seedsFrom } from '@invimport/test-kit'
+import { executedTuples, seedsFrom, testCleanup } from '@invimport/test-kit'
 import {
   PROCESSING_CONNECTION_LIMIT,
   rawOutputConnectionAvailable,
@@ -41,7 +41,6 @@ import {
   startRawOutputWriter,
   sweepRawOutput,
 } from '#/agents/raw-output-storage.service.ts'
-import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 
 useSystemClock()
@@ -217,7 +216,7 @@ describe('raw-output-storage', () => {
   for (const [state, outcome] of SETTLED) {
     test(`a turn that settles as ${state} stores one record with that state`, async (t) => {
       const fixture = await processingFixture()
-      t.after(() => fixture.dispose())
+      testCleanup(t).after(() => fixture.dispose())
       const attempt = await session(fixture)
 
       const settled = await runTurn(fixture, attempt, frameDriver(outcome, `turn ${state}`))
@@ -235,7 +234,7 @@ describe('raw-output-storage', () => {
 
   test('turns that settle waiting for input, queued for new input or cancelled store that state', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
 
     const asking = await sessionIds(fixture)
     const asks = frameDriver(() =>
@@ -286,7 +285,7 @@ describe('raw-output-storage', () => {
 
   test('a startup-timeout requeue stores its record as queued', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     const timesOut = frameDriver(() => {
       throw new NativeSessionError('agent_turn_failed', {
@@ -307,7 +306,7 @@ describe('raw-output-storage', () => {
 
   test('turns that ran no CLI, kept an unconfirmed reap, or had retention off store nothing', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
 
     const unstarted = await session(fixture)
     const noCapacity = frameDriver(
@@ -359,7 +358,7 @@ describe('raw-output-storage', () => {
 
   test('a stale settlement, its slot released by a startup check, stores nothing', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     const slotReleased = frameDriver(async () => {
       await fixture.db.pool.query('DELETE FROM agent_slot WHERE attempt_id=$1', [attempt])
@@ -371,7 +370,7 @@ describe('raw-output-storage', () => {
 
   test('a turn a later claim has moved past keeps its record; one not yet reached does not', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -411,7 +410,7 @@ describe('raw-output-storage', () => {
 
   test('storing the same turn twice keeps one row', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -435,7 +434,7 @@ describe('raw-output-storage', () => {
 
   test('a settlement replayed after a fence refusal stores one row', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     const lock = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     // Another session holds the fence, as a new supervisor's barrier does, until the first
@@ -491,7 +490,7 @@ describe('raw-output-storage', () => {
 
   test('a store for a session that does not exist keeps nothing and logs no value', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const { result, written } = await capturingStderr(() =>
       retainRawOutput(fixture.runner.pool, {
         attemptId: '00000000-0000-4000-8000-000000000000',
@@ -507,7 +506,7 @@ describe('raw-output-storage', () => {
 
   test('a store over the size limit or of an invalid record is refused before the database', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     const invalid = { ...capture('x'), redactions: -1 } as RawOutputCaptureDto
     const { result, written } = await capturingStderr(() =>
@@ -526,7 +525,7 @@ describe('raw-output-storage', () => {
 
   test('a record of control characters at every limit is stored whole', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     // The store keeps only a turn the session has reached.
     await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
@@ -571,7 +570,7 @@ describe('raw-output-storage', () => {
 
   test('neither a refused nor a logged insert puts a bound value in the server or app log', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -618,7 +617,7 @@ describe('raw-output-storage', () => {
 
   test('a store is skipped when bound parameters could be logged', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -646,7 +645,7 @@ describe('raw-output-storage', () => {
 
   test('the runner role logs no bound parameters, on success or on error', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const client = await fixture.runner.pool.connect()
     try {
       const settings = await client.query<{ success: string; error: string }>(
@@ -661,7 +660,7 @@ describe('raw-output-storage', () => {
 
   test('a locked capture table loses only the record, within the store deadline', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     const blocker = await fixture.db.pool.connect()
     await blocker.query('BEGIN')
@@ -691,7 +690,7 @@ describe('raw-output-storage', () => {
 
   test('a slow parameter check leaves the insert only the time left, not a fresh lock wait', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -723,7 +722,7 @@ describe('raw-output-storage', () => {
 
   test('a store is skipped while a plan logger could show its values', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -752,7 +751,7 @@ describe('raw-output-storage', () => {
 
   test('a loaded plan logger is refused even switched off, and the worker then stores nothing', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     assert.equal(await rawOutputRetentionAllowed(fixture.runner.pool), true)
     // Switched off now, but a reload could switch it on in a running session.
     await fixture.db.pool.query(
@@ -769,7 +768,7 @@ describe('raw-output-storage', () => {
 
   test('a store held open never makes a settlement wait for the session row', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -814,7 +813,7 @@ describe('raw-output-storage', () => {
 
   test('no statement is sent once the deadline has passed or shutdown began', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -880,7 +879,7 @@ describe('raw-output-storage', () => {
 
   test('the startup checks fail closed when the database does not answer in time', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const single = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
     const held = await single.connect()
     try {
@@ -920,7 +919,7 @@ describe('raw-output-storage', () => {
 
   test('events between the store statements leave the turn that ran with one record', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const replay = process.env.RAW_OUTPUT_STORE_SEED
     const seeds =
       replay === undefined ? seedsFrom('intake/raw-output-storage', [20261209]) : [Number(replay)]
@@ -1001,7 +1000,7 @@ describe('raw-output-storage', () => {
 
   test('the raw output table has no CHECK constraint to quote a refused row', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const checks = await fixture.db.pool.query(
       `SELECT conname FROM pg_constraint
       WHERE conrelid = 'agent_session_raw_output'::regclass AND contype = 'c'`,
@@ -1013,7 +1012,7 @@ describe('raw-output-storage', () => {
 
   test('the runner may store and sweep records but never read their text; the API may read them', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await assert.rejects(
       fixture.runner.pool.query('SELECT capture FROM agent_session_raw_output'),
       {
@@ -1058,7 +1057,7 @@ describe('raw-output-storage', () => {
 
   test('the sweep deletes records older than 14 days in bounded batches, as the runner role', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     // Turns 1 to 5 are expired; 6 and 7 are recent.
     await seedRows(fixture, attempt, [20, 19, 18, 16, 15, 13, 0])
@@ -1072,7 +1071,7 @@ describe('raw-output-storage', () => {
 
   test('the sweep stops at shutdown', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await seedRows(fixture, attempt, [20, 19, 18])
     const stopped = new AbortController()
@@ -1089,7 +1088,7 @@ describe('raw-output-storage', () => {
 
   test('shutdown while a sweep waits for a connection runs no delete', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await seedRows(fixture, attempt, [20])
     const busy = new pg.Pool({ connectionString: fixture.runner.url, max: 1 })
@@ -1124,7 +1123,7 @@ describe('raw-output-storage', () => {
 
   test('a turn hands its record over and returns, and another turn runs while it is stored', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const first = await session(fixture)
     const second = await session(fixture)
     // One connection each, as tight as the worker's pool gets once its long-lived holders are in.
@@ -1169,7 +1168,7 @@ describe('raw-output-storage', () => {
 
   test('a full writer drops a record, and a closed one takes none', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempts = [await session(fixture), await session(fixture), await session(fixture)]
     for (const attempt of attempts) {
       await runTurn(
@@ -1214,7 +1213,7 @@ describe('raw-output-storage', () => {
 
   test('the connection-limit check counts the login role, not one the connection sets', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const login = `intake_${randomUUID().replaceAll('-', '')}`
     const unlimited = `intake_${randomUUID().replaceAll('-', '')}`
     const password = randomUUID()
@@ -1240,7 +1239,7 @@ describe('raw-output-storage', () => {
 
   test('raw output work needs room beside a full turns pool in the role connection limit', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const results: Record<string, boolean> = {}
     for (const limit of [PROCESSING_CONNECTION_LIMIT - 1, PROCESSING_CONNECTION_LIMIT, -1]) {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
@@ -1268,7 +1267,7 @@ describe('raw-output-storage', () => {
 
   test('shutdown cuts a sweep batch that is waiting on the table', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await seedRows(fixture, attempt, [20])
     const blocker = await fixture.db.pool.connect()
@@ -1320,7 +1319,7 @@ describe('raw-output-storage', () => {
 
   test('at the row cap a store is skipped, and stored again once the sweep frees room', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await runTurn(
       fixture,
@@ -1354,13 +1353,13 @@ describe('raw-output-storage', () => {
 
   test('a dump and restore keeps the raw output table empty', { timeout: 60_000 }, async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const attempt = await session(fixture)
     await seedRows(fixture, attempt, [0])
     const restored = await isolatedDatabase({ migrate: false, restore: true })
-    t.after(() => restored.dispose())
+    testCleanup(t).after(() => restored.dispose())
     const root = await realpath(await mkdtemp(join(tmpdir(), 'raw-output-dump-')))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
 
     const exporter = await fixture.db.pool.connect()
     try {

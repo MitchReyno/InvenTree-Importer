@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { spawn as spawnReal } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -11,7 +11,6 @@ import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
 import type { ChildOutputTap } from '#/agents/raw-output.ts'
 import { AgentChild as ParentAgentChild } from '#test/support/parent-agent-child.ts'
 import { executedTuples, runs } from '@invimport/test-kit'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -722,26 +721,27 @@ describe('child-differential', () => {
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
 
   /** Installs the world's spawn, clocks, timers and signals for one run, and removes them after. */
-  function install(t: TestContext, world: World) {
+  function install(world: World) {
     const require = createRequire(import.meta.url)
     const childProcess = require('node:child_process') as { spawn: () => unknown }
     const timersPromises = require('node:timers/promises') as {
       setTimeout: (ms: number) => unknown
     }
-    t.mock.method(childProcess, 'spawn', () => world.spawn())
-    t.mock.method(timersPromises, 'setTimeout', (ms: number) => world.delay(ms))
+    vi.spyOn(childProcess, 'spawn').mockImplementation(() => world.spawn())
+    vi.spyOn(timersPromises, 'setTimeout').mockImplementation((ms: number) => world.delay(ms))
     syncBuiltinESMExports()
-    t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms: number) =>
-      world.setTimeout(fn, ms),
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms: number) =>
+      world.setTimeout(fn, ms)) as unknown as typeof setTimeout)
+    vi.spyOn(globalThis, 'clearTimeout').mockImplementation((handle: unknown) =>
+      world.clearTimeout(handle),
     )
-    t.mock.method(globalThis, 'clearTimeout', (handle: unknown) => world.clearTimeout(handle))
-    t.mock.method(performance, 'now', () => world.now)
-    t.mock.method(Date, 'now', () => 1_700_000_000_000 + Math.floor(world.now))
-    t.mock.method(process, 'kill', (pid: number, signal: NodeJS.Signals | 0) =>
-      world.kill(pid, signal),
-    )
+    vi.spyOn(performance, 'now').mockImplementation(() => world.now)
+    vi.spyOn(Date, 'now').mockImplementation(() => 1_700_000_000_000 + Math.floor(world.now))
+    vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal: NodeJS.Signals | 0) =>
+      world.kill(pid, signal)) as typeof process.kill)
     return () => {
-      t.mock.reset()
+      vi.restoreAllMocks()
+      vi.useRealTimers()
       syncBuiltinESMExports()
     }
   }
@@ -857,7 +857,6 @@ describe('child-differential', () => {
 
   /** Runs `plan` against one implementation and returns its trace and the cases it reached. */
   async function traced(
-    t: TestContext,
     Implementation: Construct,
     plan: Script,
     limits: ChildLimits,
@@ -865,7 +864,7 @@ describe('child-differential', () => {
   ) {
     const world = new World(plan)
     const counts = world.counts
-    const restore = install(t, world)
+    const restore = install(world)
     try {
       const child = new Implementation(
         '/bin/cli',
@@ -943,7 +942,6 @@ describe('child-differential', () => {
 
   /** Runs the seed search and returns the mismatches and the cases the parent's traces reached. */
   async function search(
-    t: TestContext,
     seeds: number,
     limits: ChildLimits,
     chunks: Chunks,
@@ -956,14 +954,8 @@ describe('child-differential', () => {
       for (let seed = FIRST_SEED; seed < FIRST_SEED + seeds; seed += 1) {
         executed.add(seed, length)
         const plan = script(seed, chunks, length)
-        const parent = await traced(
-          t,
-          ParentAgentChild as unknown as Construct,
-          plan,
-          limits,
-          chunks,
-        )
-        const machine = await traced(t, AgentChild, plan, limits, chunks)
+        const parent = await traced(ParentAgentChild as unknown as Construct, plan, limits, chunks)
+        const machine = await traced(AgentChild, plan, limits, chunks)
         for (const name of parent.reached) {
           reached.set(name, (reached.get(name) ?? 0) + 1)
         }
@@ -1028,16 +1020,17 @@ describe('child-differential', () => {
     'read from stdoutUnterminated',
   ]
 
-  test('the lifecycle machine traces exactly as the parent child does, on seeded scripts', async (t) => {
+  test('the lifecycle machine traces exactly as the parent child does, on seeded scripts', async () => {
     const { mismatches, reached } = await search(
-      t,
       SEEDS,
       SMALL_LIMITS,
       SMALL_CHUNKS,
       30,
       executedTuples('intake/child-differential', variant('small-limits')),
     )
-    t.diagnostic(`scripts reaching each case: ${JSON.stringify(Object.fromEntries(reached))}`)
+    process.stdout.write(
+      `scripts reaching each case: ${JSON.stringify(Object.fromEntries(reached))}\n`,
+    )
     assert.deepEqual(mismatches, [], mismatches.join('\n\n'))
     if (FIRST_SEED === 1 && SEEDS >= 600 && TAP_ACTIONS) {
       assert.deepEqual(
@@ -1048,16 +1041,17 @@ describe('child-differential', () => {
     }
   })
 
-  test('the lifecycle machine traces exactly as the parent child does, at the production limits', async (t) => {
+  test('the lifecycle machine traces exactly as the parent child does, at the production limits', async () => {
     const { mismatches, reached } = await search(
-      t,
       PRODUCTION_SEEDS,
       DEFAULT_LIMITS,
       PRODUCTION_CHUNKS,
       20,
       executedTuples('intake/child-differential-production', variant('production-limits')),
     )
-    t.diagnostic(`scripts reaching each case: ${JSON.stringify(Object.fromEntries(reached))}`)
+    process.stdout.write(
+      `scripts reaching each case: ${JSON.stringify(Object.fromEntries(reached))}\n`,
+    )
     assert.deepEqual(mismatches, [], mismatches.join('\n\n'))
   })
 
@@ -1071,7 +1065,7 @@ describe('child-differential', () => {
    * a failed spawn has no PID, and it closes with code -2 and no `exit`
    * (lib/internal/child_process.js, `spawn`, `onErrorNT` and `onexit`).
    */
-  test('the scripted process behaves as a real child does', async (t) => {
+  test('the scripted process behaves as a real child does', async () => {
     type Observed = string[]
     const code = (error: Error | null | undefined) =>
       error ? `${error.constructor.name} ${(error as { code?: string }).code}` : 'ok'
@@ -1320,7 +1314,7 @@ describe('child-differential', () => {
     ]
     for (const [name, observeReal, alternatives] of cases) {
       const observed = await observeReal()
-      t.diagnostic(`${name}: ${JSON.stringify(observed)}`)
+      process.stdout.write(`${name}: ${JSON.stringify(observed)}\n`)
       const modelled = await Promise.all(alternatives.map((run) => run()))
       // TODO(#513): under heavy load a real trace can end in an outcome no alternative models, such as `group EPERM`.
       assert.ok(
@@ -1360,7 +1354,7 @@ describe('child-differential', () => {
     ['machine', AgentChild],
   ]
 
-  test('a write the exit cancels rejects its send as a closed input, and fails nothing else', async (t) => {
+  test('a write the exit cancels rejects its send as a closed input, and fails nothing else', async () => {
     const [plan, chunks] = fixed([
       { kind: 'spawn' },
       { kind: 'send' },
@@ -1371,7 +1365,7 @@ describe('child-differential', () => {
       { kind: 'next' },
     ])
     for (const [name, Implementation] of implementations) {
-      const world = await traced(t, Implementation, plan, SMALL_LIMITS, chunks)
+      const world = await traced(Implementation, plan, SMALL_LIMITS, chunks)
       assert.deepEqual(
         settled(world.trace),
         [
@@ -1384,7 +1378,7 @@ describe('child-differential', () => {
     }
   })
 
-  test('only ESRCH from the group probe lets a reap finish', async (t) => {
+  test('only ESRCH from the group probe lets a reap finish', async () => {
     const steps: Step[] = [
       { kind: 'spawn' },
       { kind: 'exit', code: 0, signal: null, oomKills: 0, closeNow: true },
@@ -1397,7 +1391,7 @@ describe('child-differential', () => {
     ]
     const [plan, chunks] = fixed(steps)
     for (const [name, Implementation] of implementations) {
-      const world = await traced(t, Implementation, plan, SMALL_LIMITS, chunks)
+      const world = await traced(Implementation, plan, SMALL_LIMITS, chunks)
       assert.deepEqual(
         settled(world.trace),
         [
@@ -1409,7 +1403,7 @@ describe('child-differential', () => {
     }
   })
 
-  test('a null frame is read as null, then the next frame, then the end', async (t) => {
+  test('a null frame is read as null, then the next frame, then the end', async () => {
     const [plan, chunks] = fixed(
       [
         { kind: 'spawn' },
@@ -1423,7 +1417,7 @@ describe('child-differential', () => {
       [text('null\n{"a":1}\n')],
     )
     for (const [name, Implementation] of implementations) {
-      const world = await traced(t, Implementation, plan, SMALL_LIMITS, chunks)
+      const world = await traced(Implementation, plan, SMALL_LIMITS, chunks)
       assert.deepEqual(
         settled(world.trace),
         ['app read 1 ok null', 'app read 2 ok {"a":1}', 'app read 3 eof'],

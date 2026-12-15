@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -38,7 +38,6 @@ import { applyTarget } from '#/operations/apply-target.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { executeManualDispatch, type ManualRunnerConfig } from '#/review/runner.service.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -443,7 +442,7 @@ describe('designation', () => {
 
   test(
     'a designation stopped before its activation cannot write, and running it again finishes it',
-    { skip: runningAsRoot && 'a read-only gate does not stop root' },
+    { skip: runningAsRoot /* 'a read-only gate does not stop root' */ },
     async () => {
       const fixture = await designationFixture()
       try {

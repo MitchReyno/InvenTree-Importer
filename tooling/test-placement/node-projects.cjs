@@ -54,8 +54,7 @@ const PROJECTS = {
     },
     { name: 'integration', include: ['tests/integration/local/**/*.test.ts'] },
   ],
-  // By suffix, in `src` and `tests` alike. Functional files stay on the built-in runner until
-  // their own conversion.
+  // By suffix, in `src` and `tests` alike.
   'intake-server': [
     {
       name: 'unit',
@@ -79,15 +78,42 @@ const PROJECTS = {
       setupFiles: INTAKE_SETUP,
       globalSetup: [INTAKE_SWEEP],
     },
+    {
+      name: 'functional',
+      include: ['src/**/*.functional.test.ts', 'tests/**/*.functional.test.ts'],
+      guarded: true,
+      setupFiles: INTAKE_SETUP,
+      globalSetup: [INTAKE_SWEEP],
+    },
+    {
+      // These change the checkout or measure time, so their script runs them one at a time.
+      name: 'functional-serial',
+      include: ['src/**/*.functional.serial.test.ts', 'tests/**/*.functional.serial.test.ts'],
+      guarded: true,
+      setupFiles: INTAKE_SETUP,
+      globalSetup: [INTAKE_SWEEP],
+    },
   ],
 }
 
 /**
- * Files inside a project's globs that stay on the built-in runner. The test kit's is the test of
- * `ownedResources` under that runner, which the VM-mounted intake tests still use it with.
+ * Files inside a project's globs that stay on the built-in runner. The intake server's are the
+ * tests `tests/placement.json` marks `vm-mounted`: they also run inside app images, which carry
+ * no Vitest. The test kit's is the test of `ownedResources` under that runner, which those use.
  */
 const KEPT_ON_NODE_TEST = {
   'test-kit': ['tests/unit/local/owned.test.ts'],
+  'intake-server': [
+    'tests/agents/session-worker.functional.test.ts',
+    'tests/agents/shared-vm-admission.functional.test.ts',
+    'tests/agents/shared-vm-cancellation.functional.test.ts',
+    'tests/agents/shared-vm-capacity.functional.test.ts',
+    'tests/agents/shared-vm-gate-cancel.functional.test.ts',
+    'tests/agents/shared-vm-greeting-cancel.functional.test.ts',
+    'tests/agents/shared-vm-raw-output-vm.functional.test.ts',
+    'tests/agents/shared-vm-tools.functional.test.ts',
+    'tests/agents/shared-vm.functional.test.ts',
+  ],
 }
 
 /** Packages whose every case sits inside a `describe`, which the runner checks as a file loads. */
