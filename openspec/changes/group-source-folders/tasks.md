@@ -60,9 +60,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Prerequisites: PR-B merged and BI-052's archive PR merged.
 - Verification: as task 2, without the guest build.
 
-- [ ] 3.1 Confirm PR-B and BI-052's archive PR have merged.
-- [ ] 3.2 Classify each module and write the mappings, leaving in place `media/decoder-runner.ts`, `agents/raw-output-storage.service.ts` and every other path task 2.1's lists give for these modules, and any clock-listed file git would not report as a rename. Make task 2.1's lists for each module and fetch the base's tier reports.
-- [ ] 3.3 Apply each module's mapping in its own commit, with its readers, including the `file` entries of `table-ownership.json`, the Deep workflow's matrix, `run-media-pg.cjs` and the unused-code baseline.
+- [x] 3.1 Confirm PR-B and BI-052's archive PR have merged.
+- [x] 3.2 Classify each module and write the mappings, leaving in place `media/decoder-runner.ts`, `agents/raw-output-storage.service.ts` and every other path task 2.1's lists give for these modules, and any clock-listed file git would not report as a rename. Make task 2.1's lists for each module and fetch the base's tier reports.
+- [x] 3.3 Apply each module's mapping in its own commit, with its readers, including the `file` entries of `table-ownership.json`, the Deep workflow's matrix, `run-media-pg.cjs` and the unused-code baseline.
 - [ ] 3.4 Show each move is a rename, run the affected PostgreSQL and process files locally, and show every test case is unchanged as in task 2.4.
 
 ## 4. Sync and archive
