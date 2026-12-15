@@ -5,7 +5,7 @@
 - [Proposal](proposal.md) and [design assessment](design.md). The reuse recommendation is a register of the tests under `tests/`, checked by the existing static check, with no new dependency.
 - No delta specs: the change declares `skip_specs: true`, because it changes test layout and tooling, not product behaviour.
 - Change name: `intake-tests-by-subject`. Every branch and commit or PR subject includes it.
-- Linked item: BI-061 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
+- Linked item: BI-061 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
 - Fixes no known issue. Every PR writes `Related: #634, #635, #643` and uses no closing keyword.
 
 ## Completion and commit ordering
@@ -134,7 +134,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [x] 6.2 Move and rename the jobs, shard functional in four, add the time limits, and update every reader and guide.
 - [x] 6.4 RED then GREEN, from review: a rollup fails when a shard uploaded no report, whatever the combined job result says; each rollup is told its matrix's row count, and a test ties the two. Unit and Policy get a read-only token.
 - [x] 6.5 RED then GREEN, from review: a rollup skips only on the condition that skips its shards and otherwise always runs, with its report step always run and deciding the result. The test reads each rollup job on its own.
-- [ ] 6.3 CI on the ready PR reports every new check name. Then replace the three old required names in the ruleset with `Test / Packages and tooling` and `Intake Tests / Unit`, `Policy`, `Integration` and `Functional`, and merge.
+- [x] 6.3 CI on the ready PR reports every new check name. Then replace the three old required names in the ruleset with `Test / Packages and tooling` and `Intake Tests / Unit`, `Policy`, `Integration` and `Functional`, and merge.
 
 ## 5. Sync and archive
 
@@ -143,9 +143,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Prerequisites: PR-A, PR-A2, PR-B and PR-C merged.
 - Verification: `pnpm openspec:overlap --change intake-tests-by-subject`, strict validation, and no unchecked box in `tasks.md`.
 
-- [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch.
-- [ ] 5.2 Run `pnpm openspec:overlap --change intake-tests-by-subject`. The change declares `skip_specs: true`, so there is nothing to sync.
-- [ ] 5.3 Record the final open items in `notes.md`, archive the change, and update BI-061's status and links in the functionality index.
+- [x] 5.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch.
+- [x] 5.2 Run `pnpm openspec:overlap --change intake-tests-by-subject`. The change declares `skip_specs: true`, so there is nothing to sync.
+- [x] 5.3 Record the final open items in `notes.md`, archive the change, and update BI-061's status and links in the functionality index.
 
 ## Delivery evidence and lifecycle follow-up
 
