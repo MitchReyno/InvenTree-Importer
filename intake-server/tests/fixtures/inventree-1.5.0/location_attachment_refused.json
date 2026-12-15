@@ -10,7 +10,9 @@
   "response": {
     "status": 400,
     "body": {
-      "model_type": ["\"stocklocation\" is not a valid choice."]
+      "model_type": [
+        "\"stocklocation\" is not a valid choice."
+      ]
     }
   }
 }

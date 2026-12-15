@@ -10,7 +10,9 @@
   "response": {
     "status": 400,
     "body": {
-      "attachment": ["File size exceeds maximum upload limit of 10 MB"]
+      "attachment": [
+        "File size exceeds maximum upload limit of 10 MB"
+      ]
     }
   }
 }

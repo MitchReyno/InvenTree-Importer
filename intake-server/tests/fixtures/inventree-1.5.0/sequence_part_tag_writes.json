@@ -12,14 +12,20 @@
           "category": 114,
           "component": true,
           "copy_category_parameters": false,
-          "tags": ["NOS", "nsn:5961-00-123-4567"]
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
         }
       },
       "response": {
         "status": 201,
         "body": {
           "pk": 9,
-          "tags": ["NOS", "nsn:5961-00-123-4567"]
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
         }
       }
     },
@@ -33,7 +39,10 @@
         "status": 200,
         "body": {
           "pk": 9,
-          "tags": ["NOS", "nsn:5961-00-123-4567"]
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
         }
       }
     },
@@ -47,14 +56,20 @@
           "category": 114,
           "component": true,
           "copy_category_parameters": false,
-          "tags": ["NOS", "nsn:5961-00-123-4567"]
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
         }
       },
       "response": {
         "status": 201,
         "body": {
           "pk": 10,
-          "tags": ["NOS", "nsn:5961-00-123-4567"]
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
         }
       }
     },
@@ -68,7 +83,10 @@
         "status": 200,
         "body": {
           "pk": 10,
-          "tags": ["NOS", "nsn:5961-00-123-4567"]
+          "tags": [
+            "NOS",
+            "nsn:5961-00-123-4567"
+          ]
         }
       }
     }

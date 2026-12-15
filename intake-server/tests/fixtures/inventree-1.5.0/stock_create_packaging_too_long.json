@@ -15,7 +15,9 @@
   "response": {
     "status": 400,
     "body": {
-      "packaging": ["Ensure this field has no more than 50 characters."]
+      "packaging": [
+        "Ensure this field has no more than 50 characters."
+      ]
     }
   }
 }
