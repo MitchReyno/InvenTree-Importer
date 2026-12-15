@@ -44,6 +44,8 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
 
 - **2026-12-15T14:14+11:00, PR-A2 round 1 (GPT-6.2 Sol, `56a2bcdc5`):** two blocking findings, two Low. The concurrency group in `coverage-main.yml` kept a run in progress but still dropped a queued run when a third push arrived, so a pull request based on that commit had no build to compare with: the group is removed, and each push has its own run. `TESTING.md` promised a report on the pull request without its two conditions (the repository claimed at Coveralls; a build for the base commit): stated. Low: the Markdown example was too broad, and the design's withdrawal step named one caller. Impact check of the fixes: `coverage-main.yml` is read only by its test, which now refuses any concurrency group; searched `TESTING.md` and the plan for "cancel", "latest" and "in progress" and aligned each statement; runs for different commits upload to different Coveralls builds, so parallel runs do not mix.
 
+- **2026-12-15T14:20+11:00, PR-A2 round 2 (GPT-6.2 Sol, `acb789ea3`):** one blocking finding and one Low, both wording. `TESTING.md` implied that a green coverage run leaves a Coveralls build, but every Coveralls step tolerates failure: the guide now says to check Coveralls for the base commit's build. Task 4.1 still pointed at PR-A's runs, which had no base build: it now reads a pull request whose base task 6.4 confirmed. No code changed, so there is no reader to check beyond the two documents.
+
 ## Open items
 
 - Coveralls sends nothing to a pull request until the repository is claimed there (see the first coverage run). Its comment, its base comparison and carried-forward flags are still unread; task 4.1 reads them.
