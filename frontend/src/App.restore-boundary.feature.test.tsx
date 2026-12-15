@@ -303,7 +303,7 @@ test('a same-ID head regression cancels a queued throttled snapshot write and le
 
 test('a hard reload shows nothing restored until bootstrap, then the open tab fenced until Capture’s read lands', async () => {
   // What the tab stored: the batch built, then the Research job's queue and claim
-  // (`processing/commands.ts:149`, `processing/runner.ts:148`).
+  // (`startProcessing` in `processing/jobs.service.ts`, `claimProcessingCommand` in `processing/runner.service.ts`).
   const origin: CaptureOrigin = {
     id: batchId,
     source_id: fixture.source_id,
@@ -340,10 +340,10 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
         id: 'c0000000-0000-4000-8000-00000000000c',
         subject_id: lotId,
         stage: 'research',
-        // Inserted at 1 (migration 0006:28), +1 when claimed (`processing/state.ts:162`).
+        // Inserted at 1 (migration 0006:28), +1 when claimed (`transitionAttempt` in `processing/state.service.ts`).
         revision: '2',
         state: 'running',
-        // A running job can be cancelled (`processing/state.ts:15-46`, `processing/read.ts:495`).
+        // A running job can be cancelled (`canCancelProcessingAttempt` in `processing/state.service.ts`, `processingSnapshot` in `processing/read.service.ts`).
         can_cancel: true,
         attempt_id: 'd0000000-0000-4000-8000-00000000000d',
         input_sha256: 'a'.repeat(64),
@@ -467,8 +467,8 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     items_truncated: false,
   }
   // The runner holds the lane with this attempt (`header/work.ts:20-54`,
-  // `processing/read.ts:586-600,688-690`); a rename keeps its input current
-  // (`processing/authority.ts:178-220`); the batch's steps count it (`header/processing.ts:27-35`).
+  // `activityJob` and `processingActivity` in `processing/read.service.ts`); a rename keeps its input current
+  // (`processingInputIsCurrent` in `processing/authority.service.ts`); the batch's steps count it (`header/processing.ts:27-35`).
   const [job] = processing.jobs
 
   const headerWork = () => ({

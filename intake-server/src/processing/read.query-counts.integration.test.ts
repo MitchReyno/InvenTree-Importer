@@ -4,13 +4,13 @@ import type { PoolClient } from 'pg'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import {
   inboxProcessing,
   processingActivity,
   processingSnapshot,
   processingSummary,
-} from '#/processing/read.ts'
+} from '#/processing/read.service.ts'
 import {
   activeSubjectJobs,
   countStageWork,
@@ -20,7 +20,7 @@ import {
 } from '#/processing/steps.ts'
 import { processingHeaderWork } from '#/header/processing.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { describe } from 'node:test'
 
 describe('server-read-optimizations', () => {

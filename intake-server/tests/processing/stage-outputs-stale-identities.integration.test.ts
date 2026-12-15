@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import {

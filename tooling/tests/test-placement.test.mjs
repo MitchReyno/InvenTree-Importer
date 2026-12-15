@@ -46,7 +46,7 @@ const GUARD_CONTROLS = {
 import test from 'node:test'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BlobStore } from ${intakeSource('media/blob-store.ts')}
+import { BlobStore } from ${intakeSource('media/blob-store.service.ts')}
 
 test('opens a blob store', async () => {
   await BlobStore.initialize(join(tmpdir(), 'placement-blob-root'), 'store')
@@ -1063,7 +1063,7 @@ test('a package whose scripts run tests/policy accepts the policy kind', () => {
 })
 
 test('every script the uncollected-test rule counts as CI is one a workflow runs', () => {
-  const workflows = ['test.yml', 'intake-database.yml']
+  const workflows = ['test.yml', 'intake-tests.yml']
     .map((name) => readFileSync(join(root, '.github/workflows', name), 'utf8'))
     .join('\n')
   for (const script of INTAKE_CI_SCRIPTS) {

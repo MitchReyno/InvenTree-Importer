@@ -4,7 +4,7 @@ import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
-import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 

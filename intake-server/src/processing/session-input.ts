@@ -9,9 +9,9 @@ import {
   type SealedMatchDto,
   type SessionInputDto,
 } from '@invimport/contracts'
-import type { BriefScope } from './brief.ts'
+import type { BriefScope } from './brief.service.ts'
 import { automationIntentNotes } from '#/capture/context-input.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import {
   decodeProcessingInput,
   fail,
@@ -20,7 +20,7 @@ import {
   type RetainedMediaDescriptor,
 } from './model.ts'
 import { sessionProfiles, type SessionProfileId } from './session-policy.ts'
-import { stageOnlyProfile } from './stage-policy.ts'
+import { stageOnlyProfile } from './stage-policy.service.ts'
 
 /** The profile, selection and sealed settings a session input records. */
 export type SessionInputProfile =

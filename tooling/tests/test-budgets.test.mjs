@@ -312,8 +312,8 @@ test('the full per-file data comes back for the artifact', () => {
   try {
     const junit = join(directory, 'contracts.xml')
     writeFileSync(junit, JUNIT)
-    const result = run(['--junit', `intake-server=${junit}`, '--title', 'Intake PostgreSQL speed'])
-    assert.match(result.text, /^## Intake PostgreSQL speed$/m)
+    const result = run(['--junit', `intake-server=${junit}`, '--title', 'Intake integration speed'])
+    assert.match(result.text, /^## Intake integration speed$/m)
     assert.equal(result.data.files.length, 3)
     assert.ok(result.data.files.every((file) => Array.isArray(file.tests)))
   } finally {

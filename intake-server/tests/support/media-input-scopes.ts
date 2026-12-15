@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg'
 import sharp from 'sharp'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { grantCaptureInputLocks } from '#/capture/grants.ts'
 import { database } from '#/db/database.ts'
@@ -126,7 +126,7 @@ export async function mediaScopeFixture(): Promise<MediaScopeFixture> {
       targetId: authority.target,
       targetContextId: authority.context,
     }
-    const capture = captureRepository(db.pool, binding)
+    const capture = captureService(db.pool, binding)
     let batch = captureValue(
       await capture.create(randomUUID(), { title: 'Owned input scopes', note: '' }),
     )

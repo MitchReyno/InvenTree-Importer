@@ -11,12 +11,12 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
-import { lockCaptureForInputs } from '#/capture/repository.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { lockCaptureForInputs } from '#/capture/capture.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
-import { commandScope } from '#/processing/scope.ts'
-import { batchInputVersion } from '#/processing/stage-policy.ts'
-import { stableIdentityOf } from '#/processing/stable-identity.ts'
+import { commandScope } from '#/processing/scope.service.ts'
+import { batchInputVersion } from '#/processing/stage-policy.service.ts'
+import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { choiceChanged, chosenPartPk, recordOperatorChoice, recordOwnParts } from './choice.ts'
 import {
   correctedIdentity,

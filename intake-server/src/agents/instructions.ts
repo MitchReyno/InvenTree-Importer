@@ -1,13 +1,17 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, desc, eq } from 'drizzle-orm'
 import type { InstructionDeliveryDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { appendEvent, inStreamOrder } from '#/db/authority.ts'
-import { captureBatches, captureInstructions } from '#/capture/schema.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { appendSessionInbox } from './tools/inbox.ts'
-import { activeMediaGroups } from '#/media/context.ts'
+import { activeMediaGroups } from '#/media/context.service.ts'
+import {
+  currentInstructions as latestInstructions,
+  instructedBatchIds,
+  lockLiveBatchesShared,
+  lockScopedBatchShared,
+} from '#/capture/reads.service.ts'
 
 /** Each live session's instruction destinations. Group members keep their own inboxes. */
 const liveInstructions = `SELECT s.attempt_id, s.session_state, w.batch_id,
@@ -31,23 +35,7 @@ export async function deliverInstructions(
   batchId: string,
 ): Promise<InstructionDeliveryDto> {
   return transaction(pool, async (client) => {
-    const db = queryDatabase(client)
-    const batch = (
-      await executeDatabaseQuery(
-        db
-          .select({ streamId: captureBatches.streamId, archived: captureBatches.archived })
-          .from(captureBatches)
-          .where(
-            and(
-              eq(captureBatches.id, batchId),
-              eq(captureBatches.actorId, config.actorId),
-              eq(captureBatches.targetId, config.targetId),
-              eq(captureBatches.targetContextId, config.targetContextId),
-            ),
-          )
-          .for('share'),
-      )
-    )[0]
+    const batch = (await lockScopedBatchShared(client, config, batchId))[0]
     if (!batch) {
       fail('not_found', 404)
     }
@@ -95,21 +83,7 @@ type Binding = Pick<ProcessingConfig, 'actorId' | 'targetId' | 'targetContextId'
 /** The latest version of each instruction: the whole batch's and each evidence group's. */
 /** The batch's latest saved instructions: the whole batch's and each evidence group's. */
 export async function currentInstructions(client: PoolClient, batchId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .selectDistinctOn([captureInstructions.groupId], {
-        id: captureInstructions.id,
-        groupId: captureInstructions.groupId,
-        text: captureInstructions.text,
-      })
-      .from(captureInstructions)
-      .where(eq(captureInstructions.batchId, batchId))
-      .orderBy(
-        asc(captureInstructions.groupId),
-        desc(captureInstructions.version),
-        desc(captureInstructions.createdAt),
-      ),
-  )
+  return latestInstructions(client, batchId)
 }
 
 async function appendInstructions(
@@ -289,19 +263,13 @@ export async function deliverMissingInstructions(pool: Pool, config: Binding) {
   return transaction(pool, async (client) => {
     // Lock the batches first, in id order like Pause all, so the latest instruction read below
     // cannot be overtaken by a save, and the two never wait on each other.
-    const candidates = await client.query<{ id: string }>(
-      `SELECT DISTINCT b.id FROM capture_batch b
-         JOIN capture_instruction i ON i.batch_id=b.id
-        WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
-        ORDER BY b.id`,
-      [config.actorId, config.targetId, config.targetContextId],
-    )
+    const candidates = await instructedBatchIds(client, config)
     if (!candidates.rows.length) {
       return 0
     }
-    const locked = await client.query<{ id: string }>(
-      `SELECT id FROM capture_batch WHERE id = ANY($1::uuid[]) AND NOT archived ORDER BY id FOR SHARE`,
-      [candidates.rows.map((row) => row.id)],
+    const locked = await lockLiveBatchesShared(
+      client,
+      candidates.rows.map((row) => row.id),
     )
     const missing = await client.query<{
       lineage_id: string

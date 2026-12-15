@@ -16,7 +16,7 @@ import {
   lockApprovedMedia,
   retainApprovedMediaPins,
   requireApprovedMediaPins,
-} from '#/media/execution-pins.ts'
+} from '#/media/execution-pins.service.ts'
 import {
   retainAttachmentIndex,
   requireAttachmentIndex,

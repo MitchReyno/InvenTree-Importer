@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
-import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
+import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
 import type { Call, Reply } from './synthetic-lead-batch.ts'
 
 export type { Reply }
@@ -302,7 +302,7 @@ export async function saved(cwd: string) {
 
 /**
  * A `stale` propose_lot reply, as the server gives it: with the row that changed since the base
- * revision (`capture/evidence-observations.ts` `proposeLot`, `conflictsFor`).
+ * revision (`capture/evidence-observations.service.ts` `proposeLot`, `conflictsFor`).
  */
 export const STALE: Reply = {
   ok: false,
@@ -338,7 +338,7 @@ export const citedIn = (proposal: Record<string, unknown>) =>
 /**
  * While `removed()` holds, refuses fetches of `versionId` as removed and leaves its observations
  * out of batch reads, as Review's Remove does: both check the same removal state
- * (agents/tools/handlers.ts, refuseRemovedVersions; capture/evidence-observations.ts,
+ * (agents/tools/handlers.ts, refuseRemovedVersions; capture/evidence-observations.service.ts,
  * leadBatchView; agents/tools/brief-read.ts, withoutRemovedMedia).
  */
 export function removing(

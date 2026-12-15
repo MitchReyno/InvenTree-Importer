@@ -17,9 +17,10 @@ import {
 } from '#/agents/tools/inbox.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import { continuationOwed, owedModes } from '#/processing/match/modes.ts'
-import type { LotGroup } from '#/processing/lot-groups.ts'
-import { brokenBases } from '#/processing/identity-basis.ts'
+import type { LotGroup } from '#/processing/lot-groups.service.ts'
+import { brokenBases } from '#/processing/identity-basis.service.ts'
 import { memberRunnable, memberWork } from './group-turn.ts'
+import { jobSubject, anyFreshProposal } from '#/processing/reads.service.ts'
 
 /**
  * Delivery to a lot group's session (Mitch's decision, 2026-12-01): which lineages its turns read
@@ -70,11 +71,7 @@ export async function groupNeedsWake(client: PoolClient, group: LotGroup) {
   if (!broken.length) {
     return false
   }
-  const missing = await client.query(
-    `SELECT 1 FROM unnest($1::uuid[]) pin WHERE NOT EXISTS
-       (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=pin) LIMIT 1`,
-    [broken],
-  )
+  const missing = await anyFreshProposal(client, broken)
   return Boolean(missing.rowCount)
 }
 
@@ -285,10 +282,7 @@ export async function nextGroupDelivery(pool: Pool, group: LotGroup, deliveries:
 }
 
 async function lotOfJob(client: PoolClient, jobId: string) {
-  const rows = await client.query<{ subject_id: string }>(
-    'SELECT subject_id FROM public.processing_job WHERE id=$1',
-    [jobId],
-  )
+  const rows = await jobSubject(client, jobId)
   return rows.rows[0]?.subject_id ?? jobId
 }
 

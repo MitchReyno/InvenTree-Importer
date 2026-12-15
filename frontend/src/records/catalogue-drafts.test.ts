@@ -378,7 +378,7 @@ const FIELDS = Object.keys(TYPED) as DraftField[]
 
 /**
  * A simulated server that applies a draft update as `applyCatalogueDraftChange` does
- * (`intake-server/src/capture/catalogue-drafts.ts`): `planCatalogueDraftUpdate` against the head,
+ * (`intake-server/src/capture/catalogue-drafts.service.ts`): `planCatalogueDraftUpdate` against the head,
  * a changed base refused as `catalogue_draft_changed`, the whole set checked with
  * `checkCatalogueDrafts` before writing, and a new version only when a value changes.
  */

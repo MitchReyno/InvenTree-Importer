@@ -1,15 +1,19 @@
-import { selectRetainedMediaBatch } from './foreign-reads.repository.ts'
+import { mediaBatch } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import { lotLocationGroups, type CaptureSnapshotDto } from '@invimport/contracts'
 import { CaptureError } from '#/capture/model.ts'
-import { lockMediaRevision } from '#/media/commands.ts'
-import { mediaSnapshot } from '#/media/read.ts'
-import { scopeMediaInputs, type MediaInputs, type MediaInputVersion } from '#/media/inputs.ts'
+import { lockMediaRevision } from '#/media/batches.service.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
+import {
+  scopeMediaInputs,
+  type MediaInputs,
+  type MediaInputVersion,
+} from '#/media/inputs.service.ts'
 import type { MediaSnapshotDto } from '@invimport/contracts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from './model.ts'
-import { currentImageSelections } from '#/media/image-selections.ts'
+import { currentImageSelections } from '#/media/image-selections.service.ts'
 import { fillConfirmations } from '#/records/fills.ts'
-import { loadReviewContext } from '#/capture/review-context.ts'
+import { loadReviewContext } from '#/capture/review-context.service.ts'
 import type { ManualConfig } from './authority.service.ts'
 
 const MAX_APPROVED_MEDIA_VERSIONS = 64
@@ -24,7 +28,7 @@ async function unavailableMedia(
   if (config.mediaEnabled === undefined) {
     return material
   }
-  const retained = await selectRetainedMediaBatch(client, snapshot)
+  const retained = await mediaBatch(client, snapshot.id)
   if (retained.length) {
     material.issues.push(
       issue(

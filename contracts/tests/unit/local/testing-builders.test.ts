@@ -52,7 +52,7 @@ function twoLots() {
 }
 
 test('every builder returns a value its contract accepts', () => {
-  // Queueing Research commits one `processing_changed` event (`processing/commands.ts`).
+  // Queueing Research commits one `processing_changed` event (`processing/jobs.service.ts`).
   const lots = twoLots()
   const processing = nextProcessing(processingSnapshot(lots), { events: 1 }, (read) => ({
     ...read,
@@ -757,7 +757,7 @@ test('a Processing read refuses a job on a subject the batch does not hold', () 
 test('a Processing step that edits Capture takes the Capture read after the same events', () => {
   const lots = twoLots()
   const processing = processingSnapshot(lots, { jobs: [processingJob()] })
-  // An answer: its Capture edit and `processing_changed` in one transaction (`processing/answers.ts`).
+  // An answer: its Capture edit and `processing_changed` in one transaction (`processing/answers.service.ts`).
   const capture = nextCapture(lots, { events: 2, batch: 1 }, (read) => ({
     ...read,
     title: 'Answered',

@@ -11,19 +11,20 @@ import {
   type SessionStateDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
-import { HAS_SESSION_HISTORY } from '#/processing/session-history-job.ts'
 import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
 import { webAccess } from '#/processing/session-policy.ts'
 import { latestSessionFailures } from '#/agents/failures.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { resolveHistoryEntries, type HistoryRow, type HistoryJob } from './history-entries.ts'
 import { attemptBrief, historyBriefRefs, type AttemptBrief } from './history-briefs.ts'
 import { readSessionLots } from '#/agents/session/session-lots.ts'
 import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
 import { ownItemInSession, sessionSpans } from './session-spans.ts'
+import { memberJobs } from '#/processing/reads.service.ts'
+import { HAS_SESSION_HISTORY, SESSION_PEER_LOTS } from '#/processing/session-attempts.repository.ts'
 
 /** Inbox rows sort as if their attempt were this, below every real attempt ID. */
 export const INBOX_ORDER_ATTEMPT = '00000000-0000-0000-0000-000000000000'
@@ -359,8 +360,7 @@ async function historyRows(
   const rows = await client.query<StoredHistoryRow>(
     `WITH spans AS (${sessionSpans(
       // Every lot that shared a session with the job.
-      `SELECT p.job_id FROM public.processing_attempt_lot p
-         WHERE p.attempt_id IN (SELECT s.attempt_id FROM public.processing_attempt_lot s WHERE s.job_id=$1)`,
+      SESSION_PEER_LOTS,
     )})
      SELECT h.stream, h.attempt_id, h.attempt_number, h.seq::text, h.kind, h.payload,
             h.created_at, h.item_id, h.actor_id, h.idempotency_key, h.lineage_id
@@ -566,11 +566,6 @@ export async function readSessionBrief(
 
 /** Every lot a session held, with its subject, so a read of the whole session resolves each one's proposals. */
 async function sessionMembers(client: PoolClient, attemptId: string) {
-  const rows = await client.query<{ id: string; subject_id: string | null }>(
-    `SELECT j.id, j.subject_id FROM public.processing_attempt_lot m
-       JOIN public.processing_job j ON j.id=m.job_id
-      WHERE m.attempt_id=$1`,
-    [attemptId],
-  )
+  const rows = await memberJobs(client, attemptId)
   return new Map(rows.rows.map((row) => [row.id, { subjectId: row.subject_id }]))
 }

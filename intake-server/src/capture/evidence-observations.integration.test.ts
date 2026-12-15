@@ -8,13 +8,13 @@ import { transaction } from '#/db/database.ts'
 import { devConfig } from '#/config.ts'
 import { inboxProjection } from '#/inbox/projection.ts'
 import { grantManual } from '#/review/grants.ts'
-import { mediaSnapshot } from '#/media/read.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
 import {
   proposeLot,
   recordObservation,
   regroup,
   type LeadWriter,
-} from '#/capture/evidence-observations.ts'
+} from '#/capture/evidence-observations.service.ts'
 import { describe } from 'node:test'
 
 describe('evidence-observations', () => {

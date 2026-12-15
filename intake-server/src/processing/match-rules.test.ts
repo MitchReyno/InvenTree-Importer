@@ -33,7 +33,7 @@ import {
   type MatchStanding,
 } from '#/processing/match/outcome.ts'
 import { questionOptions } from '#/processing/match/questions.ts'
-import { jobsAfter } from '#/processing/jobs.ts'
+import { jobsAfter } from '#/processing/job-queue.service.ts'
 import { describe } from 'node:test'
 
 describe('match-rules', () => {

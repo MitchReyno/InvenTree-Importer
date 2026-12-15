@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { and, eq, sql } from 'drizzle-orm'
 import type { SessionGroupLotDto } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { matchHolds } from '#/processing/match/held.ts'
 import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'

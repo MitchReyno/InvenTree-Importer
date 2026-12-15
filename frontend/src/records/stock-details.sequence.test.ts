@@ -97,7 +97,7 @@ const DRAFT_FIELDS = Object.keys(TYPED) as (keyof StockDraft)[]
 /**
  * The intake server's stock store for one lot and the batch defaults. Like `readStockDetails`, it
  * returns each field's latest selection, an inherited one included once written
- * (intake-server/src/capture/stock-details.ts `stockDetailsFrom`). Like `applyLotStockEdit` and
+ * (intake-server/src/capture/stock-details.service.ts `stockDetailsFrom`). Like `applyLotStockEdit` and
  * `applyStockDefaults` there, an edit is planned with the contracts planners against the values as
  * they stand, refused whole with `stock_field_changed` or a `StockDetailError` code, or written one
  * row per field the plan writes.

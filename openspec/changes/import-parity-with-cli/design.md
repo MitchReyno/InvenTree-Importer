@@ -19,8 +19,8 @@ This change adds about a dozen kinds through the same layers. That breadth makes
 Grounding, from the investigation of 2026-12-11:
 
 - **Capture.**
-  - Lot context lives in `capture_context` (migration 0012), with batch defaults in `capture/batch-defaults.ts` and selections and history in `capture/repository.ts`.
-  - Location and supplier drafts (`capture/locations.ts`, `capture/catalogue.ts`) are the pattern for catalogue drafts.
+  - Lot context lives in `capture_context` (migration 0012), with batch defaults in `capture/batch-defaults.service.ts` and selections and history in `capture/capture.service.ts`.
+  - Location and supplier drafts (`capture/locations.service.ts`, `capture/catalogue.ts`) are the pattern for catalogue drafts.
   - Examine already proposes `date_code`, `packaging {kind, seal}`, `condition`, `nos_signals` and `nsn` (`contracts/src/processing.ts`, `examine-identity/1`).
 - **Records.**
   - Proposed values and the "Not supported yet" texts are in `contracts/src/records-proposed.ts` (`existingPartUnsupported`), `contracts/src/catalogue-assessment.ts` and `contracts/src/records-projection.ts`.

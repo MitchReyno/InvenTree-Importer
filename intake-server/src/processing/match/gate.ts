@@ -9,7 +9,7 @@ import {
   notesCurrent,
   reliesOnMovedOutcome,
 } from './modes.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import {
   currentBinding,
   currentOutcome,

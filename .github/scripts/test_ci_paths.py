@@ -923,6 +923,20 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
     return inputs
 
 
+def boolean_defaults(name: str) -> dict[str, bool]:
+    """The boolean inputs a reusable workflow declares a default for, as a caller that omits them gets."""
+    text = (WORKFLOWS / name).read_text(encoding="utf-8").split("\njobs:\n", 1)[0]
+    return {
+        key: value == "true"
+        for key, value in re.findall(
+            r"^      ([\w-]+):\n        type: boolean\n(?:        required: false\n)?"
+            r"        default: (true|false)$",
+            text,
+            flags=re.MULTILINE,
+        )
+    }
+
+
 def caller_runs(caller: str) -> bool:
     """A ci.yml caller job's own `if`; any form the evaluator does not know fails."""
     guard = re.search(
@@ -938,12 +952,14 @@ def ci_commands(paths, comment_only=()) -> list[str]:
         commands += commands_run("test.yml", workflow_inputs("test", selected))
     if caller_runs("lint"):
         commands += commands_run("lint.yml", workflow_inputs("lint", selected))
-    if caller_runs("intake-database"):
+    if caller_runs("intake-tests"):
+        inputs = {
+            **boolean_defaults("intake-tests.yml"),
+            **workflow_inputs("intake-tests", selected),
+        }
+        commands += commands_run("intake-tests.yml", inputs, ("unit", "policy"))
         commands += commands_run(
-            "intake-database.yml",
-            workflow_inputs("intake-database", selected),
-            ("intake-pg", "intake-process"),
-            steps=False,
+            "intake-tests.yml", inputs, ("integration", "functional"), steps=False
         )
     return commands
 
@@ -1013,37 +1029,43 @@ class WorkflowRouteTests(unittest.TestCase):
             with self.subTest(absent=command):
                 self.assertNotIn(command, commands)
 
-    def test_intake_type_jobs_and_required_summary(self):
-        jobs = workflow_jobs("test.yml")
-        selected = {"intake": True, "draft": False}
-        owners = ("intake-unit", "intake-policy", "intake-packages")
-        for job, command in zip(owners[:2], (INTAKE_UNIT, SOURCE_AUDITS), strict=True):
+    def test_each_intake_kind_is_its_own_job_with_no_summary_job(self):
+        jobs = workflow_jobs("intake-tests.yml")
+        selected = {"intake": True, "draft": False, "baseline": False}
+        owners = ("unit", "policy")
+        for job, command in zip(owners, (INTAKE_UNIT, SOURCE_AUDITS), strict=True):
             self.assertIn(job, jobs)
-            self.assertIn(command, commands_run("test.yml", selected, (job,)))
+            self.assertIn(command, commands_run("intake-tests.yml", selected, (job,)))
             self.assertNotIn("needs:", jobs[job])
-            self.assertIn("name: test-speed-" + job + "\n", jobs[job])
+            self.assertIn("name: test-speed-intake-" + job + "\n", jobs[job])
             self.assertIn("INTAKE_TEST_JUNIT:", jobs[job])
-        self.assertNotIn("@invimport/intake-server test", jobs["intake-packages"])
-        self.assertEqual(
-            jobs["intake-unit"].count("@invimport/intake-server test:unit"), 1
-        )
+        self.assertEqual(jobs["unit"].count("@invimport/intake-server test:unit"), 1)
         for inputs in (
-            {"intake": False, "draft": False},
-            {"intake": True, "draft": True},
+            {"intake": False, "draft": False, "baseline": False},
+            {"intake": True, "draft": True, "baseline": False},
+            {"intake": True, "draft": False, "baseline": True},
         ):
-            self.assertEqual(commands_run("test.yml", inputs, (*owners, "intake")), [])
-        summary = jobs["intake"]
-        self.assertIn("name: Intake contracts and HTTP", summary)
-        self.assertIn("needs: [" + ", ".join(owners) + "]", summary)
-        self.assertIn("!cancelled() && inputs.intake && !inputs.draft", summary)
-        self.assertIn("join(needs.*.result, ' ')", summary)
-        self.assertIn('run: test "$RESULTS" = "success success success"', summary)
-        shards = workflow_jobs("intake-database.yml")
-        for job, kind, count in (
-            ("intake-pg", "integration", 4),
-            ("intake-process", "functional", 3),
-        ):
-            self.assertEqual(shards[job].count("name: '" + kind + " "), count)
+            self.assertEqual(commands_run("intake-tests.yml", inputs, owners), [])
+        # ci.yml leaves `baseline` out, so the declared default is what an ordinary run gets.
+        self.assertEqual(
+            boolean_defaults("intake-tests.yml"), {"baseline": False, "draft": False}
+        )
+        self.assertNotIn("baseline", workflow_inputs("intake-tests", {"intake": True}))
+        # Each kind is required by name, so no job stands in for several.
+        suites = workflow_jobs("test.yml")
+        self.assertNotIn("intake", suites)
+        self.assertNotIn("needs.*.result", "".join(suites.values()))
+        packages = suites["intake-packages"]
+        self.assertIn("name: Packages and tooling\n", packages)
+        self.assertNotIn("@invimport/intake-server test", packages)
+        self.assertEqual(
+            commands_run(
+                "test.yml", {"intake": True, "draft": True}, ("intake-packages",)
+            ),
+            [],
+        )
+        for job, count in (("integration", 4), ("functional", 5)):
+            self.assertEqual(jobs[job].count("{ label: '"), count)
         deep = workflow_jobs("deep.yml")
         for kind in ("unit", "policy"):
             self.assertIn(
@@ -1123,7 +1145,7 @@ class WorkflowRouteTests(unittest.TestCase):
                 evaluate(expression, {"a": True})
 
     def test_caller_guards_are_resolved(self):
-        for caller in ("test", "lint", "intake-database"):
+        for caller in ("test", "lint", "intake-tests"):
             with self.subTest(caller=caller):
                 self.assertTrue(caller_runs(caller))
 

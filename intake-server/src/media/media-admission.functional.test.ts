@@ -12,11 +12,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { captureRepository } from '#/capture/repository.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { processMediaCommand } from '#/media/worker.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { captureService } from '#/capture/capture.service.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { processMediaCommand } from '#/media/worker.service.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -59,11 +59,11 @@ describe('media-admission', () => {
           join(root, 'blobs'),
           await readMediaStoreIdentity(db.pool),
         )
-        const batch = (await captureRepository(db.pool, binding).create(randomUUID(), {
+        const batch = (await captureService(db.pool, binding).create(randomUUID(), {
           title: 'Parallel',
           note: '',
         })) as CaptureSnapshotDto
-        const repo = mediaRepository(db.pool, binding, store)
+        const repo = mediaService(db.pool, binding, store)
         const photo = await sharp({
           create: { width: 720, height: 480, channels: 3, background: 'red' },
         })

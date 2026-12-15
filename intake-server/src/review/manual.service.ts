@@ -8,7 +8,7 @@ import {
   type OperatorReviewDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { stockSourceHistory } from '#/execution/source.service.ts'
@@ -33,13 +33,13 @@ import { markReviewed } from './mark-reviewed.service.ts'
 import { prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
 import { runCommand } from './run-commands.service.ts'
-import {
-  selectObservationLabels,
-  selectStageEvidenceLabels,
-  selectTemplateLabels,
-} from './foreign-reads.repository.ts'
+import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparations.repository.ts'
+import {
+  observationLabels,
+  templateLabels as captureTemplateLabels,
+} from '#/capture/reads.service.ts'
 
 /**
  * The names a `/3` plan keeps only as keys: its Part images' and datasheets' evidence labels, and
@@ -63,10 +63,10 @@ async function stageNames(
     fill.kind === 'parameter' ? [fill.template] : [],
   )
   const evidenceRows = evidenceIds.length
-    ? await selectStageEvidenceLabels(client, batchId, evidenceIds)
+    ? await labelBatchEvidence(client, batchId, [...new Set(evidenceIds)])
     : []
   const templateRows = templates.length
-    ? await selectTemplateLabels(client, batchId, templates)
+    ? await captureTemplateLabels(client, batchId, templates)
     : []
   const evidenceLabels = new Map(evidenceRows.map((value) => [value.id, value.label]))
   const templateLabels = new Map(templateRows.map((value) => [value.pk, value.label]))
@@ -131,7 +131,7 @@ export function manualService(
               ...(spec.supplier ? [spec.supplier.company.observation_id] : []),
             ])
           : []
-        const rows = ids.length ? await selectObservationLabels(client, row, ids) : []
+        const rows = ids.length ? await observationLabels(client, row.batch_id, ids) : []
         const labels = new Map(rows.map((value) => [value.id, value.label]))
         const review = await operatorReview(client, config, row.batch_id)
         const selected = new Set(preview.selected_lot_ids)

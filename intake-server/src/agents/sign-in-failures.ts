@@ -4,7 +4,7 @@ import {
   type ProviderSignInFailureDto,
   type SessionFailureDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { decodeJobInput } from '#/processing/session-input.ts'
 import type { StatusProvider } from './shared-vm/provider-status.ts'
 

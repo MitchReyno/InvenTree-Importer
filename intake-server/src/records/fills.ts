@@ -1,9 +1,10 @@
 import type { PoolClient } from 'pg'
 import type { FillSourceDto, MediaSnapshotDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { mediaSnapshot } from '#/media/read.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
 import { fillTargetOf } from '#/processing/match/read.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { latestFillConfirmations, lotParts } from '#/capture/reads.service.ts'
 
 /** A lot's confirmed fills of what its fill-what's-missing Part lacks, as preparation plans them. */
 export interface ConfirmedFill {
@@ -114,14 +115,7 @@ async function standing(client: PoolClient, batchId: string, rows: ConfirmationR
 
 /** The latest fill confirmation per lot, Part and template, a cleared one included. */
 async function latestConfirmations(client: PoolClient, batchId: string, lotIds: string[]) {
-  const latest = await client.query<ConfirmationRow>(
-    `SELECT DISTINCT ON (lot_id, part_pk, template_pk)
-       lot_id, part_pk::text, template_pk::text, value, source_kind, source_proposal_id
-     FROM public.capture_fill_confirmation
-     WHERE batch_id=$1 AND lot_id = ANY($2::uuid[])
-     ORDER BY lot_id, part_pk, template_pk, revision DESC`,
-    [batchId, lotIds],
-  )
+  const latest = await latestFillConfirmations(client, batchId, lotIds)
   return latest.rows
 }
 
@@ -182,10 +176,7 @@ export async function confirmedFills(
     batchId,
     await latestConfirmations(client, batchId, [...targets.keys()]),
   )
-  const parts = await client.query<{ id: string; part_subject_id: string | null }>(
-    'SELECT id, part_subject_id FROM public.capture_lot WHERE batch_id=$1 AND id = ANY($2::uuid[])',
-    [batchId, [...targets.keys()]],
-  )
+  const parts = await lotParts(client, batchId, [...targets.keys()])
   const datasheets = datasheetVersions(await mediaSnapshot(client, binding, batchId))
   return [...targets].map(([lotId, target]) => {
     const parameters = latest

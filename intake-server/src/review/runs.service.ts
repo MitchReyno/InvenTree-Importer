@@ -7,7 +7,7 @@ import {
   selectPrepareCommand,
 } from './preparations.repository.ts'
 import { selectPreparationReads } from './target-reads.repository.ts'
-import { selectRetainedAttachmentLabels } from './foreign-reads.repository.ts'
+import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectRunIdentity, selectStreamHead } from './runs.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
@@ -27,7 +27,7 @@ import {
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryMappingDto } from '@invimport/contracts'
@@ -118,7 +118,11 @@ export async function retainedPreparation(
     ) {
       fail('retained_preparation_corrupt', 409)
     }
-    const labels = await selectRetainedAttachmentLabels(client, row, plan)
+    const labels = await labelBatchEvidence(
+      client,
+      row.batch_id,
+      plan.attachments.map((attachment) => attachment.evidenceId),
+    )
     const evidenceLabels = new Map(labels.map((evidence) => [evidence.id, evidence.label]))
     for (const attachment of plan.attachments) {
       const shown = checked.attachments.find(

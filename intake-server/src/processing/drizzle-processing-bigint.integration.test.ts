@@ -6,8 +6,8 @@ import type { ProcessingEnvelopeDto, ProcessingSnapshotDto } from '@invimport/co
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
-import { loadProcessingAuthority } from '#/processing/authority.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
+import { loadProcessingAuthority } from '#/processing/authority.service.ts'
 import { processingAttempts, processingMessages } from '#/processing/schema.ts'
 import { describe } from 'node:test'
 

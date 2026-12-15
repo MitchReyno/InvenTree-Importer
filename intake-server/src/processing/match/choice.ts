@@ -6,7 +6,7 @@ import type {
   MatchKeyDto,
   MatchOutcomeDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { confirmsMergedIdentity } from './correction.ts'
 import { operatorLot } from './keys.ts'
 import { coveredOf } from './outcome.ts'

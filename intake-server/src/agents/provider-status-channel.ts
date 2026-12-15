@@ -5,7 +5,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Notification, Pool, PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import type {
   BridgeProviderStatuses,
   BridgeStatusUnknownReason,

@@ -4,6 +4,7 @@
 // only shrink against the pull request's base. See the intake-services-and-repositories design.
 
 const { spawnSync } = require('node:child_process')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -41,6 +42,10 @@ function badCounts(map) {
   return failures
 }
 
+/** A one-statement producer's fingerprint, as the ownership analyser computes it. */
+const producerOf = (fingerprint) =>
+  crypto.createHash('sha256').update(fingerprint).digest('hex').slice(0, 16)
+
 /** Consumer counts by producer owner and fingerprint, with the producer's name. */
 function producers(fragments) {
   const total = new Map()
@@ -49,7 +54,12 @@ function producers(fragments) {
     const found = total.get(key) ?? {
       name: `${entry.producer.owner}:${entry.producer.name}`,
       count: 0,
+      inRepository: true,
     }
+    // An extracted statement must sit in its owner's repository.
+    found.inRepository &&= new RegExp(
+      `^src/${entry.producer.owner}/(.+/)?[^/]+\\.repository\\.ts$`,
+    ).test(entry.producer.file ?? '')
     for (const consumer of entry.consumers ?? []) found.count += consumer.count
     total.set(key, found)
   }
@@ -72,14 +82,60 @@ function compare(base, head) {
     }
   }
 
-  // A joined entry is a legacy statement that moved, or one changed as it moved: each added
-  // occurrence needs one removed legacy occurrence, of the same fingerprint or else the same shape.
-  const removedByShape = new Map()
   const removed = new Map()
   for (const [fingerprint, count] of legacyBase) {
     const gone = count - (legacyHead.get(fingerprint) ?? 0)
     if (gone > 0) removed.set(fingerprint, gone)
   }
+
+  // A producer's consumers may change or move, but their total may not rise. A changed producer
+  // replaces a removed one with the same owner and name. A legacy statement extracted unchanged
+  // into its owner's repository as a producer moves too: each removed occurrence covers one consumer.
+  // The owner must be the same in base and head, so a reassignment cannot fund a producer.
+  const ownersIn = (map) => {
+    const ownerOf = new Map()
+    for (const [owner, { tables = [] }] of Object.entries(map.owners ?? {}))
+      for (const table of tables) ownerOf.set(table, owner)
+    return ownerOf
+  }
+  const baseOwner = ownersIn(base)
+  const headOwner = ownersIn(head)
+  const ownerOf = new Map([...headOwner].filter(([table, owner]) => baseOwner.get(table) === owner))
+  const legacyBehind = new Map()
+  for (const entry of base.legacy ?? []) {
+    if (!removed.has(entry.fingerprint)) continue
+    const owners = new Set(
+      [...(entry.reads ?? []), ...(entry.writes ?? [])].map((t) => ownerOf.get(t)),
+    )
+    if (owners.size !== 1 || owners.has(undefined)) continue
+    legacyBehind.set(`${[...owners][0]}:${producerOf(entry.fingerprint)}`, entry.fingerprint)
+  }
+  const producersBase = producers(base.fragments)
+  const producersHead = producers(head.fragments)
+  const replaceable = new Map()
+  for (const [key, { name, count }] of producersBase)
+    if (!producersHead.has(key)) replaceable.set(name, (replaceable.get(name) ?? 0) + count)
+  for (const [key, { name, count, inRepository }] of producersHead) {
+    let was = producersBase.get(key)?.count
+    // Only a new producer can be an extracted statement; a listed one keeps its base cap.
+    const fresh = was === undefined && !replaceable.has(name)
+    if (was === undefined) {
+      was = replaceable.get(name) ?? 0
+      replaceable.set(name, 0)
+    }
+    const statement = fresh && inRepository ? legacyBehind.get(key) : undefined
+    if (count > was && statement !== undefined) {
+      const moved = Math.min(removed.get(statement), count - was)
+      removed.set(statement, removed.get(statement) - moved)
+      was += moved
+    }
+    if (count > was)
+      failures.push(`fragment producer ${key} (${name}): ${was} -> ${count} consumer(s)`)
+  }
+
+  // A joined entry is a legacy statement that moved, or one changed as it moved: each added
+  // occurrence needs one removed legacy occurrence, of the same fingerprint or else the same shape.
+  const removedByShape = new Map()
   const joinedBase = counts(base.joined, byFingerprint)
   const unmatched = []
   for (const entry of head.joined ?? []) {
@@ -108,23 +164,6 @@ function compare(base, head) {
       failures.push(
         `joined ${entry.fingerprint}: ${added} added and ${replaced} legacy (${shape}) removed`,
       )
-  }
-
-  // A producer's consumers may change or move, but their total may not rise. A changed producer
-  // replaces a removed one with the same owner and name.
-  const producersBase = producers(base.fragments)
-  const producersHead = producers(head.fragments)
-  const replaceable = new Map()
-  for (const [key, { name, count }] of producersBase)
-    if (!producersHead.has(key)) replaceable.set(name, (replaceable.get(name) ?? 0) + count)
-  for (const [key, { name, count }] of producersHead) {
-    let was = producersBase.get(key)?.count
-    if (was === undefined) {
-      was = replaceable.get(name) ?? 0
-      replaceable.set(name, 0)
-    }
-    if (count > was)
-      failures.push(`fragment producer ${key} (${name}): ${was} -> ${count} consumer(s)`)
   }
   return failures
 }

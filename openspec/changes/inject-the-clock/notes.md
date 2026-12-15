@@ -21,6 +21,7 @@ None.
 - **2026-12-15T01:35+11:00, task 2.6 (PR-A):** `ci_paths.py` already selects the intake checks, and so the lint job, for `intake-server/clock-rule.json` and `tooling/clock/`; `test_ci_paths.py` now pins that.
 - **2026-12-15T01:35+11:00, task 3.2 (PR-A):** `registerMatchSweep` is what `main.ts` calls, so it takes the clock as a new last parameter and passes it to `startMatchSweep`. `SweepOptions.clock` is required and `SweepOptions` itself no longer defaults to `{}`. `tests/support/processing.ts` passes `systemClock`, as the default did.
 - **2026-12-15T02:08+11:00, task 2.2.1 (PR-A), after merging `main` at 13a432bac:** the list was generated again by the same command: 158 reads in 55 files. #868 renamed three listed files (`review/match-gate.ts`, `part-attachments.ts` and `prepare-selection.ts` became `.service.ts`, with their 8 reads unchanged), and #828 added `agents/shared-vm/api-key.ts` with two `Date.now()` reads, which is listed as merged code that predates the rule. Task 8's scope now names it, and the tasks use the new review file names.
+- **2026-12-15T12:34+11:00, task 2.2.1 (PR-A), after merging `main` at f1513c3bc:** generated again: still 158 reads in 55 files. The capture and media splits (#871, #872) renamed four more listed files: `capture/repository.ts` to `capture/capture.service.ts` (1 read), and `media/backfill.ts`, `blob-store.ts` and `figure-renders.ts` to `.service.ts` (1, 1 and 3). The tasks use the new names. `tests/support/processing.ts` conflicted on one import line; both sides are kept.
 
 ## Open items
 
@@ -71,4 +72,4 @@ No blocking finding; four non-blocking. 2026-12-15T02:05+11:00, fixed in one bat
 
 ### PR-A, after round 3
 
-- **2026-12-15T02:08+11:00:** merged `main` (13a432bac). The merge needed the list change recorded under the decisions above; `git diff` of `clock-rule.json` is three renames and one added path. Not reviewed again: the rule and the checks are unchanged, and the lint, the staleness test and the shrink check were rerun on the merged tree.
+- **2026-12-15T02:08+11:00:** merged `main` twice (13a432bac, then f1513c3bc). The merge needed the list change recorded under the decisions above; `git diff` of `clock-rule.json` is seven renames and one added path. Not reviewed again: the rule and the checks are unchanged, and the lint, the staleness test and the shrink check were rerun on the merged tree.

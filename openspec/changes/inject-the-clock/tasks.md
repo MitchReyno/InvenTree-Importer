@@ -138,7 +138,7 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - PR delivery: PR-B.
 - Outcome: capture, records, header, live, review and Match read time only through the clock.
-- Scope and approach: `capture/routes.ts`, `capture/catalogue.ts`, `capture/repository.ts`, `records/existing.ts`, `header/binding.ts`, `header/connection.ts`, `header/work.ts`, `live/projection-gate.ts`, `review/match-gate.service.ts`, `review/part-attachments.service.ts`, `review/prepare-selection.service.ts`, `processing/match/search.ts`, `processing/match/answers.ts`, `processing/match/settle.ts`. The clock reaches routes through `createServer` and each `register` function.
+- Scope and approach: `capture/routes.ts`, `capture/catalogue.ts`, `capture/capture.service.ts`, `records/existing.ts`, `header/binding.ts`, `header/connection.ts`, `header/work.ts`, `live/projection-gate.ts`, `review/match-gate.service.ts`, `review/part-attachments.service.ts`, `review/prepare-selection.service.ts`, `processing/match/search.ts`, `processing/match/answers.ts`, `processing/match/settle.ts`. The clock reaches routes through `createServer` and each `register` function.
 - Prerequisites: Task 3.
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage.
@@ -156,15 +156,15 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 
 - PR delivery: PR-C.
 - Outcome: media reads time only through the clock.
-- Scope and approach: `media/backfill.ts`, `media/blob-store.ts`, `media/decoder-admission.ts`, `media/decoder-dispatcher.ts`, `media/dispatcher-client.ts`, `media/drain.ts`, `media/figure-render-consumer.ts`, `media/figure-renders.ts`, `media/gc-main.ts`, `media/local-launcher.ts`, and the media entry points that pass the clock.
+- Scope and approach: `media/backfill.service.ts`, `media/blob-store.service.ts`, `media/decoder-admission.ts`, `media/decoder-dispatcher.ts`, `media/dispatcher-client.ts`, `media/drain.ts`, `media/figure-render-consumer.ts`, `media/figure-renders.service.ts`, `media/gc-main.ts`, `media/local-launcher.ts`, and the media entry points that pass the clock.
 - Prerequisites: Task 3.
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage; `media-backfill.functional`, `question-figures.integration` and `image-tools.dispatcher.functional` already pass a fake `() => Date` and pass a `Clock` with the same readings.
 - Verification: the conversion checks; the media and decoder files individually, with the decoder images built first; `tooling/deployment/tests/decoder-dispatch.sh`, which no CI job runs: run it as `tooling/deployment/README.md` describes if a disposable Linux engine is available, and otherwise say in the PR body that its edited program was not run.
 - Risks and decisions: `sweepFigureRenders` has two time inputs today: the injected date that picks due releases, and the `Date.now()` in `collectReleasedBlob` that sets the deletion cutoff. They stay two clocks (D1), production passes one clock for both, and `question-figures.integration`'s 25-hour case passes its fake for the first and `systemClock` for the second. #508 stays open: keep its `TODO(#508)`.
 
-- [ ] 6.1 Convert `backfill.ts` and `figure-renders.ts`, replacing their `() => Date` parameters.
-- [ ] 6.2 Convert `blob-store.ts` and `gc-main.ts`.
+- [ ] 6.1 Convert `backfill.service.ts` and `figure-renders.service.ts`, replacing their `() => Date` parameters.
+- [ ] 6.2 Convert `blob-store.service.ts` and `gc-main.ts`.
 - [ ] 6.3 Convert the admission, dispatcher, client and launcher files. `tooling/deployment/tests/decoder-dispatch.sh` calls `decodeIsolated` from an inline Node program that it runs in both the candidate image and the previous one for the rolling-upgrade check, and `withDecoderAdmission` in the candidate only. The program chooses by what its image has, not by its mode (D2): it tries a dynamic import of `src/time/clock.ts`, and when that succeeds passes `{ clock: systemClock }` as the existing third options argument on every `decodeIsolated` call, the wrong-image refusal included, and to `withDecoderAdmission`; when the module is absent it calls as today. That covers a previous image from before the clock module, one from before this PR, and one that includes it.
 - [ ] 6.4 Convert `drain.ts` and `figure-render-consumer.ts`.
 - [ ] 6.5 Run the conversion checks and delist all ten files.

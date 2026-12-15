@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { insertPreparationMedia, selectPreparationMedia } from './preparations.repository.ts'
 import { canonical } from '@invimport/contracts/json'
-import { decodeMediaInputs, type MediaInputs } from '#/media/inputs.ts'
+import { decodeMediaInputs, type MediaInputs } from '#/media/inputs.service.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { mediaManifestDigest, retainedEvidence } from './media-plan.ts'
 import type { ManualMaterial } from './model.ts'

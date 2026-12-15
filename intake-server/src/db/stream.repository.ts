@@ -1,4 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
+import { executeDatabaseQuery, queryDatabase } from './database.ts'
+import { streams } from './schema.ts'
 
 /** Each stream's head, with the transaction's time as text so its microseconds survive. */
 export async function streamHeads(db: Pool | PoolClient, streamIds: readonly string[]) {
@@ -8,4 +10,9 @@ export async function streamHeads(db: Pool | PoolClient, streamIds: readonly str
     [streamIds],
   )
   return result.rows
+}
+
+/** A new event stream under the key its owner chose. */
+export function insertStream(client: PoolClient, stream: { id: string; streamKey: string }) {
+  return executeDatabaseQuery(queryDatabase(client).insert(streams).values(stream))
 }

@@ -1,4 +1,4 @@
-import { finishedIn, leaveGroup } from '#/processing/lot-work.ts'
+import { finishedIn, leaveGroup } from '#/processing/lot-work.service.ts'
 import type { PoolClient } from 'pg'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { matchGate } from '#/processing/match/gate.ts'
@@ -6,9 +6,17 @@ import {
   claimPinnedIdentity,
   lotRetired,
   pinnedIdentityCurrent,
-} from '#/processing/stable-identity.ts'
+} from '#/processing/stable-identity.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { attemptMembers, type LotGroup, type LotMember } from '#/processing/lot-groups.ts'
+import { attemptMembers, type LotGroup } from '#/processing/lot-groups.service.ts'
+import {
+  anyCurrentMember,
+  memberOpenQuestion,
+  memberJobsForUpdate,
+  inputManifests,
+} from '#/processing/reads.service.ts'
+import { setReadyJobWaiting } from '#/processing/writes.service.ts'
+import { LotMember } from '#/processing/model.ts'
 
 type LotInput = Extract<ProcessingInputV7Dto, { subject_id: string }>
 
@@ -23,13 +31,9 @@ export async function memberWork(client: PoolClient, attemptId: string): Promise
   if (!members.length) {
     return []
   }
-  const inputs = await client.query<{
-    id: string
-    manifest_bytes: Buffer
-    manifest_digest: Buffer
-  }>(
-    `SELECT id, manifest_bytes, manifest_digest FROM public.processing_input WHERE id = ANY($1::uuid[])`,
-    [members.map((member) => member.inputId)],
+  const inputs = await inputManifests(
+    client,
+    members.map((member) => member.inputId),
   )
   const byId = new Map(inputs.rows.map((row) => [row.id, row]))
   return members.map((member) => {
@@ -163,23 +167,13 @@ export async function claimGroupLots(client: PoolClient, group: LotGroup, turnCo
 
 /** Whether any active lot of the group has an open question. */
 export async function groupOpenQuestions(client: PoolClient, attemptId: string) {
-  const rows = await client.query(
-    `SELECT 1 FROM public.processing_question q
-     JOIN public.processing_attempt_lot m ON m.attempt_id=q.attempt_id AND m.job_id=q.job_id
-     WHERE q.attempt_id=$1 AND m.state='active' AND q.state='open' LIMIT 1`,
-    [attemptId],
-  )
+  const rows = await memberOpenQuestion(client, attemptId)
   return (rows.rowCount ?? 0) > 0
 }
 
 /** Whether the group's attempt still holds a lot whose job names it as current. */
 export async function groupLive(client: PoolClient, attemptId: string) {
-  const rows = await client.query(
-    `SELECT 1 FROM public.processing_attempt_lot m
-     JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=m.attempt_id
-     WHERE m.attempt_id=$1 AND m.state='active' LIMIT 1`,
-    [attemptId],
-  )
+  const rows = await anyCurrentMember(client, attemptId)
   return (rows.rowCount ?? 0) > 0
 }
 
@@ -189,12 +183,7 @@ export async function groupLive(client: PoolClient, attemptId: string) {
  * waiting for a lot's job.
  */
 export async function lockGroupJobs(client: PoolClient, attemptId: string) {
-  await client.query(
-    `SELECT 1 FROM public.processing_job WHERE id IN (
-       SELECT job_id FROM public.processing_attempt_lot WHERE attempt_id=$1)
-     ORDER BY id FOR UPDATE`,
-    [attemptId],
-  )
+  await memberJobsForUpdate(client, attemptId)
 }
 
 /** The group ended its turn, but a held lot with no current output still waits for Match. */
@@ -206,10 +195,6 @@ export async function retainHeldLotWaits(client: PoolClient, attemptId: string) 
     ) {
       continue
     }
-    await client.query(
-      `UPDATE public.processing_job SET state='waiting_for_user'
-       WHERE id=$1 AND current_attempt_id=$2 AND state='ready'`,
-      [member.jobId, attemptId],
-    )
+    await setReadyJobWaiting(client, member.jobId, attemptId)
   }
 }

@@ -6,11 +6,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import { validate, type CaptureSnapshotDto, type MediaReceiptDto } from '@invimport/contracts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { editMedia } from '#/media/edit.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { captureService } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { createServer } from '#/api/server.ts'
@@ -42,7 +42,7 @@ describe('operator-media-retirement', () => {
         targetContextId: identity.context,
       }
       const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-      const capture = captureRepository(db.pool, binding)
+      const capture = captureService(db.pool, binding)
       let batch = captureValue(await capture.create(randomUUID(), { title: 'Split bag', note: '' }))
       batch = captureValue(
         await capture.edit(batch.id, randomUUID(), {
@@ -56,7 +56,7 @@ describe('operator-media-retirement', () => {
         }),
       )
       const lotId = batch.lots[0].id
-      const media = mediaRepository(db.pool, binding, store)
+      const media = mediaService(db.pool, binding, store)
       const png = await sharp(Buffer.from([12, 34, 56]), {
         raw: { width: 1, height: 1, channels: 3 },
       })

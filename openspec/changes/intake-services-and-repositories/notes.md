@@ -799,3 +799,275 @@ The review loop stops here.
 ### PR-C: gates
 
 On `f99e2c8bb`, CI passed, including the full PostgreSQL and process tiers. The tier-baseline comparison of `main` (`53d71950b`, run 49296969722) with the head (run 49306823608) gives 2131 cases each, across 7 shards. PostgreSQL has 1011 cases and process parallel 1111 (19 skipped on both sides). Process serial has 9. No test failed on either side, and no case was added or lost.
+
+### PR-D: placement decisions (2026-12-15)
+
+- **Aggregates.** Capture's repositories: `batch` (batches, sources, notes, revisions and edit publications), `subjects` (subjects and Parts), `lots`, `lot-evidence` (lot memberships), `lot-history` (lineage, retirements and reexamine reasons), `observations`, `evidence-observations` (evidence observations and their corrections), `selections` (selections, contexts, group locations and fill confirmations), `instructions` (instructions and issue dispositions), `catalogue-drafts` and `settings` (settings intents, notes, reference drafts and `batch_defaults`). `privileges` holds the two `has_table_privilege` reads.
+- **Services.** `capture/repository.ts` became `capture.service.ts`, and its factory `captureRepository` became `captureService`. The eleven other capture files that ran SQL became services under their own names: `batch-defaults`, `catalogue-drafts`, `context`, `evidence-observation-read`, `evidence-observations`, `locations`, `operator-commands`, `review-context`, `settings-intent`, `stock-details` and `target-context`. The five caller-facing lock functions keep their names in `capture.service.ts`; only their statements moved.
+- **Other modules.** `capture/reads.service.ts` has 40 pass-through functions, each running on the caller's client, for the 45 single-owner capture statements in `agents`, `media`, `processing`, `records` and `review`. Several sites that ran the same statement now share one function. Where a caller had a local function with a pass-through's name (`currentInstructions`, `reexamineReasons`, `templateLabels`), the import is aliased and the local function kept.
+- **Joined statements.** Two legacy entries became joined: the visible-observations read over `media_version` (`af79ce9d887da698`, in `evidence-observations.repository.ts`) and the agent settings and batch defaults read (`ca197be54bda61cf`, in `settings.repository.ts`). Joined reads of capture tables in other modules' files wait for their consumers' PRs.
+- **Storage shape.** Capture writes the transaction time with `now()` (`capture_batch.updated_at`, `capture_lot.excluded_at`) and updates titles, archive flags and labels with `coalesce(<parameter>, <column>)`. Both now count as storage shape in the guideline and in PR-I's policy check. Passing an application time instead would change the clock and lose the transaction's single time, which option B does not allow; `coalesce` writes the parameter or leaves the column as it is. A `coalesce` that supplies a default value, as in PR-C round 4, is still a domain value.
+- **Tests.** `repository.{builder-parity,intent,locks}.integration.test.ts` are now `capture.service.*`. `capture-boundaries.policy.test.ts` scans every `*.service.ts` and `*.repository.ts` under `capture/`, recursively. It asserts that `capture.service.ts`, which holds both the record-edit dispatch and its handler, is in the set, and that each file has imports. Adding an operator-review import to `lots.repository.ts` made it fail.
+
+### PR-D: adversarial pass before round 1 (2026-12-15)
+
+What the change does: moves every statement on Capture's tables into Capture's repositories, renames Capture's SQL-running files to services, switches the other modules' single-owner capture statements to `capture/reads.service.ts`, lists two joined statements and marks `capture` migrated.
+
+What I tried, and what I found:
+
+- **Statement set.** The base has 1103 statements and the head 1061. 106 base fingerprints have no twin and 63 head fingerprints are new. Pairing them by tables, columns, operations and literals left 73 pairs that differ. Of these, 59 differ only in literals and computed values the callers now pass. I compared the risky ones by hand, the evidence-observation inserts and the lot estimate update among them: the values are the same expressions, moved into the call. I checked the other 14 by hand as well:
+  - the pause locks inline the scope that `inScope` built;
+  - the `captureParts` inserts use shorthand keys;
+  - the subject revision bumps map to `touchSubject` and `relabelSubject`;
+  - the observation count is `countObservations`;
+  - the raw `FOR SHARE` reads in `session-runner.ts` now use Drizzle builders, which take the same lock;
+  - the stream and revision reads are `selectBatchStream` and `selectBatchRevision`.
+
+  The 43 fewer statements are duplicates merged into one function.
+- **Statement order.** For each base function, I compared the sequence of tables, writes and locks with the same-named head function, expanding repository calls and pass-throughs. 159 functions match and 23 differ. Every difference is one of these:
+  - a local wrapper that shares a repository function's name (`lockLots`, `bumpObservationSet`, `insertSelection`, `currentInstructions`);
+  - a same-named function in another module (`snapshot`, `selectRetirements`);
+  - the raw and Drizzle spellings of `FOR SHARE`;
+  - the lot include/exclude ternary, now an `if` with one statement per branch;
+  - a function that moved into a repository.
+- **Written values.** The literal sweep over the capture repositories finds only the `coalesce` and `now()` shapes above.
+- **No SQL in services.** No capture service has SQL apart from `transaction` and the repeatable-read `SET TRANSACTION`.
+- **Connections.** Within `capture`, only `routes.ts` passes a pool to services. Other modules' files that call `reads.service.ts` are renamed in their own owners' PRs.
+- **Connection and role.** Each pass-through runs on the caller's client, so the Examine writer's statements still run under `agent_writer`. The revision checks (412 and 409) stay in the services, before the writes they guard.
+- **Paths and cites.** A search for every renamed capture path found the live docs, test comments and two active plans. They now name the new files. Line-number cites into the old files were replaced with function names, since most had already drifted. Archived plans and notes of past rounds are left as written. The rename also rewrote the frontend's own `capture/context.ts` entry in the unused-code baseline; that entry is restored.
+- **Unused exports.** `lint:unused` passes with the baseline's renamed entry, so every new repository export has a caller.
+- Fixes: the baseline entry, the cites, the recursive boundary scan and the guideline's storage-shape list.
+
+### PR-D: review round 1 (2026-12-15)
+
+GPT-6.2 Sol on `848004492`. Three blocking findings, one Low:
+
+1. **The send gate's statement text changed.** `session-runner.ts`'s send gate ran a raw `SELECT archived FROM public.capture_batch WHERE id=$1 FOR SHARE`. I had pointed it at the Drizzle read the claim uses, which takes the same lock with different text. Fixed: `shareBatchArchivedForSend` in `batch.repository.ts` keeps the raw statement, through `lockBatchArchivedSharedForSend` in `reads.service.ts`. The claim keeps the Drizzle read.
+2. **Pause and Resume lost their nested scope `and`.** `pause.ts`'s `inScope` grouped the actor, target and context predicates in their own `and`, which shows in the SQL's parentheses. Fixed: `lockScopedBatch` and `lockLiveScopedBatches` nest them again, written inline. A shared helper would be a new fragment, which `entries-shrink` counts as an exception. A fake-client trace of `setBatchPause` and `setAllPause` gives the base's SQL exactly.
+3. **Atomic `+ 1` on revision and version columns.** `subjects.repository.ts` (four functions) and `lots.repository.ts` (`observation_set_version`) increment in place. Moving the increment to a service would need a read first and change both the statement and its concurrency. The service decides when to call them. The guideline's storage-shape list and the PR-I policy task now allow an atomic `+ 1` on the row's own version or revision column, and nothing else. PR-C's approval round, a `count(*) + 1`, still fails.
+4. (Low) `frontend/src/test/capture-history.ts` cited `touchBatchSubject` for lot and part edits. It now cites `reviseSubject` in `applyLockedCaptureEdit`'s `lot` and `part` cases.
+
+Findings 1 and 2 were in the 14 differences my adversarial pass checked by hand and judged equivalent. Equivalent SQL is not enough: the rule is the same text. So the class is a statement whose text changes while its meaning does not. Two mechanical checks now cover it:
+
+- **Runtime trace.** A `pg` hook logs every statement text during the 18 PostgreSQL files listed in the PR body, on the base and on the head. After normalising IDs, strings and numbers, the sets differ by one more case and two test-only statements. The extra case is `settings-intent.service.ts`'s location check, which I had merged into `selectReferencedObservation`. That function orders its predicates `batch_id, id, …` where the base had `id, batch_id, …`. Fixed: `selectOwnedLocationObservation` keeps the base's order. The two test-only statements are an unordered catalogue `LOCK TABLE` in `agent-hints.integration.test.ts`, and that file's retry on random IDs. On the fixed head, only those two remain.
+- **Static strict shape.** Every statement's analyser shape is compared with order and nesting kept. Literals, field accesses and `values()`/`set()` arguments are blanked: Drizzle builds `INSERT` and `UPDATE SET` columns in table order, as `buildUpdateSet` and `buildInsertQuery` show. Every head statement matches a base statement except seven pairs:
+  - five differ only by a value the service passes in (`limit + 1`, `Number(offset)`, `String(quantity)`, `!reexamine`, `BigInt(revision)`), or by the inbox lock's `rows[0].batch_id`, or by the batch list's archived ternary, whose condition is now a boolean;
+  - the two Pause locks spell the nested `and` inline instead of `inScope(…)`, with the same SQL.
+
+  `sql` template texts were compared too. They are the same, apart from `native_batch:${…}`, a JS value the service now builds.
+
+Impact check of the fixes:
+
+- **Readers.**
+  - `lockBatchArchivedShared` is still called by the claim (`session-runner.ts`); the send gate calls the new `...ForSend` and reads `.rows[0]`.
+  - `lockScopedBatch`'s callers are `pause.ts` `setBatchPause`. `lockLiveScopedBatches`' caller is `setAllPause`. `instructions.ts` uses `shareScopedBatch`, which was flat in the base and stays flat.
+  - `selectReferencedObservation` keeps its two callers, `capture.service.ts` and `locations.service.ts`, both batch-first in the base.
+- **Siblings.** The searches were the two traces above, over every statement. Each match is listed there.
+- **Order.** No statement moved: the fixes change text only.
+- **State.** None.
+
+Checks on the fixes: typecheck (intake-server, frontend), eslint, prettier, ownership check (0), entries-shrink (did not grow), `lint:unused`, `lint:markdown`, `test:policy`, and the 18 PostgreSQL files (121 passed).
+
+### PR-D: review round 2 (2026-12-15)
+
+GPT-6.2 Sol on `121271b52`. Two blocking findings, one Low:
+
+1. **Four raw strings lost two spaces of indentation inside the SQL.** These were the batch titles and subject labels reads (from `sessions.ts`), the instruction relay's batch read (from `instructions.ts`) and the correction insert (from `evidence-observations.ts`). Moving them out one level re-indented the text inside the string. It is the same class as round 1, and the round-1 checks could not see it: the runtime trace and the analyser both collapse whitespace. Fixed: each string is copied byte for byte from the base. The class now has an exact check, `rawsql2`. It takes every string or template literal in `intake-server/src` (tests excluded) that starts with a SQL keyword, plus every `sql` template, and compares the multisets byte for byte. Base and head now match: 845 base texts and 832 head texts, the difference being merged duplicates.
+2. **The repository built the stream key.** `insertBatchStream` wrote `capture:${id}`, a domain key. Fixed: `insertStream` in `db/stream.repository.ts` takes `{ id, streamKey }` (design exception 1 lets any module call `db`'s repositories). `captureService.create` passes `capture:${id}` at the same call point, on the same client. Drizzle builds the same `INSERT`. The carry-over's legacy entry `de09ed8c95da9a0c` is removed.
+3. (Low) `intake-server/ARCHITECTURE.md` named `repository.ts` for record edits. It now names `applyRecordEdit` in `capture/capture.service.ts`. A search for bare `` `repository.ts` `` mentions in live docs found no other.
+
+Impact check of the fixes:
+
+- **Readers.** `insertStream`'s only caller is `create`. `insertBatchStream` had no other caller.
+- **Siblings.** A search for composed keys (`` `name:${` ``) in every `*.repository.ts` found three:
+  - `execution/runs.repository.ts` `stock:` and `review/dispatches.repository.ts` `manual-recovery:` are pinned carry-overs, already listed for PR-I;
+  - `execution/writer-lock.repository.ts` `bench-stock-writer:` is the advisory lock's own name, kept in its lock function as the guideline says.
+- **Order.** The stream insert runs at the same point; the string fixes change no order.
+- **State.** None.
+
+Checks on the fixes: typecheck, eslint, `format:check`, ownership check (0), entries-shrink (did not grow), `lint:unused`, `lint:markdown`, `test:policy`, the exact text comparison above, and the 18 PostgreSQL files (121 passed).
+
+### PR-D: review round 3 (2026-12-15)
+
+GPT-6.2 Sol on `4ed137027`. No blocking findings. The three Low findings were all about plan wording, and all are fixed:
+
+- **Merge rule.** The design's merge rule and the "diff reads as a move" rule still allowed whitespace to be normalised inside SQL. Both now require the text sent to PostgreSQL to match byte for byte. Only the TypeScript around a literal may be re-indented.
+- **Task 4.6.** It was ticked before the exact-head tier comparison had run. It is unticked until that comparison is recorded.
+- **Plain-module example.** The design kept `capture/stock-details.ts` as an example of a plain module, but PR-D moved that file whole into `stock-details.service.ts`. The design now says so.
+
+Tier baseline for `848004492` against `13a432bac` (runs 49324840393 and 49324849084): every shard manifest names its SHA. Each side ran 7 shards and 2251 cases, and the per-tier names and outcomes match:
+
+- `test:pg`: 1011 cases, 0 failed, 0 skipped;
+- `test:process:parallel`: 1231 cases, 0 failed, 19 skipped;
+- `test:process:serial`: 9 cases, 0 failed, 0 skipped.
+
+The commits after it change SQL string whitespace, the stream insert and docs, so the comparison is dispatched again for the final head.
+
+Tier baseline on the final head, `1ea89b2ed` against `13a432bac` (runs 49324840393 and 49335319162): every shard manifest names its SHA. Each side ran 7 shards and 2251 cases, and the per-tier names and outcomes match. `test:pg` ran 1011 cases, `test:process:parallel` 1231 (19 skipped) and `test:process:serial` 9, with no failures. PR CI on `1ea89b2ed` passed, intake database jobs included. Task 4.6 is ticked on this evidence.
+
+### PR-E: placement decisions (2026-12-15)
+
+- **Aggregates.** Media's repositories: `batches` (media batch rows and revisions), `blobs` (blobs and the store identity), `evidence` (evidence items, versions and notes), `decode` (decode commands, claims, deferrals, derivations and results), `previews` (previews and renditions), `rendition-backfill`, `figure-renders` (the render queue and blob releases, now media's), `groups` (groups, memberships, links and attachment selections), `image-selections`, `pins` (command bindings, command pins and approval pins), `removals` (removal rows and the `versionRemovedSql` fragment) and `locks` (advisory lock handles and the checks that inspect held locks). `src/db/command.repository.ts` holds the one `command` read media used, because `db` owns that table.
+- **Services.** `media/repository.ts` became `media.service.ts`, and its factory `mediaRepository` became `mediaService`. `media/commands.ts` became `batches.service.ts`. Every other media file that ran SQL or passed a client to a service became a service under its own name, among them `worker`, `backfill`, `figure-renders`, `inputs`, `encoding`, `read`, `content`, `edit` and `removal`. `drain.ts` stays a worker loop that passes a pool, `transaction.ts` a transaction helper and `figure-render-consumer.ts` a channel adapter.
+- **Constants and types.** The backfill's claim expiry, backoff and attempt limit moved to `rendition-backfill-policy.ts`, which both the service and the repository's eligibility fragment read. `ImageRole` and `DecodeState` moved to `image-selection-model.ts`, so the image-selections repository imports no service.
+- **Other modules.** `media/reads.service.ts` has pass-through functions, each running on the caller's client, for the single-owner media statements in `agents`, `capture`, `operations`, `processing` and `review`. `operations/archived-blobs.repository.ts` is deleted, its blob page read now `selectBlobPage` in media's blobs repository, and Review's media label reads left `review/foreign-reads.repository.ts`. Joined reads of media tables in modules not yet migrated stay as legacy entries for their consumers' PRs.
+- **Joined statements.** Ten legacy entries in media's files became joined entries: the decode claim lock (`8891c90a4a004ed4`), the version observation read (`a444b9395dab1cc1`), the render sweep's joined delete (`adde575cc66c3cdb`), the two served-render reads (`e9286192581ef696`, `fe920fced15ffe09`), the two pin reads (`0444014d16121af6`, `f2c72704c7659022`), the region crop and photo-view reads (`7b0ead366789b19b`, `a890392de5cc39ec`) and the backfill recovery (`53e317d247b5cc23`).
+- **Declared text changes.** Eight raw statements wrote a literal or SQL-computed value, or limited a read by a literal, which the written-values rule does not allow in a repository. Each value is now a bound parameter the service passes, equal to the old value:
+  1. backfill recovery: `SET outcome = 'interrupted'` became `$5`; `retry_after = $5::timestamptz + make_interval(secs => $6)` and `… $7)` became `$6::timestamptz` and `$7::timestamptz`, which the service computes as `now + BACKOFF_MS[0]` and `now + BACKOFF_MS[1]`. Both are whole milliseconds added to the same `now`, so the stored time is the same. The `CASE a.attempt` choosing between them stays in SQL.
+  2. backfill claim insert: `'claimed'` became `$5` (`VALUES($1, …, $7)`), passed as `'claimed'`.
+  3. backfill candidates: `LIMIT 10` became `LIMIT $5`, passed as `CANDIDATES_PER_PASS = 10`.
+  4. render failure: `SET state='failed'` became `state=$2`, passed as `'failed'`.
+  5. rendered view: `SET state='ready'` became `state=$7`, passed as `'ready'`.
+  6. rendered preview: `SET state='ready'` became `state=$6`, passed as `'ready'`.
+  7. requeue: `SET state='queued', attempts=0` became `state=$2, attempts=$3`, passed as `'queued'` and `0`.
+  8. due blob releases: `LIMIT 100` became `LIMIT $2`, passed as `RELEASES_PER_SWEEP = 100`.
+
+  The design's behaviour-neutrality section now names this exception. The render lease's `attempts=attempts+1` and the deferral's `attempts=attempts-1` stay in SQL: the guideline's storage-shape list now allows an atomic `+ 1` or `- 1` on the row's own attempt counter, and a `CASE` on the row's own column that picks between parameters.
+- **Tests and docs.** The `sessions` hint policy test allowed the photo-view read in `media/content.ts`; that read is now in `media/previews.repository.ts`, and the allow-list names it. Live docs and test comments name the renamed files. `tests/qualification/media-load.ts` still loads `media/backfill.ts` from the baseline checkout, which is the old tree. Other changes' plans are left as written.
+
+### PR-E: adversarial pass before round 1 (2026-12-15)
+
+What the change does: moves every statement on media's tables into media's repositories, renames media's SQL-running files to services, switches the other modules' single-owner media statements to `media/reads.service.ts`, lists ten joined statements, marks `media` migrated and turns eight literals into parameters.
+
+What I tried, and what I found:
+
+- **Raw SQL text.** The base has 832 distinct raw texts and the head 830. The only texts that differ are the eight declared above. The two fewer texts are pairs that now live in one function each. The 13 consumer reads moved into media repositories were copied programmatically from the literal, so their text is byte-identical.
+- **Drizzle shapes.** 45 base shapes and 34 head shapes have no strict twin. Every pair differs in one of these ways: the insert's values object is now built at the call site (`values(_)`), an `inArray` list is built at the call site, the decoder build is passed in instead of read in the repository, or it is a declared text change. For the inserts, I compared each call site's object with the old one: the same keys and expressions, `randomUUID()` and `DECODER_BUILD` included.
+- **Statement order.** For each base function that touches media tables, I compared the sequence of tables, writes and locks with the same-named head function, expanding repository calls and pass-throughs. 89 match and 19 differ. The differences are: the script counting the `versionRemovedSql` fragment call as a statement (six consumers); functions that moved into a repository (`ownedClaim`, `readBlobPage`, the review label reads, the two capture reads); top-level code; and a `run` name clash with `dev/synthetic-runner.ts`. I read backfill's `run` by hand: the same preview lock, owned-claim lock, blob locks, publish, retain, insert and settle, in the same order.
+- **Connections and bindings.** Each moved consumer read passes the same client and the same argument expressions (`version!.version_id`, `[...new Set(evidenceIds)]` and the others) and keeps its row type. The pass-throughs run on the caller's client, so the agent tool reads still run under the session's role.
+- **Transactions.** `SAVEPOINT render_candidate` and its rollback stay in the figure-render service. The `pg_notify` is `notifyFigureRender`, called from the service at the point it was sent before, on the same client. `figure-render-consumer.ts` changed only its imports; `local-dispatcher-main.ts` is unchanged.
+- **Written values.** A sweep of the media repositories for literals in SET, VALUES and LIMIT finds only the shapes the guideline allows.
+- **Paths and cites.** A search for every renamed media path found the live docs, two test comments, the map's ownership reason and the policy test's allow-list. They now name the new files.
+- Fixes: the allow-list, the cites and the guideline's storage-shape list.
+
+### PR-E: review round 1 (2026-12-15, GPT-6.2 Sol, `8430d39d0`)
+
+Two blocking findings, one Low and one out of scope. All four are fixed:
+
+- **The render insert chose its conflict clause.** `insertFigureRender` picked between renewing a preview and doing nothing on conflict, from the row's purpose. It is now `insertViewRender` and `insertPreviewRender`, both calling one private insert with the clause, and the service picks one. The assembled SQL is the same.
+- **The blob locks validated the digest.** `lockBlob` and `tryLockBlob` computed the lock key through `checkedDigest`, which throws on a bad digest. They are now in `blob-locks.service.ts`, which computes the key and calls `lockBlobKey` and `tryLockBlobKey` in the blobs repository. The error, key and acquisition point are the same.
+- (Low) The decode claim took a row lock under a `select` name. It is now `lockNextClaimableDecodeCommand`.
+- (Out of scope, but fixed) `tooling/tests/test-placement.test.mjs` still imported `media/blob-store.ts`, so `pnpm test:tooling` would have failed. It imports `blob-store.service.ts`. My path search had looked for quoted `media/<name>.ts` strings and missed `intakeSource('media/…')`. `test:tooling` was not in my gate list; it is now.
+
+Impact check before round 2:
+
+- Readers: every importer of `lockBlob`/`tryLockBlob` (six services, three tests) now imports `blob-locks.service.ts`; the only caller of the render insert is `enqueueFigureRender`; the only caller of the decode claim is the worker.
+- Siblings: a search of the media repositories for `throw`, `if (` and ternaries finds none now. Their non-type imports are schema, `#/db` helpers and `MAX_ATTEMPTS`, which the eligibility fragment splices into its predicate text, unchanged from the base.
+- Order: the digest key is computed before the lock statement, as before; the render insert runs at the same point with the same values.
+- Checks: tsc, eslint, ownership check (0), the raw SQL comparison (still only the eight declared texts), `test:tooling` (807 passed), `lint:unused`, and 7 PG/process files covering the renders, locks, backfill and media paths (81 passed).
+
+### PR-E: review round 2 (2026-12-15, GPT-6.2 Sol, `4d60f3620`)
+
+No blocking findings. Two Low findings and one out-of-scope finding, all fixed:
+
+- (Low) `intake-server/ARCHITECTURE.md` said other modules read media's tables through `media/reads.service.ts`. It now says single-owner reads do, and that joined statements in modules not yet moved, such as Processing's question-figure states, stay there until their owner change.
+- (Low) The channel comment stayed in the figure-render service when `FIGURE_RENDER_CHANNEL` moved. It is now on the constant in the repository.
+- (Out of scope) Running Prettier over `src` and `tests` had reformatted 23 recorded InvenTree JSON fixtures and three fixture scripts, which the repository leaves unformatted. They are restored from the base. The three fixture scripts that import renamed media files keep only their import changes. No other changed file differs from the base in whitespace alone.
+
+The fixes change a comment, a doc paragraph and formatting-only fixture files, so the round counts as clean and the loop stops here.
+
+### PR-E: tier baseline and task 5.6
+
+The tier-baseline run on `9e63626bb` (run 49385484257) matches the base run on `338f4dbae` (run 49373355800): 2251 cases in 7 shards on both sides. `test:pg` 1011 passed; `test:process:parallel` 1231 with 19 skipped; `test:process:serial` 9. No case changed outcome.
+
+`media/local-dispatcher-main.ts` is unchanged. `media/figure-render-consumer.ts` changed only its imports: `FIGURE_RENDER_CHANNEL` now comes from the figure-renders repository and the rest from the service. Its listen, unsubscribe-and-release and discard paths are untouched. The `pg_notify` statement is byte-identical and runs on the caller's client at the same point in the enqueue transaction.
+
+### PR-F: placement decisions (2026-12-15)
+
+- Processing outside `match` now has 18 repositories (answers, attempt-currentness, attempt-lots, attempt-state, attempts, brief-pages, inputs, jobs, lanes, lot-groups, lot-jobs, messages, proposal-staleness, proposals, question-details, questions, session-attempts, stage-config) and 43 services. `db/outbox.repository.ts` takes the outbox statements processing used to write inline.
+- Other modules reach processing through `reads.service.ts` (53 pass-throughs) and `writes.service.ts` (12): agents (17 files), capture, header and review.
+- Renames: `repository.ts` became `processing.service.ts`, `commands.ts` became `jobs.service.ts` and `jobs.ts` became `job-queue.service.ts`. `dependencies`, `media` and `research-sources` became services because they hold no SQL of their own.
+- A naming pass named each repository function for its statement (`select…`, `insert…`, `update…`). Functions with identical bodies in two repositories were merged (16 duplicate definitions). The carry-overs on agents' tables were split back into their base shapes (`insertNativeSession`, `insertJobSession`, `insertLineageSession`, `selectSessionStates`, `selectInterruptedSessionStates`, `selectAgentSlot`), since the design moves carry-overs unchanged.
+- `CLASSIFIED_SESSIONS` stays agents' fragment producer in `agents/session/sessions.ts`; processing's `selectBatchSessionSummaries` imports it. Moving it would have made a new processing producer.
+- `SESSION_PEER_LOTS` is the inline peer-lots subquery of `agents/tools/history.ts`, extracted unchanged into `session-attempts.repository.ts`. `entries-shrink.cjs` now treats a legacy statement extracted unchanged into a one-statement producer as a move: each removed legacy occurrence covers one consumer and can no longer back a `joined` entry. The design's shrink-check section and the tooling tests (four new cases, one mutation-checked) say so.
+- The worker-profile filter in `agents/session/slots.ts` (`queuedAhead`'s drain fence) was a single-owner reference to `processing_attempt.profile_id`. Agents still decides which profiles a worker runs (`workerRunsProfiles`). Processing's `attemptProfileIn` and `attemptProfileNotIn` in `attempts.repository.ts` build the predicate, reached through `reads.service.ts`, so `queuedAhead`'s joined read keeps its fingerprint (changed in round 1).
+- Literal to parameter, each passed by its service with the old value: `updateMembershipsReleased` state, `selectExamineCandidates` limit (`CANDIDATES_PER_SWEEP = 50`), `insertSessionLineage` kind, `updateReadyJobWaiting` state, `updateJobUnclaimed` state, `insertUnclaimedJob` state and queue generation (`FIRST_QUEUE_GENERATION = 1`), `updateJobClaimed` state, `updateDetachedJobSuperseded` state, `updateJobQueuedAttempt` state, `insertSupersededStale` reason and `updateMemberOpenQuestions` state.
+- Kept as storage shape: `brief-pages` `read_at=clock_timestamp()`, the `inputs` INSERT…SELECT that aggregates the selected rows with `jsonb_object_agg`, `proposals` `processing_match_binding($2)`, and `queue_generation+1` as the row's own counter step.
+- The map lists processing's 34 new joined statements with reasons: 30 reads, three locking reads and one write. Legacy entries fell from 532 to 288 and joined rose from 23 to 57.
+- Stale citations of processing paths in frontend tests, contracts testing helpers, `docs/agent-sessions.md` and `docs/tech-debt.md` now name functions. Other active changes' plans still cite old processing files and are left as written, as in PR-E, except `catch-version-skew-early`, whose cited file this PR deletes.
+
+### PR-F: adversarial pass before round 1 (2026-12-15, by me)
+
+- SQL text: `rawsql2` compares every SQL literal in base and head. The only differences are the eleven declared literal-to-parameter changes and counts dropped by merging identical functions (``sql`${}+1`` 18 to 13; the `evidence_removed` stale insert 2 to 1). Statement order within each turn (`order-f`) is unchanged except for 17 sites, each a call moved into a service with the same sequence of statements.
+- Merged functions: each pair used the same schema tables from the same module, so a merge cannot change which table a call reaches. tsc rules out duplicate or dangling imports.
+- Services hold no SQL beyond transaction control (`SET TRANSACTION`, savepoints). The Drizzle repositories write no literals.
+- The shrink rule: a multi-statement producer never matches a single legacy fingerprint. An extracted producer's consumers are capped by the removed legacy count. A removed occurrence spent on a producer cannot also back a `joined` entry (tested; dropping the deduction fails that test). The ownership check still places every producer in its owner's repository, so a copy in a foreign module fails.
+- Import cycles: `jobs.repository.ts` imports `CLASSIFIED_SESSIONS` from `agents/session/sessions.ts`, which reaches processing through `reads.service.ts`. The constant is read only inside a function, at call time, so module order cannot leave it undefined. `worker-profiles.ts` imports only drizzle.
+- Callers of the parameterised functions pass the old literal. tsc checks the literal types (`'released'`, `'unclaimed'`, `'queued'`, `'superseded'`, `'waiting_for_user'`, `'group'`, `'source_superseded'`).
+
+### PR-F: gates before round 1 (2026-12-15)
+
+- intake-server: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, ownership check 0 failures.
+- PG files covering the changed statements: lot groups, examine trigger, processing integration, stable identity, stage-output successors and stale edits, step instructions, VM-agent drain, session rows, answered questions and stage briefs, 161/161. The full PG and process tiers run in CI.
+- `entries-shrink.cjs` against `5f033a69e`: passes. Its tooling tests: 32/32.
+- Prettier on every changed file: clean.
+- Root: `lint:readability`, `lint:tests`, `lint:markdown`, `test:tooling`, `test:known-issues` and `lint:unused` all pass.
+
+### PR-F: review round 1 (2026-12-15, GPT-6.2 Sol, `3d797ecf6`)
+
+Four blocking findings, all fixed:
+
+1. The shrink check matched an extracted producer to a removed legacy statement by fingerprint alone, so a statement extracted into another owner's module passed. A removed statement now backs only a producer whose owner owns every table it names. Added a test, mutation-checked, and updated the design's shrink-check sentence.
+2. Two more repository writes chose their stale reason: the observation-removed insert (`'evidence_removed'`) and the broken-pins insert (`'source_superseded'`). The first now calls `insertCascadedStale`, whose text is the same statement with `$2`, and its callers pass `'evidence_removed'`. `insertBrokenPinsStale` takes `reason` as `$2`.
+3. `workerAttemptsFilter` put the VM-versus-host decision in a repository. `agents/session/worker-profiles.ts` now has `workerRunsProfiles`, which returns the profiles a worker runs (`only`) or never runs (`except`). `workerRunsColumn` uses it, and `queuedAhead` picks `attemptsSealedFor` or `attemptsNotSealedFor`. These are pass-throughs to `attemptProfileIn`/`attemptProfileNotIn` in `attempts.repository.ts`, which build the same `IN`/`NOT IN` on `profile_id` with the same bindings.
+4. `brief-pages`'s `read_at=clock_timestamp()` was not on the storage-shape list. The guideline now lists the statement's own time where a repeated write in one transaction must order after the last.
+
+Low, fixed: the declared changes' old and new text is below. Out of scope: `insertJobSession` and `insertLineageSession` still write `'queued'`. They are carry-overs that match base, and PR-H passes the state from the service when agents moves.
+
+Declared SQL text changes (old → new; each new placeholder is bound to the old value by its service):
+
+| Function | Old | New |
+| --- | --- | --- |
+| `updateMembershipsReleased` | `SET state='released'` | `SET state=$2` |
+| `selectExamineCandidates` | `LIMIT 50` | `LIMIT $7` |
+| `insertSessionLineage` | `VALUES($1,$2,'group',$3)` | `VALUES($1,$2,$4,$3)` |
+| `updateReadyJobWaiting` | `SET state='waiting_for_user'` | `SET state=$3` |
+| `updateJobUnclaimed` | `state='unclaimed'` | `state=$4` |
+| `insertUnclaimedJob` | `VALUES($1,$2,$3,$4,NULL,'unclaimed',now(),1,$5)` | `VALUES($1,$2,$3,$4,NULL,$6,now(),$7,$5)` |
+| `updateJobClaimed` | `state='queued'` | `state=$4` |
+| `updateDetachedJobSuperseded` | `SET state='superseded'` | `SET state=$2` |
+| `updateJobQueuedAttempt` | `state='queued'` | `state=$3` |
+| `insertSupersededStale` | `VALUES ($1,'source_superseded')` | `VALUES ($1,$2)` |
+| `updateMemberOpenQuestions` | `SET state='superseded'` | `SET state=$3` |
+| observation removed, now `insertCascadedStale` | `SELECT unnest($1::uuid[]),'evidence_removed'` | `SELECT unnest($1::uuid[]),$2` |
+| `insertBrokenPinsStale` | `SELECT unnest($1::uuid[]),'source_superseded'` | `SELECT unnest($1::uuid[]),$2` |
+
+Impact check of the round 1 fixes, before round 2:
+
+- Readers: `workerRunsColumn`'s other callers get the same `IN`/`NOT IN` over the same lists, now built from `workerRunsProfiles`. `insertCascadedStale`'s existing callers are unchanged, and the two moved callers pass `'evidence_removed'` (tsc checks the `StaleReason` type). The broken-pins caller passes `'source_superseded'`.
+- Siblings, found by search rather than memory: quoted literals in `SET`, `VALUES` or an `INSERT … SELECT` list across `processing/*.repository.ts` and `db/outbox.repository.ts`, and boolean or numeric literals in `SET` or `VALUES`. The remaining matches are predicates, JSON keys in reads, placeholders and the two carry-overs PR-H owns.
+- Order: `queuedAhead` still awaits `drainFenced` before building the predicate. `workerRunsProfiles` is a pure function, so computing it before the fence read changes nothing.
+- Shrink rule: the owner comes from the head map's `owners`, which the ownership check keeps complete; a statement on tables of two owners is never eligible.
+- Checks after the fixes: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, shrink tests 33/33, ownership check 0 failures, `entries-shrink.cjs 5f033a69e` passes, rawsql shows only the thirteen declared changes, and 8 PG/process files (stable identity, four stale/successor stage-output files, the three VM-agent drain files) 91/91.
+- Sibling found by `pnpm impact report`: `agents/session/session-execution.ts` builds the same `workerRunsColumn(config.profileId, processingAttempts.profileId)` inline, inside an agents joined statement that keeps its legacy entry until PR-H. It moves with that statement there.
+
+### PR-F: review round 2 (2026-12-15, GPT-6.2 Sol, `cc8a753a1`)
+
+1. Blocking, fixed: the extraction allowance also applied to a producer the base already listed (or one replacing a removed producer), so moving a listed producer and adding a consumer passed. The allowance now applies only to new producers. Added a mutation-checked test.
+2. Low, fixed: the `clock_timestamp()` wording described repeated writes in one transaction. The brief view is written once per transaction after a per-attempt advisory lock, so the guideline now says writes that must order by when they ran, such as a write after a serialising lock.
+3. Out of scope, PR-H: the brief-view advisory lock still runs inline in `agents/tools/brief-read.ts`. It becomes a named lock function when agents moves.
+
+Impact check of the fixes: the only reader of the allowance is the producer loop. A producer whose key the base lists, or that replaces a removed one, keeps the cap it had before round 1. `SESSION_PEER_LOTS` is a new producer, so the real map still passes. The guideline and design changes are wording only.
+
+The extraction allowance's shared rule, after two rounds of findings in it: a removed legacy statement S may fund consumers of producer P only when P is a single-statement producer with S's fingerprint (the analyser's, which normalises whitespace and interpolations), P is new to the map (not listed in the base and not replacing a removed producer), P sits in one of its owner's `*.repository.ts` files, that owner owns every table S names in both base and head, and the funded consumers are no more than S's removed occurrences, each spent once across producers and `joined` entries. Each clause has a tooling test that fails when the clause is removed (clauses added in round 3).
+
+### PR-F: review round 3 (2026-12-15, GPT-6.2 Sol, `cef8bc177`)
+
+The third round running with findings in the extraction allowance, so the loop is not converging on that class. `entries-shrink.cjs` is transitional tooling that PR-Z deletes, so its findings take the tooling bar Mitch set on 2026-12-11: a finding blocks only when a file in the repository or a planned task would hit it, and hypothetical inputs become Low known issues filed after merge. The SQL review found no runtime finding.
+
+1. The fingerprint is the analyser's, which normalises whitespace and interpolations and counts only ownership-relevant statements, so a producer whose text differs from the removed statement in those ways still earns credit. Nothing in the repository does this; `SESSION_PEER_LOTS` matches base byte for byte, and each later owner PR's review checks moved text against base. Left for a Low known issue after merge. Making the check prove byte identity would need the source trees, not only the maps.
+2. Producers with the same fingerprint in one module are grouped under the first name, so the freshness check cannot see a later name in that group. No module has such a pair today. Left for a Low known issue after merge.
+3. Fixed: credit now needs the producer in one of its owner's `*.repository.ts` files, and the table's owner must be the same in base and head. Planned owner PRs could hit this while a module is still unmigrated.
+4. Low, fixed: the extraction tests are now their own test with a base that has owners, covering the same producer key on both sides, a replacement, a non-repository file, a reassigned owner and a statement on two owners' tables. Mutating each clause fails at least one case.
+5. Low, fixed: the joined count in the placement notes now separates reads, locking reads and the write.
+
+Impact check of the fixes: `producers()` gains an `inRepository` flag read only by the producer loop. Base producers' flags are never read. The base-and-head owner comparison narrows eligibility only. The real map still passes, because `SESSION_PEER_LOTS` is in `processing/session-attempts.repository.ts` and `processing_attempt_lot` is processing's in both maps.
+
+### PR-F: review round 4 (2026-12-15, GPT-6.2 Sol, `11516ebdb`)
+
+No blocking findings; the loop has converged. Sol traced all thirteen declared changes to callers that supply the old values, confirmed the carry-overs and fragments byte for byte, and checked the drain filter's SQL and bindings for host, VM, retired and absent profiles.
+
+1. Low, left for a known issue after merge: the extraction allowance spends a removed legacy occurrence even when the same statement also stays as a standalone query in the owner's repository, so one removal can fund both. No current file or planned PR-G to PR-I task does this.
+2. Low, fixed: the lot-work state-machine comment had moved to `model.ts` with the types; it is back in `lot-work.service.ts` beside the transitions it describes. The fix commit changes comment lines only (checked by filtering the diff for non-comment lines), and tsc and ESLint pass on it.
+
+Open items to file as Low known issues once PR-F merges, against `tooling/data-layer/entries-shrink.cjs`: round 3 findings 1 (normalised fingerprint is not byte identity) and 2 (same-fingerprint producers grouped under the first name), and round 4 finding 1 (a standalone copy left beside the extracted producer). PR-Z deletes the file, which closes all three.

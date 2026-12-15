@@ -10,7 +10,7 @@ import type {
   SessionHistoryDto,
 } from '@invimport/contracts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { editMedia } from '#/media/edit.ts'
+import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'

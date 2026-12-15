@@ -13,16 +13,16 @@ import {
   type MediaLitViewRecipeDto,
   type MediaSnapshotDto,
 } from '@invimport/contracts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
-import { mediaRepository } from '#/media/repository.ts'
+import { captureService } from '#/capture/capture.service.ts'
+import { mediaService } from '#/media/media.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { imageSelections } from '#/media/image-selections.ts'
-import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.ts'
+import { imageSelections } from '#/media/image-selections.service.ts'
+import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { database, transaction } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
@@ -100,7 +100,7 @@ describe('media-image-selection', () => {
       targetContextId: identity.context,
     }
     const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const capture = captureRepository(db.pool, binding)
+    const capture = captureService(db.pool, binding)
     let batch = captureValue(await capture.create(randomUUID(), { title: 'Images', note: '' }))
     for (const label of ['Packet A', 'Packet B', 'Packet C']) {
       batch = captureValue(
@@ -352,7 +352,7 @@ describe('media-image-selection', () => {
       assert.deepEqual(await fixture.counts(), baseline)
 
       // A lot retired by a split keeps its history and takes no new images.
-      const capture = captureRepository(fixture.db.pool, fixture.binding)
+      const capture = captureService(fixture.db.pool, fixture.binding)
       const current = captureValue(await capture.read(fixture.batch.id))
       await operatorReviewService(fixture.db.pool, {
         ...fixture.binding,
@@ -512,7 +512,7 @@ describe('media-image-selection', () => {
         })
           .jpeg()
           .toBuffer()
-        const repository = mediaRepository(fixture.db.pool, fixture.binding, fixture.store)
+        const repository = mediaService(fixture.db.pool, fixture.binding, fixture.store)
         const revision = (await fixture.media.snapshot()).revision
         const receipt = await repository.upload(
           fixture.batch.id,

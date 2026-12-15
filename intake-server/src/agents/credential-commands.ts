@@ -23,7 +23,10 @@ import {
   retainedResponse,
   type CommandScope,
 } from '#/db/authority.ts'
-import { processingChannelConfigured, type ProcessingConfig } from '#/processing/attempts.ts'
+import {
+  processingChannelConfigured,
+  type ProcessingConfig,
+} from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 import type { CredentialCommand } from './shared-vm/credential-command.ts'

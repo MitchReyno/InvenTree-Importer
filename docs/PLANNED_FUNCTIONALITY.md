@@ -620,13 +620,13 @@ Intake server tests use filename suffixes to select unit, policy, integration an
 
 #### BI-061 — Intake tests placed by the code they test
 
-BI-060 left 202 of the intake server's 363 test files under `tests/`, because it placed each test by every module it imports. This item places a test by its subject, the module whose behaviour its cases assert on, so most of those files move beside their code. A register lists each test that stays under `tests/` with its reason, and the placement check refuses an unlisted one. A test that assembles the HTTP app becomes an integration test, and files that cover several subjects are split.
+BI-060 left 202 of the intake server's 363 test files under `tests/`, because it placed each test by every module it imports. This item places a test by its subject, the module whose behaviour its cases assert on, so 285 test files now sit beside their code and 92 stay under `tests/`. A register lists each test that stays there with its reason, and the placement check refuses an unlisted one. A test that assembles the HTTP app is an integration test, and four files that covered several subjects were split. CI reports the intake checks by kind under Intake Tests.
 
 - Change: `intake-tests-by-subject`
-- Status: In progress
+- Status: Done — the plan merged in #831, the rules and table in #848, the move in #864, the splits in #865 and the CI checks by kind in #863. Tier-baseline comparisons showed every case still runs with the same outcome.
 - Size: M — a reviewed table of all 363 files, a rename-only move, a few hand splits and two placement rules.
 - Prerequisites: BI-060 (`intake-tests-by-name`) is Done (satisfied). Coordinates with BI-052 (`intake-services-and-repositories`), whose owner moves carry colocated tests: whichever has a PR open when the other merges takes a merge of `main`.
-- OpenSpec: [intake-tests-by-subject](../openspec/changes/intake-tests-by-subject/)
+- OpenSpec: [intake-tests-by-subject](../openspec/changes/archive/2026-12-15-intake-tests-by-subject/)
 
 #### BI-052 — Intake services and repositories
 

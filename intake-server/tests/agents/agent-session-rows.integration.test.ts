@@ -19,9 +19,9 @@ import { saveAgentSettings } from '#/agents/settings.ts'
 import { NativeSessionError, providerError, sessionFailure } from '#/agents/failure-model.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { readSessionHistory } from '#/agents/tools/history.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
-import { replaceSession } from '#/processing/session-replacement.ts'
-import { processingRepository } from '#/processing/repository.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { processingService } from '#/processing/processing.service.ts'
 import { describe } from 'node:test'
 
 describe('agent-session-rows', () => {
@@ -641,7 +641,7 @@ describe('agent-session-rows', () => {
       assert.ok(!(await list(f)).sessions.some((row) => row.job_id === allowed.job))
       // Reads only; answering, which needs the capture lock, isn't exercised.
       const noAnswers = undefined as never
-      const repository = processingRepository(
+      const repository = processingService(
         f.api.pool,
         { ...f.config, channelSecret: 'x' },
         noAnswers,
@@ -652,7 +652,7 @@ describe('agent-session-rows', () => {
         allowed: false,
         reason: 'processing_channel_unconfigured',
       })
-      const configured = await processingRepository(f.api.pool, f.config, noAnswers).read(
+      const configured = await processingService(f.api.pool, f.config, noAnswers).read(
         capture.batch.id,
       )
       assert.deepEqual(configured.jobs.find((job) => job.id === allowed.job)!.start_fresh, {
@@ -935,7 +935,7 @@ describe('agent-session-rows', () => {
       assert.deepEqual(rows.get(healthy.job)!.start_fresh, { allowed: true })
 
       const noAnswers = undefined as never
-      const repository = processingRepository(f.api.pool, f.config, noAnswers)
+      const repository = processingService(f.api.pool, f.config, noAnswers)
       const snapshot = await repository.read(bare.id)
       assert.deepEqual(snapshot.jobs.find((job) => job.id === evidenceless.job)!.start_fresh, {
         allowed: false,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import sharp from 'sharp'
-import { mediaRepository } from '#/media/repository.ts'
+import { mediaService } from '#/media/media.service.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import {
@@ -22,7 +22,7 @@ describe('host-decoder', () => {
       try {
         const seeded = await fixture.seedCapture()
         assert.ok(fixture.store)
-        const repository = mediaRepository(fixture.db.pool, fixture.config, fixture.store)
+        const repository = mediaService(fixture.db.pool, fixture.config, fixture.store)
         const png = await sharp({
           create: { width: 4, height: 3, channels: 3, background: '#3a7bd5' },
         })

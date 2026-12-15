@@ -8,16 +8,16 @@ import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
-import { BlobStore } from '#/media/blob-store.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureRepository } from '#/capture/repository.ts'
-import { mediaRepository } from '#/media/repository.ts'
-import { mediaContent } from '#/media/content.ts'
+import { captureService } from '#/capture/capture.service.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { mediaContent } from '#/media/content.service.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
-import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.ts'
+import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.service.ts'
 import { recordingLog } from '#/events/log.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -68,8 +68,8 @@ describe('media-backfill', () => {
     url.username = name
     url.password = password
     const decoder = database(url.toString())
-    const repository = mediaRepository(db.pool, binding, store)
-    const capture = captureRepository(db.pool, binding)
+    const repository = mediaService(db.pool, binding, store)
+    const capture = captureService(db.pool, binding)
     const batch = (await capture.create(randomUUID(), {
       title: 'Retained',
       note: '',
@@ -987,7 +987,7 @@ describe('media-backfill', () => {
     'a derived documentary crop is backfilled from its own retained page',
     { skip },
     async () => {
-      const { editMedia } = await import('#/media/edit.ts')
+      const { editMedia } = await import('#/media/edit.service.ts')
       const fixture = await retainedFixture()
       try {
         await fixture.upload('Photo', await jpeg(2400, 1600))
