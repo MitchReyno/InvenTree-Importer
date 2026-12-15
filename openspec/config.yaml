@@ -10,19 +10,14 @@ context: |
 operations:
   apply:
     guidance:
-      - Use the owning project's declared checks and required independent exact-head review; keep merge tasks pending during a user hold.
-      - Check completed actions before committing their completed work and include the task-file update in the same commit; retain current item status only.
+      - Read openspec/schemas/bench-intake/guides/apply.md before implementing tasks.
+      - Check completed actions before committing their completed work and stage the tasks.md update in the same commit; keep merge tasks pending during a user hold.
       - Keep the change's notes.md current as departures, surprises and open decisions happen; never write a handover document.
+      - When reaching the final sync-and-archive task (PR-Z), read and follow openspec/schemas/bench-intake/guides/archive.md.
   archive:
     guidance:
+      - Read and follow openspec/schemas/bench-intake/guides/archive.md before syncing or archiving, and after the archive pull request merges into main.
       - Sync and archive is the final step of every change, in its own PR once every other task is complete and its PRs have merged.
-      - Do not archive a change with pending delta specs without syncing them; if the sync is declined or blocked, stop and report.
-      - Before syncing or archiving, make sure every tasks.md box outside the final sync-and-archive task is checked. Check each unchecked line whose action has already been done, in the same sync-and-archive PR. Never check work that has not been done; finish it or stop and ask the user. Check the final task's own boxes as its steps complete. When the final task has a cleanup box, it stays unchecked until the other belonging checkouts are gone, so the pull request head has no unchecked box.
-      - Check implementation and acceptance evidence before describing a linked BI item as Done; archive state alone is insufficient.
-      - Update the functionality index links if the authorized archive moves the referenced change.
-      - Confirm notes.md exists and records the final open items before archiving an implemented change.
-      - Run pnpm openspec:overlap --change <name> before syncing or archiving; resolve errors and confirm the sync order for any warning.
-      - After the change is archived and the archive commit is pushed, remove the worktrees and local branches used by the change. Do not remove them before the archive, and do not delete remote branches. A plan written before this rule still does the removals and records them on the archive pull request.
-      - A local branch belongs to the change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. feat/match-outcome-levels-validation belongs to match-outcome-levels, not to match, and catalog does not belong to a change named log. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. Other names are the active change directories and the archived directory names with the leading YYYY-MM-DD- removed. Do not judge the rest of the path.
-      - Remove each belonging worktree with git worktree remove and no --force, then delete each belonging local branch with git branch -d. Use git branch -D only when -d refuses a branch that has no commit missing from its upstream, or whose upstream ref is gone and whose tip is the head of a merged pull request for this change. Leave the trunk, another change's checkout, a dirty or locked worktree, and any branch that is ahead of its upstream or that has commits not on a remote.
-      - Run the removals from a checkout that is not being removed. Remove every belonging checkout except the one that pushes the cleanup box, check that box when the final task has one, push, then from the main checkout remove that last worktree and its local branch. If a removal is refused, report it and do not force it. If the last removal fails after the box was pushed, say so on the archive pull request; the step is not finished. A belonging checkout that remains, or one left because its name is ambiguous, keeps the cleanup box unchecked until the user says to leave it.
+      - Before syncing or archiving, reconcile tasks.md so every box outside the final task is checked, run pnpm openspec:overlap --change <name>, and confirm notes.md records final open items.
+      - Do not archive a change with pending delta specs without syncing them, and do not add a checkbox for removing worktrees or local branches.
+      - After the archive pull request has merged into main, remove safe belonging worktrees and local branches following openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup and report any unsafe or ambiguous checkout; the change is fully archived only then.

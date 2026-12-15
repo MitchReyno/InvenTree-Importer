@@ -1,7 +1,7 @@
 import { finishedIn, leaveGroup } from '#/processing/lot-work.service.ts'
 import type { PoolClient } from 'pg'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
-import { matchGate } from '#/processing/match/gate.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
 import {
   claimPinnedIdentity,
   lotRetired,

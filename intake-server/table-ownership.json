@@ -252,7 +252,15 @@
       }
     }
   },
-  "migratedModules": ["capture", "execution", "media", "operations", "processing", "review"],
+  "migratedModules": [
+    "capture",
+    "execution",
+    "media",
+    "operations",
+    "processing",
+    "processing/match",
+    "review"
+  ],
   "functions": {
     "executor_origin_listener": {
       "migration": "0065_effects_cutover.sql",
@@ -1000,13 +1008,13 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/processing/match/held.ts",
+          "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
           "fingerprint": "8c6223adabde7bde",
           "count": 1
         },
         {
-          "file": "src/processing/match/held.ts",
+          "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
           "fingerprint": "db8f0969d4d21f94",
           "count": 1
@@ -1120,7 +1128,30 @@
     {
       "producer": {
         "owner": "processing/match",
-        "file": "src/processing/match/held.ts",
+        "file": "src/processing/match/attempt-modes.repository.ts",
+        "name": "MATCH_ITEMS",
+        "fingerprint": "2eec6dd719f60ab4"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/attempt-modes.repository.ts",
+          "function": "selectAcknowledgedMatchItems",
+          "fingerprint": "17f0c5a0bca71a53",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/attempt-modes.repository.ts",
+          "function": "selectPendingMatchItems",
+          "fingerprint": "ed6b79345bc9080c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/held.repository.ts",
         "name": "attemptNotHeld",
         "fingerprint": "d9aa783e345387d3"
       },
@@ -1149,14 +1180,14 @@
     {
       "producer": {
         "owner": "processing/match",
-        "file": "src/processing/match/held.ts",
+        "file": "src/processing/match/held.repository.ts",
         "name": "currentMatchItem",
         "fingerprint": "1cf81222f84cd299"
       },
       "constants": ["processingJobs"],
       "consumers": [
         {
-          "file": "src/processing/match/held.ts",
+          "file": "src/processing/match/held.repository.ts",
           "function": "matchHolds",
           "fingerprint": "e4c837c5c5edc18f",
           "count": 1
@@ -1166,7 +1197,7 @@
     {
       "producer": {
         "owner": "processing/match",
-        "file": "src/processing/match/held.ts",
+        "file": "src/processing/match/held.repository.ts",
         "name": "matchHolds",
         "fingerprint": "49533d2f1a1626a1"
       },
@@ -1185,19 +1216,19 @@
           "count": 1
         },
         {
-          "file": "src/processing/match/held.ts",
+          "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
           "fingerprint": "4502f3e987ae03c2",
           "count": 1
         },
         {
-          "file": "src/processing/match/held.ts",
+          "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
           "fingerprint": "8c6223adabde7bde",
           "count": 1
         },
         {
-          "file": "src/processing/match/held.ts",
+          "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
           "fingerprint": "db8f0969d4d21f94",
           "count": 1
@@ -1213,39 +1244,16 @@
     {
       "producer": {
         "owner": "processing/match",
-        "file": "src/processing/match/held.ts",
+        "file": "src/processing/match/held.repository.ts",
         "name": "unseenSealed",
         "fingerprint": "510b444d4721071e"
       },
       "constants": ["processingJobs"],
       "consumers": [
         {
-          "file": "src/processing/match/held.ts",
+          "file": "src/processing/match/held.repository.ts",
           "function": "matchHolds",
           "fingerprint": "e4c837c5c5edc18f",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "processing/match",
-        "file": "src/processing/match/modes.ts",
-        "name": "MATCH_ITEMS",
-        "fingerprint": "2eec6dd719f60ab4"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/processing/match/modes.ts",
-          "function": "applyAcknowledgedModes",
-          "fingerprint": "17f0c5a0bca71a53",
-          "count": 1
-        },
-        {
-          "file": "src/processing/match/modes.ts",
-          "function": "pendingMatchItems",
-          "fingerprint": "ed6b79345bc9080c",
           "count": 1
         }
       ]
@@ -1955,6 +1963,107 @@
       "reason": "Reads a lot's Research and Images jobs in unarchived batches, so an archived batch's sessions are told nothing of a Match hold."
     },
     {
+      "file": "src/processing/match/attempt-modes.repository.ts",
+      "fingerprint": "85e1fcdf397fa24a",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_attempt_lot": "processing",
+        "processing_attempt_mode": "processing/match",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads whether the attempt owes a turn in an applied mode, counting only lots it still holds through its lot-group membership, so a lot that left the group takes its debt with it."
+    },
+    {
+      "file": "src/processing/match/identity-work.repository.ts",
+      "fingerprint": "03da9484adb5b015",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "processing_identity_work": "processing/match",
+        "processing_identity_work_settlement": "processing/match"
+      },
+      "reason": "Reads pending identity work in the scope's batches, scoping through Capture's batch, so the writer loop applies the oldest pieces first."
+    },
+    {
+      "file": "src/processing/match/local-reads.repository.ts",
+      "fingerprint": "783d9ac0a9182709",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "executor_approval": "execution",
+        "executor_effect": "execution",
+        "executor_operation": "execution",
+        "executor_run": "execution",
+        "executor_supported_effect": "execution",
+        "manual_preparation": "review"
+      },
+      "reason": "Reads the executor runs that applied the lot's contribution, with their approvals' preparations and confirmed effects, so Match finds Parts the lot already created."
+    },
+    {
+      "file": "src/processing/match/local-reads.repository.ts",
+      "fingerprint": "995a73db3733bad2",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "capture_lot": "capture",
+        "capture_lot_retirement": "capture",
+        "capture_subject": "capture",
+        "executor_operation": "execution",
+        "processing_match": "processing/match",
+        "processing_match_search": "processing/match",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads other batches' live, unapplied lots with their current Match search, Capture labels and batch titles, skipping stale Examine identities, so a search can name lots competing for the same keys."
+    },
+    {
+      "file": "src/processing/match/match.repository.ts",
+      "fingerprint": "107fce2054affbba",
+      "count": 1,
+      "access": "write",
+      "tables": {
+        "capture_lot": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "capture_selection": "capture",
+        "processing_match": "processing/match",
+        "processing_match_own_part": "processing/match"
+      },
+      "reason": "Sets the lot's Match binding to Capture's current binding, derived by processing_match_binding from Capture's tables, so Match holds the lot to the decision just made."
+    },
+    {
+      "file": "src/processing/match/match.repository.ts",
+      "fingerprint": "5a355e3917eff7b5",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "capture_selection": "capture",
+        "processing_match": "processing/match",
+        "processing_match_own_part": "processing/match",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing"
+      },
+      "reason": "Reads whether any proposal in the relied-on chain was published under a Match outcome, identity or binding its lot has moved on from, so identity work resting on one is refused."
+    },
+    {
+      "file": "src/processing/match/match.repository.ts",
+      "fingerprint": "65f1532947176dd1",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "capture_selection": "capture",
+        "processing_match_own_part": "processing/match"
+      },
+      "reason": "Reads Capture's binding of the lot as processing_match_binding derives it from Capture's tables and Match's own parts, so Match compares it with the binding it last saw."
+    },
+    {
       "file": "src/processing/match/match.repository.ts",
       "fingerprint": "8f674f6feebd6c80",
       "count": 1,
@@ -1969,6 +2078,77 @@
         "processing_match_own_part": "processing/match"
       },
       "reason": "Compares Match's binding with Capture's current lots in one statement, so the drift page is consistent."
+    },
+    {
+      "file": "src/processing/match/match.repository.ts",
+      "fingerprint": "e7ba6640b6259306",
+      "count": 1,
+      "access": "write",
+      "tables": {
+        "capture_lot": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "capture_selection": "capture",
+        "processing_match": "processing/match",
+        "processing_match_own_part": "processing/match"
+      },
+      "reason": "Inserts or advances the lot's Match row for a new search, storing Capture's current binding through processing_match_binding, so the search and the binding it ran under commit together."
+    },
+    {
+      "file": "src/processing/match/outcomes.repository.ts",
+      "fingerprint": "dd44e6b6ec39a86b",
+      "count": 1,
+      "access": "write",
+      "tables": { "capture_selection": "capture", "processing_match_own_part": "processing/match" },
+      "reason": "Records a lot's confirmed Part draft as its own, reading the draft's identifiers from Capture's latest choice selection, so Capture's binding stays the one Match searched."
+    },
+    {
+      "file": "src/processing/match/searches.repository.ts",
+      "fingerprint": "8820c2cea4bda9f7",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_batch": "capture", "processing_match_search": "processing/match" },
+      "reason": "Reads due, unsettled search requests in the scope's batches, scoping through Capture's batch, so the sweep runs the oldest first."
+    },
+    {
+      "file": "src/processing/match/stage-work.repository.ts",
+      "fingerprint": "21f0a63b86f68e3f",
+      "count": 1,
+      "access": "lock",
+      "tables": {
+        "agent_session": "agents",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lot_work": "processing"
+      },
+      "locks": ["FOR UPDATE OF j"],
+      "reason": "Locks the lot's Research or Images job and reads its lot work, sealed input and session turn count, so Match sends a mode, restarts or queues afresh from one snapshot."
+    },
+    {
+      "file": "src/processing/match/stage-work.repository.ts",
+      "fingerprint": "4f4034b688309b29",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_match": "processing/match",
+        "processing_match_outcome": "processing/match"
+      },
+      "reason": "Reads the batch's lots whose Match belongs to Research, from Research jobs claimed at least once and from Identify outcomes, so a lot never goes back to Examine."
+    },
+    {
+      "file": "src/processing/match/stage-work.repository.ts",
+      "fingerprint": "f7117dc1bac4c6f7",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_inbox": "agents",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lot_work": "processing"
+      },
+      "reason": "Reads the lot's Research and Images jobs whose sealed input names another outcome and whose session has no match item for this one, so each is told the new outcome once."
     },
     {
       "file": "src/processing/proposals.repository.ts",
@@ -2652,14 +2832,6 @@
       "writes": [],
       "joined": true,
       "constants": ["commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "0f5567564aeeb7fb",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_match"],
-      "writes": []
     },
     {
       "file": "src/agents/session/session-runner.ts",
@@ -3980,682 +4152,11 @@
       "constants": ["agentSessions"]
     },
     {
-      "file": "src/processing/match/answers.ts",
-      "fingerprint": "6cabc116d00bd79d",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/answers.ts",
-      "fingerprint": "780753ec632bc797",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match_answer"]
-    },
-    {
-      "file": "src/processing/match/answers.ts",
-      "fingerprint": "b2b92ff51ea3a5a6",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match"]
-    },
-    {
-      "file": "src/processing/match/answers.ts",
-      "fingerprint": "f1cbc0022933dacf",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match"]
-    },
-    {
-      "file": "src/processing/match/choice.ts",
-      "fingerprint": "9f11a2aade20f5a1",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match"]
-    },
-    {
-      "file": "src/processing/match/choice.ts",
-      "fingerprint": "dd44e6b6ec39a86b",
-      "count": 1,
-      "access": "write",
-      "reads": ["capture_selection"],
-      "writes": ["processing_match_own_part"],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/commands.ts",
-      "fingerprint": "3d97d47fafc0dbcd",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/commands.ts",
-      "fingerprint": "557352f49d17a327",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_question", "processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/commands.ts",
-      "fingerprint": "60c5255e91c8014f",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match"]
-    },
-    {
-      "file": "src/processing/match/commands.ts",
-      "fingerprint": "ed560c2a1b8bad0f",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/correction.ts",
-      "fingerprint": "3d97d47fafc0dbcd",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/held.ts",
-      "fingerprint": "4502f3e987ae03c2",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "constants": ["processingAttempts", "processingJobs"]
-    },
-    {
-      "file": "src/processing/match/held.ts",
-      "fingerprint": "47738071fe6ecaf3",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session_cursor",
-        "agent_session_inbox",
-        "agent_session_inbox_withdrawal",
-        "processing_job",
-        "processing_match"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingJobs"]
-    },
-    {
-      "file": "src/processing/match/held.ts",
-      "fingerprint": "a2a621e968605f95",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_input", "processing_job", "processing_lot_work"],
-      "writes": [],
-      "constants": ["processingJobs"]
-    },
-    {
-      "file": "src/processing/match/held.ts",
-      "fingerprint": "db8f0969d4d21f94",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_proposal_stale"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/held.ts",
-      "fingerprint": "e4c837c5c5edc18f",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_selection",
-        "processing_attempt_mode",
-        "processing_identity_work",
-        "processing_identity_work_settlement",
-        "processing_input",
-        "processing_job",
-        "processing_lot_work",
-        "processing_match",
-        "processing_match_outcome",
-        "processing_match_own_part",
-        "processing_match_search"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingJobs"]
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "03da9484adb5b015",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "processing_identity_work", "processing_identity_work_settlement"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "32520d39ecefa2d2",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_identity_work_settlement"]
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "3da1377b2371f9d4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match_question"]
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "676993e63e6bdf79",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_identity_work", "processing_identity_work_settlement"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "89c7ca27df95cacb",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_identity_work"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "b1b7854b73b8767a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match"]
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "b6ab3fcfd5ba9567",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_identity_work"]
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "f869249ca8191e5e",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_identity_work", "processing_identity_work_settlement"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/identity-work.ts",
-      "fingerprint": "ff50664b9c6bde57",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_identity_work_settlement"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/local-reads.ts",
-      "fingerprint": "783d9ac0a9182709",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "executor_approval",
-        "executor_effect",
-        "executor_operation",
-        "executor_run",
-        "executor_supported_effect",
-        "manual_preparation"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/local-reads.ts",
-      "fingerprint": "995a73db3733bad2",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_batch",
-        "capture_lot",
-        "capture_lot_retirement",
-        "capture_subject",
-        "executor_operation",
-        "processing_match",
-        "processing_match_search",
-        "processing_proposal_stale"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "0c0f072ad26aa5e1",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "4c2d5b66d864dbbc",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_identity_work", "processing_identity_work_settlement"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "5a355e3917eff7b5",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_selection",
-        "processing_match",
-        "processing_match_own_part",
-        "processing_proposal",
-        "processing_proposal_match"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "6846107104d1e704",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_mode"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "69e2b0af44e20552",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt_mode"]
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "6f7f9cd46626f074",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_identity_work_settlement"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "85e1fcdf397fa24a",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt_lot",
-        "processing_attempt_mode",
-        "processing_job",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "87632fd34aaaa445",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_mode"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "b6ac33763136d9f9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_attempt_mode"]
-    },
-    {
-      "file": "src/processing/match/modes.ts",
-      "fingerprint": "c2c047d6f67f34b2",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_outcome"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/modes.ts",
+      "file": "src/processing/match/attempt-modes.repository.ts",
       "fingerprint": "ed6b79345bc9080c",
       "count": 1,
       "access": "read",
       "reads": ["agent_session_cursor", "agent_session_inbox_withdrawal"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/queue.ts",
-      "fingerprint": "21f0a63b86f68e3f",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session", "processing_input", "processing_job", "processing_lot_work"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/read.ts",
-      "fingerprint": "333db9d637af67fe",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/read.ts",
-      "fingerprint": "3a1c6a965d69b3de",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/read.ts",
-      "fingerprint": "887278241c93a34a",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/read.ts",
-      "fingerprint": "c71da88ceb4c799e",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/read.ts",
-      "fingerprint": "cc0e446d017ab6df",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_identity_work", "processing_identity_work_settlement"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/read.ts",
-      "fingerprint": "d17a9a7b82852bf0",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_answer"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/read.ts",
-      "fingerprint": "d244f4e55c8d217b",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "034dd7b1db328dc1",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match_search"]
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "3d97d47fafc0dbcd",
-      "count": 2,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "3f5cc10beecc96ea",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match_question"]
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "6cc4a4fcf3dc1f61",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match_outcome"]
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "8249f90a8576a154",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "8820c2cea4bda9f7",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "processing_match_search"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "93d3c7c54cd200fe",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "c2924fe15bf1a522",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match"]
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "d556dfac0748dbfa",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match_question"]
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "f07acfbb01101ab0",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "f7117dc1bac4c6f7",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox", "processing_input", "processing_job", "processing_lot_work"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/settle.ts",
-      "fingerprint": "fc185177d54b8846",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match_search"]
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "107fce2054affbba",
-      "count": 1,
-      "access": "write",
-      "reads": [
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_selection",
-        "processing_match_own_part"
-      ],
-      "writes": ["processing_match"],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "2ee26006c50abe3e",
-      "count": 1,
-      "access": "write",
-      "reads": [
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_selection",
-        "processing_match_own_part"
-      ],
-      "writes": ["processing_match"],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "3c4f3bb4f497f955",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_outcome"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "3d97d47fafc0dbcd",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "65f1532947176dd1",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_selection",
-        "processing_match_own_part"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "a53464b7314c1aee",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "c8230090d682a57b",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_outcome"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "d78d625dbaf6527a",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "df9e42d9f9898914",
-      "count": 1,
-      "access": "lock",
-      "reads": ["processing_match"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/state.ts",
-      "fingerprint": "e9a82b63e37def72",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_match_search"]
-    },
-    {
-      "file": "src/processing/match/validation.ts",
-      "fingerprint": "21c881be9e8d2c2b",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/validation.ts",
-      "fingerprint": "3a1c6a965d69b3de",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_search"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/work.ts",
-      "fingerprint": "062b99ab3d93879e",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match_question"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/match/work.ts",
-      "fingerprint": "4f4034b688309b29",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_match",
-        "processing_match_outcome"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/processing/match/work.ts",
-      "fingerprint": "c2012656d51eabc2",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_match"],
       "writes": []
     },
     {

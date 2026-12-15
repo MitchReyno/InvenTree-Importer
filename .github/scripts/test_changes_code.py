@@ -173,25 +173,28 @@ class WorkflowStepTests(unittest.TestCase):
         self.assertEqual(pins[0], pins[1])
 
     def test_a_draft_skips_the_heavy_jobs_and_ready_runs_them(self):
-        """Sharded database tests, full suites, the deep profile and the tier baseline."""
+        """Sharded database tests, full suites and the deep profile."""
         workflows = CI.parent
         ci = workflows.joinpath("ci.yml").read_text(encoding="utf-8")
-        self.assertEqual(ci.count("github.event.pull_request.draft == true"), 2)
+        # Test, Intake Tests and Coverage.
+        self.assertEqual(ci.count("github.event.pull_request.draft == true"), 3)
         suites = workflows.joinpath("test.yml").read_text(encoding="utf-8")
         # Backend, frontend, packages and tooling, and end-to-end.
         self.assertEqual(suites.count("!inputs.draft"), 4)
         intake = workflows.joinpath("intake-tests.yml").read_text(encoding="utf-8")
         # Unit, policy, the integration and functional shards, and their two rollups.
         self.assertEqual(intake.count("!inputs.draft"), 6)
+        coverage = workflows.joinpath("coverage.yml").read_text(encoding="utf-8")
+        # Frontend, intake packages and the report that closes the build.
+        self.assertEqual(coverage.count("!inputs.draft"), 3)
         direct = "github.event.pull_request.draft == false"
-        for name in ("deep.yml", "tier-baseline.yml"):
-            self.assertIn(
-                direct, workflows.joinpath(name).read_text(encoding="utf-8"), name
-            )
+        self.assertIn(
+            direct, workflows.joinpath("deep.yml").read_text(encoding="utf-8")
+        )
         for name in ("lint.yml", "closing-references.yml"):
             text = workflows.joinpath(name).read_text(encoding="utf-8")
             self.assertNotIn("draft", text, name)
-        for name in ("ci.yml", "deep.yml", "tier-baseline.yml"):
+        for name in ("ci.yml", "deep.yml"):
             self.assertIn(
                 "ready_for_review",
                 workflows.joinpath(name).read_text(encoding="utf-8"),

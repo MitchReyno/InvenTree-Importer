@@ -355,3 +355,5 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [ ] PR-C: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 
 Keep `notes.md` current. Update BI-028's status in `docs/PLANNED_FUNCTIONALITY.md` as PRs land; it is Done only after PR-A, PR-B1 to PR-B5 and PR-C are merged and accepted. Before syncing or archiving, run `pnpm openspec:overlap --change push-agent-activity-live` and update the `live-updates` Purpose by hand to mention display-only progress.
+
+After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

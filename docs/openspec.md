@@ -2,54 +2,19 @@
 
 The project uses the custom [`bench-intake` schema](../openspec/schemas/bench-intake/README.md) with standard OpenSpec lifecycle skills. Planning is repository-owned: the [functionality index](PLANNED_FUNCTIONALITY.md) owns current item metadata and links directly to OpenSpec changes for detail. No external ticket-service integration is required.
 
+## Authoritative phase guides
+
+Detailed workflow rules live once in the schema's static guides rather than being repeated across templates and active changes. Read the guide for the phase you are in:
+
+- **Planning and artifact authoring** (`propose`, `update`): [planning.md](../openspec/schemas/bench-intake/guides/planning.md) — discovery, change identity, reuse and dependency research, delta specs (`skip_specs: true`), proportional design, task slicing, TDD defaults, PR delivery maps and artifact review.
+- **Implementation, commits and delivery** (`apply`): [apply.md](../openspec/schemas/bench-intake/guides/apply.md) — prerequisite checks, execution, checkbox-in-same-commit ordering, `notes.md` discipline, independent exact-head review, merge holds and BI index updates.
+- **Sync, archive and post-merge checkout cleanup** (`archive`, PR-Z): [archive.md](../openspec/schemas/bench-intake/guides/archive.md) — reconciling `tasks.md`, overlap check, syncing delta specs, archiving, updating index links, and removing safe belonging worktrees and local branches after PR-Z merges into `main`.
+
 ## Capture and change identity
 
-BI item identifiers such as `BI-001` identify index entries. Each OpenSpec change has a separate canonical short descriptive kebab-case name, such as `add-bulk-lot-editing`. Choose a name that conveys the outcome, check active and archived changes for collisions, and keep it stable once referenced.
+BI item identifiers such as `BI-001` identify index entries. Each OpenSpec change has a separate canonical short descriptive kebab-case name, such as `add-bulk-lot-editing`. Use that exact change name in its directory, every delivering Git branch (`feat/add-bulk-lot-editing-validation`) and every commit/PR subject (`feat(add-bulk-lot-editing): validate bulk edits`).
 
-Use the exact change name in its directory, every delivering Git branch and every commit/PR subject. Branches may add a meaningful bundle suffix, for example `feat/add-bulk-lot-editing-validation`; subjects use `feat(add-bulk-lot-editing): validate bulk edits`. Put additional BI references in the body when useful. All PRs delivering one change retain its canonical name.
-
-The `planned-functionality` project-level skill maintains the index, allocates BI IDs from repository history and creates or reuses change scaffolds when capture is requested. A brief capture does not require completing all planning artifacts or authorize implementation. Several related index items may link to one cohesive change; unregistered work can state None with a reason.
-
-## Schema workflow
-
-The schema produces proposal, behavior specs, design assessment and detailed tasks. It includes source-grounded discovery, proposal-stage reuse/dependency research, testable scenarios, meaningful alternatives, task checklists and flexible task-level TDD. Proposals compare relevant packages/frameworks, existing-stack reuse and custom implementation using primary evidence and adoption trade-offs; design carries that assessment forward.
-
-Design is an explicit assessment for every schema-driven change and can be brief when existing architecture suffices. Pure documentation, tooling or behavior-preserving refactors can declare `skip_specs: true` in change metadata; no behavioral requirements are invented. Existing changes retain their declared schema rather than being migrated by a new project default.
-
-Planning-only requests stop with a reviewable plan. Existing plan-and-implement authorization can continue through apply without requesting the same permission again. Batch material unresolved questions and record routine assumptions. Follow the schema's [shared practices](../openspec/schemas/bench-intake/README.md#shared-working-practices), governing engineering instructions and existing project-level Git/PR skills.
-
-## Tasks, commits and delivery
-
-Nontrivial changes have multiple substantive tasks, each with outcome, scope, approach, prerequisites, acceptance references, verification and checkbox actions. Nested subtasks may express meaningful substeps. Behavioral tasks default to baseline, RED, GREEN and refactor/verification steps; justified alternatives retain appropriate checks for documentation and behavior-preserving work.
-
-Before committing completed work, check off the corresponding completed actions in `tasks.md` and stage that update with the work. Keep unrelated or incomplete actions unchecked. Do not claim a review, published PR, passing CI or merge before the event actually occurs; record those events only after they are evidenced. Completion tracking and commit ordering do not relax verification or exact-head review requirements.
-
-The task plan also supplies an explicit PR delivery map with scope, included tasks/checklist work, rationale, real dependencies, branch names and gates. Each top-level task belongs wholly to exactly one PR; never split its subtasks or checklist work across PRs. A PR may include one or several whole top-level tasks. If a task is too broad for a sensible PR, refine it into meaningful top-level tasks before assigning bundles. PR grouping is a reasoned delivery decision; do not infer a fixed one-task/one-PR mapping. Implementation completion, independent review, publication, merge, current item Done and archival remain separate facts. The index's Done status requires accepted and merged implementation, and its OpenSpec links are updated when the archive moves the change.
-
-### Final step: sync and archive
-
-Every change ends with a sync-and-archive task, delivered as the last PR once every other task is complete and its PRs have merged. The PR is named `docs(change-name): sync specs and archive`. It is planned work, not an optional extra; obey any hold the user places on it. The `openspec-archive-change` skill still asks its own sync and archive questions. After the archive commit is pushed, that same task removes the worktrees and local branches used by the change.
-
-Before syncing or archiving, make sure every box in `tasks.md` outside the final task is checked:
-
-- If an unchecked line describes an action that has already been done, check it in the sync-and-archive PR itself. This corrects the record; the work still belongs to its original PR.
-- Never check work that has not been done. Finish it first, or stop and ask the user how to handle it.
-
-Work through the final task in this order. The generated sync and archive skills do not check `tasks.md` themselves, so this order is the gate:
-
-1. Reconcile `tasks.md` as above.
-2. Run the overlap check below.
-3. Sync the delta specs and confirm none is left pending. A `skip_specs` change has none. If the sync is blocked or declined, stop: do not archive.
-4. Record the final open items in `notes.md`, archive the change and update its index links.
-5. Commit and push that archive. Do not remove worktrees or local branches before this push.
-6. Remove the worktrees and local branches used by the change, except the checkout that holds this pull request. Follow the removal rules below.
-7. Check the cleanup box, commit and push it. The pull request head has no unchecked box. Then, from the main checkout, remove that last worktree and its local branch.
-
-The cleanup box stays unchecked until step 6 has removed every belonging checkout except this one. A belonging checkout that remains, or one left because its name is ambiguous, keeps the box unchecked until the user says to leave it. A plan written before this rule still does steps 5 to 7 and records the removals on the archive pull request.
-
-A local branch belongs to the change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. The other names are the active directories under `openspec/changes/` and the archived directory names with the leading `YYYY-MM-DD-` removed. Do not judge the rest of the path.
-
-Remove each belonging worktree with `git worktree remove` and no `--force`, then delete each belonging local branch with `git branch -d`. Use `git branch -D` only when `-d` refuses a branch that has no commit missing from its upstream, or whose upstream ref is gone and whose tip is the head of a merged pull request for this change. Leave remote branches, the trunk, another change's checkout, a dirty or locked worktree, and any branch that is ahead of its upstream or that has commits not on a remote. If a removal is refused, report it and do not force it. If the last removal fails after the cleanup box was pushed, say so on the archive pull request; the step is not finished.
+The `planned-functionality` project-level skill maintains the index, allocates BI IDs from repository history and creates or reuses change scaffolds when capture is requested. A brief capture does not require completing all planning artifacts or authorize implementation. Several related index items may link to one cohesive change; unregistered work can state `None` with a reason.
 
 ## Agent and CLI entry points
 
@@ -68,6 +33,6 @@ Use the correct repository root and preserve CLI-resolved output paths and artif
 
 ## Maintenance and qualification
 
-Custom instructions/templates live under `openspec/schemas/bench-intake/`; keep them separate from standard integration regeneration. After updating the CLI, inspect the output of `openspec update`, reapply the existing invocation/authorization adaptations to standard skills and native commands, and mirror skill copies exactly. The root generator target marker remains excluded from authored-resource comparisons; same-name files inside skills remain compared.
+Custom instructions, guides and templates live under `openspec/schemas/bench-intake/`; keep them separate from standard integration regeneration. After updating the CLI, inspect the output of `openspec update`, reapply the existing invocation/authorization adaptations to standard skills and native commands, and mirror skill copies exactly. The root generator target marker remains excluded from authored-resource comparisons; same-name files inside skills remain compared.
 
 After changes, run applicable schema/instruction/progress checks in disposable projects, Markdown/link/reference checks and `pnpm workflow-sync` for skill edits. Record unexpected outcomes and limits in the change's `notes.md`, and routine verification in the PR description. Attach evidence to the PR, never to the change directory ([evidence goes on the PR](../CODE_GUIDELINES.md#evidence-goes-on-the-pr)). Follow independent exact-head review and selected CI before any authorized merge into `main`.

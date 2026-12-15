@@ -177,3 +177,5 @@ Two steps after the five PRs, owned outside them:
 
 - [ ] Status closeout, a docs-only change raised once all five merges are evidenced (each PR's merge commit recorded here): set item 3's status in `docs/tech-debt.md` and BI-032's in `docs/PLANNED_FUNCTIONALITY.md` to Done.
 - [ ] Sync the delta into the main specs and archive the change, when authorized: run `pnpm openspec:overlap --change name-agent-failure-causes` first and resolve what it reports, reconciling "Memory exhaustion is its own failure" with BI-031's delta if that has synced first; then update the index's OpenSpec link.
+
+After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

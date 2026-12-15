@@ -19,8 +19,8 @@ import {
   refuseWhileDraining,
 } from './session-attempts.service.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
-import { matchGate } from './match/gate.ts'
-import { effectiveMatch, restartIdentity } from './match/modes.ts'
+import { matchGate } from './match/gate.service.ts'
+import { effectiveMatch, restartIdentity } from './match/modes.service.ts'
 import { supersedeJobAttempts } from './supersede.service.ts'
 import {
   replaceableSession,

@@ -110,13 +110,10 @@ class TierBaselineTests(unittest.TestCase):
         self.assertEqual(checkouts, ["", "", "${{ inputs.ref }}", "", ""])
         self.assertIn("steps: *intake-shard-steps", workflow)
 
-    def test_the_pull_request_trigger_measures_the_base(self):
+    def test_the_run_measures_and_checks_the_requested_commit(self):
         workflow = (WORKFLOWS / "tier-baseline.yml").read_text(encoding="utf-8")
-        self.assertEqual(workflow.count("github.event.pull_request.base.sha"), 3)
-        self.assertIn(
-            "ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}",
-            workflow,
-        )
+        self.assertEqual(workflow.count("ref: ${{ inputs.sha }}"), 3)
+        self.assertIn("EXPECTED_SHA: ${{ inputs.sha }}", workflow)
 
     def test_shards_record_the_commit_they_tested(self):
         workflow = (WORKFLOWS / "intake-tests.yml").read_text(encoding="utf-8")

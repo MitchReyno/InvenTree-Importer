@@ -16,7 +16,7 @@ import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { lockBlob } from '#/media/blob-locks.service.ts'
-import { currentBinding } from '#/processing/match/state.ts'
+import { currentBinding } from '#/processing/match/state.service.ts'
 import type { PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
 import {

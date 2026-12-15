@@ -22,29 +22,30 @@ import type {
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { matchSearch } from '#/processing/match/search.ts'
+import { matchSearch } from '#/processing/match/search.service.ts'
 import {
   settleInTransaction,
   settlePendingSearches,
   MatchDeferFailed,
   type MatchOutcome,
   type MatchSearch,
-} from '#/processing/match/settle.ts'
+} from '#/processing/match/settle.service.ts'
 import {
   MATCH_SWEEP_APPLICATION,
   MATCH_SWEEP_CONNECTIONS,
   matchSweepRuns,
   startMatchSweep,
-  UI_EVENT_CHANNEL,
   type SweepOptions,
-} from '#/processing/match/sweep.ts'
+} from '#/processing/match/sweep.service.ts'
+import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
 import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
+import { systemClock } from '#/time/clock.ts'
 import { fastClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'
 import { recordingLog, type RecordingLog, discardLog, type EventLog } from '#/events/log.ts'
 import type { Pool, PoolClient, QueryResult } from 'pg'
-import { matchGate } from '#/processing/match/gate.ts'
-import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { currentBinding, decodeRequest } from '#/processing/match/state.service.ts'
 import { database, transaction } from '#/db/database.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
@@ -512,7 +513,7 @@ describe('match', () => {
     fixture: Fixture,
     reader: MatchReader,
     log: EventLog,
-    options: SweepOptions = {},
+    options: SweepOptions = { clock: systemClock },
     wrap: (search: MatchSearch) => MatchSearch = (search) => search,
   ) {
     const db = database(fixture.api.url, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
@@ -2393,7 +2394,9 @@ describe('match', () => {
       }
       return matchSearch(fixture.api.pool, fixture.config, reader)(request)
     }
-    const { pass } = matchSweepRuns(fixture.api.pool, fixture.config, search, log)
+    const { pass } = matchSweepRuns(fixture.api.pool, fixture.config, search, log, {
+      clock: systemClock,
+    })
 
     await pass()
     assert.deepEqual(events(log), ['match_settle_failed'])
@@ -2427,6 +2430,7 @@ describe('match', () => {
         throw new Error('search_failed')
       },
       log,
+      { clock: systemClock },
     )
     await pass()
     assert.deepEqual(events(log), ['match_settle_failed'])
@@ -2448,6 +2452,7 @@ describe('match', () => {
         throw new Error('search_failed')
       },
       log,
+      { clock: systemClock },
     )
     await pass()
     // A newer check replaces lot A's failed request; another sweep discards it and settles the rest.
@@ -2469,6 +2474,7 @@ describe('match', () => {
       fixture.config,
       matchSearch(fixture.api.pool, fixture.config, reader),
       log,
+      { clock: systemClock },
     )
     await pass()
     await pass()
@@ -2547,7 +2553,7 @@ describe('match', () => {
     )
 
     const log = recordingLog()
-    const { pass } = matchSweepRuns(deferDown, fixture.config, flaky, log)
+    const { pass } = matchSweepRuns(deferDown, fixture.config, flaky, log, { clock: systemClock })
     await pass()
     // The settle failure keeps its key; the failed save is a database failure, in the scan run.
     assert.deepEqual(events(log), ['match_settle_failed', 'match_scan_failed'])

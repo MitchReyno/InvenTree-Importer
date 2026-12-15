@@ -1,8 +1,16 @@
 import type { Clock } from '../../src/time/clock.ts'
 
-/** A clock that moves only when the test advances it, firing due timers in time order. */
-export function manualClock(start = 0) {
+/** Where a manual clock's wall readings start unless the test says: 2026-01-01T00:00:00Z. */
+export const MANUAL_WALL_START = 1_767_225_600_000
+
+/**
+ * A clock that moves only when the test advances it, firing due timers in time order. Its wall
+ * readings start at `wallStart` and follow the same advances, in whole milliseconds as `Date.now()`
+ * gives them.
+ */
+export function manualClock(start = 0, wallStart = MANUAL_WALL_START) {
   let now = start
+  let wallStep = 0
   let sequence = 0
   const timers = new Map<number, { at: number; fire: () => void }>()
 
@@ -16,8 +24,14 @@ export function manualClock(start = 0) {
     return found
   }
 
+  // Floored before the epoch is added: a sum that large rounds a fraction just under 1 ms up.
+  const wallWhole = Math.floor(wallStart)
+  const epochMs = () => wallWhole + Math.floor(wallStart - wallWhole + now - start + wallStep)
+
   const clock: Clock = {
     now: () => now,
+    wallNow: () => new Date(epochMs()),
+    epochMs,
     after(ms, fire) {
       sequence += 1
       const id = sequence
@@ -40,6 +54,10 @@ export function manualClock(start = 0) {
       }
       now = until
     },
+    /** Moves the wall readings by `ms`, as a clock change does; monotonic time and timers stay. */
+    stepWall(ms: number) {
+      wallStep += ms
+    },
     /** When the earliest pending timer fires, if any. */
     nextAt() {
       return nextDue(Number.POSITIVE_INFINITY)?.[1].at
@@ -54,14 +72,41 @@ export function manualClock(start = 0) {
  */
 export function fastClock(speed: number, dropAfterMs = Number.POSITIVE_INFINITY): Clock {
   const origin = performance.now()
+  const wallOrigin = Date.now()
+  const now = () => (performance.now() - origin) * speed
+  const wallWhole = Math.floor(wallOrigin)
+  const epochMs = () => wallWhole + Math.floor(wallOrigin - wallWhole + now())
   return {
-    now: () => (performance.now() - origin) * speed,
+    now,
+    wallNow: () => new Date(epochMs()),
+    epochMs,
     after(ms, fire) {
       if (ms > dropAfterMs) {
         return () => undefined
       }
       const timer = setTimeout(fire, ms / speed)
       return () => clearTimeout(timer)
+    },
+  }
+}
+
+/**
+ * The real clock as the globals are when this is called. A subject built before a test mocks
+ * `Date` or `performance.now` takes this to keep reading real time afterwards.
+ */
+export function capturedClock(): Clock {
+  const RealDate = Date
+  const dateNow = Date.now
+  const performanceNow = performance.now.bind(performance)
+  const realSetTimeout = setTimeout
+  const realClearTimeout = clearTimeout
+  return {
+    now: () => performanceNow(),
+    wallNow: () => new RealDate(),
+    epochMs: () => dateNow(),
+    after(ms, fire) {
+      const timer = realSetTimeout(fire, ms)
+      return () => realClearTimeout(timer)
     },
   }
 }
