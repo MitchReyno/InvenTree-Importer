@@ -143,7 +143,6 @@ function block(files, ignores, patterns) {
 /** One rule entry per directory and kind of file, since flat config replaces a rule's options. */
 export default function dataLayerConfig(root) {
   const map = JSON.parse(readFileSync(join(root, MAP_FILE), 'utf8'))
-  const migrated = new Set(map.migratedModules ?? [])
   const dirs = directories(root)
   const subAreas = new Set(
     dirs.filter((dir) => dir.includes('/') && existsSync(join(root, SOURCE, dir, 'schema.ts'))),
@@ -158,6 +157,8 @@ export default function dataLayerConfig(root) {
     }
     return module
   }
+  // Every module's statements are in its repositories, so the rules cover every module.
+  const migrated = new Set(['', ...dirs].map(moduleOf))
   const aliases = transactionAliases(root, dirs)
   const glob = (dir, name) => `${SOURCE}/${dir ? `${dir}/` : ''}${name}`
 

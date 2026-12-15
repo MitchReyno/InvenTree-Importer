@@ -8,7 +8,7 @@ import type {
   HeaderWorkDto,
   MatchWorkDto,
 } from '@invimport/contracts'
-import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { forReadLevel } from '#/api/read-level.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'

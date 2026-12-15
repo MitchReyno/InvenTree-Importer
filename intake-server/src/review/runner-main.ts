@@ -5,7 +5,7 @@ import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { database } from '#/db/database.ts'
 import { MEDIA_EXECUTOR_BUILD, MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { EXECUTOR_BUILD } from '#/execution/plan.ts'
-import { requireHandlerVersion } from '#/workers/delivery.ts'
+import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import {
   dispatchManualCommands,
   executeManualDispatch,

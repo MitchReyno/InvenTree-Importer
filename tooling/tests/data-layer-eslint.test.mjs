@@ -8,7 +8,6 @@ import dataLayerConfig from '../eslint/data-layer.mjs'
 
 const MAP = {
   owners: {},
-  migratedModules: ['capture', 'processing'],
   functions: {},
   exempt: [],
   fragments: [
@@ -26,7 +25,6 @@ const MAP = {
     },
   ],
   joined: [],
-  legacy: [],
 }
 
 // File: its imports, and the line numbers ESLint must refuse.
@@ -54,7 +52,7 @@ const FILES = {
     "import type { Batch } from '../capture/batches.repository.ts'",
     "import { readBatch } from '../capture/batches.service.ts'",
     "import { captureBatches } from '../capture/schema.ts'",
-    "import { legacy } from '../capture/repository.ts'",
+    "import { older } from '../capture/repository.ts'",
     "import { holds } from '../processing/match/held.repository.ts'",
     "import { jobs } from '../processing/jobs.repository.ts'",
   ],
@@ -89,7 +87,7 @@ const FILES = {
 const REFUSED = {
   'capture/batches.repository.ts': [1, 4, 5, 6, 7],
   'capture/batches.service.ts': [1],
-  'review/summary.ts': [1, 2, 8],
+  'review/summary.ts': [1, 2, 7, 8],
   'review/live.repository.ts': [2, 3, 5],
   'processing/match/held.repository.ts': [1, 2],
   'execution/runs.repository.ts': [1],

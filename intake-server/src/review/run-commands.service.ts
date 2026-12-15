@@ -1,10 +1,12 @@
 import {
-  insertRecoveryCommand,
   insertRecoveryDispatch,
-  insertRecoveryOutbox,
   insertStartDispatch,
   selectCommandDispatch,
 } from './dispatches.repository.ts'
+import { insertCommand } from '#/db/command.repository.ts'
+import { insertOutbox } from '#/db/outbox.repository.ts'
+import { sha256 } from '#/digest.ts'
+import { RECOVERY_KIND, RECOVERY_QUEUE, recoveryWorkflowId } from './recovery-command.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { publishManualRun } from './events.service.ts'
 import { randomUUID } from 'node:crypto'
@@ -157,8 +159,19 @@ export async function runCommand(
             recoveryIds,
           }),
         )
-        await insertRecoveryCommand(client, commandId, config, authority, dispatchId, bytes)
-        await insertRecoveryOutbox(client, commandId)
+        await insertCommand(client, {
+          id: commandId,
+          actorId: config.actorId,
+          targetId: config.targetId,
+          targetContextId: config.targetContextId,
+          kind: RECOVERY_KIND,
+          handlerVersion: authority.plan.build,
+          workflowId: recoveryWorkflowId(dispatchId),
+          queueName: RECOVERY_QUEUE,
+          payloadBytes: bytes,
+          payloadDigest: sha256(bytes),
+        })
+        await insertOutbox(client, { commandId })
         const recoveryBytes = Buffer.from(canonical(recoveryIds))
         await insertRecoveryDispatch(client, dispatchId, runId, config, commandId, recoveryBytes)
         await publishManualRun(client, runId)

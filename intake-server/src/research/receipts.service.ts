@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { and, eq, sql } from 'drizzle-orm'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import {
   validate,
@@ -10,7 +9,7 @@ import {
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { ResearchError, refuseResearch } from './errors.ts'
@@ -19,7 +18,14 @@ import {
   MAX_RESEARCH_RECEIPT_BYTES,
   MAX_RESEARCH_SOURCE_BYTES,
 } from './limits.ts'
-import { researchReceipts } from './schema.ts'
+import type { researchReceipts } from './schema.ts'
+import {
+  insertReceipt,
+  lockReceiptBudget,
+  selectReceiptBudget,
+  selectReceiptByRequest,
+  selectScopedReceipt,
+} from './receipts.repository.ts'
 
 export interface ResearchReceiptScope extends CaptureBinding {
   batchId: string
@@ -46,17 +52,6 @@ export interface ResearchReceiptRepository {
 }
 
 type ReceiptRow = typeof researchReceipts.$inferSelect
-
-function scopeConditions(scope: ResearchReceiptScope) {
-  return and(
-    eq(researchReceipts.batchId, scope.batchId),
-    eq(researchReceipts.attemptId, scope.attemptId),
-    eq(researchReceipts.commandId, scope.commandId),
-    eq(researchReceipts.actorId, scope.actorId),
-    eq(researchReceipts.targetId, scope.targetId),
-    eq(researchReceipts.targetContextId, scope.targetContextId),
-  )
-}
 
 function verifiedReceipt(row: ReceiptRow, scope: ResearchReceiptScope) {
   try {
@@ -131,12 +126,7 @@ function verifiedReceipt(row: ReceiptRow, scope: ResearchReceiptScope) {
 async function selectReceipt(client: PoolClient, scope: ResearchReceiptScope, receiptId: string) {
   await prepareMediaTransaction(client)
   await captureInTransaction(client, scope, scope.batchId)
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(researchReceipts)
-      .where(and(scopeConditions(scope), eq(researchReceipts.id, receiptId))),
-  )
+  const rows = await selectScopedReceipt(client, scope, receiptId)
   const row = rows[0]
   if (!row) {
     refuseResearch('research_receipt_missing')
@@ -193,17 +183,8 @@ export function researchReceiptStore(
       await prepareMediaTransaction(client)
       await captureInTransaction(client, scope, scope.batchId)
       // Only this audit repository takes the budget lock; it acquires no later domain lock.
-      await executeDatabaseQuery(
-        queryDatabase(client).execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`research-receipt/1:${scope.attemptId}`},0))`,
-        ),
-      )
-      const priorRows = await executeDatabaseQuery(
-        queryDatabase(client)
-          .select()
-          .from(researchReceipts)
-          .where(and(scopeConditions(scope), eq(researchReceipts.requestId, requestId))),
-      )
+      await lockReceiptBudget(client, `research-receipt/1:${scope.attemptId}`)
+      const priorRows = await selectReceiptByRequest(client, scope, requestId)
       const prior = priorRows[0]
       if (prior) {
         const descriptor = verifiedReceipt(prior, scope)
@@ -218,15 +199,7 @@ export function researchReceiptStore(
         }
         return descriptor.receipt
       }
-      const budgets = await executeDatabaseQuery(
-        queryDatabase(client)
-          .select({
-            count: sql<string>`count(*)::text`,
-            size: sql<string>`coalesce(sum(byte_size),0)::text`,
-          })
-          .from(researchReceipts)
-          .where(eq(researchReceipts.attemptId, scope.attemptId)),
-      )
+      const budgets = await selectReceiptBudget(client, scope.attemptId)
       const budget = budgets[0]
       if (
         BigInt(budget.count) >= BigInt(MAX_RESEARCH_RECEIPTS) ||
@@ -276,7 +249,7 @@ export function researchReceiptStore(
         descriptorDigest: sha256(descriptorBytes),
       }
       verifiedReceipt(row, scope)
-      await executeDatabaseQuery(queryDatabase(client).insert(researchReceipts).values(row))
+      await insertReceipt(client, row)
       return receipt
     })
   }

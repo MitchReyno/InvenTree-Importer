@@ -223,7 +223,10 @@
         "processing_match_own_part": "Moved from processing: Match's choice decides every row; no other module reads it."
       }
     },
-    "research": { "tables": ["research_receipt"], "decisions": {} },
+    "research": {
+      "tables": ["research_receipt"],
+      "decisions": {}
+    },
     "review": {
       "tables": [
         "manual_approval",
@@ -252,16 +255,6 @@
       }
     }
   },
-  "migratedModules": [
-    "agents",
-    "capture",
-    "execution",
-    "media",
-    "operations",
-    "processing",
-    "processing/match",
-    "review"
-  ],
   "functions": {
     "executor_origin_listener": {
       "migration": "0065_effects_cutover.sql",
@@ -640,6 +633,23 @@
           "file": "src/capture/settings.repository.ts",
           "function": "selectBatchDefaults",
           "fingerprint": "eefa1857354e201b",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "db",
+        "file": "src/db/command.repository.ts",
+        "name": "commandInScope",
+        "fingerprint": "27bc63aa4162da5f"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectPendingLineages",
+          "fingerprint": "129e42e8906f2bf4",
           "count": 1
         }
       ]
@@ -1279,21 +1289,21 @@
     {
       "producer": {
         "owner": "research",
-        "file": "src/research/receipts.ts",
+        "file": "src/research/receipts.repository.ts",
         "name": "scopeConditions",
         "fingerprint": "e207e4c4d2828167"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/research/receipts.ts",
-          "function": "researchReceiptStore",
+          "file": "src/research/receipts.repository.ts",
+          "function": "selectReceiptByRequest",
           "fingerprint": "5e3defad13db1b6a",
           "count": 1
         },
         {
-          "file": "src/research/receipts.ts",
-          "function": "selectReceipt",
+          "file": "src/research/receipts.repository.ts",
+          "function": "selectScopedReceipt",
           "fingerprint": "e2e3a4b3ed06c799",
           "count": 1
         }
@@ -1426,7 +1436,10 @@
       "fingerprint": "66be67e91d9a0495",
       "count": 1,
       "access": "read",
-      "tables": { "agent_batch_pause": "agents", "capture_batch": "capture" },
+      "tables": {
+        "agent_batch_pause": "agents",
+        "capture_batch": "capture"
+      },
       "constants": ["captureBatches"],
       "reason": "Reads the paused batches of the caller's scope with their titles, scoped and filtered through Capture's batch, so the pause list shows only live batches of this account."
     },
@@ -1435,7 +1448,10 @@
       "fingerprint": "f65f5fd9abd079bc",
       "count": 1,
       "access": "read",
-      "tables": { "agent_batch_pause": "agents", "capture_batch": "capture" },
+      "tables": {
+        "agent_batch_pause": "agents",
+        "capture_batch": "capture"
+      },
       "constants": ["captureBatches"],
       "reason": "Reads the paused batch IDs of the caller's scope, scoped and filtered through Capture's batch, so the Agent Sessions list marks the live batches of this account that are paused."
     },
@@ -1471,7 +1487,10 @@
       "fingerprint": "ab3cc5d5ab48e0d2",
       "count": 1,
       "access": "read",
-      "tables": { "agent_slot": "agents", "processing_lane": "processing" },
+      "tables": {
+        "agent_slot": "agents",
+        "processing_lane": "processing"
+      },
       "reason": "Counts the classified sessions per chip and the slots and lanes in use, so the list's counts and its capacity figure agree."
     },
     {
@@ -1529,7 +1548,10 @@
       "fingerprint": "16489d38a8085359",
       "count": 1,
       "access": "read",
-      "tables": { "command": "db", "processing_attempt": "processing" },
+      "tables": {
+        "command": "db",
+        "processing_attempt": "processing"
+      },
       "constants": ["commands", "processingAttempts"],
       "reason": "Reads a session command with the attempt it created, so the worker verifies the command's scope and payload against the attempt it runs."
     },
@@ -1538,7 +1560,11 @@
       "fingerprint": "1860c8583a3441dd",
       "count": 1,
       "access": "read",
-      "tables": { "capture_batch": "capture", "command": "db", "processing_attempt": "processing" },
+      "tables": {
+        "capture_batch": "capture",
+        "command": "db",
+        "processing_attempt": "processing"
+      },
       "constants": ["captureBatches", "commands", "processingAttempts"],
       "reason": "Reads an attempt's batch and event stream, scoped through its command to the caller's account, so recording the sent effort publishes to the right stream or refuses."
     },
@@ -1611,7 +1637,10 @@
       "fingerprint": "4c0e09839c560bd7",
       "count": 1,
       "access": "read",
-      "tables": { "command": "db", "processing_attempt": "processing" },
+      "tables": {
+        "command": "db",
+        "processing_attempt": "processing"
+      },
       "constants": ["commands", "processingAttempts"],
       "reason": "Reads an attempt's batch, scoped through its command to the caller's account, so session progress is recorded only for this account's attempt."
     },
@@ -1620,7 +1649,10 @@
       "fingerprint": "582ef78d5619fa1c",
       "count": 1,
       "access": "read",
-      "tables": { "agent_session": "agents", "processing_attempt": "processing" },
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing"
+      },
       "constants": ["processingAttempts"],
       "reason": "Reads a session's startup timeouts and provider session with its attempt's job, so the resume decision knows which job it continues."
     },
@@ -1642,7 +1674,11 @@
       "fingerprint": "6d825d91a8e43921",
       "count": 1,
       "access": "read",
-      "tables": { "agent_session": "agents", "command": "db", "processing_attempt": "processing" },
+      "tables": {
+        "agent_session": "agents",
+        "command": "db",
+        "processing_attempt": "processing"
+      },
       "reason": "Reads a session's turn count, scoped through its attempt's command to the caller's account, so raw output is listed only for this account's session."
     },
     {
@@ -1664,7 +1700,10 @@
       "fingerprint": "837fd830be5edb27",
       "count": 1,
       "access": "read",
-      "tables": { "agent_batch_pause": "agents", "processing_attempt": "processing" },
+      "tables": {
+        "agent_batch_pause": "agents",
+        "processing_attempt": "processing"
+      },
       "constants": ["processingAttempts"],
       "reason": "The not-paused condition of the pending-lineage read: a correlated subquery on the batch pause of the attempt's batch, so a paused batch's sessions are not resumed."
     },
@@ -1687,7 +1726,10 @@
       "fingerprint": "97864bf3575ac9f2",
       "count": 1,
       "access": "read",
-      "tables": { "capture_batch": "capture", "processing_attempt": "processing" },
+      "tables": {
+        "capture_batch": "capture",
+        "processing_attempt": "processing"
+      },
       "constants": ["captureBatches", "processingAttempts"],
       "reason": "Reads an attempt's batch and event stream, so a released slot publishes its change to the batch's stream."
     },
@@ -1696,7 +1738,11 @@
       "fingerprint": "c5c909ec1eca56d2",
       "count": 1,
       "access": "read",
-      "tables": { "agent_session": "agents", "command": "db", "processing_attempt": "processing" },
+      "tables": {
+        "agent_session": "agents",
+        "command": "db",
+        "processing_attempt": "processing"
+      },
       "constants": ["commands", "processingAttempts"],
       "reason": "Reads a lineage's latest session with its attempt's batch, profile and command actor, so a resume is queued for the right attempt and worker."
     },
@@ -1725,7 +1771,10 @@
       "fingerprint": "e8e5a2de161afeaf",
       "count": 1,
       "access": "read",
-      "tables": { "agent_session": "agents", "processing_attempt": "processing" },
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing"
+      },
       "constants": ["processingAttempts"],
       "reason": "Reads a held slot's session with its attempt's job and batch, so a reaped turn is interrupted under the right job and published to its batch."
     },
@@ -1764,7 +1813,11 @@
       "fingerprint": "655162b7a5ec4aaa",
       "count": 1,
       "access": "read",
-      "tables": { "agent_slot": "agents", "command": "db", "processing_attempt": "processing" },
+      "tables": {
+        "agent_slot": "agents",
+        "command": "db",
+        "processing_attempt": "processing"
+      },
       "constants": ["commands", "processingAttempts"],
       "reason": "Reads the actor's held slots with each attempt's command target, so held capacity is released only within the caller's target scope."
     },
@@ -1785,7 +1838,10 @@
       "fingerprint": "b174095885170bfc",
       "count": 1,
       "access": "read",
-      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "media_version": "media"
+      },
       "reason": "Reads which of the given observations sit on a removed evidence version, so an inbox item naming removed evidence is not delivered."
     },
     {
@@ -1820,7 +1876,10 @@
       "fingerprint": "0ef213d4a823b9e3",
       "count": 1,
       "access": "read",
-      "tables": { "agent_session_inbox": "agents", "media_version": "media" },
+      "tables": {
+        "agent_session_inbox": "agents",
+        "media_version": "media"
+      },
       "reason": "Reads the evidence versions delivered to a session, joined to Media's version for its digest and media type, so a brief read lists only versions the session was given."
     },
     {
@@ -1903,7 +1962,10 @@
       "fingerprint": "2ac6ed120a1938ab",
       "count": 1,
       "access": "lock",
-      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
+      "tables": {
+        "agent_session_lineage": "processing",
+        "capture_batch": "capture"
+      },
       "locks": ["FOR SHARE OF b"],
       "reason": "Takes a share lock on the batch a lineage belongs to, so an ungroup or archive cannot interleave with giving or appending its inbox items."
     },
@@ -1912,7 +1974,10 @@
       "fingerprint": "c68941b253442a36",
       "count": 1,
       "access": "read",
-      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
+      "tables": {
+        "agent_session_lineage": "processing",
+        "capture_batch": "capture"
+      },
       "reason": "Reads the batch a lineage belongs to with its scope, stream and archived flag, so an inbox append is refused for another account or an archived batch."
     },
     {
@@ -1948,7 +2013,10 @@
       "fingerprint": "32cbcae1f80ef59a",
       "count": 1,
       "access": "lock",
-      "tables": { "agent_session": "agents", "processing_attempt": "processing" },
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing"
+      },
       "locks": ["FOR UPDATE OF s"],
       "reason": "Locks a session and reads its state with its attempt's state, so a stranded attempt is parked only while the session is still queued and the attempt is neither cancelled nor superseded."
     },
@@ -1957,7 +2025,10 @@
       "fingerprint": "72c8fd531de79fae",
       "count": 1,
       "access": "read",
-      "tables": { "capture_batch": "capture", "processing_attempt": "processing" },
+      "tables": {
+        "capture_batch": "capture",
+        "processing_attempt": "processing"
+      },
       "reason": "The target-wide scope of the retained-work read: the attempts of batches on the target, so an effects switch also counts other operators' work."
     },
     {
@@ -1993,7 +2064,10 @@
       "fingerprint": "b357837f0f27c5c0",
       "count": 1,
       "access": "read",
-      "tables": { "agent_batch_pause": "agents", "capture_batch": "capture" },
+      "tables": {
+        "agent_batch_pause": "agents",
+        "capture_batch": "capture"
+      },
       "reason": "Reads whether a batch is archived or paused, so a stranded attempt is parked with the reason that holds it."
     },
     {
@@ -2001,7 +2075,10 @@
       "fingerprint": "af79ce9d887da698",
       "count": 1,
       "access": "read",
-      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "media_version": "media"
+      },
       "reason": "Reads the batch's observations whose evidence version is not removed, so the lead session's view drops observations on deleted evidence in one snapshot."
     },
     {
@@ -2009,7 +2086,10 @@
       "fingerprint": "ca197be54bda61cf",
       "count": 1,
       "access": "read",
-      "tables": { "agent_settings": "agents", "batch_defaults": "capture" },
+      "tables": {
+        "agent_settings": "agents",
+        "batch_defaults": "capture"
+      },
       "reason": "Reads the actor's agent settings with the target's batch defaults in one snapshot, so a new batch starts from both as they stood together."
     },
     {
@@ -2017,7 +2097,10 @@
       "fingerprint": "adf465ed02bd944d",
       "count": 1,
       "access": "read",
-      "tables": { "executor_deployment": "execution", "target": "db" },
+      "tables": {
+        "executor_deployment": "execution",
+        "target": "db"
+      },
       "constants": ["targets"],
       "reason": "Reads a deployment with its target's current context and profile, so the binding check sees both at one snapshot."
     },
@@ -2026,7 +2109,10 @@
       "fingerprint": "fbc77cce200a706f",
       "count": 1,
       "access": "read",
-      "tables": { "executor_deployment": "execution", "target": "db" },
+      "tables": {
+        "executor_deployment": "execution",
+        "target": "db"
+      },
       "reason": "Reads the plan's deployment with its target's current context and profile in one snapshot."
     },
     {
@@ -2034,9 +2120,49 @@
       "fingerprint": "a348370f97e3755e",
       "count": 1,
       "access": "read",
-      "tables": { "command": "db", "executor_approval": "execution", "executor_run": "execution" },
+      "tables": {
+        "command": "db",
+        "executor_approval": "execution",
+        "executor_run": "execution"
+      },
       "constants": ["commands"],
       "reason": "Reads a run's approval with its command's payload and scope, so the authority check compares them at one snapshot."
+    },
+    {
+      "file": "src/header/active-sessions.repository.ts",
+      "fingerprint": "c935a505899bedb8",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_slot": "agents",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lane": "processing"
+      },
+      "constants": [
+        "agentSessions",
+        "agentSlots",
+        "commands",
+        "processingAttempts",
+        "processingInputs",
+        "processingJobs",
+        "processingLanes"
+      ],
+      "reason": "Reads the account's sessions that hold a lane or slot, are queued or running, or wait for an answer, with each one's attempt, job stage and sealed input, scoped through the attempt's command, so the header lists active work from one snapshot."
+    },
+    {
+      "file": "src/live/projection.repository.ts",
+      "fingerprint": "ecebd0544f4aa0b2",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "ui_stream": "db"
+      },
+      "reason": "Reads the account's batches with the head of each batch's event stream, most recently updated first, so a live pass compares every subscribed stream's head in one snapshot."
     },
     {
       "file": "src/media/decode.repository.ts",
@@ -2115,7 +2241,10 @@
       "fingerprint": "0444014d16121af6",
       "count": 1,
       "access": "read",
-      "tables": { "command": "db", "executor_run": "execution" },
+      "tables": {
+        "command": "db",
+        "executor_run": "execution"
+      },
       "reason": "Reads when each approval's run was started, so the media snapshot shows pinned evidence with its run at one snapshot."
     },
     {
@@ -2123,7 +2252,10 @@
       "fingerprint": "f2c72704c7659022",
       "count": 1,
       "access": "read",
-      "tables": { "command": "db", "media_command_binding": "media" },
+      "tables": {
+        "command": "db",
+        "media_command_binding": "media"
+      },
       "constants": ["commands"],
       "reason": "Reads a command's media binding with the command's owner, so decode inputs are bound only for the command's own actor and target."
     },
@@ -2132,7 +2264,10 @@
       "fingerprint": "7b0ead366789b19b",
       "count": 1,
       "access": "read",
-      "tables": { "capture_evidence_observation": "capture", "media_preview": "media" },
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "media_preview": "media"
+      },
       "reason": "Reads an observation's region with its page preview, so a region crop is served only for a page that exists."
     },
     {
@@ -2154,7 +2289,10 @@
       "fingerprint": "53e317d247b5cc23",
       "count": 1,
       "access": "write",
-      "tables": { "capture_batch": "capture", "media_rendition_backfill": "media" },
+      "tables": {
+        "capture_batch": "capture",
+        "media_rendition_backfill": "media"
+      },
       "reason": "Settles abandoned backfill claims in the worker's batch scope in one statement, so a claim recovered meanwhile is not settled twice."
     },
     {
@@ -2187,7 +2325,10 @@
       "fingerprint": "00921a04cccab150",
       "count": 1,
       "access": "read",
-      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "media_version": "media"
+      },
       "reason": "Reads an observation with its photo's evidence and version, so the lot's sessions get a new-evidence notice naming the photo it sits on."
     },
     {
@@ -2281,7 +2422,10 @@
       "fingerprint": "34f56dfafa280e6e",
       "count": 1,
       "access": "read",
-      "tables": { "agent_session": "agents", "processing_attempt_lot": "processing" },
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt_lot": "processing"
+      },
       "reason": "Reads how many earlier attempts with a session each job took part in, joining its memberships to their sessions, so the session history counts what the snapshot shows."
     },
     {
@@ -2479,7 +2623,10 @@
       "fingerprint": "5d3816f00e04385d",
       "count": 1,
       "access": "read",
-      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "media_version": "media"
+      },
       "reason": "Reads the batch's observations whose evidence version is removed, so a brief entry naming one of them is left out."
     },
     {
@@ -2544,7 +2691,10 @@
       "fingerprint": "40761a0d7d2274c8",
       "count": 1,
       "access": "read",
-      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
+      "tables": {
+        "agent_session_lineage": "processing",
+        "capture_batch": "capture"
+      },
       "reason": "Reads a lot group lineage's batch revision, so a group notice names the capture revision its brief shows."
     },
     {
@@ -2564,7 +2714,10 @@
       "fingerprint": "ca816ba2c57d5777",
       "count": 1,
       "access": "read",
-      "tables": { "capture_batch": "capture", "processing_job": "processing" },
+      "tables": {
+        "capture_batch": "capture",
+        "processing_job": "processing"
+      },
       "reason": "Reads a lot's Research and Images jobs in unarchived batches, so an archived batch's sessions are told nothing of a Match hold."
     },
     {
@@ -2703,7 +2856,10 @@
       "fingerprint": "dd44e6b6ec39a86b",
       "count": 1,
       "access": "write",
-      "tables": { "capture_selection": "capture", "processing_match_own_part": "processing/match" },
+      "tables": {
+        "capture_selection": "capture",
+        "processing_match_own_part": "processing/match"
+      },
       "reason": "Records a lot's confirmed Part draft as its own, reading the draft's identifiers from Capture's latest choice selection, so Capture's binding stays the one Match searched."
     },
     {
@@ -2711,7 +2867,10 @@
       "fingerprint": "8820c2cea4bda9f7",
       "count": 1,
       "access": "read",
-      "tables": { "capture_batch": "capture", "processing_match_search": "processing/match" },
+      "tables": {
+        "capture_batch": "capture",
+        "processing_match_search": "processing/match"
+      },
       "reason": "Reads due, unsettled search requests in the scope's batches, scoping through Capture's batch, so the sweep runs the oldest first."
     },
     {
@@ -2824,11 +2983,32 @@
       "reason": "Locks a job and its current work's attempt and reads its session state and group membership, so Start fresh checks the session is replaceable under the lock."
     },
     {
+      "file": "src/records/fills.repository.ts",
+      "fingerprint": "7eac53c651f6917a",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_lot": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "capture_selection": "capture",
+        "processing_attempt": "processing",
+        "processing_job": "processing",
+        "processing_match": "processing/match",
+        "processing_match_own_part": "processing/match",
+        "processing_proposal": "processing",
+        "processing_proposal_match": "processing"
+      },
+      "reason": "Reads a proposal's value only while it was published under the lot's current Match outcome, identity revision and Capture binding, so a fill is backed only by a proposal that still stands."
+    },
+    {
       "file": "src/review/dispatches.repository.ts",
       "fingerprint": "331bd2629a88e83e",
       "count": 1,
       "access": "lock",
-      "tables": { "command": "db", "manual_dispatch": "review" },
+      "tables": {
+        "command": "db",
+        "manual_dispatch": "review"
+      },
       "constants": ["commands"],
       "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"],
       "reason": "Locks a workflow's dispatch and reads its command, found by the command's workflow ID."
@@ -2854,7 +3034,10 @@
       "fingerprint": "73633b92fecd8cc7",
       "count": 1,
       "access": "lock",
-      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
+      "tables": {
+        "executor_run": "execution",
+        "manual_dispatch": "review"
+      },
       "locks": ["FOR SHARE OF d"],
       "reason": "Shares every dispatch of a target's runs, so a dispatch moving to running and the deployment switch wait for each other."
     },
@@ -2863,7 +3046,10 @@
       "fingerprint": "b9ad1c6de1c423f3",
       "count": 1,
       "access": "read",
-      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
+      "tables": {
+        "executor_run": "execution",
+        "manual_dispatch": "review"
+      },
       "constants": ["executorRuns"],
       "reason": "Reads each of a target's runs' latest dispatch, found through the run's target."
     },
@@ -2872,329 +3058,11 @@
       "fingerprint": "3a222d94ca9ad738",
       "count": 1,
       "access": "read",
-      "tables": { "capture_batch": "capture", "manual_preparation_issue_page": "review" },
+      "tables": {
+        "capture_batch": "capture",
+        "manual_preparation_issue_page": "review"
+      },
       "reason": "Reads an issue page only within its batch's actor and target context, so the scope check and read are one statement."
-    }
-  ],
-  "legacy": [
-    {
-      "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "5ba28406b446ebc5",
-      "count": 1,
-      "access": "read",
-      "reads": ["command"],
-      "writes": [],
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/capture/batch.repository.ts",
-      "fingerprint": "71d1e7c286c623e3",
-      "count": 1,
-      "access": "read",
-      "reads": ["target"],
-      "writes": [],
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/capture/batch.repository.ts",
-      "fingerprint": "f2898c3e7d67ec08",
-      "count": 1,
-      "access": "read",
-      "reads": ["ui_stream"],
-      "writes": [],
-      "constants": ["streams"]
-    },
-    {
-      "file": "src/db/authority.ts",
-      "fingerprint": "7f9ce7f846c318ee",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["ui_stream"]
-    },
-    {
-      "file": "src/db/authority.ts",
-      "fingerprint": "92a7a671c93ec11c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["ui_event"]
-    },
-    {
-      "file": "src/db/authority.ts",
-      "fingerprint": "c8d6912f68e80dba",
-      "count": 1,
-      "access": "read",
-      "reads": ["idempotency_record"],
-      "writes": []
-    },
-    {
-      "file": "src/db/authority.ts",
-      "fingerprint": "c9b630ffc09565d3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["idempotency_record"]
-    },
-    {
-      "file": "src/execution/runs.repository.ts",
-      "fingerprint": "557df846a3718a56",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["command"],
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/execution/runs.repository.ts",
-      "fingerprint": "a62b8b23024843ca",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["outbox"],
-      "constants": ["outbox"]
-    },
-    {
-      "file": "src/execution/sources.repository.ts",
-      "fingerprint": "4a682146151e65a6",
-      "count": 1,
-      "access": "lock",
-      "reads": ["target"],
-      "writes": [],
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/execution/sources.repository.ts",
-      "fingerprint": "bb35b12d84f22230",
-      "count": 1,
-      "access": "lock",
-      "reads": ["target"],
-      "writes": [],
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/execution/sources.repository.ts",
-      "fingerprint": "c02c82bc4f540fd6",
-      "count": 1,
-      "access": "lock",
-      "reads": ["target"],
-      "writes": [],
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/execution/sources.repository.ts",
-      "fingerprint": "fa18283123e53410",
-      "count": 1,
-      "access": "lock",
-      "reads": ["target"],
-      "writes": [],
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/header/active-sessions.ts",
-      "fingerprint": "5f2d2eb7ef0173e8",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "agent_slot",
-        "command",
-        "processing_attempt",
-        "processing_input",
-        "processing_job",
-        "processing_lane"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": [
-        "agentSessions",
-        "agentSlots",
-        "commands",
-        "processingAttempts",
-        "processingInputs",
-        "processingJobs",
-        "processingLanes"
-      ]
-    },
-    {
-      "file": "src/header/binding.ts",
-      "fingerprint": "71d1e7c286c623e3",
-      "count": 1,
-      "access": "read",
-      "reads": ["target"],
-      "writes": [],
-      "constants": ["targets"]
-    },
-    {
-      "file": "src/live/projection.ts",
-      "fingerprint": "04a9b1ad727911e2",
-      "count": 1,
-      "access": "read",
-      "reads": ["ui_event"],
-      "writes": []
-    },
-    {
-      "file": "src/live/projection.ts",
-      "fingerprint": "ecebd0544f4aa0b2",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "ui_stream"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/live/projection.ts",
-      "fingerprint": "f691778a0387cd12",
-      "count": 1,
-      "access": "read",
-      "reads": ["target"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/targets.repository.ts",
-      "fingerprint": "1ce5812245174421",
-      "count": 1,
-      "access": "read",
-      "reads": ["target"],
-      "writes": []
-    },
-    {
-      "file": "src/operations/targets.repository.ts",
-      "fingerprint": "48e393c6de69ae14",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["target"]
-    },
-    {
-      "file": "src/operations/targets.repository.ts",
-      "fingerprint": "f691778a0387cd12",
-      "count": 1,
-      "access": "read",
-      "reads": ["target"],
-      "writes": []
-    },
-    {
-      "file": "src/records/fills.ts",
-      "fingerprint": "7eac53c651f6917a",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_lot",
-        "capture_lot_evidence_observation",
-        "capture_selection",
-        "processing_attempt",
-        "processing_job",
-        "processing_match",
-        "processing_match_own_part",
-        "processing_proposal",
-        "processing_proposal_match"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/research/receipts.ts",
-      "fingerprint": "5e3defad13db1b6a",
-      "count": 1,
-      "access": "read",
-      "reads": ["research_receipt"],
-      "writes": []
-    },
-    {
-      "file": "src/research/receipts.ts",
-      "fingerprint": "7c27bbf0e2eb42dc",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["research_receipt"]
-    },
-    {
-      "file": "src/research/receipts.ts",
-      "fingerprint": "e213127e7c486a7b",
-      "count": 1,
-      "access": "read",
-      "reads": ["research_receipt"],
-      "writes": []
-    },
-    {
-      "file": "src/research/receipts.ts",
-      "fingerprint": "e2e3a4b3ed06c799",
-      "count": 1,
-      "access": "read",
-      "reads": ["research_receipt"],
-      "writes": []
-    },
-    {
-      "file": "src/research/receipts.ts",
-      "fingerprint": "e7790ade7b197d71",
-      "count": 1,
-      "access": "read",
-      "reads": ["research_receipt"],
-      "writes": []
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "8b2b81aeee985c8a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["outbox"],
-      "constants": ["outbox"]
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "cb227bd7df0ae7bc",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["command"],
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/review/runs.repository.ts",
-      "fingerprint": "d56ac9b09342f5e3",
-      "count": 1,
-      "access": "read",
-      "reads": ["ui_stream"],
-      "writes": [],
-      "constants": ["streams"]
-    },
-    {
-      "file": "src/workers/delivery.ts",
-      "fingerprint": "07f19a29c064fdc1",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["outbox"],
-      "constants": ["outbox"]
-    },
-    {
-      "file": "src/workers/delivery.ts",
-      "fingerprint": "748af93fc30930a9",
-      "count": 1,
-      "access": "read",
-      "reads": ["command"],
-      "writes": [],
-      "constants": ["commands"]
-    },
-    {
-      "file": "src/workers/delivery.ts",
-      "fingerprint": "8a250d7618c4aed3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["outbox"],
-      "constants": ["outbox"]
-    },
-    {
-      "file": "src/workers/delivery.ts",
-      "fingerprint": "fd75aff2907be80f",
-      "count": 1,
-      "access": "read",
-      "reads": ["outbox"],
-      "writes": [],
-      "constants": ["outbox"]
     }
   ]
 }

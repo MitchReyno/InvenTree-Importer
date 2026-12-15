@@ -1258,3 +1258,49 @@ No blocking findings. No undeclared change to bindings, connections, transaction
 4. **Out of scope: concurrent raw-output inserts can pass the row cap.** Inherited from the base and already #685. Its `TODO(#685)` moved from the service's call to the statement in `raw-output.repository.ts`, where the defect now sits.
 
 These are wording and one moved comment, so no further round.
+
+### PR-I: placement decisions (2026-12-15)
+
+- **The legacy list is empty and gone.** The 34 entries left after PR-H moved: 19 statements on `db`'s tables in capture, execution, operations, review, agents and `db/authority.ts`, five in `research`, four in `workers`, and six in `header`, `live` and `records`.
+- **`db`'s repositories** are `command`, `outbox`, `stream` (streams and events), `idempotency` and `targets`. `db/authority.ts` keeps its API and calls them: its advisory lock is `lockIdempotencyScope`, the stream head step is `updateStreamHead` (own-counter step) and the event insert is `insertEvent`, in the same order as before. Any module's service may import `db`'s repositories, as the design allows, so `db` has no pass-through services.
+- **Carry-overs that became `db` functions:**
+  - `selectStreamHead` (capture) and `selectStreamHeadText` (review, which casts the head to text) stay two statements.
+  - `selectTargetContext` serves capture and `header` (identical statements).
+  - `lockTarget` merges execution's plan and run locks (identical after their arguments became `targetId`). `lockTargetRevision` and `lockTargetContext` keep their own selections.
+  - `selectTargetOnContext` serves operations' readiness and the live projection (identical text). `selectCurrentContext` and `updateTargetProfile` come from operations; `operations/targets.repository.ts` is gone.
+  - `insertCommand` merges processing's two identical command inserts with execution's apply command and review's recovery command, whose services now build the row. `insertOutbox` takes their outbox rows.
+  - The delivery worker's four statements are `selectCommandById`, `selectDeliveryConflict`, `updateDeliveryConflict` and `updateDeliveryAcked`.
+- **The three limits earlier PRs left for this one:**
+  - Execution's apply command: `authority.service.ts` passes `APPLY_KIND`, `APPLY_QUEUE` and `applyWorkflowId(runId)`, and its check of a retained command uses the same three.
+  - Review's recovery command: `review/recovery-command.ts` holds `RECOVERY_KIND`, `RECOVERY_QUEUE` and `recoveryWorkflowId`, used by `run-commands.service.ts` to write and `runner.service.ts` to check.
+  - The designation profile: `designate.service.ts` passes `DESIGNATED_PROFILE` to `updateTargetProfile` (`profile = $2`). This is the PR's one raw SQL text change.
+- **The command-scope condition** inside agents' `selectPendingLineages` is `db`'s `commandInScope`, a fragment producer extracted unchanged, which the shrink check counts as a move.
+- **`research`** has `receipts.repository.ts`: the scoped reads, the budget read, the insert and the budget lock. `receipts.service.ts` keeps the transaction and the checks.
+- **Joined reads in modules without tables** sit in their own repositories with reasons: `header/active-sessions.repository.ts` (its `51` became the service's `ACTIVE_SESSION_SCAN`), `live/projection.repository.ts` and `records/fills.repository.ts`.
+- **The live projection's guard.** Every statement of a projection pass goes through a wrapper that refuses to start one after the pass is aborted. The wrapper is the repositories' connection (`db/statements.ts`, a type for anything with `query`), so `selectEventWindow`, `selectTargetOnContext` and `selectBatchHeads` still run behind it. `SET TRANSACTION` stays in the service.
+- **Services.** 13 files became `*.service.ts`, with three colocated tests: `attention/reader`, `header/{active-sessions,binding,imports,processing,work}`, `inbox/projection`, `live/{projection,projection-gate}`, `records/{fills,reader}`, `research/receipts` and `workers/delivery`. Each holds its transaction control (`SET TRANSACTION` snapshots, savepoints, the gate's `BEGIN`/`COMMIT`/`ROLLBACK`).
+- **Left as they are:** `dev/*` and the `grants.ts` files run only role, grant and catalogue commands, which the design exempts, and keep their names as `review/grants.ts` did in PR-C. `dev/local-writer.ts`'s session advisory lock moved to `dev/locks.repository.ts`. `main.ts` and the routes only pass pools on.
+- **The map format.** `legacy` and `migratedModules` are removed from the map, its type and the analyser, which now refuses a map that carries either (`retired-key`). The legacy conditions went with them, which removes the code path of #821. `generateLegacy` became `unlistedEntries`, which `report` and the tests use. ESLint's rules now cover every module instead of the listed ones.
+- **The written-values check** is in the policy test (`written-value`). For every `*.repository.ts` it reads each Drizzle `values`, `set` and `onConflictDoUpdate` and each raw `SET` and `VALUES` list, and fails a value that is not a parameter or one of the storage shapes the guideline names. It passes on the tree with no code change. Its limits, stated in the architecture: it does not look inside a spliced constant, a row object a service builds or a stored function's body, and it knows a counter by its column name (`version`, `revision`, `count`, `attempts`, `seq`, `sequence`, `generation`, `head`).
+- **Policy cases retired** with the legacy rules: "a legacy entry admits its statement exactly", "migratedModules holds a module to its legacy conditions", "a legacy entry stops at its exact statement", "each legacy entry first fails at the owner PR the plan assigns it to", "a carry-over read, write or lock in a repository waits for its table owner's PR" and "a fragment producer's legacy entries wait for the producer's module". Three were converted to cases without a legacy list: the renamed-variables fingerprint, the foreign constant import and the positive count (now on a joined entry).
+
+### PR-I: adversarial pass before round 1 (2026-12-15, by me)
+
+- Raw SQL text: `rawsql2` against `main` differs in one statement, the designation update (`profile = $2`), and by two merges of identical text (the target-on-context read and the target lock).
+- Statement order (`order-i`): 684 functions unchanged, 8 differ, each from where a function now lives: the command-scope condition and the stream-head and target reads are `db` functions the tool now expands or no longer double-counts by name, and the cutover functions reach the same `target` lock through the same service, whose import alone changed.
+- `db/authority.ts`: `idempotent` still takes the scope lock, then reads, then runs the work and retains the record; `appendEvent` still steps the stream head and then inserts the event with the sequence the step returned. The advisory lock binds the same canonical identity.
+- The command rows: execution's and review's services build the rows the repositories used to. Each field matches the base (`kind`, `queueName`, `workflowId`, `handlerVersion`, the payload and its digest), and the check of a retained command uses the same helpers as the write.
+- The live guard: all three statements of a pass run through `db: Statements = { query }`, so an aborted pass still starts no further statement; `SET TRANSACTION` is still the pass's first statement.
+- The delivery worker: read the command, read the conflict, enqueue, then one of the two updates, on the pool as before. `deliveryAttempts + 1` and `ackedAt = now()` are named storage shapes.
+- Research receipts: the budget lock, prior read, budget read and insert keep their order inside the one transaction.
+- Format change: a map with `legacy` or `migratedModules` fails (`retired-key`; seen failing first, then passing). With the keys gone a statement outside its owner's repository has no allowance left: the fixture case fails with `unlisted-statement`.
+- The written-values check: mutation-checked eight ways (the counter rule for raw and Drizzle steps, copy-and-clear, the optional-parameter fallback, the repository-only scope, the retired-key rule, the `CASE` between parameters and `new` values); each mutation fails a case. It passes on the tree without a code change, and the seven statements a first prototype flagged are each a shape the guideline names.
+- ESLint for every module: the real tree is clean, and the fixture now refuses a second module's repository import that the listed-modules rule had let through.
+- Docs: searched Markdown outside archives and other changes' plans for the 13 renamed files and `operations/targets.repository.ts`; the architecture and research docs are updated.
+
+### PR-I: gates before round 1 (2026-12-15)
+
+- intake-server: tsc 0 errors, ESLint clean, fast suite 1266/1266 (three fewer than before: six legacy policy cases retired, two added, one renamed), `test:policy` passes, ownership check 0 failures.
+- 18 PG files covering the moved statements (header, live, records, research, the delivery worker, designation, operations recovery and foundation, the database, execution, Match and agents): 159/159. The full PG and process tiers run in CI.
+- `entries-shrink.cjs` and the clock-list check against `main`: pass. `pnpm test:tooling`: 47 of 47 files.
+- Root: `lint:readability`, `lint:tests`, `lint:markdown`, `lint:unused` and `test:known-issues` pass.

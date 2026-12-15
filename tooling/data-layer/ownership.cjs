@@ -1223,13 +1223,18 @@ function accessOf(unit) {
   return 'read'
 }
 
-/** Builds every check result from a tree: statements, failures and the legacy entries they need. */
+/** Builds every check result from a tree: statements, failures and the statements no entry covers. */
 function analyse({ files, migrations, map }) {
   const tree = new Tree({ files, migrations, map })
   const failures = []
   const fail = (kind, detail) => failures.push({ kind, ...detail })
   const ownerOf = (relation) => tree.owner.get(relation) ?? '?'
-  const migrated = new Set(map.migratedModules ?? [])
+  // Every module's move is complete, so the map has no list of what is still to move.
+  for (const retired of ['legacy', 'migratedModules'])
+    if (retired in map)
+      fail('retired-key', {
+        message: `the map no longer takes ${retired}: every statement is in its owner's repository or a listed exception`,
+      })
 
   // The map names every relation once, and only relations the migrations or the runner create.
   const mapped = new Map()
@@ -1267,13 +1272,6 @@ function analyse({ files, migrations, map }) {
       fail('stale-owner', {
         table: relation,
         message: `the map names ${relation}, which no migration or the runner creates`,
-      })
-  }
-  for (const module of migrated) {
-    if (!tree.modules.has(module))
-      fail('migrated-module', {
-        module,
-        message: `migratedModules names ${module}, which is not a module`,
       })
   }
 
@@ -1441,13 +1439,6 @@ function analyse({ files, migrations, map }) {
       fail('joined-mismatch', describe(unit, 'the joined entry does not match the statement'))
     }
   }
-  for (const entry of map.legacy ?? []) {
-    const taken = consume(entry, 'legacy')
-    if (taken.length === 0) continue
-    const expected = legacyEntry(taken[0], entry.count)
-    if (JSON.stringify(expected) !== JSON.stringify(entry))
-      fail('legacy-mismatch', describe(taken[0], 'the legacy entry does not match the statement'))
-  }
   const unlisted = []
   for (const group of needGroups.values()) {
     for (const unit of group) {
@@ -1457,7 +1448,7 @@ function analyse({ files, migrations, map }) {
         describe(
           unit,
           unit.joined
-            ? 'a joined statement outside a listed joined or legacy entry'
+            ? 'a joined statement outside a listed joined entry'
             : `outside ${unit.owners[0]}'s *.repository.ts files`,
         ),
       )
@@ -1581,8 +1572,7 @@ function analyse({ files, migrations, map }) {
     if (!allowedConstants.has(file)) allowedConstants.set(file, new Set())
     for (const name of names ?? []) allowedConstants.get(file).add(name)
   }
-  for (const entry of [...(map.legacy ?? []), ...(map.joined ?? [])])
-    allow(entry.file, entry.constants)
+  for (const entry of map.joined ?? []) allow(entry.file, entry.constants)
   for (const entry of map.fragments ?? []) allow(entry.producer.file, entry.constants)
   for (const [file, parsed] of tree.parsed) {
     const module = tree.moduleOf(file)
@@ -1625,7 +1615,7 @@ function analyse({ files, migrations, map }) {
               table: constant.relation,
               owner,
               access: 'import',
-              message: `imports ${owner}'s table constant ${constant.name} with no joined, fragment or legacy entry naming it`,
+              message: `imports ${owner}'s table constant ${constant.name} with no joined or fragment entry naming it`,
             })
           }
         }
@@ -1654,56 +1644,234 @@ function analyse({ files, migrations, map }) {
     }
   }
 
-  // A listed fragment producer's own statements stay in its module until that module's PR.
-  // TODO(#821): granted by file and fingerprint, so an identical direct query in the file is covered too.
-  const producerNames = new Set(
-    (map.fragments ?? []).map((entry) => `${entry.producer.file}\0${entry.producer.name}`),
-  )
-  const producerStatements = new Set(
-    tree.units
-      .filter((unit) => producerNames.has(`${unit.file}\0${unit.function}`))
-      .map((unit) => key(unit.file, unit.fingerprint)),
-  )
-
-  // Legacy conditions for each module whose owner PR has merged.
-  for (const module of migrated) {
-    for (const entry of map.legacy ?? []) {
-      const entryModule = tree.moduleOf(entry.file)
-      const tables = [...entry.reads, ...entry.writes]
-      const writeOwners = sortedUnique(entry.writes.map(ownerOf))
-      const writesLater =
-        entry.access === 'write' && writeOwners.every((owner) => !migrated.has(owner))
-      const namesModule = tables.some((relation) => ownerOf(relation) === module)
-      if (namesModule) {
-        const laterRead = entry.joined && entry.access !== 'write' && !migrated.has(entryModule)
-        const laterWrite = entry.joined && writesLater
-        const laterProducer =
-          producerStatements.has(key(entry.file, entry.fingerprint)) && !migrated.has(entryModule)
-        if (!laterRead && !laterWrite && !laterProducer) {
-          fail('legacy-migrated-table', {
-            file: entry.file,
-            message: `legacy entry ${entry.fingerprint} names ${module}'s tables after ${module}'s owner PR`,
-          })
-        }
-      }
-      if (entryModule === module) {
-        // A single-owner carry-over waits in one of this module's repositories.
-        const carryOver =
-          !entry.joined &&
-          isRepository(entry.file) &&
-          tables.every((relation) => !migrated.has(ownerOf(relation)))
-        const laterWrite = entry.joined && writesLater
-        if (!carryOver && !laterWrite) {
-          fail('legacy-migrated-file', {
-            file: entry.file,
-            message: `legacy entry ${entry.fingerprint} in ${module} is not waiting for a later owner PR`,
-          })
-        }
-      }
-    }
-  }
+  writtenValueFailures(tree, fail)
 
   return { tree, failures, statements, unlisted }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Written values
+
+/** A row's own counter, by its column name: the only columns a repository may step. */
+const COUNTER = /(version|revision|count|attempts?|seq|sequence|generation|head)$/i
+const PARAMETER = String.raw`\$\d+(?:::[a-z_ ]+(?:\[\])?)?`
+const COLUMN = String.raw`[a-z_][a-z_.]*`
+const whole = (pattern) => new RegExp(`^${pattern}$`, 'i')
+
+/** The storage shapes a raw `SET` or `VALUES` item may take besides a bound parameter. */
+const RAW_SHAPES = [
+  whole(PARAMETER),
+  /^null$/i,
+  /^now\(\)$/i,
+  /^clock_timestamp\(\)$/i,
+  whole(String.raw`coalesce\(\s*(?:${PARAMETER}|${COLUMN})\s*,\s*(?:${PARAMETER}|${COLUMN})\s*\)`),
+  /^excluded\.[a-z_]+$/i,
+  // A spliced constant is checked where it is written.
+  /^\$\{\}$/,
+  // A function of parameters alone, such as a stored function or a digest.
+  whole(String.raw`${COLUMN}\((?:\s*${PARAMETER}\s*,?)*\)`),
+  // A watermark from the rows the same statement deletes.
+  whole(String.raw`greatest\(\s*${COLUMN}\s*,\s*\(select .*\)\s*\)`),
+]
+
+function splitTopLevel(text) {
+  const parts = []
+  let depth = 0
+  let current = ''
+  for (const char of text) {
+    if (char === '(') depth += 1
+    if (char === ')') depth -= 1
+    if (char === ',' && depth === 0) {
+      parts.push(current)
+      current = ''
+    } else current += char
+  }
+  parts.push(current)
+  return parts.map((part) => part.trim()).filter(Boolean)
+}
+
+function counterStep(value) {
+  const step = new RegExp(`^(${COLUMN})\\s*[+-]\\s*(?:1|${PARAMETER})$`, 'i').exec(value)
+  return step !== null && COUNTER.test(step[1])
+}
+
+/** A `CASE` whose every result is a parameter, `NULL` or a column of the row. */
+function caseBetweenParameters(value) {
+  if (!/^case\b.*\bend$/i.test(value)) return false
+  const results = [...value.matchAll(/\b(?:then|else)\s+(.+?)(?=\s+(?:when|else|end)\b)/gi)]
+  const result = new RegExp(`^(?:${PARAMETER}|null|${COLUMN})$`, 'i')
+  return results.length > 0 && results.every((match) => result.test(match[1].trim()))
+}
+
+/** A delay from the row's own counter, with only bound numbers. */
+function boundedDelay(value) {
+  const delay = /^now\(\)\s*\+\s*make_interval\((.*)\)$/i.exec(value)
+  if (!delay) return false
+  const rest = delay[1].replace(new RegExp(PARAMETER, 'gi'), '').replace(/[+-]\s*1\b/g, '')
+  return !/['\d]/.test(rest)
+}
+
+function rawValueAllowed(value, cleared) {
+  return (
+    RAW_SHAPES.some((shape) => shape.test(value)) ||
+    counterStep(value) ||
+    caseBetweenParameters(value) ||
+    boundedDelay(value) ||
+    // One column copied to another in the statement that clears the first.
+    cleared.has(value.toLowerCase())
+  )
+}
+
+/** Each `SET` list of a statement, up to the keyword that ends it outside any parentheses. */
+function setClauses(flat) {
+  const clauses = []
+  for (const start of flat.matchAll(/\bset\s+/gi)) {
+    let depth = 0
+    let end = flat.length
+    for (let at = start.index + start[0].length; at < flat.length; at += 1) {
+      if (flat[at] === '(') depth += 1
+      if (flat[at] === ')') depth -= 1
+      if (depth < 0 || (depth === 0 && /^\s+(?:where|returning|from)\b/i.test(flat.slice(at)))) {
+        end = at
+        break
+      }
+    }
+    clauses.push(flat.slice(start.index + start[0].length, end))
+  }
+  return clauses
+}
+
+/** Every written value of a raw statement that is no parameter and no named shape. */
+function rawWrittenValues(text) {
+  const found = []
+  const flat = text.replace(/\s+/g, ' ')
+  for (const assignments of setClauses(flat)) {
+    const items = splitTopLevel(assignments).map((item) => {
+      const equals = item.indexOf('=')
+      return equals < 0 ? ['', item] : [item.slice(0, equals).trim(), item.slice(equals + 1).trim()]
+    })
+    const cleared = new Set(
+      items.filter(([, value]) => /^null$/i.test(value)).map(([column]) => column.toLowerCase()),
+    )
+    for (const [column, value] of items)
+      if (!rawValueAllowed(value, cleared)) found.push(`${column}=${value}`)
+  }
+  for (const values of flat.matchAll(
+    /\bvalues\s*\((.*?)\)(?=\s*(?:on conflict\b|returning\b|,\s*\(|$))/gi,
+  ))
+    for (const value of splitTopLevel(values[1]))
+      if (!rawValueAllowed(value, new Set())) found.push(value)
+  return found
+}
+
+/** The shapes an `sql` template may take as a Drizzle written value. */
+function drizzleSqlAllowed(template) {
+  const spans = ts.isNoSubstitutionTemplateLiteral(template) ? [] : template.templateSpans
+  const text = ts.isNoSubstitutionTemplateLiteral(template)
+    ? template.text
+    : template.head.text + spans.map((span) => `\${}${span.literal.text}`).join('')
+  const shape = text.trim()
+  if (/^(?:now|clock_timestamp)\(\)$/i.test(shape)) return true
+  if (/^\$\{\}::[a-z_ ]+(?:\[\])?$/i.test(shape)) return true
+  if (/^coalesce\(\s*\$\{\}\s*,\s*\$\{\}\s*\)$/i.test(shape)) return true
+  if (/^\$\{\}\s*[+-]\s*1$/.test(shape)) {
+    const column = spans[0].expression
+    return ts.isPropertyAccessExpression(column) && COUNTER.test(column.name.text)
+  }
+  return false
+}
+
+/** Why a Drizzle written value is refused, for each refused part of it. */
+function drizzleWrittenValues(node, found = []) {
+  const refuse = (why) => found.push(`${why}: ${node.getText().replace(/\s+/g, ' ').slice(0, 60)}`)
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isSpreadAssignment(node)
+  )
+    return drizzleWrittenValues(node.expression, found)
+  if (ts.isObjectLiteralExpression(node)) {
+    for (const property of node.properties)
+      if (ts.isPropertyAssignment(property)) drizzleWrittenValues(property.initializer, found)
+      else if (ts.isSpreadAssignment(property)) drizzleWrittenValues(property.expression, found)
+    return found
+  }
+  if (ts.isConditionalExpression(node)) {
+    drizzleWrittenValues(node.whenTrue, found)
+    return drizzleWrittenValues(node.whenFalse, found)
+  }
+  if (ts.isBinaryExpression(node)) {
+    // An optional parameter falling back to another, or to nothing.
+    if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
+      drizzleWrittenValues(node.left, found)
+      return drizzleWrittenValues(node.right, found)
+    }
+    refuse('arithmetic')
+    return found
+  }
+  if (ts.isTaggedTemplateExpression(node)) {
+    if (!drizzleSqlAllowed(node.template)) refuse('sql')
+    return found
+  }
+  if (
+    ts.isStringLiteral(node) ||
+    ts.isNumericLiteral(node) ||
+    ts.isBigIntLiteral(node) ||
+    ts.isNoSubstitutionTemplateLiteral(node) ||
+    ts.isTemplateExpression(node) ||
+    node.kind === ts.SyntaxKind.TrueKeyword ||
+    node.kind === ts.SyntaxKind.FalseKeyword
+  )
+    refuse('literal')
+  else if (ts.isNewExpression(node)) refuse('new value')
+  return found
+}
+
+/** A failure for each value a repository writes that is no parameter and no named storage shape. */
+function writtenValueFailures(tree, fail) {
+  for (const [file, parsed] of tree.parsed) {
+    if (!isRepository(file)) continue
+    const report = (node, values) => {
+      for (const value of values)
+        fail('written-value', {
+          file,
+          line: lineOf(parsed.source, node.getStart()),
+          message: `writes ${value}, which is no parameter and no storage shape the guidelines name; the service passes it`,
+        })
+    }
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const method = node.expression.name.text
+        const [first] = node.arguments
+        if ((method === 'values' || method === 'set') && first)
+          report(first, drizzleWrittenValues(first))
+        if (method === 'onConflictDoUpdate' && first && ts.isObjectLiteralExpression(first)) {
+          const set = first.properties.find(
+            (property) => ts.isPropertyAssignment(property) && property.name.getText() === 'set',
+          )
+          if (set) report(set, drizzleWrittenValues(set.initializer))
+        }
+      }
+      const tagged = ts.isTaggedTemplateExpression(node)
+      const literal =
+        !tagged &&
+        (ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node) ||
+          ts.isTemplateExpression(node)) &&
+        !ts.isTaggedTemplateExpression(node.parent)
+      if (literal || (tagged && node.tag.getText() === 'sql')) {
+        const template = tagged ? node.template : node
+        const text = ts.isTemplateExpression(template)
+          ? template.head.text +
+            template.templateSpans.map((span) => `\${}${span.literal.text}`).join('')
+          : template.text
+        if (/\b(?:update|insert into)\b/i.test(text)) report(node, rawWrittenValues(text))
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(parsed.source)
+  }
 }
 
 function describe(unit, message) {
@@ -1718,8 +1886,8 @@ function describe(unit, message) {
   }
 }
 
-/** A legacy entry for a statement, in the map's key order. */
-function legacyEntry(unit, count) {
+/** A statement as an entry, in the map's key order. */
+function statementEntry(unit, count) {
   const entry = {
     file: unit.file,
     fingerprint: unit.fingerprint,
@@ -1733,9 +1901,9 @@ function legacyEntry(unit, count) {
   return entry
 }
 
-/** The legacy list that covers every statement the check finds outside its owner's repositories. */
-function generateLegacy(input) {
-  const { unlisted } = analyse({ ...input, map: { ...input.map, legacy: [] } })
+/** Every statement the check finds with no entry covering it, grouped as entries. */
+function unlistedEntries(input) {
+  const { unlisted } = analyse(input)
   const groups = new Map()
   for (const unit of unlisted) {
     const unitKey = `${unit.file}\0${unit.fingerprint}`
@@ -1743,7 +1911,7 @@ function generateLegacy(input) {
     groups.get(unitKey).push(unit)
   }
   return [...groups.values()]
-    .map((units) => legacyEntry(units[0], units.length))
+    .map((units) => statementEntry(units[0], units.length))
     .sort((a, b) => a.file.localeCompare(b.file) || a.fingerprint.localeCompare(b.fingerprint))
 }
 
@@ -1846,7 +2014,7 @@ module.exports = {
   formatFailure,
   generateFragments,
   generateFunctions,
-  generateLegacy,
+  unlistedEntries,
   loadTree,
   sqlAccess,
   splitCommands,
@@ -1858,8 +2026,8 @@ module.exports = {
 const USAGE = `Usage: node tooling/data-layer/ownership.cjs <command>
 
   check              list every ownership failure; exits 1 if there is any
-  generate           rewrite the map's functions, fragments and legacy entries from the code
-  report <module>    list the legacy entries that name the module's tables or sit in its files`
+  generate           rewrite the map's functions and fragments from the code
+  report <module>    list the unlisted statements that name the module's tables or sit in its files`
 
 async function writeMap(intakeRoot, map) {
   const prettier = require('prettier')
@@ -1882,19 +2050,18 @@ async function main(argv) {
     const map = { ...input.map }
     map.functions = generateFunctions({ ...input, map })
     map.fragments = generateFragments({ ...input, map })
-    map.legacy = generateLegacy({ ...input, map })
     await writeMap(intakeRoot, map)
     const { failures } = analyse({ ...input, map })
     failures.forEach((failure) => console.log(formatFailure(failure)))
     console.log(
-      `wrote ${MAP_FILE}: ${Object.keys(map.functions).length} functions, ${map.fragments.length} fragment producers, ${map.legacy.length} legacy entries; ${failures.length} failure(s) remain`,
+      `wrote ${MAP_FILE}: ${Object.keys(map.functions).length} functions, ${map.fragments.length} fragment producers; ${failures.length} failure(s) remain`,
     )
     return failures.length === 0 ? 0 : 1
   }
   if (command === 'report' && module) {
     const { tree } = analyse(input)
     const owner = (relation) => tree.owner.get(relation)
-    for (const entry of input.map.legacy ?? []) {
+    for (const entry of unlistedEntries(input)) {
       const tables = [...entry.reads, ...entry.writes]
       if (
         tree.moduleOf(entry.file) === module ||

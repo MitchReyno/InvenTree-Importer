@@ -27,13 +27,13 @@ Reach another module's tables through its services, never its repositories or ta
 
 Name a repository after the aggregate whose tables it holds, and keep tables that change together in one file of about 5–15 functions. Merge two statements into one function only when their text and parameters are identical.
 
-Modules move to this layout one owner at a time. Until a module is in the map's `migratedModules`, its existing SQL is listed under `legacy`. Never add a `legacy` or `exempt` entry: CI refuses any growth in them, and in the `joined` and `fragments` lists. Changing a legacy statement changes its fingerprint, so it counts as new SQL. Put new or changed SQL where the rules above place it, even before its module has moved:
+Every module follows this layout, and every statement is in its owner's repository or one of the map's listed exceptions. Never add an `exempt` entry: CI refuses any growth in it, and in the `joined` and `fragments` lists. Put new or changed SQL where the rules above place it:
 
 - A statement on one owner's tables goes in a `*.repository.ts` file of that owner, created if needed. It needs no entry.
-- A joined read goes in a repository of the module that runs it. A joined write goes in a repository of the written table's owner. List it under `joined`. CI accepts the entry only as a replacement for a removed legacy statement with the same access and tables, so a changed joined statement moves as you change it, and a new one is a design change.
-- A fragment producer moves to its owner's repository and keeps its `fragments` entry. Its legacy entry goes, and it needs no `joined` entry, even when it names other owners' tables. A statement that splices a fragment keeps its `fragments` edge. A changed consumer or producer replaces the old edge. A new consumer fails CI.
+- A joined read goes in a repository of the module that runs it. A joined write goes in a repository of the written table's owner. List it under `joined`, with the reason it has to be one statement. A changed joined statement replaces its entry, and a new one is a design change.
+- A fragment producer sits in its owner's repository with a `fragments` entry, and needs no `joined` entry, even when it names other owners' tables. A statement that splices a fragment keeps its `fragments` edge. A changed consumer or producer replaces the old edge. A new consumer fails CI.
 
-`tests/db/table-ownership.policy.test.ts` enforces the ownership rules, and `pnpm lint:readability` reports the layer import rules in the editor. `node tooling/data-layer/ownership.cjs check` lists the ownership failures, `report <module>` lists the legacy entries in the module or naming its tables, including some that wait for later PRs: a joined read waits for its consumer's PR, a joined write for its written table's owner's, a fragment producer for its own module's, and a carry-over in a repository for its table owner's, and `generate` rewrites the map's generated lists after a move.
+`tests/db/table-ownership.policy.test.ts` enforces the ownership rules and the written-values rule: a value a repository writes that is no parameter and no storage shape named above fails. `pnpm lint:readability` reports the layer import rules in the editor. `node tooling/data-layer/ownership.cjs check` lists the failures, `report <module>` lists the statements with no entry that sit in the module or name its tables, and `generate` rewrites the map's generated lists.
 
 ## Time
 

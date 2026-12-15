@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm'
-import type { PoolClient } from 'pg'
+import { and, eq } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from './database.ts'
 import { commands } from './schema.ts'
 
@@ -15,7 +15,7 @@ export function selectOwnedCommand(
   )
 }
 
-export function insertAttemptCommand(client: PoolClient, row: typeof commands.$inferInsert) {
+export function insertCommand(client: PoolClient, row: typeof commands.$inferInsert) {
   return executeDatabaseQuery(queryDatabase(client).insert(commands).values(row))
 }
 
@@ -28,6 +28,17 @@ export function selectCommand(client: PoolClient, workflowId: string) {
   )
 }
 
-export function insertSessionCommand(client: PoolClient, row: typeof commands.$inferInsert) {
-  return executeDatabaseQuery(queryDatabase(client).insert(commands).values(row))
+export function selectCommandById(pool: Pool, commandId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(pool).select().from(commands).where(eq(commands.id, commandId)),
+  )
+}
+
+/** A query condition: the command belongs to the given account. */
+export function commandInScope(config: { actorId: string; targetId: string; targetContextId: string }) {
+  return and(
+    eq(commands.actorId, config.actorId),
+    eq(commands.targetId, config.targetId),
+    eq(commands.targetContextId, config.targetContextId),
+  )
 }

@@ -17,7 +17,7 @@ import { manualService } from './manual.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import type { MatchGateDeps } from './match-gate.service.ts'
 import { recordsConfirmedFills } from './stage-plan.service.ts'
-import { inboxIdentityProjection, inboxProjection } from '#/inbox/projection.ts'
+import { inboxIdentityProjection, inboxProjection } from '#/inbox/projection.service.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 
 const safeCodes = new Set([

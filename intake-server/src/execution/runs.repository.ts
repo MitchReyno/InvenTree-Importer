@@ -1,8 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { and, asc, eq, inArray, ne, notInArray } from 'drizzle-orm'
-import { sha256 } from '#/digest.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { commands, outbox } from '#/db/schema.ts'
+import { commands} from '#/db/schema.ts'
 import { executorApprovals, executorDeployments, executorRuns, runRetirements } from './schema.ts'
 import { approvalColumns } from './approvals.repository.ts'
 import type { ExecutablePlan } from './media-plan.ts'
@@ -21,36 +20,6 @@ export function selectSourceRuns(client: PoolClient, plan: SourceKey) {
           eq(executorRuns.originalKey, plan.originalSourceKey),
         ),
       ),
-  )
-}
-
-export function insertApplyCommand(
-  client: PoolClient,
-  input: Reservation,
-  plan: Pick<ExecutablePlan, 'targetId' | 'contextId' | 'build'>,
-  payload: Buffer,
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(commands)
-      .values({
-        id: input.commandId,
-        actorId: input.actorId,
-        targetId: plan.targetId,
-        targetContextId: plan.contextId,
-        kind: 'apply',
-        handlerVersion: plan.build,
-        workflowId: `stock:${input.runId}`,
-        queueName: 'bench-apply',
-        payloadBytes: payload,
-        payloadDigest: sha256(payload),
-      }),
-  )
-}
-
-export function insertApplyOutbox(client: PoolClient, input: Pick<Reservation, 'commandId'>) {
-  return executeDatabaseQuery(
-    queryDatabase(client).insert(outbox).values({ commandId: input.commandId }),
   )
 }
 

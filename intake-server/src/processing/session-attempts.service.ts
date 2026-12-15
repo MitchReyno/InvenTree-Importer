@@ -47,7 +47,7 @@ import {
   webAccess,
 } from './session-policy.ts'
 import { insertInput } from './inputs.repository.ts'
-import { insertSessionCommand } from '#/db/command.repository.ts'
+import { insertCommand } from '#/db/command.repository.ts'
 import { selectNextAttemptNumber } from './session-attempts.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
 import { insertAttemptLot } from './attempt-lots.repository.ts'
@@ -279,7 +279,7 @@ export async function createSessionAttempt(
     handler_version: sessionHandlerVersion,
     command_id: commandId,
   })
-  await insertSessionCommand(client, {
+  await insertCommand(client, {
     id: commandId,
     actorId: config.actorId,
     targetId: config.targetId,
@@ -370,7 +370,7 @@ export async function createLotGroupAttempt(
     handler_version: sessionHandlerVersion,
     command_id: commandId,
   })
-  await insertSessionCommand(client, {
+  await insertCommand(client, {
     id: commandId,
     actorId: config.actorId,
     targetId: config.targetId,

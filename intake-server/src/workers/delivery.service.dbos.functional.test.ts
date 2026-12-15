@@ -9,7 +9,7 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { canonical } from '@invimport/contracts/json'
 import { until } from '@invimport/test-kit/io'
 import { sha256 } from '#/db/authority.ts'
-import { deliverCommand } from '#/workers/delivery.ts'
+import { deliverCommand } from '#/workers/delivery.service.ts'
 import { describe } from 'node:test'
 
 describe('dbos', () => {

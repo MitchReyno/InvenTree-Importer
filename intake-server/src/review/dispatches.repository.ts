@@ -9,11 +9,9 @@ import {
   manualDispatches,
   manualPreparations,
   manualPrepareCommands,
-  manualRuns,
-} from './schema.ts'
+  manualRuns } from './schema.ts'
 
 type Actor = { actorId: string }
-type Scope = { actorId: string; targetId: string; targetContextId: string }
 
 export const dispatchColumns = {
   id: manualDispatches.id,
@@ -82,38 +80,6 @@ export function insertRecoveryDispatch(
         recoveryDigest: sha256(recoveryBytes),
       }),
   )
-}
-
-/** Carry-over: a recovery dispatch's command, a `db` table write that waits for PR-I. */
-export function insertRecoveryCommand(
-  client: PoolClient,
-  commandId: string,
-  config: Scope,
-  authority: { plan: { build: string } },
-  dispatchId: string,
-  bytes: Buffer,
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(commands)
-      .values({
-        id: commandId,
-        actorId: config.actorId,
-        targetId: config.targetId,
-        targetContextId: config.targetContextId,
-        kind: 'recover',
-        handlerVersion: authority.plan.build,
-        workflowId: `manual-recovery:${dispatchId}`,
-        queueName: 'bench-apply',
-        payloadBytes: bytes,
-        payloadDigest: sha256(bytes),
-      }),
-  )
-}
-
-/** Carry-over: the recovery command's outbox row, a `db` table write that waits for PR-I. */
-export function insertRecoveryOutbox(client: PoolClient, commandId: string) {
-  return executeDatabaseQuery(queryDatabase(client).insert(outbox).values({ commandId }))
 }
 
 export function selectLatestDispatchState(client: PoolClient, runId: string) {

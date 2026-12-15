@@ -47,7 +47,7 @@ import type { Pool, PoolClient, QueryResult } from 'pg'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.service.ts'
 import { database, transaction } from '#/db/database.ts'
-import { recordsReader } from '#/records/reader.ts'
+import { recordsReader } from '#/records/reader.service.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import {

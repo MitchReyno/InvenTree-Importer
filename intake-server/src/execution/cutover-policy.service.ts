@@ -17,7 +17,7 @@ import {
   selectRetainedDeployment,
   selectTargetRetainedDeployment,
 } from './deployments.repository.ts'
-import { lockTargetContext } from './sources.repository.ts'
+import { lockTargetContext } from '#/db/targets.repository.ts'
 
 /**
  * The cutover's fence and writer policy: which build may approve, recover and write to a target.

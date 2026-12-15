@@ -14,7 +14,7 @@ import {
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { liveProjection } from '#/live/projection.ts'
+import { liveProjection } from '#/live/projection.service.ts'
 import { isEventKind } from '#/live/topics.ts'
 import { describe } from 'node:test'
 

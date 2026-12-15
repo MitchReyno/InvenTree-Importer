@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { Pool, PoolClient } from 'pg'
 import { deferred } from '@invimport/test-kit'
-import { CANCEL_SETTLE_MS, ProjectionAborted, projectionGate } from '#/live/projection-gate.ts'
+import { CANCEL_SETTLE_MS, ProjectionAborted, projectionGate } from '#/live/projection-gate.service.ts'
 import { describe } from 'node:test'
 
 describe('projection-gate', () => {
