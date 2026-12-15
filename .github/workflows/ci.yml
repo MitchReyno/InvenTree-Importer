@@ -85,6 +85,16 @@ jobs:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       draft: ${{ github.event.pull_request.draft == true }}
 
+  # Not a required check: it measures coverage and reports it to Coveralls.
+  coverage:
+    name: Coverage
+    needs: changes
+    uses: ./.github/workflows/coverage.yml
+    with:
+      frontend: ${{ needs.changes.outputs.frontend == 'true' }}
+      intake: ${{ needs.changes.outputs.intake == 'true' }}
+      draft: ${{ github.event.pull_request.draft == true }}
+
   lint:
     name: Lint
     needs: changes

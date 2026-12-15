@@ -96,8 +96,30 @@ A rule the frontend copies from the server, such as how a session continues, is 
 - **Compute expected values independently.** Do not call the serializer, hash or arithmetic under test to produce the expected value.
 - **Prove a regression test detects its regression.** Reintroduce the defect once, see the test fail, and restore the code from a copy made beforehand.
 - **A skip is not a pass.** Report skipped and opt-in tests as skipped, and say what they leave unqualified.
-- **Use controlled clocks, data and owned resources.** Temporary files, ports, databases and children belong to the test that made them, and it releases them.
+- **Use controlled clocks, data and owned resources.** Temporary files, ports, databases and children belong to the test that made them, and it releases them. The intake server passes a clock to the code under test; see [time in tests](intake-server/TESTING.md#time-in-tests).
 - **Randomised sequence tests** print their seed and the event sequence on failure, so a failure replays.
+
+## Coverage
+
+`pnpm coverage` measures which source lines the tests run. It covers the frontend, contracts, the test kit, media decoder and the intake server's unit and policy tests. Name suites to run only those: `pnpm coverage frontend contracts`. The suite names are `frontend`, `contracts`, `test-kit`, `media-decoder` and `intake-server`.
+
+- Each suite leaves `coverage/<suite>/lcov.info`, which editor coverage extensions read. The frontend also leaves an HTML report at `coverage/frontend/index.html`. The command ends with one table of lines, functions and branches per suite.
+- Every suite runs even when an earlier one fails. The command fails if any test failed, unless `--tolerate-test-failures` is given, and always fails when a suite wrote no report or an empty one. An empty report is removed.
+- Coverage is opt-in. A Node package's `test` script adds its coverage flags only when `COVERAGE_DIR` is set, which the command does. The frontend has a separate `test:coverage` script. An ordinary test run is unchanged.
+- Coverage makes a run 30 to 50 percent slower, so a time-sensitive test can fail under it and pass without it. The table names a suite whose tests failed. Its figures are then incomplete: they count what ran, which can be lower or higher than a passing run's.
+
+**In CI**, `coverage.yml` runs the same command in jobs of its own, `Coverage / Frontend` and `Coverage / Intake packages`, on a ready pull request and on a push to `main`. Each job runs only when the changed paths select its tests, as the test jobs do, so a change to Markdown alone runs neither. The test jobs do not measure coverage, so their results, gates and budgets are unaffected.
+
+- The coverage jobs are not required checks. They pass when a test fails only under coverage, and name it in the job summary. A job fails when a suite wrote no report or an empty one.
+- Each job puts the table on its summary and keeps `coverage/` as a `coverage-…` artifact for 14 days.
+- Each suite is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, and the `Report` job closes the build whenever a coverage job was selected. Coveralls then shows the project's coverage and the change against the base on the pull request. A suite the run skipped, because its paths did not change, or that uploaded nothing, keeps its figures from an earlier build. An upload that Coveralls refuses does not fail the job.
+- A test in `tooling/tests/coverage.test.cjs` keeps the uploaded flags, the carried-forward list and the command's suites the same set.
+
+What the figures leave out:
+
+- A Node package counts the files under its `src` that a test run loads, directly or through another module, except `*.test.ts` files. A file nothing loads is absent rather than counted as uncovered, so the package's figure is higher than it would be with every file counted. The frontend counts every `.ts` and `.tsx` file under `src`, loaded or not, except `*.test.ts` and `*.test.tsx` files, `src/test/` and `src/test-setup.ts`. Fixture modules elsewhere under `src` are counted.
+- The intake server's integration and functional tests, the Python backend, the end-to-end journeys and the tooling tests are not measured.
+- There is no threshold: no figure fails a check.
 
 ## Commands
 
@@ -113,6 +135,7 @@ Run from the repository root.
 | `pnpm test:intake:integration` | Intake tests of PostgreSQL or the assembled app (full run in CI only) |
 | `pnpm test:intake:functional` | Intake process tests, parallel then serial (full run in CI only) |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
+| `pnpm coverage` | The frontend and the local intake checks with coverage on ([Coverage](#coverage)) |
 | `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |
 | `pnpm lint:tests` | The static placement check and its ESLint rule |
 | `pnpm test:formatting` | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`) |

@@ -318,6 +318,13 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "frontend", "intake", "formatting")
         self.assert_checks(["tooling/test-placement/README.md"], "markdown")
 
+    def test_the_coverage_runner_selects_both_test_jobs(self):
+        # Both coverage jobs call the runner, and its tests run with the tooling suite.
+        self.assert_checks(
+            ["tooling/test-coverage/run.cjs"], "frontend", "intake", "formatting"
+        )
+        self.assert_checks(["tooling/test-coverage/README.md"], "markdown")
+
     def test_the_test_kit_selects_both_test_jobs(self):
         for path in (
             "test-kit/src/profile.ts",
@@ -471,6 +478,14 @@ class SelectionTests(unittest.TestCase):
             "tooling/data-layer/ownership.cjs",
             "tooling/data-layer/ownership.d.cts",
             "intake-server/table-ownership.json",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake")
+
+    def test_the_clock_list_and_its_check_select_intake(self) -> None:
+        for path in (
+            "intake-server/clock-rule.json",
+            "tooling/clock/legacy-shrinks.cjs",
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake")
@@ -1148,9 +1163,7 @@ class WorkflowRouteTests(unittest.TestCase):
         self.assertEqual(missing_audits(scripts["scripts"]["test:policy"]), [])
 
     def test_a_policy_script_missing_an_audit_is_caught(self):
-        script = (
-            "tsx --test 'src/live/*.policy.test.ts' 'src/capture/*.policy.test.ts'"
-        )
+        script = "tsx --test 'src/live/*.policy.test.ts' 'src/capture/*.policy.test.ts'"
         self.assertEqual(
             missing_audits(script),
             ["src/agents/session-failures.policy.test.ts"],
