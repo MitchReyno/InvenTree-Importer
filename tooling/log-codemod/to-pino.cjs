@@ -99,7 +99,7 @@ function recordText(source, event, fields) {
  * How the call names its level: `.warn` for a fixed one, or an index for a per-call override whose
  * value is only known when it runs. Undefined for options the rewrite does not know.
  */
-function levelAccess(source, options, cataloguedLevel) {
+function levelAccess(source, options, cataloguedLevel, fields) {
   if (!options) {
     return `.${cataloguedLevel}`
   }
@@ -108,17 +108,18 @@ function levelAccess(source, options, cataloguedLevel) {
   if (!property || property.name?.getText(source) !== 'level') {
     return undefined
   }
+  if (ts.isPropertyAssignment(property) && ts.isStringLiteral(property.initializer)) {
+    return `.${property.initializer.text}`
+  }
+  // A level read when the call runs is now read before the fields are built, so neither may do
+  // work of its own: building the fields could have changed the level.
+  if (fields && hasEffects(fields)) {
+    return undefined
+  }
   if (ts.isShorthandPropertyAssignment(property)) {
     return `[level ?? '${cataloguedLevel}']`
   }
-  if (!ts.isPropertyAssignment(property)) {
-    return undefined
-  }
-  if (ts.isStringLiteral(property.initializer)) {
-    return `.${property.initializer.text}`
-  }
-  // The level is now read before the fields are built, so it may do nothing of its own.
-  if (hasEffects(property.initializer)) {
+  if (!ts.isPropertyAssignment(property) || hasEffects(property.initializer)) {
     return undefined
   }
   const given = property.initializer.getText(source)
@@ -316,7 +317,7 @@ function convert(fileName, text, levels) {
     const receiver = call.expression.expression
     const [eventNode, fields, options] = call.arguments
     const event = eventNode.text
-    const access = levelAccess(source, options, levels.get(event))
+    const access = levelAccess(source, options, levels.get(event), fields)
     if (containsChildCall(receiver)) {
       manual.push(`${lineOf(source, call)}: a child logger; give its fields through a context`)
       return

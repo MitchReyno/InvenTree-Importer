@@ -209,8 +209,11 @@ describe('log contract through the web API', () => {
     const db = database(owned.url, 1)
     // The pool closes before the database it connects to is dropped.
     t.after(async () => {
-      await db.close()
-      await owned.close()
+      try {
+        await db.close()
+      } finally {
+        await owned.close()
+      }
     })
     const captured = captureLogs(t)
     db.pool.on('error', () => log.warn({ event: 'pool_client_lost' }))

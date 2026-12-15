@@ -116,3 +116,10 @@ After the batch a dry run converts 61 calls in 35 files and names 15 for convers
 
 Impact check: the serializers are called only by Pino, and a readable request or reply gives the same `{ method }` or `{ status }` as before (the header-leak case in `log-contract.integration.test.ts` still passes). The codemod's two new refusals only move calls from converted to named; the whole-source check passes with syntax errors included.
 
+### PR-A round 4 (GPT-6.2 Sol, head `1cb4b2664`, 2026-12-16)
+
+No blocking findings, for the second round running, so the loop stops. Two non-blocking findings were fixed in a last commit that no round reviewed:
+
+- **The codemod could still change a level chosen while the fields are built** (`{ result: (level = choose()) }, { level }`). A level read when the call runs is converted only when neither it nor the fields do work of their own; otherwise the call is named for a person. No source file has such a call.
+- **The pooled-connection test skipped closing its database if closing the pool failed.** The database closes in a `finally`.
+

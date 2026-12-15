@@ -69,8 +69,8 @@ test('a per-call level: fixed, a shorthand and an expression', () => {
   const result = converted(
     [
       "deps.log.write('request_completed', base(), { level: 'debug' })",
-      "deps.log.write('request_completed', base(), { level })",
-      "deps.log.write('request_completed', base(), { level: quiet ? 'debug' : undefined })",
+      "deps.log.write('request_completed', { status }, { level })",
+      "deps.log.write('request_completed', fields, { level: quiet ? 'debug' : undefined })",
     ].join('\n'),
   )
   assert.equal(
@@ -78,10 +78,17 @@ test('a per-call level: fixed, a shorthand and an expression', () => {
     [
       IMPORT,
       "log.debug({ event: 'request_completed', ...base() })",
-      "log[level ?? 'info']({ event: 'request_completed', ...base() })",
-      "log[(quiet ? 'debug' : undefined) ?? 'info']({ event: 'request_completed', ...base() })",
+      "log[level ?? 'info']({ event: 'request_completed', status })",
+      "log[(quiet ? 'debug' : undefined) ?? 'info']({ event: 'request_completed', ...fields })",
     ].join('\n'),
   )
+})
+
+test('a level read when the call runs is left when building the fields does work', () => {
+  const text = "deps.log.write('request_completed', { result: (level = choose()) }, { level })\n"
+  const result = converted(text)
+  assert.equal(result.text, text)
+  assert.deepEqual(result.manual, ['1: options the rewrite does not know'])
 })
 
 test('a level that does work of its own, and a logger that may be absent, are left and named', () => {
