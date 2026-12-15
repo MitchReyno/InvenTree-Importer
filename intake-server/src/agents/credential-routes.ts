@@ -17,7 +17,7 @@ import {
   readClaudeCredential,
   commandDeadline,
   type CredentialCommandContext,
-} from './credential-commands.ts'
+} from './credential-commands.service.ts'
 
 /**
  * Keeps this request's connection open past the server's 10 s inactivity limit, which would drop

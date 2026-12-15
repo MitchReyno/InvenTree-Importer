@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { acknowledgedMatchInboxItems, pendingMatchInboxItems } from '#/agents/reads.service.ts'
 import {
   validate,
   type MatchBindingDto,
@@ -24,11 +25,9 @@ import {
 } from '#/processing/reads.service.ts'
 import {
   insertAttemptMode,
-  selectAcknowledgedMatchItems,
   selectAppliedMode,
   selectContinuationOwed,
   selectOwedModes,
-  selectPendingMatchItems,
   updateModesContinued,
 } from './attempt-modes.repository.ts'
 import { selectOutcomeBasis } from './outcomes.repository.ts'
@@ -140,7 +139,7 @@ function matchItemOf(row: { id: string; seq: string; change: Record<string, unkn
 
 /** The lineage's `match` items for a lot that it hasn't acknowledged yet, oldest first. */
 export async function pendingMatchItems(client: PoolClient, lineageId: string, lotId: string) {
-  const rows = await selectPendingMatchItems(client, lineageId, lotId)
+  const rows = await pendingMatchInboxItems(client, lineageId, lotId)
   return rows.rows.map(matchItemOf)
 }
 
@@ -193,7 +192,7 @@ export async function applyAcknowledgedModes(
   fromSeq: bigint,
   toSeq: bigint,
 ): Promise<boolean> {
-  const rows = await selectAcknowledgedMatchItems(
+  const rows = await acknowledgedMatchInboxItems(
     client,
     lineageId,
     fromSeq.toString(),

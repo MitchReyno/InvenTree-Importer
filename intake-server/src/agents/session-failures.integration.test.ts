@@ -10,14 +10,14 @@ import {
   interruptRunningSessions,
   runSessionTurn,
   type SessionRunnerDeps,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { readSessionFailure } from '#/agents/failures.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { readSessionFailure } from '#/agents/failures.service.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
+import { lockAgentSupervisor } from '#/agents/worker.service.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import type {
   SessionFailureDto,

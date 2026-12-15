@@ -12,9 +12,9 @@ import { BlobStore } from '#/media/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { sessionTools, type SessionToolContext } from '#/agents/tools/handlers.ts'
-import { appendSessionOutbox } from '#/agents/tools/outbox.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { sessionTools, type SessionToolContext } from '#/agents/tools/handlers.service.ts'
+import { appendSessionOutbox } from '#/agents/tools/outbox.service.ts'
 import { describe } from 'node:test'
 
 describe('session-photo-view-crops', () => {

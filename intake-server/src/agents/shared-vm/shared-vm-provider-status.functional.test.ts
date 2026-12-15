@@ -18,7 +18,7 @@ import { startSessionBridge, type BridgeProviderStatuses } from '#/agents/shared
 import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { MAX_SESSION_SLOTS } from '#/agents/session/slots.ts'
+import { MAX_SESSION_SLOTS } from '#/agents/session/slots.service.ts'
 import {
   credentialStore,
   readClaudeStatus,

@@ -46,10 +46,26 @@ function badCounts(map) {
 const producerOf = (fingerprint) =>
   crypto.createHash('sha256').update(fingerprint).digest('hex').slice(0, 16)
 
-/** Consumer counts by producer owner and fingerprint, with the producer's name. */
-function producers(fragments) {
+/** The owning module of a source file: the longest owner whose directory holds it. */
+function moduleOf(file, owners) {
+  let found
+  for (const owner of owners)
+    if (file.startsWith(`src/${owner}/`) && owner.length > (found?.length ?? -1)) found = owner
+  return found
+}
+
+/**
+ * Consumer counts by producer owner and fingerprint, with the producer's name. A consumer in a
+ * repository of the producer's own module, once that module has moved, is the owner reusing its
+ * own SQL, not an exception, so it is not counted.
+ */
+function producers(map) {
   const total = new Map()
-  for (const entry of fragments ?? []) {
+  const owners = Object.keys(map.owners ?? {})
+  const migrated = new Set(map.migratedModules ?? [])
+  const ownUse = (owner, file) =>
+    migrated.has(owner) && /\.repository\.ts$/.test(file ?? '') && moduleOf(file, owners) === owner
+  for (const entry of map.fragments ?? []) {
     const key = `${entry.producer.owner}:${entry.producer.fingerprint}`
     const found = total.get(key) ?? {
       name: `${entry.producer.owner}:${entry.producer.name}`,
@@ -60,7 +76,8 @@ function producers(fragments) {
     found.inRepository &&= new RegExp(
       `^src/${entry.producer.owner}/(.+/)?[^/]+\\.repository\\.ts$`,
     ).test(entry.producer.file ?? '')
-    for (const consumer of entry.consumers ?? []) found.count += consumer.count
+    for (const consumer of entry.consumers ?? [])
+      if (!ownUse(entry.producer.owner, consumer.file)) found.count += consumer.count
     total.set(key, found)
   }
   return total
@@ -113,8 +130,8 @@ function compare(base, head) {
     if (owners.size !== 1 || owners.has(undefined)) continue
     legacyBehind.set(`${[...owners][0]}:${producerOf(entry.fingerprint)}`, entry.fingerprint)
   }
-  const producersBase = producers(base.fragments)
-  const producersHead = producers(head.fragments)
+  const producersBase = producers(base)
+  const producersHead = producers(head)
   const replaceable = new Map()
   for (const [key, { name, count }] of producersBase)
     if (!producersHead.has(key)) replaceable.set(name, (replaceable.get(name) ?? 0) + count)

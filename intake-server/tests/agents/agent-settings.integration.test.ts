@@ -18,7 +18,7 @@ import {
   readAgentSettings,
   saveAgentSettings,
   unsavedAgentSettings,
-} from '#/agents/settings.ts'
+} from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
@@ -29,7 +29,7 @@ import { startProcessing } from '#/processing/jobs.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { sessionProfiles } from '#/processing/session-policy.ts'
-import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { discardLog, recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 

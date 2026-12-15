@@ -9,7 +9,7 @@ import { requireHeaderContext } from './binding.ts'
 import { activeHeaderSessions } from './active-sessions.ts'
 import { processingHeaderWork } from './processing.ts'
 import { importHeaderWork } from './imports.ts'
-import { pausedBatches } from '#/agents/pause.ts'
+import { pausedBatches } from '#/agents/pause.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 
 export type HeaderReadConfig = ProcessingConfig & ManualConfig

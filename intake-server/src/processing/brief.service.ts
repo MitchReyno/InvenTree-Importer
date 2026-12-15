@@ -27,7 +27,7 @@ import {
 import type { MediaInputContextDto } from '@invimport/contracts/media'
 import { sha256 } from '#/db/authority.ts'
 import { captureContextNotes } from '#/capture/context-input.ts'
-import { currentInstructions } from '#/agents/instructions.ts'
+import { currentInstructions } from '#/agents/instructions.service.ts'
 import { activeMediaGroups } from '#/media/context.service.ts'
 import { answerValueText, answeredValues, decodeStoredAnswer } from './answer-summary.ts'
 import {

@@ -6,7 +6,7 @@ import {
   credentialCommandClient,
   type CredentialCommandClient,
 } from './agents/credential-command-channel.ts'
-import { commandLocks, type CommandLocks } from './agents/credential-commands.ts'
+import { commandLocks, type CommandLocks } from './agents/credential-commands.service.ts'
 import { devListenPort } from './dev/listen.ts'
 import { createServer, LISTEN_TEXT } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
@@ -17,7 +17,11 @@ import { registerReadiness } from './operations/readiness.ts'
 import { applyTarget } from './operations/apply-target.service.ts'
 import { catalogueCreationSwitch, cutoverPhase, devConfig, processingConfig } from './config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from './agents/drain-build.ts'
-import { enterDrain, refuseFenceWithoutDrain, admitSwitchedChild } from './agents/vm-drain.ts'
+import {
+  enterDrain,
+  refuseFenceWithoutDrain,
+  admitSwitchedChild,
+} from './agents/vm-drain.service.ts'
 import { webAccess } from './processing/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'

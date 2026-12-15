@@ -24,7 +24,7 @@ import { recordingLog } from '#/events/log.ts'
 import { providerRoute, turnCredential, type LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 import { DEFAULT_VERSION as FIXTURE_VERSION, FakeKeeper, laneRelay } from './vm-lanes.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 
 export type Provider = 'claude' | 'codex'
 

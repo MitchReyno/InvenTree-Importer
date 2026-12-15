@@ -1,0 +1,371 @@
+import { randomUUID } from 'node:crypto'
+import type { Pool, PoolClient } from 'pg'
+import {
+  validate,
+  type RevisionChangeDto,
+  type SessionInboxItemDto,
+  type SessionInboxReceiptDto,
+  type SessionRevisionV2Dto,
+} from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
+import { transaction } from '#/db/database.ts'
+import { appendEvent } from '#/db/authority.ts'
+import { fail } from '#/processing/model.ts'
+import type { CaptureBinding } from '#/capture/model.ts'
+import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
+import { selectItemInSession } from './session-spans.repository.ts'
+import { lockBatchShared } from '#/capture/reads.service.ts'
+import {
+  jobMembership,
+  jobForUpdate,
+  lineageBatchId,
+  groupLineageForUpdate,
+} from '#/processing/reads.service.ts'
+import {
+  insertAck,
+  insertInboxItem,
+  insertItemReleases,
+  insertRawInboxItem,
+  lockCursor,
+  lockLineageBatch,
+  selectDeliverableItems,
+  selectInboxItem,
+  selectItemByKey,
+  selectLastSeq,
+  selectLineageBatch,
+  selectLineageLive,
+  selectCursor,
+  selectPendingCount,
+  upsertCursor,
+} from './inbox.repository.ts'
+import { selectRemovedObservations } from './evidence-reads.repository.ts'
+
+export const INBOX_READ_LIMIT = 20
+
+type InboxEntry = Pick<SessionInboxItemDto, 'kind' | 'payload'>
+
+export interface InboxSubmission {
+  /** The caller's account scope; the session's batch must belong to it. */
+  binding: CaptureBinding
+  /** When given, the session must belong to this batch. */
+  batchId?: string
+  lineageId: string
+  /** Null for notices the system generates, such as new evidence. */
+  actorId: string | null
+  idempotencyKey: string
+  kind: InboxEntry['kind']
+  payload: InboxEntry['payload']
+  /** True for a browser whose write contract this server doesn't support: replay only. */
+  receiptOnly?: boolean
+  /** The session the item is for, which must read the lot's lineage now (`readsLot`). */
+  attemptId?: string
+}
+
+/**
+ * Accepts an item at once, whatever the session is doing. A repeated key with the same item
+ * returns the original receipt; the same key with a different item is a conflict.
+ */
+export async function appendSessionInbox(
+  client: PoolClient,
+  submission: InboxSubmission,
+  /** False when the caller publishes its own batch event last. */
+  { publish = true }: { publish?: boolean } = {},
+): Promise<SessionInboxReceiptDto> {
+  // A lineage is a job's own or a lot group's (`agent_session_lineage`).
+  const owner = await lineageBatchId(client, submission.lineageId)
+  // Capture first: share-lock the batch so a concurrent archive is ordered before or after.
+  if (owner.rows[0]) {
+    await lockBatchShared(client, owner.rows[0].batch_id)
+  }
+  const jobs = await selectLineageBatch(client, submission.lineageId)
+  // Appends to one lineage are serialized: on its job's row, as before, or a group's lineage row.
+  await jobForUpdate(client, submission.lineageId)
+  await groupLineageForUpdate(client, submission.lineageId)
+  const row = jobs.rows[0]
+  const job = row
+    ? {
+        batchId: row.batch_id,
+        streamId: row.stream_id,
+        actorId: row.actor_id,
+        targetId: row.target_id,
+        targetContextId: row.target_context_id,
+        archived: row.archived,
+      }
+    : undefined
+  // A lot job's items wait on its own lineage for whichever session holds it: its own, its group's,
+  // or, while it is unclaimed, the group that claims it next.
+  const hasSession = await selectLineageLive(client, submission.lineageId)
+  const outOfScope =
+    !job ||
+    job.actorId !== submission.binding.actorId ||
+    job.targetId !== submission.binding.targetId ||
+    job.targetContextId !== submission.binding.targetContextId
+  if (
+    outOfScope ||
+    !hasSession.rowCount ||
+    (submission.batchId && job.batchId !== submission.batchId)
+  ) {
+    // An outdated tab learns only to reload, not whether the session exists.
+    if (submission.receiptOnly) {
+      fail('update_required', 409)
+    }
+    fail('session_not_found', 404)
+  }
+  const existing = await selectItemByKey(client, submission.lineageId, submission.idempotencyKey)
+  if (existing[0]) {
+    const same =
+      existing[0].kind === submission.kind &&
+      canonicalRecord(existing[0].payload) === canonicalRecord(submission.payload) &&
+      existing[0].actorId === submission.actorId
+    // A send that names its session replays only to that session's item.
+    const sameSession =
+      !submission.attemptId ||
+      (await inSession(client, submission.lineageId, submission.attemptId, existing[0].createdAt))
+    if (!same || !sameSession) {
+      // An outdated tab gets only an exact receipt; anything else tells it to reload.
+      fail(submission.receiptOnly ? 'update_required' : 'idempotency_conflict', 409)
+    }
+    return { item_id: existing[0].id, seq: existing[0].seq.toString() }
+  }
+  if (submission.receiptOnly) {
+    fail('update_required', 409)
+  }
+  // TODO(#459): the named session is checked here but not stored, so delivery follows the lot.
+  const refusal = await inboxRefusal(
+    client,
+    submission.lineageId,
+    submission.attemptId,
+    job.archived,
+  )
+  if (refusal) {
+    fail(refusal, 409)
+  }
+  const last = await selectLastSeq(client, submission.lineageId)
+  const seq = (last[0]?.seq ?? 0n) + 1n
+  const id = randomUUID()
+  validate('SessionInboxItem', {
+    id,
+    seq: seq.toString(),
+    created_at: new Date().toISOString(),
+    kind: submission.kind,
+    payload: submission.payload,
+  })
+  if (submission.actorId === null) {
+    // A system notice names only the columns system roles may write; Drizzle would list
+    // actor_id and created_at too, and granting those would let them forge operator chat.
+    await insertRawInboxItem(
+      client,
+      id,
+      submission.lineageId,
+      seq.toString(),
+      submission.kind,
+      submission.payload,
+      submission.idempotencyKey,
+    )
+  } else {
+    await insertInboxItem(client, {
+      id,
+      sessionLineageId: submission.lineageId,
+      seq,
+      kind: submission.kind,
+      payload: submission.payload,
+      idempotencyKey: submission.idempotencyKey,
+      actorId: submission.actorId,
+    })
+  }
+  if (publish) {
+    await appendEvent(client, job.streamId, 'session_inbox_changed', { batch_id: job.batchId })
+  }
+  return { item_id: id, seq: seq.toString() }
+}
+
+export function submitSessionInbox(pool: Pool, submission: InboxSubmission) {
+  return transaction(pool, (client) => appendSessionInbox(client, submission))
+}
+
+export async function lockInboxBatch(client: PoolClient, lineageId: string) {
+  await lockLineageBatch(client, lineageId)
+}
+
+/** Records group instruction items as given to their session, so an ungroup can't withdraw them. */
+export async function releaseInboxItems(client: PoolClient, itemIds: readonly string[]) {
+  if (!itemIds.length) {
+    return
+  }
+  await insertItemReleases(client, itemIds)
+}
+
+/**
+ * An item's payload as it is given now. A `/7` revision naming what an observation shows (its
+ * reading, inline or left to the brief, crop, count or same-item mark) when the operator has since
+ * removed its evidence names that evidence's removal instead, as the brief leaves it out; the stored item, and the history, keep what was recorded.
+ */
+export async function deliverablePayload(client: PoolClient, kind: string, payload: unknown) {
+  const revision = payload as Partial<SessionRevisionV2Dto>
+  if (kind !== 'revision' || revision.schema_version !== 'bench-intake-revision/2') {
+    return payload
+  }
+
+  // Every change that says what an observation shows: its reading, its crop, its count or the
+  // observation it shows the same item as.
+  const shownBy = new Set(['reading', 'reading_in_brief', 'region', 'count'])
+
+  const observationsOf = (change: RevisionChangeDto): string[] => {
+    if (change.kind === 'same_item') {
+      return [change.observation_id, change.same_as_from, change.same_as_to].filter(
+        (id): id is string => id !== null,
+      )
+    }
+    return shownBy.has(change.kind) && 'observation_id' in change ? [change.observation_id] : []
+  }
+
+  const read = revision.changes!.flatMap(observationsOf)
+  if (!read.length) {
+    return payload
+  }
+  const removed = await selectRemovedObservations(client, read)
+  if (!removed.rowCount) {
+    return payload
+  }
+  const evidenceOf = new Map(removed.rows.map((row) => [row.id, row.evidence_id]))
+  const told = new Set<string>()
+  const changes = revision.changes!.flatMap((change): RevisionChangeDto[] => {
+    const gone = observationsOf(change).flatMap((id) => {
+      const evidenceId = evidenceOf.get(id)
+      return evidenceId === undefined ? [] : [evidenceId]
+    })
+    if (!gone.length) {
+      return [change]
+    }
+    return [...new Set(gone)]
+      .filter((evidenceId) => !told.has(evidenceId))
+      .map((evidenceId) => {
+        told.add(evidenceId)
+        return { kind: 'evidence' as const, evidence_id: evidenceId, removed: true as const }
+      })
+  })
+  return { ...revision, changes }
+}
+
+export async function ackedSeq(client: PoolClient, lineageId: string) {
+  const rows = await selectCursor(client, lineageId)
+  return rows[0]?.ackedSeq ?? 0n
+}
+
+/** Items after the acknowledged cursor; they stay pending until a later cursor passes them. */
+export async function pendingSessionInbox(client: PoolClient, lineageId: string) {
+  const rows = await selectPendingCount(client, lineageId, await ackedSeq(client, lineageId))
+  return Number(rows[0]?.pending ?? 0)
+}
+
+/**
+ * What an acknowledgement changed: nothing, the cursor alone, or also an attempt's applied
+ * `match` modes, which are Processing state.
+ */
+export type InboxAcknowledgement = 'unchanged' | 'cursor' | 'modes'
+
+/**
+ * Moves the cursor forward to `upTo`, never past the newest item and never backwards, and logs the
+ * interval it acknowledged so each item keeps the time it was read. Returns what it changed.
+ */
+export async function acknowledgeSessionInbox(
+  client: PoolClient,
+  lineageId: string,
+  upTo: bigint,
+): Promise<InboxAcknowledgement> {
+  const newest = await selectLastSeq(client, lineageId)
+  const newestSeq = newest[0]?.seq ?? 0n
+  const acknowledge = upTo < newestSeq ? upTo : newestSeq
+  // Locked, so two advances cannot log overlapping intervals.
+  const previousRows = await lockCursor(client, lineageId)
+  const previous = previousRows[0]?.ackedSeq ?? 0n
+  if (acknowledge <= previous) {
+    return 'unchanged'
+  }
+  const ackedAt = new Date()
+  await upsertCursor(
+    client,
+    { sessionLineageId: lineageId, ackedSeq: acknowledge, ackedAt },
+    acknowledge,
+    ackedAt,
+  )
+  await insertAck(client, {
+    sessionLineageId: lineageId,
+    fromSeq: previous,
+    toSeq: acknowledge,
+    ackedAt,
+  })
+  // A `match` item's mode applies in the commit that acknowledges it.
+  const modes = await applyAcknowledgedModes(client, lineageId, previous, acknowledge)
+  return modes ? 'modes' : 'cursor'
+}
+
+/**
+ * Acknowledges up to `afterSeq`, then returns the next unacknowledged items with their stable
+ * IDs, so a lost response redelivers, and what the acknowledgement changed, so open readers can
+ * be told.
+ * The caller holds the batch's share lock (`lockInboxBatch`), as the items returned are given.
+ */
+export async function readSessionInbox(client: PoolClient, lineageId: string, afterSeq: bigint) {
+  const acknowledged = await acknowledgeSessionInbox(client, lineageId, afterSeq)
+  const acked = await ackedSeq(client, lineageId)
+  const rows = await selectDeliverableItems(client, lineageId, acked, INBOX_READ_LIMIT)
+  await releaseInboxItems(
+    client,
+    rows.map((row) => row.id),
+  )
+  const items: SessionInboxItemDto[] = []
+  for (const row of rows) {
+    items.push({
+      id: row.id,
+      seq: row.seq.toString(),
+      kind: row.kind,
+      payload: await deliverablePayload(client, row.kind, row.payload),
+      created_at: row.createdAt.toISOString(),
+    } as SessionInboxItemDto)
+  }
+  return { items, acknowledged }
+}
+
+export async function sessionInboxItem(client: PoolClient, lineageId: string, itemId: string) {
+  const rows = await selectInboxItem(client, lineageId, itemId)
+  return rows[0]
+}
+
+/**
+ * Why the inbox refuses a new item on a lot job's lineage, naming `attemptId` when a page sends to
+ * one session, or null when it takes it. The session must read the lot (`readsLot`); an archived
+ * batch takes no new input, so nothing wakes a session for it. Session reads call this too.
+ */
+export async function inboxRefusal(
+  client: PoolClient,
+  jobId: string,
+  attemptId: string | undefined,
+  archived: boolean,
+): Promise<'session_not_reading' | 'batch_archived' | null> {
+  if (attemptId && !(await readsLot(client, jobId, attemptId))) {
+    return 'session_not_reading'
+  }
+  if (archived) {
+    return 'batch_archived'
+  }
+  return null
+}
+
+/**
+ * Whether a session reads a lot job's lineage now: the attempt is the job's current one and, for a
+ * lot group, the job's membership in it is active and Match doesn't hold the lot, whose lineage
+ * the group skips until Match clears it.
+ */
+async function readsLot(client: PoolClient, jobId: string, attemptId: string) {
+  const rows = await jobMembership(client, attemptId, jobId)
+  const row = rows[0]
+
+  return row !== undefined && (!row.grouped || (row.membership === 'active' && !row.held))
+}
+
+/** Whether the lot's own item, created at `createdAt`, belongs to session `attemptId`. */
+async function inSession(client: PoolClient, jobId: string, attemptId: string, createdAt: Date) {
+  const rows = await selectItemInSession(client, jobId, attemptId, createdAt)
+  return rows.rows[0].held
+}

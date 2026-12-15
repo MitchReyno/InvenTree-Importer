@@ -1,4 +1,4 @@
-import { requireDrainComplete } from '#/agents/vm-drain.ts'
+import { requireDrainComplete } from '#/agents/vm-drain.service.ts'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'

@@ -11,7 +11,7 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  * Each behaviour names the `intake-server/src` code it follows:
  *
  * - Arguments that do not match the tool's schema are refused as `validation_failed`
- *   (`agents/tools/handlers.ts` `validated`; schemas per tool in `agents/tools/server.ts`, a `/7`
+ *   (`agents/tools/handlers.service.ts` `validated`; schemas per tool in `agents/tools/server.ts`, a `/7`
  *   session's from `STAGE_TOOLS` and `STAGE_READ_BATCH`, as `publishedProposal` checks them).
  * - Every reply carries the pending inbox count (`handlers.ts` `ok`, `withLeadSession`).
  * - `record_observation` adds an observation at the next batch revision
@@ -26,7 +26,7 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  * - `read_batch` gives `/6` its `LeadBatchView` (`leadBatchView`) and `/7` one brief page with
  *   the lots, the observations and each photo's note (`readBriefPage`). A removed photo's
  *   observations and note are not listed, nor counted as members.
- * - `fetch_evidence` refuses a removed photo (`agents/tools/image-tools.ts`), as `record_observation`
+ * - `fetch_evidence` refuses a removed photo (`agents/tools/image-tools.service.ts`), as `record_observation`
  *   does (`withLeadSession`, `requirePresentVersion`).
  * - `propose` refuses a proposal relying on a removed photo's evidence
  *   (`handlers.ts` `refuseRemovedSources`). Under `/7` it also refuses as `stale` one relying on an

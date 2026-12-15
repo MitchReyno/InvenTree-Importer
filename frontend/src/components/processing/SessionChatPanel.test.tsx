@@ -691,7 +691,7 @@ test('does not resurrect a discarded send when delayed request preparation hits 
   expect(hasAnyPendingSend()).toBe(false)
 })
 
-/** Continuations as the server's `decideContinuation` returns them (`agents/session/continuation.ts`). */
+/** Continuations as the server's `decideContinuation` returns them (`agents/session/continuation.service.ts`). */
 const MESSAGE: SessionContinuationDto = { action: 'message', needs: [] }
 const PAUSED: SessionContinuationDto = { action: 'message', needs: ['resume_agents'] }
 const FAILED: SessionContinuationDto = { action: 'fresh', needs: [], stopped: 'failed' }

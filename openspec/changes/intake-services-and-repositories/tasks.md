@@ -249,12 +249,12 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - Raw output storage has its own bounds from BI-029. Those statements move unchanged.
   - Left by PR-F for this PR: the carry-overs `insertJobSession` and `insertLineageSession` in `processing/attempts.repository.ts` write `'queued'`, so the agents service passes it instead; `session-execution.ts` builds `workerRunsColumn` over `processing_attempt.profile_id` inline, which moves to processing's `attemptProfileIn`/`attemptProfileNotIn` as `queuedAhead` does; and `agents/tools/brief-read.ts` takes the brief-view advisory lock inline, which becomes a named lock function.
 
-- [ ] 8.1 Inventory agents' SQL across all modules and group its tables (sessions and lineage, inbox, cursors and acks, outbox, slots and pauses, settings, raw output, failures, model catalogue).
-- [ ] 8.2 Move the statements into repositories and the use cases into services.
-- [ ] 8.3 Switch the single-owner statements of `processing`, `header`, `media`, `capture` and `operations` to agent services.
-- [ ] 8.4 List agents' joined reads, with reasons.
-- [ ] 8.5 Update tests, the map's `migratedModules`, `src/agents/ARCHITECTURE.md`, `docs/agent-sessions.md` and cited paths.
-- [ ] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged, and that `agents/provider-status-channel.ts` and `agents/credential-command-channel.ts` stay channel adapters, checked as the design's [channel adapter list](design.md#three-kinds-of-file-named-by-suffix) describes for each. Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 8.1 Inventory agents' SQL across all modules and group its tables (sessions and lineage, inbox, cursors and acks, outbox, slots and pauses, settings, raw output, failures, model catalogue).
+- [x] 8.2 Move the statements into repositories and the use cases into services.
+- [x] 8.3 Switch the single-owner statements of `processing`, `header`, `media`, `capture` and `operations` to agent services.
+- [x] 8.4 List agents' joined reads, with reasons.
+- [x] 8.5 Update tests, the map's `migratedModules`, `src/agents/ARCHITECTURE.md`, `docs/agent-sessions.md` and cited paths.
+- [x] 8.6 Confirm `agents/shared-vm/claude-credential.ts`'s SQLite store is unchanged, and that `agents/provider-status-channel.ts` and `agents/credential-command-channel.ts` stay channel adapters, checked as the design's [channel adapter list](design.md#three-kinds-of-file-named-by-suffix) describes for each. Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 9. `db`, `research`, modules without tables, final enforcement
 

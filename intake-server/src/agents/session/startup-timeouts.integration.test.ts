@@ -10,11 +10,11 @@ import {
   interruptSession,
   runSessionTurn,
   type SessionDriver,
-} from '#/agents/session/session-runner.ts'
-import { claimSessionSlot } from '#/agents/session/slots.ts'
+} from '#/agents/session/session-runner.service.ts'
+import { claimSessionSlot } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { transaction } from '#/db/database.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'

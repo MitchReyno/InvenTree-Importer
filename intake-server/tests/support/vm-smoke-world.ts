@@ -14,14 +14,14 @@ import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
 import { relayLaunches, type Launch } from './relay-launches.ts'
 import { lotSession } from './sessions.ts'
 import { singleProvider } from './agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { startRawOutputWriter } from '#/agents/raw-output-storage.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   runSessionTurn,
   type SessionDriver,
   type SessionRunnerDeps,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordinator.ts'
 
 /** The coordinator's defaults (`TURN_TIMING` in `coordinator.ts`, not exported). */

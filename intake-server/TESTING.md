@@ -28,7 +28,7 @@ Group each file under one outer `describe()` named for the module or behaviour. 
 
 **A test goes where its subject is.** The subject is the module whose exported behaviour the cases call and assert on. A module used only to build an input, stand in for a dependency or compare a result is not a subject. An area is a top-level directory of `src`; the modules directly under `src` are one more area. Apply these in order:
 
-1. **One subject.** Put the test beside it, named for it: `sessions.test.ts` beside `sessions.ts`. When several files cover one module, each adds a behaviour after the stem: `sessions.supported.test.ts`. The kind suffix comes last: `routes.integration.test.ts`.
+1. **One subject.** Put the test beside it, named for it: `sessions.service.test.ts` beside `sessions.service.ts`. When several files cover one module, each adds a behaviour after the stem: `sessions.service.supported.test.ts`. The kind suffix comes last: `routes.integration.test.ts`.
 2. **Several subjects in one area.** Put the test in the closest directory that holds them all. It keeps its own name.
 3. **Subjects in several areas, or outside `src`.** Put the test directly in `tests/<area>/`, in the area of its entry point, and list it in the register. `tests/app/` holds the ones whose entry point is a module directly under `src`.
 

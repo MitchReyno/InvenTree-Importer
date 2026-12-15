@@ -1122,7 +1122,7 @@ test('after Start fresh, reopening the replaced session shows it as history with
     started_because: 'after_failure',
   })
   const both = history([status(1, 1, 'Working')], { attempts: [replaced, fresh] })
-  // A pinned read names the pinned session as its current one (`agents/tools/history.ts`).
+  // A pinned read names the pinned session as its current one (`agents/tools/history.service.ts`).
   pages = async (_older, attemptId) =>
     attemptId ? { ...both, session: { ...both.session, current_attempt_id: attemptId } } : both
   first.cache.clear()

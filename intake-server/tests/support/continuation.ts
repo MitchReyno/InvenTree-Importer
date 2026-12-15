@@ -12,14 +12,14 @@ import {
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { type Fixture } from '../support/lot-pipeline.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import {
   runSessionTurn,
   type SessionDriver,
   type SessionRunnerDeps,
-} from '#/agents/session/session-runner.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+} from '#/agents/session/session-runner.service.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { runs } from '@invimport/test-kit'
 
 /**

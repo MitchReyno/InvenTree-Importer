@@ -1,17 +1,10 @@
 import type { ProcessingQuestionDto } from '@invimport/contracts'
 import { and, eq, getTableColumns, inArray, notInArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
-import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
 import { jobColumns } from './attempt-state.repository.ts'
-import type {
-  DeliveryRow,
-  ImagesProposalRow,
-  LotMember,
-  ProposalCurrentnessFacts,
-  QueuedLot,
-} from './model.ts'
+import type { ImagesProposalRow, LotMember, ProposalCurrentnessFacts, QueuedLot } from './model.ts'
 import {
   processingAttempts,
   processingInputs,
@@ -20,20 +13,6 @@ import {
   processingProfileRecords,
   processingQuestions,
 } from './schema.ts'
-
-export function selectAnswerDeliveries(client: PoolClient, jobIds: readonly string[]) {
-  return client.query<DeliveryRow>(
-    `SELECT substr(i.idempotency_key, 8) AS question_id, i.seq::text,
-            c.acked_seq::text, k.acked_at
-       FROM public.agent_session_inbox i
-       LEFT JOIN public.agent_session_cursor c ON c.session_lineage_id=i.session_lineage_id
-       LEFT JOIN public.agent_session_ack k ON k.session_lineage_id=i.session_lineage_id
-            AND k.from_seq < i.seq AND i.seq <= k.to_seq
-      WHERE i.session_lineage_id=ANY($1::uuid[]) AND i.kind='answer'
-        AND i.idempotency_key LIKE 'answer:%'`,
-    [[...jobIds]],
-  )
-}
 
 export function selectAttemptProfileId(client: PoolClient, batchId: string, id: string) {
   return executeDatabaseQuery(
@@ -46,29 +25,6 @@ export function selectAttemptProfileId(client: PoolClient, batchId: string, id: 
 
 export function insertAttempt(client: PoolClient, row: typeof processingAttempts.$inferInsert) {
   return executeDatabaseQuery(queryDatabase(client).insert(processingAttempts).values(row))
-}
-
-// Carry-overs on the agents module's `agent_session`, kept as they were until its owner PR.
-export function insertNativeSession(client: PoolClient, attemptId: string) {
-  return executeDatabaseQuery(queryDatabase(client).insert(agentSessions).values({ attemptId }))
-}
-
-export function insertJobSession(client: PoolClient, attemptId: string, job: { id: string }) {
-  const db = queryDatabase(client)
-  return executeDatabaseQuery(
-    db
-      .insert(agentSessions)
-      .values({ attemptId, sessionState: 'queued', sessionLineageId: job.id }),
-  )
-}
-
-export function insertLineageSession(client: PoolClient, attemptId: string, lineageId: string) {
-  const db = queryDatabase(client)
-  return executeDatabaseQuery(
-    db
-      .insert(agentSessions)
-      .values({ attemptId, sessionState: 'queued', sessionLineageId: lineageId }),
-  )
 }
 
 export function selectAttemptAuthority(client: PoolClient, id: string) {
@@ -269,38 +225,6 @@ export function updateAttemptLastSequence(client: PoolClient, lastSequence: bigi
       .update(processingAttempts)
       .set({ lastSequence: lastSequence })
       .where(eq(processingAttempts.id, id)),
-  )
-}
-
-// Carry-overs on `agent_session`, kept as they were until the agents owner PR.
-export function selectSessionStates(client: PoolClient, retainedJobs: { attemptId: string }[]) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ attemptId: agentSessions.attemptId, state: agentSessions.sessionState })
-      .from(agentSessions)
-      .where(
-        inArray(
-          agentSessions.attemptId,
-          retainedJobs.map((job) => job.attemptId),
-        ),
-      ),
-  )
-}
-
-export function selectInterruptedSessionStates(
-  client: PoolClient,
-  interrupted: { job: { attemptId: string } }[],
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ attemptId: agentSessions.attemptId, state: agentSessions.sessionState })
-      .from(agentSessions)
-      .where(
-        inArray(
-          agentSessions.attemptId,
-          interrupted.map(({ job }) => job.attemptId),
-        ),
-      ),
   )
 }
 

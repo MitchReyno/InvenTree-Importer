@@ -193,7 +193,7 @@ function refuseImpossible(read: ProcessingSnapshotDto, capture: CaptureSnapshotD
  * What one Processing step commits on the batch's shared stream. Replacing a session raises its
  * job's revision by one and commits one `processing_changed` event
  * (`intake-server/src/processing/session-replacement.service.ts`); pausing a batch's agents commits an
- * event and raises nothing (`intake-server/src/agents/pause.ts`). The stream is Capture's too, so a
+ * event and raises nothing (`intake-server/src/agents/pause.service.ts`). The stream is Capture's too, so a
  * fixture serving both reads steps Capture by the same events.
  */
 export interface ProcessingStep {

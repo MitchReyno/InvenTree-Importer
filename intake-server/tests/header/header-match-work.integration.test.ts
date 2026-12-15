@@ -9,7 +9,7 @@ import type {
 } from '@invimport/contracts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import { forReadLevel } from '#/api/read-level.ts'
-import { setBatchPause } from '#/agents/pause.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'

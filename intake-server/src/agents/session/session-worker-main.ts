@@ -7,7 +7,7 @@ import {
   startRawOutputSweep,
   startRawOutputWriter,
   type RawOutputWriter,
-} from '#/agents/raw-output-storage.ts'
+} from '#/agents/raw-output-storage.service.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
@@ -33,7 +33,7 @@ import {
   refuseFenceWithoutDrain,
   parkStrandedAttempts,
   admitSwitchedChild,
-} from '#/agents/vm-drain.ts'
+} from '#/agents/vm-drain.service.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
@@ -53,31 +53,31 @@ import {
   identityWorkRuns,
 } from '#/processing/match/identity-work.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import {
   writeHeldCapacityChecked,
   recheckSettledCapacity,
   requireFreeCapacity,
   SETTLED_REAP_RECHECK_MS,
   type HeldCapacityChecks,
-} from '#/agents/held-capacity.ts'
-import { evidenceImageMode } from '#/agents/tools/handlers.ts'
+} from '#/agents/held-capacity.service.ts'
+import { evidenceImageMode } from '#/agents/tools/handlers.service.ts'
 import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'
 import { drivingTurns } from './driving-turns.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
   syntheticSessionDriver,
   type SessionRunnerDeps,
-} from './session-runner.ts'
+} from './session-runner.service.ts'
 import {
   executeSessionCommand,
   SESSION_RESUME_WORKFLOW,
   wakePendingSessions,
-} from './session-execution.ts'
-import { deliverMissingInstructions } from '#/agents/instructions.ts'
+} from './session-execution.service.ts'
+import { deliverMissingInstructions } from '#/agents/instructions.service.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
 import {
@@ -87,9 +87,12 @@ import {
 } from '#/agents/credential-command-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { readAgentSettings } from '#/agents/settings.ts'
+import { readAgentSettings } from '#/agents/settings.service.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
-import { modelCatalogWorker, type ModelCatalogWorker } from '#/agents/model-catalog/worker.ts'
+import {
+  modelCatalogWorker,
+  type ModelCatalogWorker,
+} from '#/agents/model-catalog/worker.service.ts'
 import type { EventLog } from '#/events/log.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'

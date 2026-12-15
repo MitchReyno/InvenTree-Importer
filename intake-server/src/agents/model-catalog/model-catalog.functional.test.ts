@@ -8,8 +8,8 @@ import { BUILT_IN_MODEL_CATALOG, type AgentCatalogModelDto } from '@invimport/co
 import { ownedResources, settlesWithin } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
-import { readModelCatalog, refreshModelCatalog } from '#/agents/model-catalog/api.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { readModelCatalog, refreshModelCatalog } from '#/agents/model-catalog/api.service.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import {
   apiKeyGeneration,
@@ -22,13 +22,16 @@ import {
   type GuestCatalog,
 } from '#/agents/model-catalog/readers.ts'
 import type { BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
-import { modelCatalogWorker, type CatalogProviderSetting } from '#/agents/model-catalog/worker.ts'
+import {
+  modelCatalogWorker,
+  type CatalogProviderSetting,
+} from '#/agents/model-catalog/worker.service.ts'
 import {
   CATALOG_MAX_AGE_MS,
   CATALOG_RETRY_MS,
   observeCatalogGeneration,
   readCatalogRows,
-} from '#/agents/model-catalog/store.ts'
+} from '#/agents/model-catalog/model-catalog.service.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { describe } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'

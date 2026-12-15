@@ -216,7 +216,7 @@ describe('session-worker', () => {
         note: 'Fourth packet.',
         part_subject_id: null,
       })
-      const { saveAgentSettings } = await import('#/agents/settings.ts')
+      const { saveAgentSettings } = await import('#/agents/settings.service.ts')
       await saveAgentSettings(
         fixture.api.pool,
         fixture.config,

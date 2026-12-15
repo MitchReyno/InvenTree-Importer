@@ -9,7 +9,7 @@ import type { SessionInputDto } from '@invimport/contracts'
 import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-tool-client', () => {

@@ -1,5 +1,3 @@
-import { inArray, notInArray, type AnyColumn, type SQL } from 'drizzle-orm'
-
 const VM_PROFILES = ['shared-vm-agent/1', 'shared-vm-agent/3', 'shared-vm-agent/4']
 
 /** No worker runs it any more, so whichever worker finds one of its attempts settles it. */
@@ -28,10 +26,4 @@ export function workerRunsProfiles(
     return { only: [worker, RETIRED_PROFILE] }
   }
   return { except: VM_PROFILES }
-}
-
-/** `workerRuns` over an attempt's sealed profile column, for the scans that order claims. */
-export function workerRunsColumn(worker: string | undefined, sealed: AnyColumn): SQL {
-  const runs = workerRunsProfiles(worker)
-  return 'only' in runs ? inArray(sealed, runs.only) : notInArray(sealed, runs.except)
 }

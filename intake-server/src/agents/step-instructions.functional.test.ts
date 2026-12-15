@@ -7,7 +7,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { guestTurn } from '#test/support/guest-turn.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
 

@@ -15,7 +15,7 @@ import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   changeStales,
   citations,

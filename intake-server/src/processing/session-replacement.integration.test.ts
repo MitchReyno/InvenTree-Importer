@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { describe } from 'node:test'
 
 describe('session-replacement', () => {
@@ -107,7 +107,7 @@ describe('session-replacement', () => {
 
   test('replacement retains a successor identity pin and refuses stale identity work', async (t) => {
     const { formedBatch } = await import('#test/support/lot-pipeline.ts')
-    const { runSessionTurn } = await import('#/agents/session/session-runner.ts')
+    const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
     const { fixture, deps, batchId, read, lot, successors, identities, pinned } =
       await formedBatch(t)
     const formed = await lot('led 0603 red')
@@ -148,7 +148,7 @@ describe('session-replacement', () => {
   })
 
   test('a replacement session gets the batch instructions its predecessor had already read', async () => {
-    const { deliverInstructions } = await import('#/agents/instructions.ts')
+    const { deliverInstructions } = await import('#/agents/instructions.service.ts')
     const f = await processingFixture()
     try {
       const capture = await f.seedCapture()

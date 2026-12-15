@@ -1,6 +1,6 @@
 import { and, eq, notExists, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
-import { agentSessions, agentSlots } from '#/agents/schema.ts'
+import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
   processingAttempts,
@@ -252,16 +252,6 @@ export function selectFreshJobProposals(client: PoolClient, jobId: string, clien
           ),
         ),
       ),
-  )
-}
-
-/** A carry-over on the agents module's `agent_slot`, kept as it was until its owner PR. */
-export function selectAgentSlot(client: PoolClient, job: { attemptId: string }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ turnChild: agentSlots.turnChild })
-      .from(agentSlots)
-      .where(eq(agentSlots.attemptId, job.attemptId)),
   )
 }
 

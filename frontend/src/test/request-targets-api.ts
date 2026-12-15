@@ -104,9 +104,9 @@ export function requestTargetsApi() {
     }))
     // `registerCapture`: `readBatchDefaults` (capture/batch-defaults.service.ts) with none saved yet.
     .on('GET /api/v1/batch-defaults', () => ({ revision: '0', location: null, supplier: null }))
-    // `registerAgents` (agents/routes.ts) for the rest: `readAgentSettings` (agents/settings.ts)
+    // `registerAgents` (agents/routes.ts) for the rest: `readAgentSettings` (agents/settings.service.ts)
     // after one save, and provider status as `claudeView` and `codexView`
-    // (agents/provider-status.ts) give it with no credential saved and no ChatGPT sign-in.
+    // (agents/provider-status.service.ts) give it with no credential saved and no ChatGPT sign-in.
     .on('GET /api/v1/agent-settings', () => settings)
     .on('GET /api/v1/agents/models', () => builtinModelCatalog(settings))
     // TODO(#786): the query is not checked against `ProviderStatusQuery`, as the route checks it.
@@ -122,7 +122,7 @@ export function requestTargetsApi() {
     }))
     .on('GET /api/v1/agents/sign-in-failures', () => ({ claude: null, codex: null }))
     // `sessionQuery` (agents/routes.ts) checks the query; `listAgentSessions`
-    // (agents/session/sessions.ts) refuses day bounds that are not both given in order, and
+    // (agents/session/sessions.service.ts) refuses day bounds that are not both given in order, and
     // echoes the filter asked for, `all` by default.
     .on('GET /api/v1/agent-sessions', ({ query }) => {
       // TODO(#786): a cursor that passes the schema but the server cannot decode is still answered.

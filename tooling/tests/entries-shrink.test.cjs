@@ -329,3 +329,60 @@ test('a legacy statement extracted unchanged into a new producer moves with it',
     await t.test(name, () => assert.deepEqual(compare(before, after), expected))
   }
 })
+
+test("a producer's use in its own moved module's repositories is not an exception", async (t) => {
+  const owners = { agents: { tables: ['t'] }, processing: {}, 'processing/match': {} }
+  const moved = { owners, migratedModules: ['agents', 'processing'] }
+  const producer = (consumers, owner = 'agents') =>
+    fragment(
+      'p1',
+      consumers.map((file, index) => [file, 'f', `c${index}`]),
+      owner,
+      `src/${owner}/inbox.repository.ts`,
+    )
+  const grown = (owner, to) =>
+    `fragment producer ${owner}:p1 (${owner}:removed): 0 -> ${to} consumer(s)`
+  const own = ['src/agents/inbox.repository.ts', 'src/agents/session/lanes.repository.ts']
+  const cases = [
+    ['a new producer used only by its own repositories passes', moved, [producer(own)], []],
+    [
+      'the same producer fails before its module has moved',
+      { owners, migratedModules: ['processing'] },
+      [producer(own)],
+      [grown('agents', 2)],
+    ],
+    [
+      "a consumer in the module's service still counts",
+      moved,
+      [producer([...own, 'src/agents/inbox.service.ts'])],
+      [grown('agents', 1)],
+    ],
+    [
+      "another module's repository still counts",
+      moved,
+      [producer([...own, 'src/processing/jobs.repository.ts'])],
+      [grown('agents', 1)],
+    ],
+    [
+      "a nested owner's repository is another module's",
+      moved,
+      [producer(['src/processing/match/held.repository.ts'], 'processing')],
+      [grown('processing', 1)],
+    ],
+  ]
+  for (const [name, lists, fragments, expected] of cases) {
+    await t.test(name, () =>
+      assert.deepEqual(compare(map(lists), map({ ...lists, fragments })), expected),
+    )
+  }
+  await t.test('own use is left out of the base count too', () => {
+    const base = map({ ...moved, fragments: [producer([...own, 'src/review/x.ts'])] })
+    const head = map({
+      ...moved,
+      fragments: [producer([...own, 'src/review/x.ts', 'src/review/y.ts'])],
+    })
+    assert.deepEqual(compare(base, head), [
+      'fragment producer agents:p1 (agents:removed): 1 -> 2 consumer(s)',
+    ])
+  })
+})

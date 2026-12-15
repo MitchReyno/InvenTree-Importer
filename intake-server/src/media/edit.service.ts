@@ -1,4 +1,4 @@
-import { withdrawGroupInstructions } from '#/agents/instructions.ts'
+import { withdrawGroupInstructions } from '#/agents/instructions.service.ts'
 import { activeMediaGroups, retainGroupHistory, retainEvidenceNote } from './context.service.ts'
 import { requireMediaRecipeBounds, MediaEvidence, MediaSnapshot } from '@invimport/contracts/media'
 import { randomUUID } from 'node:crypto'
