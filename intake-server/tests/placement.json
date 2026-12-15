@@ -261,6 +261,12 @@
     "why": "the one case spawns tooling/dev.cjs and asserts the whole dev app: retained data, proxied HTTP and WebSocket, media processing and reloads"
   },
   {
+    "file": "tests/app/clocks.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/support/clocks.ts",
+    "why": "every case calls manualClock, fastClock or capturedClock from the support module and asserts their readings"
+  },
+  {
     "file": "tests/dev/startup-owner.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/support/startup-owner.ts",

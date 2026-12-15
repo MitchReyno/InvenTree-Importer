@@ -16,13 +16,13 @@ import { failureRun } from '#/events/failure-run.ts'
 import type { EventLog } from '#/events/log.ts'
 import { requestDriftedSearches } from './match.service.ts'
 import { driftMemory } from './drift-memory.ts'
-import { systemClock, type Clock } from '#/time/clock.ts'
+import type { Clock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { subscribeToCommits } from './ui-events-channel.ts'
 import { scheduleSweep, type SweepPassResult } from './sweep-schedule.ts'
 
 export type SweepOptions = {
-  clock?: Clock
+  clock: Clock
   /** The drift scan's page; tests set a small one. */
   driftLimit?: number
 }
@@ -51,11 +51,10 @@ export function startMatchSweep(
   config: ProcessingConfig,
   search: MatchSearch,
   log: EventLog,
-  options: SweepOptions = {},
+  options: SweepOptions,
 ) {
-  const clock = options.clock ?? systemClock
   const { pass } = matchSweepRuns(pool, config, search, log, options)
-  return scheduleSweep(pass, subscribeToCommits(pool, clock), log, clock)
+  return scheduleSweep(pass, subscribeToCommits(pool, options.clock), log, options.clock)
 }
 
 /** One sweep pass at a time, with its two failure runs; `startMatchSweep` drives it on a timer. */
@@ -64,7 +63,7 @@ export function matchSweepRuns(
   config: ProcessingConfig,
   search: MatchSearch,
   log: EventLog,
-  { clock = systemClock, driftLimit }: SweepOptions = {},
+  { clock, driftLimit }: SweepOptions,
 ) {
   const scan = failureRun(log, { failed: 'match_scan_failed', recovered: 'match_scan_recovered' })
   const settle = settleFailures(log)
@@ -174,12 +173,15 @@ export function registerMatchSweep(
   config: ProcessingConfig,
   reader: MatchReader | undefined,
   log: EventLog,
+  clock: Clock,
 ) {
   let own: ReturnType<typeof database> | undefined
   let sweep: ReturnType<typeof startMatchSweep> | undefined
   server.addHook('onReady', async () => {
     own = database(databaseUrl, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
-    sweep = startMatchSweep(own.pool, config, matchSearch(own.pool, config, reader), log)
+    sweep = startMatchSweep(own.pool, config, matchSearch(own.pool, config, reader), log, {
+      clock,
+    })
   })
   server.addHook('preClose', async () => {
     await sweep?.stop()
