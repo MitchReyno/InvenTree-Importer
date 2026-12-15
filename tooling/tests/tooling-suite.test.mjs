@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const { OWN_STEP, suiteFiles, toolingTests } = require('./run.cjs')
+const { OWN_STEP, runSuite, suiteFiles, toolingTests } = require('./run.cjs')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
@@ -90,4 +92,66 @@ test('every test-like file in tooling/tests is one the runner sees', () => {
     [],
     'name tooling tests *.test.cjs or *.test.mjs, directly in tooling/tests',
   )
+})
+
+// Hangs after starting a child in a process group of its own, as a test's detached server would be.
+const HUNG_FILE = `
+const { spawn } = require('node:child_process')
+const { writeFileSync } = require('node:fs')
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+  detached: true,
+  stdio: 'ignore',
+})
+writeFileSync(process.env.HUNG_PIDS, JSON.stringify([process.pid, child.pid]))
+require('node:test')('never ends', () => new Promise(() => setInterval(() => {}, 1000)))
+`
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+test('a hung file is killed with what it started and named, and the run fails', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'tooling-suite-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const passes = join(directory, 'passes.test.cjs')
+  const fails = join(directory, 'fails.test.cjs')
+  const hangs = join(directory, 'hangs.test.cjs')
+  const pids = join(directory, 'pids.json')
+  writeFileSync(passes, "require('node:test')('a passing case', () => {})\n")
+  writeFileSync(
+    fails,
+    "require('node:test')('a failing case', () => require('node:assert').fail())\n",
+  )
+  writeFileSync(hangs, HUNG_FILE)
+  const env = { ...process.env, HUNG_PIDS: pids }
+  // Set by the runner this test runs under; a nested runner that sees it runs no files.
+  delete env.NODE_TEST_CONTEXT
+  let printed = ''
+
+  const { failed, timedOut } = await runSuite([fails, hangs, passes], {
+    concurrency: 3,
+    env,
+    timeoutMs: 5000,
+    write: (text) => {
+      printed += text
+    },
+  })
+
+  assert.deepEqual(timedOut, [hangs])
+  assert.deepEqual([...failed].sort(), [fails, hangs])
+  assert.match(printed, /✔ a passing case/)
+  assert.match(printed, /hangs\.test\.cjs was killed: still running after 5 s/)
+  assert.match(printed, /3 files, 2 failed/)
+  const started = JSON.parse(readFileSync(pids, 'utf8'))
+  assert.equal(started.length, 2)
+  const deadline = Date.now() + 5000
+  while (started.some(isRunning)) {
+    assert.ok(Date.now() < deadline, `still running: ${started.filter(isRunning)}`)
+    await delay(25)
+  }
 })
