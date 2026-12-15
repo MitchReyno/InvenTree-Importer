@@ -58,7 +58,7 @@ The rules behind the diagram:
   - Any other successor gets a `revision` inbox item instead (`onLeadIdentity` in `stable-identity.service.ts`).
   - An identity citing an older version is stale at once (`lot_regrouped`).
 - **Inventory is never queued by the pipeline.** Only operator Start (`startProcessing` in `intake-server/src/processing/jobs/jobs.service.ts`) and session replacement queue it. Its claim waits for `successorsCurrent`: a non-stale proposal on the current attempt of both Research and Images (`stable-identity.service.ts`; `session-runner.service.ts`).
-- **Operator Start can bypass the lead.** Start queues Research and Images with no pinned identity (`startProcessing` in `jobs/jobs.service.ts`). With a session profile it sends all stages at once, and the whole request fails with 409 `inventory_waiting` if Research and Images aren't current (`frontend/src/components/processing/ProcessingWorkspace.tsx:395-401`).
+- **Operator Start can bypass the lead.** Start queues Research and Images with no pinned identity (`startProcessing` in `intake-server/src/processing/jobs/jobs.service.ts`). With a session profile it sends all stages at once, and the whole request fails with 409 `inventory_waiting` if Research and Images aren't current (`frontend/src/components/processing/ProcessingWorkspace.tsx:395-401`).
 - **At claim** (`session-runner.service.ts`):
   - a paused batch's sessions stay queued;
   - a stale pinned identity cancels a session that hasn't run a turn yet (`turnCount === 0`, `session-runner.service.ts`); once it has run, a revised identity reaches it as an inbox item instead;
@@ -182,7 +182,7 @@ The rules behind the diagram:
 | Chat message | That session | `chat` (`intake-server/src/processing/routes.ts:128-146`) | None | Yes |
 | Batch or group instruction | Each job's current session in the batch, except cancelling, cancelled and failed sessions (`intake-server/src/agents/instructions.service.ts`) | `instruction` (`intake-server/src/agents/instructions.service.ts`) | None | Yes |
 | Pause or Resume | Sessions of the batch | Claim gate (`intake-server/src/agents/pause.service.ts`; `session-runner.service.ts`) | None | Resume releases queued claims |
-| Start fresh (replace session) | A new attempt | `sessions/session-replacement.service.ts` | Old attempt's proposals superseded | New session |
+| Start fresh (replace session) | A new attempt | `intake-server/src/processing/sessions/session-replacement.service.ts` | Old attempt's proposals superseded | New session |
 
 `onLeadIdentity`'s identity notices never reach Inventory, and `ProcessingField` has no `inventory` field (`contracts/src/processing.ts:327`). A superseded field can still reach an Inventory proposal that relies on it, because `fieldsSuperseded` selects owners by subject and field, not stage (`currentness.service.ts`).
 
@@ -243,7 +243,7 @@ A full lane leaves a claimed session `queued` (`session-runner.service.ts`); the
 
 | Kind | Senders | Receivers |
 | --- | --- | --- |
-| `answer` | `answerSessionQuestion` in `sessions/session-answers.service.ts` | The asking session |
+| `answer` | `answerSessionQuestion` in `intake-server/src/processing/sessions/session-answers.service.ts` | The asking session |
 | `chat` | `processing/routes.ts:137` | One session |
 | `evidence` | `triggerExamine` in `examine-trigger.service.ts`, `currentness.service.ts` (observation added, evidence restored) | Lead; the lot's Research and Images |
 | `instruction` | `agents/instructions.service.ts` | Each job's current session, except cancelling, cancelled and failed ones |
@@ -268,7 +268,7 @@ A full lane leaves a claimed session `queued` (`session-runner.service.ts`); the
 - a migration inserting its bytes and digest;
 - a CHECK combination;
 - a contract literal;
-- a `sessions/session-policy.ts` entry;
+- a `intake-server/src/processing/sessions/session-policy.ts` entry;
 - a `config.ts` allow-list entry.
 
 **What admission pins** (`intake-server/src/agents/session/session-admission.ts`, `claude-session-admission.ts`):
