@@ -24,7 +24,7 @@ import {
   type CatalogKey,
   type CatalogRow,
 } from './model-catalog.service.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { type EventLog } from '#/events/log.ts'
 import { keyedFailureRun } from '#/events/failure-run.ts'
 import { updateCatalogRefreshRequested } from './model-catalog.repository.ts'
 
@@ -75,7 +75,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   const { pool, scope } = options
   const pollMs = options.generationPollMs ?? CATALOG_GENERATION_POLL_MS
   const stopping = new AbortController()
-  const readRuns = keyedFailureRun(options.log ?? discardLog(), {
+  const readRuns = keyedFailureRun(undefined, {
     failed: 'model_catalog_read_retrying',
     recovered: 'model_catalog_read_recovered',
   })

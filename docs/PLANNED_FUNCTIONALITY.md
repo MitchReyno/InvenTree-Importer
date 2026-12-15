@@ -716,7 +716,7 @@ Fifty-five intake-server deadlines are measured on the wall clock, so a clock st
 Writing a log line in the intake server means being handed a logger, which is a parameter in 68 source files, and declaring the event in a 115-entry catalogue first. About 15 functions default that parameter to a discard logger, so a forgotten argument loses the record silently. Any file instead imports one Pino logger and calls `log.warn({ …fields }, 'message')`, and each record written during a request carries its ID without anything being passed down. Redaction of auth tokens and keys by value, and bounded error records, stay. The custom logger, the catalogue and the Fastify adapter are removed.
 
 - Change: `log-through-pino`
-- Status: In progress — plan merged; PR-A (the logger module, Fastify, request context and the launcher) and PR-B (the web process and its services) are merged; PR-C (media and processing) is in review, and PR-D and PR-E remain.
+- Status: In progress — plan merged; PR-A (the logger module, Fastify, request context and the launcher), PR-B (the web process and its services) and PR-C (media and processing) are merged; PR-D (agents, the guest and raw-output events) is in review, and PR-E remains.
 - Size: L — one logger module, then a codemod over about 68 source files and the tests that build or pass a logger, in five PRs after the plan.
 - Prerequisites: The archive of [BI-055](../openspec/changes/archive/2026-12-15-inject-the-clock/) and the intake moves of [BI-063](../openspec/changes/archive/2026-12-15-group-source-folders/). Coordinates test wiring with [BI-064](../openspec/changes/node-tests-on-vitest/).
 - OpenSpec: [log-through-pino](../openspec/changes/log-through-pino/)

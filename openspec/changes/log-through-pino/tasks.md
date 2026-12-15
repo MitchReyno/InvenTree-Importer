@@ -148,14 +148,14 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - A real-VM turn is not part of this task.
 - Risks and decisions: this is the largest area (28 files). Session code whose behaviour depends on event order keeps its sequence tests unchanged.
 
-- [ ] 5.1 RED then GREEN: add `enable()` and `formatRecord` to raw-output events, make `attach` do nothing, and have the session worker, guest, credential and tool-worker entry points call `enable()`. Update the raw-output start-up rule in `intake-server/CODE_GUIDELINES.md` to name `enable()` in the same commit, so the guidelines never tell a new entry point to call `attach`.
-- [ ] 5.2 Search `src` and `tests` for `rawOutputEvents.attach`, record the matches in `notes.md`, and move each caller that needs the events on to `enable()`. The web process and `dev/setup.ts` need nothing.
-- [ ] 5.3 Run the codemod over `src/agents`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
-- [ ] 5.4 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside `src/agents`.
-- [ ] 5.5 Guest start-up: build the runner image, start the built guest entry in it with no pairing material, and record in `notes.md` that it loads Pino from the image and writes its refusal as one JSON record on stderr.
-- [ ] 5.6 Guest marker, RED then GREEN: add `writeTurnClaimed` to `events/interface-lines.ts`, have the guest entry point pass it as `onClaimed`, and add a functional test that runs it in a child process beside a `log` call. Stderr holds one line exactly equal to `bench-turn-claimed` and one JSON record, and stdout is empty.
-- [ ] 5.7 Search `src/agents` for `.write('` and for uses of a logger parameter, record and resolve each.
-- [ ] 5.8 Run the verification commands.
+- [x] 5.1 RED then GREEN: add `enable()` and `formatRecord` to raw-output events, make `attach` do nothing, and have the session worker, guest, credential and tool-worker entry points call `enable()`. Update the raw-output start-up rule in `intake-server/CODE_GUIDELINES.md` to name `enable()` in the same commit, so the guidelines never tell a new entry point to call `attach`.
+- [x] 5.2 Search `src` and `tests` for `rawOutputEvents.attach`, record the matches in `notes.md`, and move each caller that needs the events on to `enable()`. The web process and `dev/setup.ts` need nothing.
+- [x] 5.3 Run the codemod over `src/agents`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
+- [x] 5.4 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside `src/agents`.
+- [x] 5.5 Guest start-up: build the runner image, start the built guest entry in it with no pairing material, and record in `notes.md` that it loads Pino from the image and writes its refusal as one JSON record on stderr.
+- [x] 5.6 Guest marker, RED then GREEN: add `writeTurnClaimed` to `events/interface-lines.ts`, have the guest entry point pass it as `onClaimed`, and add a functional test that runs it in a child process beside a `log` call. Stderr holds one line exactly equal to `bench-turn-claimed` and one JSON record, and stdout is empty.
+- [x] 5.7 Search `src/agents` for `.write('` and for uses of a logger parameter, record and resolve each.
+- [x] 5.8 Run the verification commands.
 
 ## 6. Remove the passed-down loggers and update the documents
 

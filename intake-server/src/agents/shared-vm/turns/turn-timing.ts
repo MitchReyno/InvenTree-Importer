@@ -1,6 +1,7 @@
 import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import type { FieldsOf } from '#/events/catalogue.ts'
 
 /** Who asked the coordinator for a guest: a turn's acquisition (by its sample ID) or a probe. */
@@ -24,12 +25,12 @@ export type StartedBy = 'this_attempt' | 'another_attempt' | 'probe' | 'older_re
 
 /** Records one timing event at a monotonic `at_ms`. */
 export function timingEvent(
-  log: EventLog,
+  _log: EventLog,
   event: TimingEvent,
   fields: Omit<FieldsOf<TimingEvent>, 'at_ms'>,
 ) {
   const atMs = Math.round(clock.now() * 10) / 10
-  log.write(event, { at_ms: atMs, ...fields })
+  log.info({ event, at_ms: atMs, ...fields })
 }
 
 /** One acquisition's ID: a retried turn gets a new one, so each wait pairs with its admission. */

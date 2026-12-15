@@ -4,6 +4,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.service.ts'
 import type { EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { writeResult } from '#/events/interface-lines.ts'
 import { heldLaneAttempts } from '#/processing/reads.service.ts'
 import { selectHeldSlots, updateConfirmedSlotReleased } from './session/slots.repository.ts'
@@ -267,10 +268,11 @@ export async function recoverHeldCapacity(
 }
 
 /** One record per outcome: attempt IDs and fixed reasons only. */
-function reportHeldCapacity(log: EventLog, outcomes: HeldCapacityOutcome[]) {
+function reportHeldCapacity(_log: EventLog, outcomes: HeldCapacityOutcome[]) {
   for (const outcome of outcomes) {
     const event = outcome.released ? 'held_capacity_released' : 'agent_reap_unconfirmed'
-    log.write(event, {
+    log[outcome.released ? 'info' : 'warn']({
+      event,
       holds: outcome.holds,
       attempt_id: outcome.attemptId,
       reason: outcome.reason,

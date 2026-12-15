@@ -11,7 +11,7 @@ import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
 
 async function main(log: EventLog) {
-  rawOutputEvents.attach(log)
+  rawOutputEvents.enable()
   process.umask(0o077)
   const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'claude'
   // Node fetch for key checks and lists has its own API-only socket. Account CLI

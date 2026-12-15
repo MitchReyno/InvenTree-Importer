@@ -47,7 +47,7 @@ import {
   wire,
 } from '#test/support/vm-hops.ts'
 import { describe } from 'node:test'
-import { recordingLog } from '#/events/log.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -98,7 +98,8 @@ describe('shared-vm-raw-output', () => {
       return (write as (...args: unknown[]) => boolean)(chunk, ...rest)
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
-    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
+    const capture = startLogCapture({ level: 'debug' })
+    const disable = rawOutputEvents.enable()
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)
@@ -107,7 +108,8 @@ describe('shared-vm-raw-output', () => {
       await run()
     } finally {
       restoreWriter()
-      restoreLog()
+      disable()
+      capture.stop()
       process.stderr.write = write
     }
     return events

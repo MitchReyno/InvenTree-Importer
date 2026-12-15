@@ -1,3 +1,4 @@
+import { capturedLog } from '#test/support/logs.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
@@ -36,7 +37,7 @@ import {
 } from '#/agents/model-catalog/model-catalog.service.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { describe } from 'node:test'
-import { recordingLog, type EventLog } from '#/events/log.ts'
+import { type EventLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -238,7 +239,7 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const log = recordingLog()
+    const log = capturedLog(t)
     const catalog = worker(fixture, () => reader, undefined, log)
     own(() => closed(catalog))
     await round(catalog)
@@ -286,7 +287,7 @@ describe('model-catalog', () => {
     await claudeOnly(fixture)
     const time = clock(t)
     const { state, reader } = fakeReader('rev-a')
-    const log = recordingLog()
+    const log = capturedLog(t)
     const catalog = worker(fixture, () => reader, undefined, log)
     own(() => closed(catalog))
     state.answers.push(new CatalogReadError('signed_out'))
