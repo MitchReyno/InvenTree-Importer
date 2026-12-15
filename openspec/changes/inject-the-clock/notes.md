@@ -58,6 +58,7 @@ None.
 - `withLegacyClock` and `legacyClockOption` in `tests/support/clocks.ts` stay while a smoke-tested app image may still take clock arguments (one built between #895 and PR-G2). Task 12 removes them or names who does.
 - #901 (PR-C, the argument-style media conversion) stays an unmerged draft by Mitch's choice; PR-G1 redoes its ten files on the process-wide clock. Closing it is Mitch's call.
 - #902 (a staging test whose timer tick cannot fire the expiry) stays open; `TODO(#902)` is at its site in `decoder-admission.functional.test.ts`.
+- #928 (a placement entry that misdescribes `shared-vm-codex-threads.functional.test.ts`) is open, found in PR-E's review and unrelated to the clock.
 - #481 and #508 stay open; this change converts their files without fixing them. #481 is owned by BI-062.
 - Deferred limits owned by BI-062 (`monotonic-deadlines-and-clock-timers`): wall-clock deadlines still follow clock steps, and a manual clock does not drive timers.
 
@@ -202,4 +203,10 @@ No blocking finding; four non-blocking. 2026-12-15T02:05+11:00, fixed in one bat
 - Non-blocking, wording: task 10's risk note said the task proves the bundle runs with the clock installed; the evidence is the build and the in-process tests. Corrected.
 - **2026-12-15T19:30+11:00, impact check of the fix.** Readers: `next`'s one production caller (`coordinator.ts`) and the startup test. Siblings: searched the diff for every other removed default parameter or option that held a time function (`remainingMs`, `receivedCutoff`, `awaitTrailer`'s `wait.now`, `credentialStore`, the version store and runners, the Codex status options); each was called in the body at the statement where the clock is read now, so none moved. Order and state: none.
 - **2026-12-15T19:30+11:00, adversarial pass (done by the author).** Tried: `next` still skipping the read on an early return (it reads first, as the default did); a second read in the same call (one). Found nothing.
+
+### PR-E, round 2 (GPT-6.2 Sol, on `de8f8455c`)
+
+- **2026-12-15T19:35+11:00: no blocking finding.** The reviewer traced the host launch paths, the five guest bundle entries, the lifecycle fixture and the VM-mounted tests, and found a clock installed on each path, every member, read point and rounding preserved, and the converted tests still driving their assertions.
+- Non-blocking, wording: task 1.2 pointed `processStartedAt()` at task 8; it is task 10. Corrected after the round, in the plan only, and not reviewed again.
+- Out of scope: the placement entry for `shared-vm-codex-threads.functional.test.ts` says no source module is called, though two cases do. Filed as #928 (Low).
 
