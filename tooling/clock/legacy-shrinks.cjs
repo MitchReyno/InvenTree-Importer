@@ -2,7 +2,9 @@
 
 // `node tooling/clock/legacy-shrinks.cjs <base-sha>`: the list of files that still read time
 // directly (`legacy` in intake-server/clock-rule.json) may only shrink against the pull request's
-// base. See the inject-the-clock design and intake-server/CODE_GUIDELINES.md.
+// base. Also holds the list's other checks, which the tooling test runs on the tree: stale entries,
+// counted disables, and that only the listed entry points install the clock, first. See the
+// inject-the-clock design and intake-server/CODE_GUIDELINES.md.
 
 const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
