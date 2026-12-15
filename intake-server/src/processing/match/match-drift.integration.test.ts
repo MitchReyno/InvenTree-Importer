@@ -9,7 +9,7 @@ import {
   MATCH_SWEEP_CONNECTIONS,
   startMatchSweep,
 } from '#/processing/match/sweep.service.ts'
-import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events.repository.ts'
+import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { until } from '@invimport/test-kit/io'
 import { failOnWarnings } from '#test/support/logs.ts'

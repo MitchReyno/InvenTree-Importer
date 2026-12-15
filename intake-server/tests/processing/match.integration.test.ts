@@ -37,7 +37,7 @@ import {
   startMatchSweep,
   type SweepOptions,
 } from '#/processing/match/sweep.service.ts'
-import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events.repository.ts'
+import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
 import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
 import { fastClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'
