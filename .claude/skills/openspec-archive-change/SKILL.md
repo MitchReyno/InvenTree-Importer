@@ -132,9 +132,10 @@ In both branches, never create the root as a side effect: do not run `openspec i
      a duplicate. Add any that are missing, each with an issue type, the
      `known-issue` label, and the Priority field set to Critical, High,
      Medium, or Low. Do not add a `priority:` label. Use the known-issue form or
-     `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort only
-     when a rough estimate can be given, and leave Start date and Target date
-     empty unless a real date applies. Link a related issue, and add a
+     `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort
+     (XS, S, M, L or XL) when the size is clear from what is already known,
+     and leave it unset when sizing would need investigation. Leave Start
+     date and Target date empty unless a real date applies. Link a related issue, and add a
      sub-issue when the new one is part of an existing one, as that guide says.
    - Each one about behaviour still unbuilt is not a known issue: the final
      notes link the follow-up plan or backlog item that owns it. Add any

@@ -11,7 +11,7 @@ assignees: ''
 Set these on the issue, not only in the text below:
 - Type: Bug, or change it to Performance, Missing Functionality or Testing. Required.
 - Priority: one of Critical, High, Medium, Low. Required. Set the Priority field to the same value. Do not add a priority label.
-- Effort: High, Medium, or Low. Set the Effort field only when a rough estimate can be given.
+- Effort: XS, S, M, L or XL. Set the Effort field when the size is clear from what you already know. Leave it unset when sizing would need investigation. docs/KNOWN_ISSUES.md gives the scale.
 - Start date and Target date: set those fields only when a real date applies. Leave both empty on most issues.
 - Status: leave it as Backlog. Set it to In progress when a change starts whose outcome is fixing the issue.
 
