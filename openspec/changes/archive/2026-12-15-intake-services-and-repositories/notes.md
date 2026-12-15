@@ -1359,3 +1359,39 @@ No blocking behaviour or layer regression in the code moves, and no blocking too
 2. **Low: a parameter that shadows a file-level constant of the same name is traced to the constant and wrongly refused.** No file hits it; added to #908.
 
 The fix is one sentence of documentation, so no further round.
+
+### PR-Z: retire the shrink check and archive (2026-12-15)
+
+- `tooling/data-layer/entries-shrink.cjs`, its tests and its lint step are removed. That closes #874, #875 and #876, whose `TODO`s went with the file.
+- With it gone, the SQL PR-H had to repeat is shared again: `laneConditions` in `agents/session/group-lanes.repository.ts`, which uses `deliverableInboxItem`, and `MATCH_ITEMS` in `agents/tools/inbox.repository.ts`. The map lists the two as fragment producers, each used by two statements of its own file. The assembled statements are the text they were: the raw comparison against `main` shows each repeated literal once where it was twice, and nothing else.
+- The guideline no longer says CI refuses growth in the map's lists. A new `exempt`, `joined` or `fragments` entry is a design change that review decides; the ownership check still fails until the map lists it.
+- `pnpm openspec:overlap --change intake-services-and-repositories`: no conflicts. The change declares `skip_specs: true`, so nothing is synced.
+
+## Final open items
+
+Known issues the change leaves open, each with a `TODO` at its site:
+
+- #816: a bare import passes ESLint's fragment allowance.
+- #817: a whole-module import of a file that re-exports `transaction` is not resolved.
+- #818: DDL on a non-public schema is read as a table named for the schema.
+- #823: a same-module copy of a fragment producer passes as the original.
+- #826: an import through a file that re-exports a repository function passes.
+- #908: the written-values check misses some forms of a repository-decided value.
+
+Closed by the change: #821 (PR-I), and #874, #875 and #876 (PR-Z).
+
+Pre-existing issues the moves touched and left as they were: #685 (the raw-output row cap race, whose statement now sits in `agents/raw-output.repository.ts`) and #753 (the wake scan's order across profiles).
+
+PR-B's pending decision, to build its three placement checks into the policy test, ended this way:
+
+- services run no application SQL: checked, since a statement outside a repository has no allowance left;
+- repositories bind only their parameters: checked as far as the written-values check reads, with the gaps in #908;
+- a file that passes a connection to a service is a service: not checked. The owner PRs applied it by hand and review keeps it.
+
+The design's follow-ups, with the item that owns each:
+
+- module public surfaces: BI-053 (`module-public-surfaces`);
+- grouping the large module folders into subfolders: BI-063 (`group-source-folders`), which starts on the intake modules once this change is archived;
+- a schema-drift test comparing each `schema.ts` with the migrated database: no item registered;
+- merging near-duplicate queries: no item registered;
+- narrowing database grants by owner on top of BI-033's matrix: no item registered.
