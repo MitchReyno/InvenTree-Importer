@@ -111,15 +111,26 @@ test('frontend styled templates format without changing generator template bytes
 test('imports are sorted into groups, and a side-effect import keeps its place', (t) => {
   const { run, write, read } = fixture(t)
   write(
-    'probe.ts',
+    'groups.ts',
     [
       "import { b, a } from './local.ts'",
       "import { thing } from '#/thing.ts'",
-      "import './setup.ts'",
       "import { z } from 'zod'",
       "import type { Dto } from '@invimport/contracts'",
       "import { join } from 'node:path'",
       'export const value: Dto = [a, b, thing, z, join]',
+      '',
+    ].join('\n'),
+  )
+  write(
+    'side-effect.ts',
+    [
+      "import { late } from './late.ts'",
+      "import { join } from 'node:path'",
+      "import './setup.ts'",
+      "import { z } from 'zod'",
+      "import { early } from './early.ts'",
+      'export const value = [late, join, z, early]',
       '',
     ].join('\n'),
   )
@@ -129,21 +140,36 @@ test('imports are sorted into groups, and a side-effect import keeps its place',
   run('pnpm', ['format:check'], 1)
   run('pnpm', ['format'])
   assert.equal(
-    read('probe.ts'),
+    read('groups.ts'),
     [
-      "import { thing } from '#/thing.ts'",
-      '',
-      "import { a, b } from './local.ts'",
-      '',
-      "import './setup.ts'",
-      '',
       "import { join } from 'node:path'",
       '',
       "import { z } from 'zod'",
       '',
       "import type { Dto } from '@invimport/contracts'",
       '',
+      "import { thing } from '#/thing.ts'",
+      '',
+      "import { a, b } from './local.ts'",
+      '',
       'export const value: Dto = [a, b, thing, z, join]',
+      '',
+    ].join('\n'),
+  )
+  assert.equal(
+    read('side-effect.ts'),
+    [
+      "import { join } from 'node:path'",
+      '',
+      "import { late } from './late.ts'",
+      '',
+      "import './setup.ts'",
+      '',
+      "import { z } from 'zod'",
+      '',
+      "import { early } from './early.ts'",
+      '',
+      'export const value = [late, join, z, early]',
       '',
     ].join('\n'),
   )

@@ -59,9 +59,9 @@ Prettier sorts `import` declarations through `@ianvs/prettier-plugin-sort-import
 4. The package's own `#/` and `#test/` paths.
 5. Relative paths.
 
-Within a group, declarations sort by module path, ignoring case, and the names inside braces sort the same way. Type-only imports sort with the rest and are not merged into value imports.
+Within a group, declarations sort by module path, ignoring case. Inside braces, value names come first and inline `type` names after them, each set sorted by name, ignoring case: `{ validate, type MediaReceiptDto }`. An `import type` declaration sorts with the other declarations and is not merged into a value import.
 
-A side-effect import, such as `import './setup.ts'`, never moves, and no import moves across one, because its position can decide what runs first. Imports are sorted separately above and below it. Comments above the first import stay at the top of the file and do not follow that import, so check a directive written there, such as an ESLint disable, after formatting. A comment directly above any later import moves with that import. A statement written between imports ends up below them. CommonJS `require` calls are not sorted. The order is set by `importOrder` in `.prettierrc.json`.
+A side-effect import, such as `import './setup.ts'`, never moves, and no import moves across one, because its position can decide what runs first. Imports are sorted separately above and below it. Comments directly above the first import stay at the top of the file and do not follow that import, so check a directive written there, such as an ESLint disable, after formatting. A comment directly above any later import moves with that import. A statement written before or between imports ends up below them and takes its own comments with it, so keep a file's header comment above an import, not above such a statement. CommonJS `require` calls are not sorted. The order is set by `importOrder` in `.prettierrc.json`.
 
 ### Separate declarations and responsibilities
 
