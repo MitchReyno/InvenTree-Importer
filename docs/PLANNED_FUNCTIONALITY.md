@@ -713,7 +713,7 @@ Fifty-five intake-server deadlines are measured on the wall clock, so a clock st
 
 #### BI-065 — Intake-server logging through Pino
 
-Writing a log line in the intake server means being handed a logger, which is a parameter in 68 source files, and declaring the event in a 135-entry catalogue first. About 15 functions default that parameter to a discard logger, so a forgotten argument loses the record silently. Any file instead imports one Pino logger and calls `log.warn({ …fields }, 'message')`, and each record written during a request carries its ID without anything being passed down. Redaction of auth tokens and keys by value, and bounded error records, stay. The custom logger, the catalogue and the Fastify adapter are removed.
+Writing a log line in the intake server means being handed a logger, which is a parameter in 68 source files, and declaring the event in a 115-entry catalogue first. About 15 functions default that parameter to a discard logger, so a forgotten argument loses the record silently. Any file instead imports one Pino logger and calls `log.warn({ …fields }, 'message')`, and each record written during a request carries its ID without anything being passed down. Redaction of auth tokens and keys by value, and bounded error records, stay. The custom logger, the catalogue and the Fastify adapter are removed.
 
 - Change: `log-through-pino`
 - Status: Planned — plan in review, with three decisions awaiting Mitch (timestamps, raw-output events in the web process, records with no event code).

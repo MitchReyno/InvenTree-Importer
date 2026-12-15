@@ -4,7 +4,7 @@
 
 ### Requirement: Records carry their request and work identifiers
 
-Every log record a process writes while it handles a web API request or a session tool request SHALL carry that request's ID as `request_id`, whichever module writes it, without the module being handed the ID. A media worker's records for a command SHALL carry its `batch_id` the same way. A record written outside any request or command SHALL carry no such identifier.
+Every log record a process writes while handling a web API request or a session tool request SHALL carry that request's ID as `request_id`, whichever module writes it and without the module being handed the ID, including any record written through the request's own logger. A media worker's records for a claimed command SHALL carry its `batch_id` the same way. A bound identifier SHALL override a caller's field of the same name. Other records SHALL carry none.
 
 #### Scenario: A record from below the route
 
@@ -18,11 +18,29 @@ Every log record a process writes while it handles a web API request or a sessio
 - **WHEN** each handler writes a record after its read resolves
 - **THEN** each record carries its own request's ID
 
+#### Scenario: A late socket callback
+
+- **GIVEN** an accepted live-update socket whose request has long since been answered
+- **WHEN** a socket error is logged through that request's logger
+- **THEN** the record carries that request's ID
+
+#### Scenario: A caller field named like a bound identifier
+
+- **GIVEN** a request in flight, and code below its route that logs with its own `request_id` field
+- **WHEN** the record is written
+- **THEN** the line holds the request's ID once, not the caller's value
+
 #### Scenario: Background work
 
 - **GIVEN** a sweep whose timer was started at process start, running while a request is in flight
 - **WHEN** the sweep writes a record
 - **THEN** the record carries no `request_id`
+
+#### Scenario: A media command and an idle pass
+
+- **GIVEN** a media worker that claims a command for one batch, fails to decode it, and then runs a pass that finds no command
+- **WHEN** it writes a record during the decode and one during the idle pass
+- **THEN** the first carries that batch's `batch_id` and the second carries none
 
 ### Requirement: A minimum level set by configuration
 
@@ -50,7 +68,7 @@ A process SHALL write only records at or above its minimum level, `info` by defa
 
 ### Requirement: One record envelope
 
-Every log record an intake-server process writes SHALL be one JSON line on stderr holding `time` (ISO 8601 UTC), `level` (`debug`, `info`, `warn` or `error`) and `role` (the process's fixed role name, such as `web`, `session-worker` or `apply`). It SHALL also hold `event` (a fixed snake_case code), `message` (fixed text), or both, plus any fields the caller gives, each a string, number, boolean, null, error record or JSON value built from them. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. A record SHALL NOT exceed 65536 bytes.
+Every log record an intake-server process writes SHALL be one JSON line on stderr holding `time` (ISO 8601 UTC), `level` (`debug`, `info`, `warn` or `error`) and `role` (the process's fixed role name, such as `web`, `session-worker` or `apply`). It SHALL also hold `event` (a fixed snake_case code), `message` (fixed text), or both, plus any fields the caller gives, each a string, number, boolean, null, error record or JSON value built from them. `time`, `level` and `role` SHALL come only from the process: a caller's field of one of those names is dropped. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. A record SHALL NOT exceed 65536 bytes. One that would is first shortened in its stacks and causes, and failing that is cut down to its `time`, `level`, `role`, bound identifiers, `event`, `message` clipped to 256 characters, the leading error's type and code, and a `truncated_bytes` count.
 
 #### Scenario: A record from a worker
 
@@ -69,6 +87,46 @@ Every log record an intake-server process writes SHALL be one JSON line on stder
 - **GIVEN** a record whose `detail` field is a 10,000-character string
 - **WHEN** it is written
 - **THEN** the field holds its first 4096 characters and a marker naming the 5,904 cut
+
+#### Scenario: A caller field named like the envelope
+
+- **GIVEN** code that logs with fields `role: "other"`, `level: "other"` and `time: "other"`
+- **WHEN** the record is written
+- **THEN** the line holds the process's own `time`, `level` and `role`, each once
+
+#### Scenario: A record too large to shorten
+
+- **GIVEN** a `request_failed` record, and a record with only a message, each carrying enough ordinary fields to pass 65536 bytes
+- **WHEN** each is written
+- **THEN** each line is under 65536 bytes and valid JSON; the first keeps its `event`, its `request_id` and its error's type and code, the second keeps its clipped `message`, and both carry `truncated_bytes`
+
+### Requirement: Web API request IDs and request records
+
+The web API SHALL give each request a random UUID as its ID, ignoring any ID the client sends, and return it as `correlation_id` wherever a response carries one. Every request that reaches the recorder's `onRequest` hook SHALL get exactly one terminal classification, written subject to its level (a request the server refuses before that hook, such as the drain-time 503, has none): `request_completed` (request ID, method, route pattern or null, status, milliseconds) when its response finishes or fails, or `request_aborted` when it closes first. Health, readiness and static assets SHALL log at `debug`.
+
+#### Scenario: A normal request
+
+- **GIVEN** the web process at the default level
+- **WHEN** the browser reads `/api/v1/batches/7c1…/records`
+- **THEN** one `request_completed` record names route `/api/v1/batches/:id/records`, status 200 and a duration, and holds no batch ID from the path, query or header
+
+#### Scenario: A client-sent ID
+
+- **GIVEN** a request carrying `x-request-id: abc`
+- **WHEN** it is refused with 403
+- **THEN** the response's `correlation_id` is a fresh UUID, not `abc`
+
+#### Scenario: Upgrades and abandoned requests
+
+- **GIVEN** an upgrade the app refuses with 403, an upgrade the WebSocket library refuses for a malformed key, a valid upgrade sent to an ordinary route, an accepted live-update upgrade, a partial upload the client abandons, and a fully received request whose client disconnects while the handler is still working
+- **WHEN** each ends
+- **THEN** the 403 has `request_completed` with status 403, the library's refusal has `request_completed` with `upgrade_refused: true` and no status, the upgrade sent to an ordinary route has that route's ordinary HTTP status, the accepted upgrade has status 101, and each abandoned request has exactly one `request_aborted`
+
+#### Scenario: Refused while draining
+
+- **GIVEN** the web process has started draining
+- **WHEN** Fastify answers a new request 503 before routing it
+- **THEN** no request record is written for it, and the process's `web_draining` record, written subject to the minimum level, marks the period
 
 ## REMOVED Requirements
 
