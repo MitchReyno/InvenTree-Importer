@@ -1204,3 +1204,29 @@ Impact check of the fix:
 - Equivalence: with `changed` false the old `CASE` left `refresh_requested_at` and `refresh_seq` as they were; `coalesce(col, NULL)` and `+ 0` do the same. With `changed` true both forms give `coalesce(col, now)` and `+ 1`. `generation_seq` steps by `moved` as before. The parameters are cast (`::timestamptz`, `::bigint`) so a null or a number binds with the column's type.
 - Readers: `observeGenerationOn` is the only caller. The class rule: every `SET` in `model-catalog.repository.ts` now takes its value from a parameter, an own-counter step, `NULL`, or a shape the guideline names (listed in round 1's sibling search); no `CASE` on a parameter remains in the module's repositories.
 - Gates on the fix: tsc and ESLint clean, ownership and shrink checks pass, fast suite 1269/1269, `test:policy`, and the model catalogue's functional test with the agent settings integration test: 56/56.
+
+### PR-H: review round 3 (2026-12-15, GPT-6.2 Sol, `bd1e62454`)
+
+Round 2's fix confirmed; no runtime regression found. One blocking finding and two Low.
+
+1. **Blocking: `CLEAR_ANSWERED_REQUEST` clears `refresh_requested_at` by a `CASE` on the row's `refresh_seq`**, outside the written-values list. The statement is unchanged from the base and must stay one `UPDATE`, so a refresh requested during the read survives; the guideline now names the shape.
+2. **Low: the group-withdrawal reason said the withdrawal and cursor commit together.** It only reads the cursor. Reworded.
+3. **Low: the retained-work reason left out sessions waiting for capacity.** Reworded.
+
+**This was the third round to find a written value outside the list**, each in the catalogue repository and each missed by the search before it: round 1's by not looking, round 2's by listing only what the review named, and round 3's because the search skipped lines that splice a constant. The rule the three share: every value a repository writes is a parameter or a shape the guideline names. So this round the check was made exhaustive instead of patching one more case. Every raw `INSERT`, `UPDATE` and `DELETE` in agents' repositories was printed with its constants expanded, and every Drizzle `.set`, `.values` and `onConflictDoUpdate` listed, and each written value classified:
+
+| Written value | Where | Class |
+| --- | --- | --- |
+| A bound parameter, or a row object the service built | Most writes | Parameter |
+| `NULL` | Slot release, capability revoke, catalogue clears | Listed |
+| `now()` | `queuedSince`, `completed_at` | Listed |
+| `<counter> + 1`, `<counter> + $n` | `turn_count`, `refresh_seq`, `generation_seq` | Listed (own-counter step; the step is bound where the service decides it) |
+| `coalesce($n, <column>)` | `latest_generation` | Listed |
+| `coalesce(<column>, $n)` | `refresh_requested_at` | Named in round 1 |
+| `attempt_in=reading_in` with `reading_in=NULL` | Catalogue failure | Named in round 1 |
+| `GREATEST(<column>, (SELECT max(revision) FROM pruned))` | Receipt prune | Named in round 1 |
+| `CASE WHEN refresh_seq=$6 THEN NULL ELSE <column> END` | `CLEAR_ANSWERED_REQUEST`, three updates | Named now |
+| `excluded.<column>` | Group lane cursor and resume upserts | Named now |
+| Rows of an `INSERT … SELECT` | Instruction withdrawals, item releases, raw output | Named now |
+
+Nothing else is written. The last three rows were inherited from the base unchanged; splitting any of them would add a read and a window.
