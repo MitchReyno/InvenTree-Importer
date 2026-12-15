@@ -13,7 +13,7 @@ import {
 import type { ProcessingConfig } from './attempts.service.ts'
 import { fail } from './model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import type { SupervisorFence } from '#/agents/supervisor-fence.ts'
+import type { SupervisorFence } from '#/agents/supervisor-fence.service.ts'
 import { selectAttemptState, selectDispatchableCommands } from './attempt-state.repository.ts'
 import { selectLaneHeldByAttempt } from './lanes.repository.ts'
 

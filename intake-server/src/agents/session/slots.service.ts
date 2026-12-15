@@ -1,16 +1,10 @@
-import { drainFenced, notParked } from '#/agents/vm-drain.ts'
-import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
+import { drainFenced } from '#/agents/vm-drain.service.ts'
 import type { Pool, PoolClient } from 'pg'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { workerRunsProfiles } from './worker-profiles.ts'
-import { attemptNotHeld } from '#/processing/match/held.repository.ts'
-import { commands } from '#/db/schema.ts'
-import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { processingAttempts, processingJobs } from '#/processing/schema.ts'
-import { agentBatchPauses, agentSessions, agentSettings, agentSlots } from '#/agents/schema.ts'
-import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.ts'
-import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
+import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.service.ts'
+import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
   attemptJob,
@@ -21,21 +15,30 @@ import {
   attemptsNotSealedFor,
   attemptsSealedFor,
 } from '#/processing/reads.service.ts'
+import { selectSessionLimit } from '#/agents/settings.repository.ts'
+import {
+  insertSlots,
+  lockActorSlots,
+  lockFreeSlot,
+  lockTurnSlot,
+  selectAttemptSlot,
+  selectClaimedSlotCount,
+  selectQueuedAhead,
+  selectQueuedSession,
+  updateSlotClaimed,
+  updateSlotReleased,
+  updateSlotTurn,
+  updateTurnChild,
+} from './slots.repository.ts'
 
 export const MAX_SESSION_SLOTS = 8
 
 async function sessionLimit(client: PoolClient, config: ProcessingConfig) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ limit: agentSettings.sessionConcurrency })
-      .from(agentSettings)
-      .where(
-        and(
-          eq(agentSettings.actorId, config.actorId),
-          eq(agentSettings.targetId, config.targetId),
-          eq(agentSettings.targetContextId, config.targetContextId),
-        ),
-      ),
+  const rows = await selectSessionLimit(
+    client,
+    config.actorId,
+    config.targetId,
+    config.targetContextId,
   )
   return rows[0]?.limit ?? DEFAULT_SESSION_CONCURRENCY
 }
@@ -54,36 +57,19 @@ export async function claimSessionSlot(
   attemptId: string,
   vmCapacity?: () => number,
 ) {
-  const db = queryDatabase(client)
-  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 7319))', [
-    `agent-slots:${config.actorId}`,
-  ])
-  const held = await executeDatabaseQuery(
-    db
-      .select({ slot: agentSlots.slotIndex })
-      .from(agentSlots)
-      .where(eq(agentSlots.attemptId, attemptId)),
-  )
+  await lockActorSlots(client, `agent-slots:${config.actorId}`)
+  const held = await selectAttemptSlot(client, attemptId)
   if (held.length) {
     return true
   }
-  await executeDatabaseQuery(
-    db
-      .insert(agentSlots)
-      .values(
-        Array.from({ length: MAX_SESSION_SLOTS }, (_, slotIndex) => ({
-          actorId: config.actorId,
-          slotIndex,
-        })),
-      )
-      .onConflictDoNothing(),
+  await insertSlots(
+    client,
+    Array.from({ length: MAX_SESSION_SLOTS }, (_, slotIndex) => ({
+      actorId: config.actorId,
+      slotIndex,
+    })),
   )
-  const occupied = await executeDatabaseQuery(
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(agentSlots)
-      .where(and(eq(agentSlots.actorId, config.actorId), isNotNull(agentSlots.attemptId))),
-  )
+  const occupied = await selectClaimedSlotCount(client, config.actorId)
   const lane = await heldLaneAttempts(client, config.actorId)
   const settingLimit = await sessionLimit(client, config)
   const limit = vmCapacity === undefined ? settingLimit : Math.min(settingLimit, vmCapacity())
@@ -94,39 +80,12 @@ export async function claimSessionSlot(
   if ((await queuedAhead(client, config, attemptId)).length >= free) {
     return false
   }
-  const slots = await executeDatabaseQuery(
-    db
-      .select({ slotIndex: agentSlots.slotIndex })
-      .from(agentSlots)
-      .where(and(eq(agentSlots.actorId, config.actorId), isNull(agentSlots.attemptId)))
-      .orderBy(asc(agentSlots.slotIndex))
-      .limit(1)
-      .for('update', { skipLocked: true }),
-  )
+  const slots = await lockFreeSlot(client, config.actorId)
   if (!slots.length) {
     return false
   }
-  await executeDatabaseQuery(
-    db
-      .update(agentSlots)
-      .set({ attemptId, claimedAt: new Date() })
-      .where(
-        and(eq(agentSlots.actorId, config.actorId), eq(agentSlots.slotIndex, slots[0].slotIndex)),
-      ),
-  )
+  await updateSlotClaimed(client, attemptId, new Date(), config.actorId, slots[0].slotIndex)
   return true
-}
-
-/**
- * The order queued sessions take slots in: Examine leads (no subject) first, as they form the lots
- * the rest work on, then oldest first. The query joins `processing_job` for the session's job.
- */
-export function claimOrder() {
-  return [
-    sql`${processingJobs.subjectId} IS NOT NULL`,
-    sql`${agentSessions.queuedSince}`,
-    sql`${agentSessions.attemptId}`,
-  ]
 }
 
 /**
@@ -135,18 +94,7 @@ export function claimOrder() {
  */
 // TODO(#753): without the fence other profiles' queued work still holds a place ahead.
 export async function queuedAhead(client: PoolClient, config: ProcessingConfig, attemptId: string) {
-  const db = queryDatabase(client)
-  const mine = await executeDatabaseQuery(
-    db
-      .select({
-        queuedAt: agentSessions.queuedSince,
-        subjectId: processingJobs.subjectId,
-      })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(eq(agentSessions.attemptId, attemptId)),
-  )
+  const mine = await selectQueuedSession(client, attemptId)
   // During the drain, work this worker can't claim holds no place ahead of work it can.
   const runs = workerRunsProfiles(config.profileId)
   const drainOnly = (await drainFenced(client, config.actorId, config.profileId ?? ''))
@@ -155,57 +103,22 @@ export async function queuedAhead(client: PoolClient, config: ProcessingConfig, 
       : attemptsNotSealedFor(runs.except)
     : undefined
   const lot = mine[0] === undefined || mine[0].subjectId !== null
-  const queuedAt = mine[0] ? sql`${mine[0].queuedAt.toISOString()}::timestamptz` : sql`now()`
-  const ahead = await executeDatabaseQuery(
-    db
-      .select({ attemptId: agentSessions.attemptId })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .leftJoin(agentSlots, eq(agentSlots.attemptId, agentSessions.attemptId))
-      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(
-        and(
-          // Archived or paused work does not run, so it holds no place in the queue.
-          eq(captureBatches.archived, false),
-          notExists(
-            db
-              .select({ batchId: agentBatchPauses.batchId })
-              .from(agentBatchPauses)
-              .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
-          ),
-          // The same queue this worker schedules; occupancy above still counts every slot.
-          eq(commands.actorId, config.actorId),
-          eq(commands.targetId, config.targetId),
-          eq(commands.targetContextId, config.targetContextId),
-          eq(agentSessions.sessionState, 'queued'),
-          // A cancelled attempt never runs, so it holds no place in the queue.
-          notInArray(processingAttempts.state, ['cancelled', 'superseded']),
-          notParked(agentSessions.attemptId),
-          drainOnly,
-          isNull(agentSlots.slotIndex),
-          sql`(${sql.join(claimOrder(), sql`, `)}) < (${lot}::boolean, ${queuedAt}, ${attemptId}::uuid)`,
-          // A queued Inventory may be waiting at its gate without a slot, so no session queues
-          // behind one: Research and Images it waits for, nor another lot's ready Inventory.
-          ne(processingJobs.stage, 'inventory'),
-          // Nor behind a lot stage Match holds, or a lot group all of whose lots it holds: it
-          // waits at its gate without a slot too.
-          attemptNotHeld(db, { slotOrder: true }),
-        ),
-      ),
+  const ahead = await selectQueuedAhead(
+    client,
+    config.actorId,
+    config.targetId,
+    config.targetContextId,
+    drainOnly,
+    lot,
+    mine[0]?.queuedAt ?? null,
+    attemptId,
   )
   return ahead.map((row) => row.attemptId)
 }
 
 /** Only settlement or a confirmed reap frees a slot, and its turn's record goes with it. */
 export async function releaseSessionSlot(client: PoolClient, attemptId: string) {
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(agentSlots)
-      .set({ attemptId: null, claimedAt: null, turn: null, turnChild: null, vmCommand: null })
-      .where(eq(agentSlots.attemptId, attemptId)),
-  )
+  await updateSlotReleased(client, attemptId)
 }
 
 /**
@@ -213,12 +126,7 @@ export async function releaseSessionSlot(client: PoolClient, attemptId: string) 
  * worker has started yet, so every slot this build holds says what a restart must confirm.
  */
 export async function recordSlotTurn(client: PoolClient, attemptId: string, turn: bigint) {
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(agentSlots)
-      .set({ turn, turnChild: 'none', vmCommand: null })
-      .where(eq(agentSlots.attemptId, attemptId)),
-  )
+  await updateSlotTurn(client, turn, 'none', attemptId)
 }
 
 /** What a turn is about to start outside its worker: a host process, or a command to the VM. */
@@ -278,16 +186,11 @@ export async function requireTurnOwned(
   if (!(await attemptStillRunning(client, attemptId))) {
     throw new TurnAttemptNotRunning()
   }
-  const slot = await client
-    .query('SELECT 1 FROM public.agent_slot WHERE attempt_id=$1 AND turn=$2 FOR SHARE NOWAIT', [
-      attemptId,
-      turn.toString(),
-    ])
-    .catch((error: unknown) => {
-      throw (error as { code?: string }).code === '55P03'
-        ? new SlotLockBusy('slot_lock_busy', { cause: error })
-        : error
-    })
+  const slot = await lockTurnSlot(client, attemptId, turn.toString()).catch((error: unknown) => {
+    throw (error as { code?: string }).code === '55P03'
+      ? new SlotLockBusy('slot_lock_busy', { cause: error })
+      : error
+  })
   if (!slot.rowCount) {
     throw new TurnAttemptNotRunning()
   }
@@ -305,12 +208,12 @@ export async function recordTurnChild(
     if (!(await attemptStillRunning(client, attemptId))) {
       throw new TurnAttemptNotRunning()
     }
-    const recorded = await executeDatabaseQuery(
-      queryDatabase(client)
-        .update(agentSlots)
-        .set({ turnChild: child.kind, vmCommand: child.kind === 'vm' ? child.command : null })
-        .where(and(eq(agentSlots.attemptId, attemptId), eq(agentSlots.turn, turn)))
-        .returning({ slot: agentSlots.slotIndex }),
+    const recorded = await updateTurnChild(
+      client,
+      child.kind,
+      child.kind === 'vm' ? child.command : null,
+      attemptId,
+      turn,
     )
     if (!recorded.length) {
       throw new Error('turn_child_unrecorded')

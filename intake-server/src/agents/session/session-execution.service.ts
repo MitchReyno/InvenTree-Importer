@@ -1,35 +1,30 @@
-import { DRAINED_PROFILE, drainFenceSet, notParked } from '#/agents/vm-drain.ts'
-import { workerRunsColumn } from './worker-profiles.ts'
-import { claimOrder } from './slots.service.ts'
-import { and, asc, eq, gt, inArray, notExists, notInArray, sql } from 'drizzle-orm'
-import { deliverableInboxItem } from '#/agents/tools/inbox.ts'
+import { DRAINED_PROFILE, drainFenceSet } from '#/agents/vm-drain.service.ts'
+import { workerRunsProfiles } from './worker-profiles.ts'
+import { attemptsNotSealedFor, attemptsSealedFor } from '#/processing/reads.service.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { Pool } from 'pg'
 import { validate, type ProcessingCommandV5Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { verifyBytes } from '#/db/authority.ts'
-import { commands } from '#/db/schema.ts'
-import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
-import { processingAttempts, processingJobs } from '#/processing/schema.ts'
-import { attemptNotHeld } from '#/processing/match/held.repository.ts'
 import { lotGroupOf } from '#/processing/lot-groups.service.ts'
-import { groupNeedsWake } from './lot-delivery.ts'
+import { groupNeedsWake } from './lot-delivery.service.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
-import {
-  agentBatchPauses,
-  agentSessionCursors,
-  agentSessionInbox,
-  agentSessions,
-} from '#/agents/schema.ts'
 import {
   queueSessionResume,
   runSessionTurn,
   settleCancelledIdleSessions,
   type SessionRunnerDeps,
-} from './session-runner.ts'
+} from './session-runner.service.ts'
+import {
+  selectModeOwedLineages,
+  selectPendingGroups,
+  selectPendingLineages,
+  selectSessionCommand,
+  selectWakeCandidates,
+} from './session-reads.repository.ts'
 
 export const SESSION_RESUME_WORKFLOW = 'sessionResume'
 
@@ -45,23 +40,7 @@ export async function executeSessionCommand(
 ) {
   validate('ProcessingCommandV5', payload)
   const command = payload as ProcessingCommandV5Dto
-  const rows = await executeDatabaseQuery(
-    queryDatabase(deps.pool)
-      .select({
-        workflowId: commands.workflowId,
-        queueName: commands.queueName,
-        handlerVersion: commands.handlerVersion,
-        actorId: commands.actorId,
-        targetId: commands.targetId,
-        targetContextId: commands.targetContextId,
-        payloadBytes: commands.payloadBytes,
-        payloadDigest: commands.payloadDigest,
-        attemptId: processingAttempts.id,
-      })
-      .from(commands)
-      .innerJoin(processingAttempts, eq(processingAttempts.commandId, commands.id))
-      .where(eq(commands.id, command.command_id)),
-  )
+  const rows = await selectSessionCommand(deps.pool, command.command_id)
   const row = rows[0]
   const config = deps.config
   if (
@@ -104,68 +83,13 @@ export async function wakePendingSessions(
   scheduler: DBOSClient,
   limit = WAKE_SCAN_LIMIT,
 ) {
-  const db = queryDatabase(pool)
-  // A paused batch's sessions are neither resumed nor woken until Resume.
-  const notPaused = notExists(
-    db
-      .select({ batchId: agentBatchPauses.batchId })
-      .from(agentBatchPauses)
-      .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
-  )
-  const scope = and(
-    eq(commands.actorId, config.actorId),
-    eq(commands.targetId, config.targetId),
-    eq(commands.targetContextId, config.targetContextId),
-  )
-  const waiting = await executeDatabaseQuery(
-    db
-      .selectDistinct({ lineageId: agentSessions.sessionLineageId })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
-      .innerJoin(
-        agentSessionInbox,
-        eq(agentSessionInbox.sessionLineageId, agentSessions.sessionLineageId),
-      )
-      .where(
-        and(
-          scope,
-          eq(captureBatches.archived, false),
-          notPaused,
-          // Only a lineage's latest session can be resumed; a lot group's below.
-          sql`NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})`,
-          sql`${processingAttempts.number} = (SELECT max(latest.number) FROM ${processingAttempts} latest WHERE latest.job_id = ${processingAttempts.jobId})`,
-          inArray(agentSessions.sessionState, ['waiting_input', 'finished', 'interrupted']),
-          gt(
-            agentSessionInbox.seq,
-            sql`COALESCE((SELECT ${agentSessionCursors.ackedSeq} FROM ${agentSessionCursors} WHERE ${agentSessionCursors.sessionLineageId} = ${agentSessions.sessionLineageId}), 0)`,
-          ),
-          // A withdrawn item wakes nothing.
-          deliverableInboxItem(),
-        ),
-      )
-      .orderBy(asc(agentSessions.sessionLineageId))
-      .limit(20),
-  )
+  const waiting = await selectPendingLineages(pool, config, PENDING_LINEAGE_SCAN)
   // Idle sessions owed a turn in a mode they acknowledged, whatever their inbox holds.
-  const owed = await pool.query<{ lineage_id: string }>(
-    `SELECT DISTINCT s.session_lineage_id AS lineage_id
-     FROM public.processing_attempt_mode m
-     JOIN public.agent_session s ON s.attempt_id=m.attempt_id
-     JOIN public.processing_attempt a ON a.id=m.attempt_id
-     JOIN public.command c ON c.id=a.command_id
-     JOIN public.capture_batch b ON b.id=a.batch_id
-     WHERE EXISTS (SELECT 1 FROM public.processing_attempt_lot l
-                   JOIN public.processing_job j ON j.id=l.job_id AND j.current_attempt_id=a.id
-                   WHERE l.attempt_id=a.id AND l.state='active')
-       AND m.applied AND NOT m.continued
-       AND a.state NOT IN ('superseded','cancelled','failed')
-       AND c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND NOT b.archived
-       AND s.session_state IN ('waiting_input','finished','interrupted')
-       AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)
-     ORDER BY 1`,
-    [config.actorId, config.targetId, config.targetContextId],
+  const owed = await selectModeOwedLineages(
+    pool,
+    config.actorId,
+    config.targetId,
+    config.targetContextId,
   )
   const lineages = new Set([
     ...waiting.flatMap(({ lineageId }) => (lineageId ? [lineageId] : [])),
@@ -219,6 +143,9 @@ export async function wakePendingSessions(
   return woken
 }
 
+/** How many idle lineages with pending inbox items one sweep reads. */
+const PENDING_LINEAGE_SCAN = 20
+
 /** How many queued sessions one sweep reads. */
 export const WAKE_SCAN_LIMIT = 50
 
@@ -233,48 +160,21 @@ export async function wakeCandidates(
   config: ProcessingConfig,
   limit = WAKE_SCAN_LIMIT,
 ) {
-  const db = queryDatabase(pool)
   const drain = config.profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
-  return executeDatabaseQuery(
-    db
-      .select({
-        attemptId: agentSessions.attemptId,
-        lineageId: agentSessions.sessionLineageId,
-        turnCount: agentSessions.turnCount,
-        workflowId: commands.workflowId,
-      })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(
-        and(
-          eq(captureBatches.archived, false),
-          // A paused batch's sessions are not woken until Resume.
-          notExists(
-            db
-              .select({ batchId: agentBatchPauses.batchId })
-              .from(agentBatchPauses)
-              .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
-          ),
-          eq(commands.actorId, config.actorId),
-          eq(commands.targetId, config.targetId),
-          eq(commands.targetContextId, config.targetContextId),
-          eq(agentSessions.sessionState, 'queued'),
-          notInArray(processingAttempts.state, ['cancelled', 'superseded']),
-          // A parked attempt never runs again.
-          notParked(agentSessions.attemptId),
-          drain ? workerRunsColumn(config.profileId, processingAttempts.profileId) : undefined,
-          // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
-          // A lot group takes one while any of its lots is not held.
-          attemptNotHeld(db),
-        ),
-      )
-      .orderBy(
-        ...(drain ? claimOrder() : [asc(agentSessions.queuedSince), asc(agentSessions.attemptId)]),
-      )
-      .limit(limit),
+  const runs = workerRunsProfiles(config.profileId)
+  const drainOnly = drain
+    ? 'only' in runs
+      ? attemptsSealedFor(runs.only)
+      : attemptsNotSealedFor(runs.except)
+    : undefined
+  return selectWakeCandidates(
+    pool,
+    config.actorId,
+    config.targetId,
+    config.targetContextId,
+    drainOnly,
+    drain,
+    limit,
   )
 }
 
@@ -283,32 +183,11 @@ export async function wakeCandidates(
  * work on now. A held lot's items don't count, unless its `match` item ends the wait.
  */
 async function pendingGroups(pool: Pool, config: ProcessingConfig) {
-  const idle = await pool.query<{ attempt_id: string }>(
-    `SELECT s.attempt_id FROM public.agent_session s
-     JOIN public.processing_lot_group g ON g.attempt_id=s.attempt_id
-     JOIN public.processing_attempt a ON a.id=s.attempt_id
-     JOIN public.command c ON c.id=a.command_id
-     JOIN public.capture_batch b ON b.id=a.batch_id
-     WHERE s.session_state IN ('waiting_input','finished','interrupted')
-       AND c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND NOT b.archived
-       AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)
-       AND EXISTS (SELECT 1 FROM public.processing_attempt_lot m WHERE m.attempt_id=a.id AND m.state='active')
-       -- Only groups with an item past a cursor, on the group's lineage or a lot it holds, so
-       -- idle groups with nothing pending never crowd out one that has something.
-       AND EXISTS (
-         SELECT 1 FROM public.agent_session_inbox x
-         LEFT JOIN public.agent_session_cursor k ON k.session_lineage_id=x.session_lineage_id
-         LEFT JOIN public.processing_group_control_cursor cc ON cc.lineage_id=g.lineage_id
-         WHERE x.seq > CASE WHEN x.session_lineage_id=g.lineage_id AND x.kind='revision'
-           AND (x.payload->'changes' @> '[{"kind":"match_hold"}]'::jsonb
-             OR x.payload->'changes' @> '[{"kind":"lot_left"}]'::jsonb)
-           THEN COALESCE(cc.acked_seq,0) ELSE COALESCE(k.acked_seq,0) END
-           AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=x.id)
-           AND (x.session_lineage_id=g.lineage_id OR x.session_lineage_id IN (
-             SELECT m.job_id FROM public.processing_attempt_lot m
-             WHERE m.attempt_id=a.id AND m.state='active')))
-     ORDER BY s.queued_since`,
-    [config.actorId, config.targetId, config.targetContextId],
+  const idle = await selectPendingGroups(
+    pool,
+    config.actorId,
+    config.targetId,
+    config.targetContextId,
   )
   const lineages: string[] = []
   for (const row of idle.rows) {

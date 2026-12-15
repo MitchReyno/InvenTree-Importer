@@ -13,23 +13,23 @@ import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { promptedInbox } from '#test/support/opening-prompt.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
+import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import {
   closeWithin,
   runSessionTurn,
   settleCancelledIdleSessions,
   type SessionDriver,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.service.ts'
+import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { replaceSession } from '#/processing/session-replacement.service.ts'
@@ -42,7 +42,7 @@ import {
   requireDrainComplete,
   retainedVmWork,
   stampDrainCompleted,
-} from '#/agents/vm-drain.ts'
+} from '#/agents/vm-drain.service.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 
@@ -1014,7 +1014,7 @@ describe('vm-agent-drain', () => {
     })
     await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
     await fence(fixture)
-    // A Resume's own statements (`setBatchPause` in `src/agents/pause.ts`): lock the batch, then
+    // A Resume's own statements (`setBatchPause` in `src/agents/pause.service.ts`): lock the batch, then
     // delete its pause row, held open until the pass waits on the batch.
     const holder = await fixture.db.pool.connect()
     try {
@@ -1068,7 +1068,7 @@ describe('vm-agent-drain', () => {
     ])
     await fence(fixture)
     // A duplicate workflow's claim parking the attempt (`runSessionTurn`'s claim in
-    // `src/agents/session/session-runner.ts`): the batch shared, which claims don't contend for,
+    // `src/agents/session/session-runner.service.ts`): the batch shared, which claims don't contend for,
     // the job, attempt and session rows, then the mark, held open until this claim waits on it.
     const holder = await fixture.db.pool.connect()
     let ran = false
@@ -1120,7 +1120,7 @@ describe('vm-agent-drain', () => {
     })
     await fence(fixture)
     // A tool call's transaction on the running session (`requireRunningSession` in
-    // `src/agents/tools/handlers.ts`): the job, attempt and session rows.
+    // `src/agents/tools/handlers.service.ts`): the job, attempt and session rows.
     const holder = await fixture.db.pool.connect()
     try {
       await holder.query('BEGIN')
@@ -1183,7 +1183,7 @@ describe('vm-agent-drain', () => {
           assert.equal(archiving.status, 200)
         }
         // A tool call's transaction on the running session (`requireRunningSession` in
-        // `src/agents/tools/handlers.ts`) holds its job, attempt and session rows.
+        // `src/agents/tools/handlers.service.ts`) holds its job, attempt and session rows.
         const holder = await fixture.db.pool.connect()
         try {
           await holder.query('BEGIN')
@@ -1292,7 +1292,7 @@ describe('vm-agent-drain', () => {
     await fence(fixture)
     // While this claim is between its unlocked read and the batch lock, a first claim commits the
     // turn running (`setSessionState`) and an operator pauses the batch (`setBatchPause` in
-    // `src/agents/pause.ts`: the batch locked for update, then its pause row). One transaction
+    // `src/agents/pause.service.ts`: the batch locked for update, then its pause row). One transaction
     // stands in for both, holding the batch until the claim waits on it.
     const holder = await fixture.db.pool.connect()
     let ran = false

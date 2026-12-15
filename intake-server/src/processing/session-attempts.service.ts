@@ -1,8 +1,9 @@
-import { insertAttempt, insertJobSession, insertLineageSession } from './attempts.repository.ts'
+import { insertAttempt } from './attempts.repository.ts'
+import { createQueuedSession } from '#/agents/writes.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { SealedMatchDto, AgentSettingsDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.ts'
+import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.service.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import {
@@ -14,8 +15,8 @@ import { MAX_PROCESSING_SNAPSHOT_BYTES } from './limits.ts'
 import { fail, sealed, type Stage } from './model.ts'
 import { assembleBrief } from './brief.service.ts'
 import { claimLotWork } from './lot-work.service.ts'
-import { withdrawRetiredInstructions } from '#/agents/instructions.ts'
-import { drainFenced } from '#/agents/vm-drain.ts'
+import { withdrawRetiredInstructions } from '#/agents/instructions.service.ts'
+import { drainFenced } from '#/agents/vm-drain.service.ts'
 import {
   briefPages,
   sealBrief,
@@ -303,7 +304,7 @@ export async function createSessionAttempt(
     channelDigest: channel.digest,
     state: 'queued',
   })
-  await insertJobSession(client, attemptId, job)
+  await createQueuedSession(client, attemptId, job.id)
   await insertOutbox(client, { commandId })
   // A `/7` attempt isn't given what an earlier attempt left pending for a group since retired.
   if (manifest.version === 'bench-intake-input/7') {
@@ -402,7 +403,7 @@ export async function createLotGroupAttempt(
   }
   await insertSessionLineage(client, lineageId, snapshot.id, stage, 'group')
   await insertLotGroup(client, attemptId, lineageId, stage, lotsPerSession)
-  await insertLineageSession(client, attemptId, lineageId)
+  await createQueuedSession(client, attemptId, lineageId)
   await insertOutbox(client, { commandId })
   await claimLotWork(client, attemptId, entries)
   // Each lot's new conversation isn't given what an earlier one left pending for a retired group.

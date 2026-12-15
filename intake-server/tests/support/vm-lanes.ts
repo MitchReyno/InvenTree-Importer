@@ -33,7 +33,7 @@ import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import type { TurnChild } from '#/agents/session/slots.service.ts'
 import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 

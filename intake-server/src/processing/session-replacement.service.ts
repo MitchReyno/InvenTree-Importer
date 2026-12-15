@@ -30,7 +30,7 @@ import {
   sealedMatch,
   subjectRetired,
 } from './start-fresh-eligibility.service.ts'
-import { instructNewSession } from '#/agents/instructions.ts'
+import { instructNewSession } from '#/agents/instructions.service.ts'
 import { insertLotRestart } from './lot-groups.repository.ts'
 import {
   lockJobQueueState,

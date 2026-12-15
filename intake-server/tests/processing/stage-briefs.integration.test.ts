@@ -26,10 +26,21 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
-import { issueSessionCapability, resolveSessionCapability } from '#/agents/tools/capability.ts'
-import { lockInboxBatch, pendingSessionInbox, readSessionInbox } from '#/agents/tools/inbox.ts'
-import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
-import { readBriefPage, retainBriefView, stagePrincipal } from '#/agents/tools/brief-read.ts'
+import {
+  issueSessionCapability,
+  resolveSessionCapability,
+} from '#/agents/tools/capability.service.ts'
+import {
+  lockInboxBatch,
+  pendingSessionInbox,
+  readSessionInbox,
+} from '#/agents/tools/inbox.service.ts'
+import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.service.ts'
+import {
+  readBriefPage,
+  retainBriefView,
+  stagePrincipal,
+} from '#/agents/tools/brief-read.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput, briefScope } from '#/processing/session-input.ts'
 import { assembleBrief } from '#/processing/brief.service.ts'
@@ -53,7 +64,7 @@ import {
   syntheticSessionDriver,
   type SessionDriver,
   type SessionDriverContext,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'

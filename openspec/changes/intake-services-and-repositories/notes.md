@@ -1128,3 +1128,133 @@ No blocking findings. Round 2's fix confirmed: the adapter keeps checkout, handl
 
 1. **Low: task 7 still named `held.ts` as a source of joined reads.** Fixed: the scope line names the repositories that hold joined statements and says `held.repository.ts` holds only fragment producers. Wording only, so no further round.
 2. **Out of scope: the shrink check's PR-F limits**, already #874, #875 and #876, which PR-Z closes when it retires the check. PR-G uses no extraction allowance.
+
+### PR-H: placement decisions (2026-12-15)
+
+- `agents` now has 19 repositories and 45 services. Repositories by aggregate: `session/sessions`, `session/session-reads` (reads that join a session to its attempt, job, command or batch), `session/session-list` (`CLASSIFIED_SESSIONS` and its three reads), `session/resumes`, `session/slots`, `session/group-lanes`, `tools/inbox`, `tools/outbox`, `tools/history`, `tools/session-spans`, `tools/evidence-reads`, `instructions`, `pauses`, `settings`, `model-catalog/model-catalog`, `raw-output`, `failures`, `vm-drain` and `locks`.
+- Every file that takes a pool or client became `*.service.ts` (43 renames, with 31 colocated tests following their source). `model-catalog/store.ts` became `model-catalog/model-catalog.service.ts`: it keeps `observeCatalogGeneration`'s transaction and `publishCatalogRead`'s lock, fence check and publish order, and only their statements moved. `routes.ts`, `tools/server.ts`, the two `*-main.ts` entry points and the two channel adapters keep their names.
+- Other modules reach agents' tables through `agents/reads.service.ts` and `writes.service.ts`: processing's session inserts and state reads, its slot read and answer-delivery read, Match's two `match`-item reads and `header`'s resume-unavailable read. `createQueuedSession` passes `'queued'`, as task 8 left for this PR, so PR-F's `insertJobSession` and `insertLineageSession` are one `insertLineageSession`.
+- Match's two `match`-item reads name only agents' inbox tables, so they moved, with the `MATCH_ITEMS` text written into each, from Match's `attempt-modes.repository.ts` to `tools/inbox.repository.ts`; Match calls them through `agents/reads.service.ts`.
+- Advisory locks became named repository functions: the drain fence (shared and exclusive), the settings save, the actor's slots, the inbox reply, the brief view (task 8's leftover) and, in `locks.repository.ts`, the supervisor lock, its fence and the credential command. Lock names and seeds are computed by the services.
+- Left in services under PR-B's exemption: catalogue and privilege reads (`pg_stat_activity`, `pg_locks`, `pg_settings`, `pg_roles`, `has_table_privilege`) and `set_config` session settings in `supervisor-fence.service.ts`, `raw-output-storage.service.ts` and `instructions.service.ts`.
+- `session-execution.service.ts` no longer builds `workerRunsColumn`; it passes processing's `attemptsSealedFor` or `attemptsNotSealedFor`, as `queuedAhead` does (task 8's leftover). The SQL is the same `IN` or `NOT IN` over `processing_attempt.profile_id`. `workerRunsColumn` is removed.
+- Fragment producers that moved with their text unchanged: `deliverableInboxItem`, `notParked`, `claimOrder`, `stageLineageSql`, `retiredGroupSql`, `sessionSpans`, `ownItemInSession`, `retainedSince`, `inScope`, `settingsScope` and `CLASSIFIED_SESSIONS`. The lane reads take a `LaneFilter` in place of `laneConditions`' SQL; the service reads the lineage's cursor first, as before, and passes it in.
+- The pause write was one expression choosing an insert or a delete. It is now `insertBatchPauses` and `deleteBatchPauses`, and the service chooses.
+- `updateCatalogGeneration` binds what the service decides (changed in rounds 1 and 2): the stale flag, the refresh time through `coalesce(refresh_requested_at, $8)`, and the two counter steps as 0 or 1. The base wrote `stale_sign_in OR $7` and `CASE WHEN $n` for the same values.
+- Literal to parameter, each passed by its service with the old value: `updateStartupTimeouts` (`0`, two sites merged with the one that already took a variable), `updateSessionSettled` progress, `finishedAt` (`new Date()`) and startup timeouts, `updateSlotClaimed` `claimedAt` (`new Date()`), `updateSlotTurn` turn child (`'none'`), `updateCatalogNotListed` failure (`'not_listed'`, `$11`), `updateCatalogRead` stale sign-in (`false`, `$14`), `insertLineageSession` state, `selectPendingLineages` limit (`PENDING_LINEAGE_SCAN = 20`), and `selectRetainedVmWork`'s profile. `updateSessionState` takes `stampQueued` and `countTurn` from the service, which still decides both.
+- Merges of statements with the same text: the lineage batch share lock (two sites, whose text differed by one space before `WHERE`; the merged function keeps `lockInboxBatch`'s, so `nextGroupDelivery`'s lock runs with that one-space difference), `selectAttemptSlot` (two), `selectLastSeq` (two), `selectAckedSeqs` (activity and history), `selectDrainFence` (the transaction's and the pool's read, merged in round 1) and the two session-state reads from processing.
+- Kept as storage shape: `queuedSince=now()` and `turn_count+1` in `updateSessionState`, `NULL` clears in the slot and capability updates, the catalogue's `refresh_seq` and `generation_seq` counter steps, `completed_at=now()`, and the literal lock seed `7319` in the slots lock's text.
+- The map lists agents' 51 new joined statements with reasons. Legacy entries fell from 215 to 34 and joined rose from 70 to 121. One agents entry stays legacy: the command-scope condition inside `selectPendingLineages`, a carry-over on `db`'s `command` for PR-I. `header/active-sessions.ts`'s joined read stays legacy until `header` moves.
+- The shrink check is unchanged (round 1 withdrew a rule this PR first added). A shared SQL helper inside a repository counts as a new fragment producer, or raises an existing one's consumer count, so three small pieces of SQL are repeated rather than shared: the lane conditions with the not-withdrawn predicate in `session/group-lanes.repository.ts`, and the `match`-item filter in `tools/inbox.repository.ts`. Each carries `TODO(task 10.2)`, and task 10.2 shares them once PR-Z retires the check.
+- `HistoryJob` and `INBOX_ORDER_ATTEMPT` moved to the plain `agents/model.ts`, since repositories may not import services. `model.ts` holds only types and plain constants.
+- Line-range citations of the renamed files in `docs/agent-sessions.md` and one frontend test now name the file or the function; several ranges were already stale.
+
+### PR-H: adversarial pass before round 1 (2026-12-15, by me)
+
+- Raw SQL text: `rawsql2` against `bc5105385` differs only by the two declared catalogue parameters and the merged lineage lock, whose two sites differed in whitespace.
+- Statement order (`order-h`): 670 functions unchanged, 35 differ. Each is the move itself: calls that now go through `agents/reads.service.ts` or `writes.service.ts`, fragments that now sit in repositories, and the pause write split in two. Every call was replaced in place, so its position in its transaction is the same; `createAttempt`, `createSessionAttempt` and `createLotGroupAttempt` still insert the session after the attempt and before the outbox row.
+- The catalogue's lock-then-fence-then-publish order: `publishCatalogRead` still takes `lockCatalogSeqs`, then checks the sign-in fence, then runs one of the two updates, in one transaction it opens. `observeCatalogGeneration` still inserts, locks and updates in its own transaction.
+- Supervisor fence and held capacity: `tryLockSupervisorFenceShared` runs at the same point of each fenced write and the holder read follows it; `lockSupervisorFence` stays between the `set_config` calls and `COMMIT`. `held-capacity.service.ts`'s reads and its release keep their order.
+- Parameterised statements: `failure=$11` and `stale_sign_in=$14` take their column types; the new parameters are appended, so no existing placeholder was renumbered. `queuedAhead`'s timestamp is built in the repository from the same `Date` or `now()`.
+- `laneConditions`: a lot lane's cursor is read by the service before the statement, as before; the controls lane still reads its own cursor inside the statement. `ackedSeq` falls back to `0n` only for the controls lane, which never uses it.
+- Raw output: its statements moved unchanged and still run through the guarded `Statements` wrapper; the sweep's `set_config` and transaction stay in the service.
+- Services hold no table SQL: a search of every non-repository file under `agents` for `.query`, `.query<`, `sql\``, `queryDatabase` and `executeDatabaseQuery` leaves only the exempt catalogue reads, `set_config` and transaction control, plus the channel adapters' notification commands.
+- Task 8.6: `shared-vm/claude-credential.ts`, `provider-status-channel.ts` and `credential-command-channel.ts` are unchanged from the base.
+
+### PR-H: gates before round 1 (2026-12-15)
+
+- intake-server: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, ownership check 0 failures.
+- 26 PG files covering the moved statements (sessions, slots, tools, failures, continuation, held capacity, raw-output reads, settings receipts, supervisor fence, drain, history, activity, asks, photo views, credential commands, session rows, agent settings, answered questions, session questions and Match): 349 cases, all passing but one that hit its 60-second timeout while the 26 files ran together. `session-continuation-groups.integration.test.ts` alone: 17/17. The full PG and process tiers run in CI.
+- `entries-shrink.cjs` against `bc5105385`: passes. `pnpm test:tooling`: 825/825, including the five new shrink cases.
+- Prettier on every changed file: clean.
+- Root: `lint:readability`, `lint:tests`, `lint:markdown`, `test:known-issues` and `lint:unused` pass.
+
+### PR-H: review round 1 (2026-12-15, GPT-6.2 Sol, `29c4ce828`)
+
+No runtime SQL, binding, connection or order regression found in the moves checked. Four blocking findings, one CI failure and two Low.
+
+1. **Blocking: the new shrink rule could hide a fragment that reads another owner's table.** A producer in an agents repository that reads `capture_batch`, used only by agents' repositories, passed both checks.
+2. **Blocking: the same rule let a migration fund a new foreign consumer**, because a same-module edge counted in the base and not in the head.
+   - Both withdrawn with the rule. `entries-shrink.cjs`, its tests and the design text are back to `main`'s. Closing the two holes needs each producer's tables in the map, which is out of proportion to a check PR-Z retires. The three helpers the rule was for are repeated instead (see placement decisions) and task 10.2 shares them.
+3. **Blocking: `stale_sign_in=stale_sign_in OR $7` decided a written value in the repository.** Fixed: `lockCatalogGenerations` also selects `stale_sign_in`, `observeGenerationOn` computes the flag under that row lock and the update binds it. Two declared text changes; the lock and the statement order are the same.
+4. **Blocking: two inherited expressions fell outside the written-values list**: the receipt prune setting its watermark from the rows it deletes, and the catalogue failure copying `reading_in` to `attempt_in` as it clears it. Both statements are unchanged; the guideline's storage-shape list now names each case, since splitting either would add a read and a window. The sibling search below added a third inherited shape, `coalesce(<column>, <parameter>)`.
+5. **CI failure: the clock list check rejected three renamed files** (`session-execution`, `slots`, `outbox`), whose SQL extraction took them below git's rename threshold. Fixed by landing those three renames first, with no other change, in [#897](https://github.com/MitchReyno/InvenTree-Importer/pull/897); this PR then merges `main`.
+6. **Low: the wake-scan joined reason overstated its ordering.** Reworded: oldest first, with profile filtering and claim order only during a drain.
+7. **Low: the notes listed two merges that had not happened.** `selectDrainFence` and `selectAckedSeqs` each still had a second copy; both are merged now (same text; the drain read takes a pool or client, and the cursor read binds a copy of the array as one site already did).
+8. **Out of scope:** the wake scan's ordering across profiles is the existing #753.
+
+Impact check of the fixes:
+
+- Readers of `lockCatalogGenerations`: `observeGenerationOn` only. The row is inserted, locked `FOR UPDATE` and updated in one transaction, so reading the flag under the lock and writing `flag OR changed` gives the value `stale_sign_in OR $7` gave.
+- Siblings: listed every raw `SET` and `DO UPDATE SET` clause in agents' repositories. Besides the two the review named, the catalogue's `refresh_requested_at=coalesce(refresh_requested_at, $n)` sets a column only while it is empty, which the list did not name either; the guideline now does. The rest are parameters, `NULL` clears, `now()`, own-counter steps, a `CASE` between parameters, `coalesce(<parameter>, <column>)` and `excluded.<column>` of an upsert.
+- The repeated SQL: `selectLanePendingCount` and `selectLaneItems` build the same conditions in the same order as `laneConditions` did, and the not-withdrawn predicate has `deliverableInboxItem`'s text. `deliverableInboxItem` keeps four consumers, as in the base.
+- Merged copies: `selectDrainFence`'s two callers pass a pool and a client to the same text; `selectAckedSeqs`' callers are activity and history.
+- Gates on the fixes: tsc and ESLint clean, ownership check 0 failures, `entries-shrink` against `main`, `pnpm test:tooling`, `test:policy`, fast suite 1269/1269, root lints, and ten PG files including the model catalogue's functional test and the drain, tools and history tests: 200/200.
+
+### PR-H: review round 2 (2026-12-15, GPT-6.2 Sol, `0aefd5941`)
+
+Round 1's fixes confirmed; no runtime regression found. One blocking finding and two Low.
+
+1. **Blocking: the catalogue repository still computed its counter steps**, with `CASE` on flags the service passed. This is the second finding of one class (round 1's `stale_sign_in OR $7`): a written value decided in `updateCatalogGeneration`. Fixed for the whole statement, not one expression. The service now binds everything it decides: the stale flag, the refresh time (`now` when the generation changed, else null, written with `coalesce(refresh_requested_at, $8)`) and the two steps as 0 or 1 (`refresh_seq + $9`, `generation_seq + $10`). The statement keeps its row lock, its place and one `UPDATE`.
+2. **Low: the notes called the lineage lock merge identical.** Its two copies differed by one space; the placement decision says so now.
+3. **Low: four joined reasons misdescribed their queries** (the sign-in failure read, the paused batch IDs, the stranded scan and its lock). Reworded against the statements.
+
+Impact check of the fix:
+
+- Equivalence: with `changed` false the old `CASE` left `refresh_requested_at` and `refresh_seq` as they were; `coalesce(col, NULL)` and `+ 0` do the same. With `changed` true both forms give `coalesce(col, now)` and `+ 1`. `generation_seq` steps by `moved` as before. The parameters are cast (`::timestamptz`, `::bigint`) so a null or a number binds with the column's type.
+- Readers: `observeGenerationOn` is the only caller. The class rule: every `SET` in `model-catalog.repository.ts` now takes its value from a parameter, an own-counter step, `NULL`, or a shape the guideline names (listed in round 1's sibling search); no `CASE` on a parameter remains in the module's repositories.
+- Gates on the fix: tsc and ESLint clean, ownership and shrink checks pass, fast suite 1269/1269, `test:policy`, and the model catalogue's functional test with the agent settings integration test: 56/56.
+
+### PR-H: review round 3 (2026-12-15, GPT-6.2 Sol, `bd1e62454`)
+
+Round 2's fix confirmed; no runtime regression found. One blocking finding and two Low.
+
+1. **Blocking: `CLEAR_ANSWERED_REQUEST` clears `refresh_requested_at` by a `CASE` on the row's `refresh_seq`**, outside the written-values list. The statement is unchanged from the base and must stay one `UPDATE`, so a refresh requested during the read survives; the guideline now names the shape.
+2. **Low: the group-withdrawal reason said the withdrawal and cursor commit together.** It only reads the cursor. Reworded.
+3. **Low: the retained-work reason left out sessions waiting for capacity.** Reworded.
+
+**This was the third round to find a written value outside the list**, each in the catalogue repository and each missed by the search before it: round 1's by not looking, round 2's by listing only what the review named, and round 3's because the search skipped lines that splice a constant. The rule the three share: every value a repository writes is a parameter or a shape the guideline names. So this round the check was made exhaustive instead of patching one more case. Every raw `INSERT`, `UPDATE` and `DELETE` in agents' repositories was printed with its constants expanded, and every Drizzle `.set`, `.values` and `onConflictDoUpdate` listed, and each written value classified:
+
+| Written value | Where | Class |
+| --- | --- | --- |
+| A bound parameter, or a row object the service built | Most writes | Parameter |
+| `NULL` | Slot release, capability revoke, catalogue clears | Listed |
+| `now()` | `queuedSince`, `completed_at` | Listed |
+| `<counter> + 1`, `<counter> + $n` | `turn_count`, `refresh_seq`, `generation_seq` | Listed (own-counter step; the step is bound where the service decides it) |
+| `coalesce($n, <column>)` | `latest_generation` | Listed |
+| `coalesce(<column>, $n)` | `refresh_requested_at` | Named in round 1 |
+| `attempt_in=reading_in` with `reading_in=NULL` | Catalogue failure | Named in round 1 |
+| `GREATEST(<column>, (SELECT max(revision) FROM pruned))` | Receipt prune | Named in round 1 |
+| `CASE WHEN refresh_seq=$6 THEN NULL ELSE <column> END` | `CLEAR_ANSWERED_REQUEST`, three updates | Named now |
+| `excluded.<column>` | Group lane cursor and resume upserts | Named now |
+| Rows of an `INSERT … SELECT` | Instruction withdrawals, item releases, raw output | Named now |
+| What `request_model_catalog_refresh` writes (a seeded `refresh_seq`, a `CASE` step on `invalidation_seq`, `stale_sign_in OR p_invalidate`) | The stored function `selectCatalogRefreshRequest` calls, migration `0043` | Outside the rule (round 4): a stored function's body is its migration's |
+
+Nothing else is written. The last three rows were inherited from the base unchanged; splitting any of them would add a read and a window.
+
+### PR-H: review round 4 (2026-12-15, GPT-6.2 Sol, `8c53f3b0c`)
+
+No runtime regression found. One blocking finding and two Low.
+
+1. **Blocking: the inventory missed what the stored function `request_model_catalog_refresh` writes.** `selectCatalogRefreshRequest` calls it, and its body (migration `0043`) seeds `refresh_seq`, steps `invalidation_seq` with a `CASE` and writes `stale_sign_in OR p_invalidate`. The migration is applied and stays byte for byte, and the function is the API role's one permitted write path to the table. Decision: the written-values rule covers the statements a repository writes out; a stored function's body is its migration's. The guideline says so, and the inventory table has the row.
+2. **Low: the switched-child fence reason** said the fence is set when there is work to drain. Admission first requires the drain to be complete. Reworded.
+3. **Low: the notes counted three zero-valued timeout sites merged.** Two were; the third zero is part of `updateSessionSettled`. Corrected.
+
+This is the fourth round on the written-values class, and the first three and this one all concern SQL the change inherited unchanged. From round 5 the bar treats such a finding as pre-existing: it is reported and recorded, not fixed in the loop, as the review-loop rule already says for defects the change did not introduce. A written value this PR itself changed or added still blocks.
+
+Impact check of round 4's changes:
+
+- The stored-function scope: searched agents' repositories for calls to stored functions (`grep -rn "SELECT [a-z_]*(\$" --include='*.repository.ts'`): `request_model_catalog_refresh` is the only one. Migration `0043` is untouched, so the function, the API role's grant on it and its notification are as they were.
+- The fence reason: checked against `admitSwitchedChild` in `vm-drain.service.ts`, which takes the exclusive key, requires the drain complete, then runs the insert.
+- The timeout count: `updateStartupTimeouts` has three call sites in `session-runner.service.ts`, two passing `0` and one a variable; the third zero is `updateSessionSettled`'s argument.
+
+### PR-H: review round 5 (2026-12-15, GPT-6.2 Sol, `b003a9783`)
+
+No blocking findings. No undeclared change to bindings, connections, transaction boundaries or lock order.
+
+1. **Low: the retained-work reason left out the target-wide scope** an effects switch adds. Reworded.
+2. **Low: the cancellation-sweep reason hid its lot-group case.** It now lists the three cases the query selects.
+3. **Low: round 4's impact check was missing.** Added above.
+4. **Out of scope: concurrent raw-output inserts can pass the row cap.** Inherited from the base and already #685. Its `TODO(#685)` moved from the service's call to the statement in `raw-output.repository.ts`, where the defect now sits.
+
+These are wording and one moved comment, so no further round.

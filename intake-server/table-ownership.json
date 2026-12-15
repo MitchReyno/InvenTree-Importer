@@ -253,6 +253,7 @@
     }
   },
   "migratedModules": [
+    "agents",
     "capture",
     "execution",
     "media",
@@ -311,21 +312,21 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/instructions.ts",
+        "file": "src/agents/instructions.repository.ts",
         "name": "liveInstructions",
         "fingerprint": "71a82c97f716caf2"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/instructions.ts",
-          "function": "deliverInstructions",
+          "file": "src/agents/instructions.repository.ts",
+          "function": "selectInstructionDestinations",
           "fingerprint": "5892886acb64a4a1",
           "count": 1
         },
         {
-          "file": "src/agents/instructions.ts",
-          "function": "deliverMissingInstructions",
+          "file": "src/agents/instructions.repository.ts",
+          "function": "selectMissingInstructions",
           "fingerprint": "d29a54b2ce9efacb",
           "count": 1
         }
@@ -334,21 +335,21 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/instructions.ts",
+        "file": "src/agents/instructions.repository.ts",
         "name": "retiredGroupSql",
         "fingerprint": "aca92b72464495c0"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/instructions.ts",
-          "function": "withdrawRetiredInstructions",
+          "file": "src/agents/instructions.repository.ts",
+          "function": "insertRetiredWithdrawals",
           "fingerprint": "55b996f8a185b57a",
           "count": 1
         },
         {
-          "file": "src/agents/instructions.ts",
-          "function": "deliverMissingInstructions",
+          "file": "src/agents/instructions.repository.ts",
+          "function": "selectMissingInstructions",
           "fingerprint": "d29a54b2ce9efacb",
           "count": 1
         }
@@ -357,27 +358,27 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/instructions.ts",
+        "file": "src/agents/instructions.repository.ts",
         "name": "stageLineageSql",
         "fingerprint": "3aaadb67e129384b"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/instructions.ts",
-          "function": "withdrawGroupInstructions",
+          "file": "src/agents/instructions.repository.ts",
+          "function": "insertGroupWithdrawals",
           "fingerprint": "204f4fa5149be0ea",
           "count": 1
         },
         {
-          "file": "src/agents/instructions.ts",
-          "function": "instructionsFor",
+          "file": "src/agents/instructions.repository.ts",
+          "function": "selectIsStageLineage",
           "fingerprint": "4daf9e904f8eb4b3",
           "count": 1
         },
         {
-          "file": "src/agents/instructions.ts",
-          "function": "deliverMissingInstructions",
+          "file": "src/agents/instructions.repository.ts",
+          "function": "selectMissingInstructions",
           "fingerprint": "d29a54b2ce9efacb",
           "count": 1
         }
@@ -386,22 +387,22 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/pause.ts",
+        "file": "src/agents/pauses.repository.ts",
         "name": "inScope",
         "fingerprint": "390e83ae4ea47d9e"
       },
       "constants": ["captureBatches"],
       "consumers": [
         {
-          "file": "src/agents/pause.ts",
-          "function": "pausedBatchIds",
-          "fingerprint": "4885c46019d54dfb",
+          "file": "src/agents/pauses.repository.ts",
+          "function": "selectPausedBatches",
+          "fingerprint": "66be67e91d9a0495",
           "count": 1
         },
         {
-          "file": "src/agents/pause.ts",
-          "function": "pausedBatches",
-          "fingerprint": "bc7b67a81a6b3417",
+          "file": "src/agents/pauses.repository.ts",
+          "function": "selectPausedBatchIds",
+          "fingerprint": "f65f5fd9abd079bc",
           "count": 1
         }
       ]
@@ -409,27 +410,27 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/session/sessions.ts",
+        "file": "src/agents/session/session-list.repository.ts",
         "name": "CLASSIFIED_SESSIONS",
         "fingerprint": "d22aa416279cfac6"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/session/sessions.ts",
-          "function": "earlierAttempts",
+          "file": "src/agents/session/session-list.repository.ts",
+          "function": "selectEarlierAttempts",
           "fingerprint": "07ceed31ef23d1cc",
           "count": 1
         },
         {
-          "file": "src/agents/session/sessions.ts",
-          "function": "pageRows",
+          "file": "src/agents/session/session-list.repository.ts",
+          "function": "selectSessionPage",
           "fingerprint": "5fa4ff5aba2d71f1",
           "count": 1
         },
         {
-          "file": "src/agents/session/sessions.ts",
-          "function": "countSessions",
+          "file": "src/agents/session/session-list.repository.ts",
+          "function": "selectSessionCounts",
           "fingerprint": "ab3cc5d5ab48e0d2",
           "count": 1
         },
@@ -444,22 +445,22 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/session/slots.service.ts",
+        "file": "src/agents/session/slots.repository.ts",
         "name": "claimOrder",
         "fingerprint": "aa1ce4f15093c2d5"
       },
       "constants": ["processingJobs"],
       "consumers": [
         {
-          "file": "src/agents/session/session-execution.service.ts",
-          "function": "wakeCandidates",
-          "fingerprint": "83b115ba020f0708",
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectWakeCandidates",
+          "fingerprint": "0bce5390ffa16335",
           "count": 1
         },
         {
-          "file": "src/agents/session/slots.service.ts",
-          "function": "queuedAhead",
-          "fingerprint": "f7dd21522db1401b",
+          "file": "src/agents/session/slots.repository.ts",
+          "function": "selectQueuedAhead",
+          "fingerprint": "449199859dc3fe40",
           "count": 1
         }
       ]
@@ -467,34 +468,34 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/settings.ts",
+        "file": "src/agents/settings.repository.ts",
         "name": "settingsScope",
         "fingerprint": "6efaa0f7c23b67ef"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/settings.ts",
-          "function": "writeSettings",
-          "fingerprint": "3ef47f76ac63243c",
+          "file": "src/agents/settings.repository.ts",
+          "function": "selectSettings",
+          "fingerprint": "8ecfe2723a8050c6",
           "count": 1
         },
         {
-          "file": "src/agents/settings.ts",
-          "function": "readAgentSettings",
-          "fingerprint": "90ec34a6fd93ba01",
-          "count": 1
-        },
-        {
-          "file": "src/agents/settings.ts",
-          "function": "receiptState",
+          "file": "src/agents/settings.repository.ts",
+          "function": "selectReceiptState",
           "fingerprint": "9d70ebd1818ec38a",
           "count": 1
         },
         {
-          "file": "src/agents/settings.ts",
-          "function": "readAgentSettings",
-          "fingerprint": "a64ec75d373b49e2",
+          "file": "src/agents/settings.repository.ts",
+          "function": "updateSettings",
+          "fingerprint": "c63b719c369074f5",
+          "count": 1
+        },
+        {
+          "file": "src/agents/settings.repository.ts",
+          "function": "lockSettingsRevision",
+          "fingerprint": "d8d0442ee5d89ad2",
           "count": 1
         }
       ]
@@ -502,34 +503,34 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/tools/inbox.ts",
+        "file": "src/agents/tools/inbox.repository.ts",
         "name": "deliverableInboxItem",
         "fingerprint": "15e155e7068e5d94"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/session/session-execution.service.ts",
-          "function": "wakePendingSessions",
-          "fingerprint": "b0590441e467ae63",
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectPendingLineages",
+          "fingerprint": "129e42e8906f2bf4",
           "count": 1
         },
         {
-          "file": "src/agents/session/session-runner.ts",
-          "function": "runSessionTurn",
-          "fingerprint": "f3059059274ebf82",
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "selectDeliverableItems",
+          "fingerprint": "a856a04162b10a99",
           "count": 1
         },
         {
-          "file": "src/agents/tools/inbox.ts",
-          "function": "pendingSessionInbox",
-          "fingerprint": "416895cee4340ed5",
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "selectDeliverableAfter",
+          "fingerprint": "db87a5ebdc0e997a",
           "count": 1
         },
         {
-          "file": "src/agents/tools/inbox.ts",
-          "function": "readSessionInbox",
-          "fingerprint": "6e1eb41fc8d477b0",
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "selectPendingCount",
+          "fingerprint": "eede0f68a0ed67ae",
           "count": 1
         }
       ]
@@ -537,21 +538,21 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/tools/session-spans.ts",
+        "file": "src/agents/tools/session-spans.repository.ts",
         "name": "sessionSpans",
         "fingerprint": "ee052ef35406b22f"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/tools/history.ts",
-          "function": "historyRows",
+          "file": "src/agents/tools/history.repository.ts",
+          "function": "selectHistoryRows",
           "fingerprint": "64860ca446df2426",
           "count": 1
         },
         {
-          "file": "src/agents/tools/inbox.ts",
-          "function": "inSession",
+          "file": "src/agents/tools/session-spans.repository.ts",
+          "function": "selectItemInSession",
           "fingerprint": "78fcfcb9327047e1",
           "count": 1
         }
@@ -560,22 +561,22 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/vm-drain.ts",
+        "file": "src/agents/vm-drain.repository.ts",
         "name": "notParked",
         "fingerprint": "7b53279e4ecc7def"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/session/session-execution.service.ts",
-          "function": "wakeCandidates",
-          "fingerprint": "83b115ba020f0708",
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectWakeCandidates",
+          "fingerprint": "0bce5390ffa16335",
           "count": 1
         },
         {
-          "file": "src/agents/session/slots.service.ts",
-          "function": "queuedAhead",
-          "fingerprint": "f7dd21522db1401b",
+          "file": "src/agents/session/slots.repository.ts",
+          "function": "selectQueuedAhead",
+          "fingerprint": "449199859dc3fe40",
           "count": 1
         }
       ]
@@ -802,14 +803,14 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/tools/handlers.ts",
-          "function": "refuseRemovedSources",
+          "file": "src/agents/tools/evidence-reads.repository.ts",
+          "function": "selectRemovedSources",
           "fingerprint": "968c8bbad93e0866",
           "count": 1
         },
         {
-          "file": "src/agents/tools/inbox.ts",
-          "function": "deliverablePayload",
+          "file": "src/agents/tools/evidence-reads.repository.ts",
+          "function": "selectRemovedObservations",
           "fingerprint": "b174095885170bfc",
           "count": 1
         },
@@ -1083,8 +1084,8 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/tools/handlers.ts",
-          "function": "requireCurrentReliance",
+          "file": "src/agents/tools/evidence-reads.repository.ts",
+          "function": "selectReplacedNote",
           "fingerprint": "5c604d4f56bd5bb0",
           "count": 1
         },
@@ -1128,29 +1129,6 @@
     {
       "producer": {
         "owner": "processing/match",
-        "file": "src/processing/match/attempt-modes.repository.ts",
-        "name": "MATCH_ITEMS",
-        "fingerprint": "2eec6dd719f60ab4"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/processing/match/attempt-modes.repository.ts",
-          "function": "selectAcknowledgedMatchItems",
-          "fingerprint": "17f0c5a0bca71a53",
-          "count": 1
-        },
-        {
-          "file": "src/processing/match/attempt-modes.repository.ts",
-          "function": "selectPendingMatchItems",
-          "fingerprint": "ed6b79345bc9080c",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "processing/match",
         "file": "src/processing/match/held.repository.ts",
         "name": "attemptNotHeld",
         "fingerprint": "d9aa783e345387d3"
@@ -1158,21 +1136,21 @@
       "constants": ["processingAttempts", "processingJobs"],
       "consumers": [
         {
-          "file": "src/agents/session/continuation.ts",
-          "function": "queuedScanTakes",
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectWakeCandidates",
+          "fingerprint": "0bce5390ffa16335",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectQueuedScanTakes",
           "fingerprint": "6d5bbb63abeb6db1",
           "count": 1
         },
         {
-          "file": "src/agents/session/session-execution.service.ts",
-          "function": "wakeCandidates",
-          "fingerprint": "83b115ba020f0708",
-          "count": 1
-        },
-        {
-          "file": "src/agents/session/slots.service.ts",
-          "function": "queuedAhead",
-          "fingerprint": "f7dd21522db1401b",
+          "file": "src/agents/session/slots.repository.ts",
+          "function": "selectQueuedAhead",
+          "fingerprint": "449199859dc3fe40",
           "count": 1
         }
       ]
@@ -1204,9 +1182,9 @@
       "constants": ["processingJobs"],
       "consumers": [
         {
-          "file": "src/agents/session/session-lots.ts",
-          "function": "heldGroupLots",
-          "fingerprint": "bf18c394da734321",
+          "file": "src/agents/session/session-reads.repository.ts",
+          "function": "selectHeldGroupLots",
+          "fingerprint": "95cba7c65b33fc7e",
           "count": 1
         },
         {
@@ -1268,8 +1246,8 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/tools/history.ts",
-          "function": "scopedSessionJob",
+          "file": "src/agents/tools/history.repository.ts",
+          "function": "selectScopedSessionJob",
           "fingerprint": "0d7c295de967868b",
           "count": 1
         },
@@ -1291,8 +1269,8 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/tools/history.ts",
-          "function": "historyRows",
+          "file": "src/agents/tools/history.repository.ts",
+          "function": "selectHistoryRows",
           "fingerprint": "64860ca446df2426",
           "count": 1
         }
@@ -1391,6 +1369,633 @@
     }
   ],
   "joined": [
+    {
+      "file": "src/agents/failures.repository.ts",
+      "fingerprint": "8f757b0ba4e2c1b6",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_session_failure": "agents",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_input": "processing"
+      },
+      "reason": "Reads the latest queued session of each provider among the scoped attempts, ties included, with its sealed input and the failure of its current turn, so the sign-in failure list names each provider's latest failure from one snapshot."
+    },
+    {
+      "file": "src/agents/failures.repository.ts",
+      "fingerprint": "b15d68d8779bde07",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_failure": "agents",
+        "command": "db",
+        "processing_attempt": "processing"
+      },
+      "reason": "Reads a session failure with its attempt's job, scoped through the attempt's command to the caller's account, so a failure of another account is never returned."
+    },
+    {
+      "file": "src/agents/instructions.repository.ts",
+      "fingerprint": "204f4fa5149be0ea",
+      "count": 1,
+      "access": "write",
+      "tables": {
+        "agent_session_cursor": "agents",
+        "agent_session_inbox": "agents",
+        "agent_session_inbox_release": "agents",
+        "agent_session_inbox_withdrawal": "agents",
+        "agent_session_lineage": "processing"
+      },
+      "reason": "Withdraws, in the ungroup transaction, one group's instruction items that sit above each stage lineage's cursor in the batch and have no release record, finding the lineages through their batch."
+    },
+    {
+      "file": "src/agents/instructions.repository.ts",
+      "fingerprint": "d29a54b2ce9efacb",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_inbox": "agents",
+        "capture_batch": "capture",
+        "capture_instruction": "capture"
+      },
+      "reason": "Reads the batch's latest instructions and the live sessions that have not been given them, from Capture's instructions and the sessions' inboxes, so each missing one is delivered once."
+    },
+    {
+      "file": "src/agents/pauses.repository.ts",
+      "fingerprint": "66be67e91d9a0495",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_batch_pause": "agents", "capture_batch": "capture" },
+      "constants": ["captureBatches"],
+      "reason": "Reads the paused batches of the caller's scope with their titles, scoped and filtered through Capture's batch, so the pause list shows only live batches of this account."
+    },
+    {
+      "file": "src/agents/pauses.repository.ts",
+      "fingerprint": "f65f5fd9abd079bc",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_batch_pause": "agents", "capture_batch": "capture" },
+      "constants": ["captureBatches"],
+      "reason": "Reads the paused batch IDs of the caller's scope, scoped and filtered through Capture's batch, so the Agent Sessions list marks the live batches of this account that are paused."
+    },
+    {
+      "file": "src/agents/session/session-list.repository.ts",
+      "fingerprint": "07ceed31ef23d1cc",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_slot": "agents",
+        "processing_lane": "processing",
+        "processing_transition": "processing"
+      },
+      "reason": "Reads the earlier attempts folded under each listed session row, with whether each holds a slot or lane and its latest transition, so the list's history and occupancy agree."
+    },
+    {
+      "file": "src/agents/session/session-list.repository.ts",
+      "fingerprint": "5fa4ff5aba2d71f1",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_slot": "agents",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lane": "processing"
+      },
+      "reason": "Reads one page of classified sessions with their jobs, sealed inputs and slot or lane occupancy, so each row's chips, stage and occupancy come from one snapshot."
+    },
+    {
+      "file": "src/agents/session/session-list.repository.ts",
+      "fingerprint": "ab3cc5d5ab48e0d2",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_slot": "agents", "processing_lane": "processing" },
+      "reason": "Counts the classified sessions per chip and the slots and lanes in use, so the list's counts and its capacity figure agree."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "043acf4be59edad2",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_batch_pause": "agents",
+        "agent_session": "agents",
+        "capture_batch": "capture",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_attempt_mode": "processing/match",
+        "processing_job": "processing"
+      },
+      "reason": "Reads the idle sessions owed a turn in a mode they acknowledged, scoped through the attempt's command and skipping archived or paused batches, so the wake sweep resumes each once."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "0bce5390ffa16335",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_batch_pause": "agents",
+        "agent_session": "agents",
+        "capture_batch": "capture",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"],
+      "reason": "Reads the queued sessions a wake sweep considers, scoped through the attempt's command and skipping archived, paused, cancelled, parked and Match-held work, oldest first; during a drain it also keeps only the profiles this worker runs and reads them in claim order."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "129e42e8906f2bf4",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_session_cursor": "agents",
+        "agent_session_inbox": "agents",
+        "capture_batch": "capture",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_lot_group": "processing"
+      },
+      "constants": ["captureBatches", "commands", "processingAttempts"],
+      "reason": "Reads the idle sessions with inbox items past their cursor, scoped through the attempt's command and limited to each job's latest attempt on a live batch, so only a resumable lineage is re-queued."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "16489d38a8085359",
+      "count": 1,
+      "access": "read",
+      "tables": { "command": "db", "processing_attempt": "processing" },
+      "constants": ["commands", "processingAttempts"],
+      "reason": "Reads a session command with the attempt it created, so the worker verifies the command's scope and payload against the attempt it runs."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "1860c8583a3441dd",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_batch": "capture", "command": "db", "processing_attempt": "processing" },
+      "constants": ["captureBatches", "commands", "processingAttempts"],
+      "reason": "Reads an attempt's batch and event stream, scoped through its command to the caller's account, so recording the sent effort publishes to the right stream or refuses."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "25321ddf654c6245",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "capture_batch": "capture",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_input": "processing",
+        "processing_profile": "processing"
+      },
+      "constants": [
+        "captureBatches",
+        "commands",
+        "processingAttempts",
+        "processingInputs",
+        "processingProfileRecords"
+      ],
+      "reason": "Reads a turn's session with its attempt, command scope, sealed input, profile record and batch, so the turn's refusals and its launch read one snapshot."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "2843091688469cbf",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["processingAttempts", "processingInputs", "processingJobs"],
+      "reason": "Reads the session a capability token names with its job and sealed input, so a tool call resolves its lineage, batch, lot and manifest in one read."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "3445d6ffe4ac582a",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_batch_pause": "agents",
+        "agent_session": "agents",
+        "capture_batch": "capture",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "reason": "Reads each viewed attempt's session, attempt and job state with whether its batch is archived or paused, so the continuation decision reads one snapshot per view."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "4372554d3a423903",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_slot": "agents",
+        "command": "db",
+        "processing_attempt": "processing"
+      },
+      "constants": ["commands", "processingAttempts"],
+      "reason": "Reads the scope's running or cancelling sessions that hold no slot, scoped through the attempt's command, so the startup sweep interrupts only turns nothing is running."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "4c0e09839c560bd7",
+      "count": 1,
+      "access": "read",
+      "tables": { "command": "db", "processing_attempt": "processing" },
+      "constants": ["commands", "processingAttempts"],
+      "reason": "Reads an attempt's batch, scoped through its command to the caller's account, so session progress is recorded only for this account's attempt."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "582ef78d5619fa1c",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session": "agents", "processing_attempt": "processing" },
+      "constants": ["processingAttempts"],
+      "reason": "Reads a session's startup timeouts and provider session with its attempt's job, so the resume decision knows which job it continues."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "6d5bbb63abeb6db1",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["processingAttempts", "processingJobs"],
+      "reason": "Reads whether the wake sweep's queued scan would take the attempt past Match, using Match's held-attempt predicate over the session's attempt and job."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "6d825d91a8e43921",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session": "agents", "command": "db", "processing_attempt": "processing" },
+      "reason": "Reads a session's turn count, scoped through its attempt's command to the caller's account, so raw output is listed only for this account's session."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "79f7769604bd1e8a",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_lot_group": "processing"
+      },
+      "constants": ["commands", "processingAttempts"],
+      "reason": "Reads the scope's sessions that are over without a turn to settle them: idle sessions whose attempt was cancelled, queued sessions whose attempt was superseded, and idle sessions of a superseded lot group, so each is settled as cancelled."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "837fd830be5edb27",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_batch_pause": "agents", "processing_attempt": "processing" },
+      "constants": ["processingAttempts"],
+      "reason": "The not-paused condition of the pending-lineage read: a correlated subquery on the batch pause of the attempt's batch, so a paused batch's sessions are not resumed."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "95cba7c65b33fc7e",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "constants": ["processingAttemptLots", "processingJobs"],
+      "reason": "Reads the active lots of lot groups that Match holds, scoped through Capture's batch, so the session list marks held lots from the same rule the claim gate uses."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "97864bf3575ac9f2",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_batch": "capture", "processing_attempt": "processing" },
+      "constants": ["captureBatches", "processingAttempts"],
+      "reason": "Reads an attempt's batch and event stream, so a released slot publishes its change to the batch's stream."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "c5c909ec1eca56d2",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session": "agents", "command": "db", "processing_attempt": "processing" },
+      "constants": ["commands", "processingAttempts"],
+      "reason": "Reads a lineage's latest session with its attempt's batch, profile and command actor, so a resume is queued for the right attempt and worker."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "e5880d81e472a7b9",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_batch_pause": "agents",
+        "agent_session": "agents",
+        "agent_session_cursor": "agents",
+        "agent_session_inbox": "agents",
+        "agent_session_inbox_withdrawal": "agents",
+        "capture_batch": "capture",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_group_control_cursor": "agents",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads the idle lot-group sessions with an undelivered item on the group's lineage or an active lot's, scoped through the attempt's command and skipping archived or paused batches, so the wake sweep checks each group once."
+    },
+    {
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "e8e5a2de161afeaf",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session": "agents", "processing_attempt": "processing" },
+      "constants": ["processingAttempts"],
+      "reason": "Reads a held slot's session with its attempt's job and batch, so a reaped turn is interrupted under the right job and published to its batch."
+    },
+    {
+      "file": "src/agents/session/slots.repository.ts",
+      "fingerprint": "0a04afdd73b31fd0",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["processingAttempts", "processingJobs"],
+      "reason": "Reads a queued session's queue time and its job's lot, so the claim order compares it with the sessions ahead."
+    },
+    {
+      "file": "src/agents/session/slots.repository.ts",
+      "fingerprint": "449199859dc3fe40",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_batch_pause": "agents",
+        "agent_session": "agents",
+        "agent_slot": "agents",
+        "capture_batch": "capture",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"],
+      "reason": "Reads the queued sessions without a slot that order before a claim, scoped through the attempt's command and skipping archived, paused, cancelled, parked and Match-held work, so a claim waits only for work that could run."
+    },
+    {
+      "file": "src/agents/session/slots.repository.ts",
+      "fingerprint": "655162b7a5ec4aaa",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_slot": "agents", "command": "db", "processing_attempt": "processing" },
+      "constants": ["commands", "processingAttempts"],
+      "reason": "Reads the actor's held slots with each attempt's command target, so held capacity is released only within the caller's target scope."
+    },
+    {
+      "file": "src/agents/tools/evidence-reads.repository.ts",
+      "fingerprint": "968c8bbad93e0866",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "media_evidence_note": "media",
+        "media_version": "media"
+      },
+      "reason": "Reads whether any cited version, or the version behind a cited observation or note, is removed evidence, so a proposal citing removed evidence is refused."
+    },
+    {
+      "file": "src/agents/tools/evidence-reads.repository.ts",
+      "fingerprint": "b174095885170bfc",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
+      "reason": "Reads which of the given observations sit on a removed evidence version, so an inbox item naming removed evidence is not delivered."
+    },
+    {
+      "file": "src/agents/tools/evidence-reads.repository.ts",
+      "fingerprint": "c5724c733f84156e",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_evidence_observation": "capture",
+        "capture_lot_evidence_observation": "capture",
+        "media_subject_link": "media",
+        "media_version": "media"
+      },
+      "reason": "Reads the evidence a lot may view: the evidence linked to it and the evidence its observations sit on, so image tools refuse evidence outside the lot."
+    },
+    {
+      "file": "src/agents/tools/history.repository.ts",
+      "fingerprint": "0d7c295de967868b",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "capture_batch": "capture",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing"
+      },
+      "reason": "Reads a session job with the attempt whose session it shows, scoped through Capture's batch to the caller's account, so the session page opens the lot's current or latest session."
+    },
+    {
+      "file": "src/agents/tools/history.repository.ts",
+      "fingerprint": "0ef213d4a823b9e3",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session_inbox": "agents", "media_version": "media" },
+      "reason": "Reads the evidence versions delivered to a session, joined to Media's version for its digest and media type, so a brief read lists only versions the session was given."
+    },
+    {
+      "file": "src/agents/tools/history.repository.ts",
+      "fingerprint": "153640e84af8df46",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_session_outbox": "agents",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_input": "processing",
+        "processing_transition": "processing"
+      },
+      "reason": "Reads a job's attempts with their sessions, sealed inputs, latest transition and outbox extent, so the history page's attempt list and its entries agree."
+    },
+    {
+      "file": "src/agents/tools/history.repository.ts",
+      "fingerprint": "1fad3b64aa283f93",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt_lot": "processing",
+        "processing_input": "processing"
+      },
+      "reason": "Reads the sealed input of the session a lot's attempt belongs to, so the session page shows the brief that session was started with."
+    },
+    {
+      "file": "src/agents/tools/history.repository.ts",
+      "fingerprint": "3bfc409801a1ae38",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_session_inbox": "agents",
+        "agent_session_outbox": "agents",
+        "processing_attempt": "processing"
+      },
+      "reason": "Reads the recent outbox entries and inbox items of the given jobs' own sessions in one ordered stream, so the batch activity list interleaves both by time."
+    },
+    {
+      "file": "src/agents/tools/history.repository.ts",
+      "fingerprint": "41e04820b187267f",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_outbox": "agents",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_message": "processing",
+        "processing_proposal": "processing"
+      },
+      "reason": "Reads the proposals the given attempts published with their messages, sealed inputs and outbox entries, so each history entry shows the proposal as the session sent it."
+    },
+    {
+      "file": "src/agents/tools/history.repository.ts",
+      "fingerprint": "64860ca446df2426",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session_inbox": "agents",
+        "agent_session_inbox_release": "agents",
+        "agent_session_inbox_withdrawal": "agents",
+        "agent_session_outbox": "agents",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_proposal": "processing"
+      },
+      "reason": "Reads one page of a job's inbox and outbox rows across the sessions its lot shared, placing each lot item in the session it was sent to, so the history page orders both streams together."
+    },
+    {
+      "file": "src/agents/tools/inbox.repository.ts",
+      "fingerprint": "2ac6ed120a1938ab",
+      "count": 1,
+      "access": "lock",
+      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
+      "locks": ["FOR SHARE OF b"],
+      "reason": "Takes a share lock on the batch a lineage belongs to, so an ungroup or archive cannot interleave with giving or appending its inbox items."
+    },
+    {
+      "file": "src/agents/tools/inbox.repository.ts",
+      "fingerprint": "c68941b253442a36",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
+      "reason": "Reads the batch a lineage belongs to with its scope, stream and archived flag, so an inbox append is refused for another account or an archived batch."
+    },
+    {
+      "file": "src/agents/tools/inbox.repository.ts",
+      "fingerprint": "ebdbcd3524eb683e",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads whether a lineage has a session, or is a job that is unclaimed or served by a lot group, so an inbox item is accepted only for a lineage that can read it."
+    },
+    {
+      "file": "src/agents/vm-drain.repository.ts",
+      "fingerprint": "0a0472e7042217cd",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "agent_session_parked": "agents",
+        "agent_slot": "agents",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_lane": "processing"
+      },
+      "reason": "Counts the running or cancelling sessions and the unparked queued or waiting-for-capacity sessions of the drained profile whose attempt is neither cancelled nor superseded, with the slots and lanes still held, for the actor and, during an effects switch, for every operator's attempts on the target, so the drain completes only when none remains."
+    },
+    {
+      "file": "src/agents/vm-drain.repository.ts",
+      "fingerprint": "32cbcae1f80ef59a",
+      "count": 1,
+      "access": "lock",
+      "tables": { "agent_session": "agents", "processing_attempt": "processing" },
+      "locks": ["FOR UPDATE OF s"],
+      "reason": "Locks a session and reads its state with its attempt's state, so a stranded attempt is parked only while the session is still queued and the attempt is neither cancelled nor superseded."
+    },
+    {
+      "file": "src/agents/vm-drain.repository.ts",
+      "fingerprint": "72c8fd531de79fae",
+      "count": 1,
+      "access": "read",
+      "tables": { "capture_batch": "capture", "processing_attempt": "processing" },
+      "reason": "The target-wide scope of the retained-work read: the attempts of batches on the target, so an effects switch also counts other operators' work."
+    },
+    {
+      "file": "src/agents/vm-drain.repository.ts",
+      "fingerprint": "9f98e949c81cbec8",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_batch_pause": "agents",
+        "agent_session": "agents",
+        "agent_session_parked": "agents",
+        "capture_batch": "capture",
+        "command": "db",
+        "processing_attempt": "processing",
+        "processing_job": "processing"
+      },
+      "reason": "Reads the actor's queued, unparked sessions of the drained profile whose attempt can still run and whose batch is archived or paused, or whose stage is Inventory, with their batch, lot and stage, so each is checked for being stranded."
+    },
+    {
+      "file": "src/agents/vm-drain.repository.ts",
+      "fingerprint": "a892067a7601825f",
+      "count": 1,
+      "access": "write",
+      "tables": {
+        "agent_vm_drain_fence": "agents",
+        "command": "db",
+        "processing_attempt": "processing"
+      },
+      "reason": "Sets the actor's drain fence, once admission has found the drain complete, when the actor has any attempt of the drained profile, so a retained session that later wakes is still fenced."
+    },
+    {
+      "file": "src/agents/vm-drain.repository.ts",
+      "fingerprint": "b357837f0f27c5c0",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_batch_pause": "agents", "capture_batch": "capture" },
+      "reason": "Reads whether a batch is archived or paused, so a stranded attempt is parked with the reason that holds it."
+    },
     {
       "file": "src/capture/evidence-observations.repository.ts",
       "fingerprint": "af79ce9d887da698",
@@ -2273,1624 +2878,13 @@
   ],
   "legacy": [
     {
-      "file": "src/agents/failures.ts",
-      "fingerprint": "211de5924136b46a",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_failure"]
-    },
-    {
-      "file": "src/agents/failures.ts",
-      "fingerprint": "6bdfc21dfb9cdabc",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "agent_session_failure"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/failures.ts",
-      "fingerprint": "b15d68d8779bde07",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_failure", "command", "processing_attempt"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/held-capacity.ts",
-      "fingerprint": "42b7dd92556a52f9",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot", "command", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/held-capacity.ts",
-      "fingerprint": "5611773dec158151",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_slot"]
-    },
-    {
-      "file": "src/agents/held-capacity.ts",
-      "fingerprint": "97864bf3575ac9f2",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["captureBatches", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/held-capacity.ts",
-      "fingerprint": "e8e5a2de161afeaf",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingAttempts"]
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "1895d8aee222a49d",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt", "processing_input", "processing_job", "processing_lot_group"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "204f4fa5149be0ea",
-      "count": 1,
-      "access": "write",
-      "reads": [
-        "agent_session_cursor",
-        "agent_session_inbox",
-        "agent_session_inbox_release",
-        "agent_session_lineage"
-      ],
-      "writes": ["agent_session_inbox_withdrawal"],
-      "joined": true
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "3654172e2b39b86c",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_lot_work"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "55b996f8a185b57a",
-      "count": 1,
-      "access": "write",
-      "reads": ["agent_session_cursor", "agent_session_inbox"],
-      "writes": ["agent_session_inbox_withdrawal"]
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "7c0e9dcb81b90b64",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "a38e922e7508dc81",
-      "count": 1,
-      "access": "read",
-      "reads": ["media_group_history"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "b6db7c2f3128e8ef",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_cursor", "agent_session_inbox", "agent_session_inbox_withdrawal"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/instructions.ts",
-      "fingerprint": "d29a54b2ce9efacb",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox", "capture_batch", "capture_instruction"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "1c9b9656227a3a12",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "2ad4c81c12ade0f4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "3857a27f2038f683",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "49a13ea854a58e7e",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_model_catalog"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "59bfa13f62fc1e28",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_model_catalog"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "785c6c4a913e8df4",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "7aefeb207aa233ec",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "9c1a4104dd72396d",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "a11d3c69be0f8672",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "a1f228450199b9e6",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "d176e56f08d6298d",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_model_catalog"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/model-catalog/store.ts",
-      "fingerprint": "fabb15a3f5c71b66",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/model-catalog/worker.ts",
-      "fingerprint": "3e2b328f6676d1a0",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_model_catalog"]
-    },
-    {
-      "file": "src/agents/pause.ts",
-      "fingerprint": "4885c46019d54dfb",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_batch_pause", "capture_batch"],
-      "writes": [],
-      "joined": true,
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/pause.ts",
-      "fingerprint": "9a69b2a8cbcd3c2f",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_batch_pause"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/pause.ts",
-      "fingerprint": "9d011f6dca9ab654",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch"],
-      "writes": [],
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/pause.ts",
-      "fingerprint": "a216bcd9ea8596e7",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_batch_pause"]
-    },
-    {
-      "file": "src/agents/pause.ts",
-      "fingerprint": "bc7b67a81a6b3417",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_batch_pause", "capture_batch"],
-      "writes": [],
-      "joined": true,
-      "constants": ["captureBatches"]
-    },
-    {
-      "file": "src/agents/raw-output-reads.ts",
-      "fingerprint": "0375d8e18861d085",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_raw_output"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/raw-output-reads.ts",
-      "fingerprint": "03acfe7a0232ed18",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_failure"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/raw-output-reads.ts",
-      "fingerprint": "440776f28448e980",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_raw_output"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/raw-output-reads.ts",
-      "fingerprint": "6d825d91a8e43921",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "command", "processing_attempt"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/raw-output-storage.ts",
-      "fingerprint": "138ef6a7c59c9cbd",
-      "count": 1,
-      "access": "write",
-      "reads": ["agent_session"],
-      "writes": ["agent_session_raw_output"]
-    },
-    {
-      "file": "src/agents/raw-output-storage.ts",
-      "fingerprint": "87eba1cf1cc8080b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_raw_output"]
-    },
-    {
-      "file": "src/agents/raw-output-storage.ts",
-      "fingerprint": "97ba0b3584e159eb",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "agent_session_raw_output"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/continuation.ts",
-      "fingerprint": "3445d6ffe4ac582a",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_batch_pause",
-        "agent_session",
-        "capture_batch",
-        "processing_attempt",
-        "processing_job"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/session/continuation.ts",
-      "fingerprint": "5bcfabe018e084c5",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/continuation.ts",
-      "fingerprint": "6d5bbb63abeb6db1",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_attempt", "processing_job"],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingAttempts", "processingJobs"]
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "2ac6ed120a1938ab",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session_lineage", "capture_batch"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "5a3280fffd0fb0a3",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "9efcd1875c1359a3",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "b3e749233023a1a3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["processing_group_control_cursor"]
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "c1844c7a9ba8c990",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "d0c585a4dff0c64c",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_group_control_cursor"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/lot-delivery.ts",
-      "fingerprint": "e87c613462e86a1e",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_cursor", "agent_session_inbox", "agent_session_inbox_withdrawal"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-execution.service.ts",
-      "fingerprint": "043acf4be59edad2",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_batch_pause",
-        "agent_session",
-        "capture_batch",
-        "command",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_attempt_mode",
-        "processing_job"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/session/session-execution.service.ts",
+      "file": "src/agents/session/session-reads.repository.ts",
       "fingerprint": "5ba28406b446ebc5",
       "count": 1,
       "access": "read",
       "reads": ["command"],
       "writes": [],
       "constants": ["commands"]
-    },
-    {
-      "file": "src/agents/session/session-execution.service.ts",
-      "fingerprint": "837fd830be5edb27",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_batch_pause", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/session-execution.service.ts",
-      "fingerprint": "83b115ba020f0708",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_batch_pause",
-        "agent_session",
-        "capture_batch",
-        "command",
-        "processing_attempt",
-        "processing_job"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"]
-    },
-    {
-      "file": "src/agents/session/session-execution.service.ts",
-      "fingerprint": "a4d039c062aa3729",
-      "count": 1,
-      "access": "read",
-      "reads": ["command", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/session-execution.service.ts",
-      "fingerprint": "b0590441e467ae63",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "agent_session_cursor",
-        "agent_session_inbox",
-        "capture_batch",
-        "command",
-        "processing_attempt",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["captureBatches", "commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/session-execution.service.ts",
-      "fingerprint": "e5880d81e472a7b9",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_batch_pause",
-        "agent_session",
-        "agent_session_cursor",
-        "agent_session_inbox",
-        "agent_session_inbox_withdrawal",
-        "capture_batch",
-        "command",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_group_control_cursor",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/session/session-lots.ts",
-      "fingerprint": "bf18c394da734321",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_batch",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingAttemptLots", "processingJobs"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "0f088f0ebcd925ad",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "command", "processing_attempt", "processing_lot_group"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "1b6eb86b4edd2573",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "25321ddf654c6245",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "capture_batch",
-        "command",
-        "processing_attempt",
-        "processing_input",
-        "processing_profile"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": [
-        "captureBatches",
-        "commands",
-        "processingAttempts",
-        "processingInputs",
-        "processingProfileRecords"
-      ]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "27a46294a5792ef7",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "2aa6cfaa9198529e",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_resume"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "3cfccb9e20188efb",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_resume"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "440abebfa8243e9c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_resume"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "543aa08fe0162856",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "6544e8b95ab0eb47",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "6d4bc6277b5cb063",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "775327740a730f13",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "8711416fb3aba083",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_batch_pause"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "a19a9507347b3364",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "b8c46f1de2a4c630",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "agent_slot", "command", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "c5c909ec1eca56d2",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "command", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "c91a64f9b093fab3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "cb7519a6ef466533",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_cursor"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "d46f28b4426f28c1",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "eb355196793a51a9",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "efd3890cd3436ff5",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "f204aa285cfd9c37",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/session-runner.ts",
-      "fingerprint": "f3059059274ebf82",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "003db13b4e8a5716",
-      "count": 1,
-      "access": "read",
-      "reads": ["command", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "07ceed31ef23d1cc",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "agent_slot", "processing_lane", "processing_transition"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "08491891dff42b50",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "5fa4ff5aba2d71f1",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "agent_slot",
-        "processing_input",
-        "processing_job",
-        "processing_lane"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "968bfee4d9eb7611",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "agent_slot",
-        "capture_batch",
-        "command",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lane",
-        "processing_transition"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "ab3cc5d5ab48e0d2",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot", "processing_lane"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "b87631daf7a0a15a",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "command", "processing_attempt"],
-      "writes": [],
-      "joined": true,
-      "constants": ["captureBatches", "commands", "processingAttempts"]
-    },
-    {
-      "file": "src/agents/session/sessions.ts",
-      "fingerprint": "ed9758f5e171d9f6",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "0143dd1abe3acd69",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_slot"]
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "1ed25aa04833466f",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_slot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "2990537c008bdc16",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_slot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "2fb2acd932b5b358",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_settings"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "586bfb9d34410f1b",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_attempt", "processing_job"],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingAttempts", "processingJobs"]
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "808e4e17df911759",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_slot"]
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "a021a60378cab363",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_job"],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingJobs"]
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "c02587be3ab50c84",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "c598c9f62d550d11",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_slot"]
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "d12176a9a02c2c4d",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "da130b345f7ab1cf",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_slot"]
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "eaa9125d4d88dd44",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_slot"]
-    },
-    {
-      "file": "src/agents/session/slots.service.ts",
-      "fingerprint": "f7dd21522db1401b",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_batch_pause",
-        "agent_session",
-        "agent_slot",
-        "capture_batch",
-        "command",
-        "processing_attempt",
-        "processing_job"
-      ],
-      "writes": [],
-      "joined": true,
-      "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"]
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "224456ecbad4dd42",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_settings_save_receipt"]
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "3ef47f76ac63243c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_settings"]
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "5f8b8a8daa3085da",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_settings_save_receipt"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "7cd3ff71697190b0",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_settings"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "90ec34a6fd93ba01",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_provider_settings", "agent_settings"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "9d70ebd1818ec38a",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_settings"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "a0df3ea79e56c6e3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_provider_settings"]
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "a64ec75d373b49e2",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_settings"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "b842ca0f3fa8423c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_settings"]
-    },
-    {
-      "file": "src/agents/settings.ts",
-      "fingerprint": "f46c37df0185590b",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_settings", "agent_settings_save_receipt"]
-    },
-    {
-      "file": "src/agents/sign-in-failures.ts",
-      "fingerprint": "8f757b0ba4e2c1b6",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "agent_session_failure",
-        "command",
-        "processing_attempt",
-        "processing_input"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/activity.ts",
-      "fingerprint": "3bfc409801a1ae38",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "agent_session_inbox",
-        "agent_session_outbox",
-        "processing_attempt"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/activity.ts",
-      "fingerprint": "c8ae4e7583cb090c",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_cursor"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/brief-read.ts",
-      "fingerprint": "0ef213d4a823b9e3",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox", "media_version"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/capability.ts",
-      "fingerprint": "58c1ec6099d7bb92",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_attempt", "processing_input", "processing_job"],
-      "writes": [],
-      "joined": true,
-      "constants": ["processingAttempts", "processingInputs", "processingJobs"]
-    },
-    {
-      "file": "src/agents/tools/capability.ts",
-      "fingerprint": "70a76d8247304d77",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/tools/capability.ts",
-      "fingerprint": "f039be2ee0e978ff",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"]
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "3c08256c83ea511f",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "6ed16ee82a458044",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "95ae78ebf3ade4e8",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_outbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "968c8bbad93e0866",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "media_evidence_note", "media_version"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "d60f1f652b411b03",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/handlers.ts",
-      "fingerprint": "d8ed8695abd543f3",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/history-entries.ts",
-      "fingerprint": "41e04820b187267f",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session_outbox",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_input",
-        "processing_job",
-        "processing_lot_group",
-        "processing_message",
-        "processing_proposal"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/history.ts",
-      "fingerprint": "0d7c295de967868b",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "capture_batch",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/history.ts",
-      "fingerprint": "153640e84af8df46",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "agent_session_outbox",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_input",
-        "processing_transition"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/history.ts",
-      "fingerprint": "1fad3b64aa283f93",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "processing_attempt_lot", "processing_input"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/history.ts",
-      "fingerprint": "64860ca446df2426",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session_inbox",
-        "agent_session_inbox_release",
-        "agent_session_inbox_withdrawal",
-        "agent_session_outbox",
-        "processing_attempt",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group",
-        "processing_proposal"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/history.ts",
-      "fingerprint": "aa0ffc7413dd787b",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_cursor"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/history.ts",
-      "fingerprint": "c8ae4e7583cb090c",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_cursor"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/image-tools.ts",
-      "fingerprint": "c5724c733f84156e",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "capture_evidence_observation",
-        "capture_lot_evidence_observation",
-        "media_subject_link",
-        "media_version"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "038590a7941bd099",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "135186f16b43dd61",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "1b737a8e2ab95554",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_cursor"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "2ac6ed120a1938ab",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session_lineage", "capture_batch"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "416895cee4340ed5",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "4aad8fedac5ae2f3",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_inbox"]
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "56fb2d6518139bc8",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_ack"]
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "5deeb6af388d46d9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_cursor"]
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "6154564c65bfe6d4",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session_cursor"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "671d566251b9fabe",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox", "agent_session_inbox_withdrawal"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "6e1eb41fc8d477b0",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "8b3195efe59dfb1a",
-      "count": 1,
-      "access": "write",
-      "reads": ["agent_session_inbox"],
-      "writes": ["agent_session_inbox_release"]
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "9709e75301eeb598",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_inbox"]
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "b174095885170bfc",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_evidence_observation", "media_version"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "c68941b253442a36",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_lineage", "capture_batch"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "d48b9bd9629c819d",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "ebdbcd3524eb683e",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "processing_attempt_lot",
-        "processing_job",
-        "processing_lot_group"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/tools/inbox.ts",
-      "fingerprint": "f6558b34531072b8",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/outbox.service.ts",
-      "fingerprint": "133871bb123e4a32",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_outbox"]
-    },
-    {
-      "file": "src/agents/tools/outbox.service.ts",
-      "fingerprint": "4a6b27a49db963e0",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_outbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/outbox.service.ts",
-      "fingerprint": "4bd4b2b1d4b0ba81",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_outbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/outbox.service.ts",
-      "fingerprint": "ad22a7f24dc9732f",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_outbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/outbox.service.ts",
-      "fingerprint": "ad641d6112272c79",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/photo-release.ts",
-      "fingerprint": "77bbc9743ad02fa6",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_outbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/photo-release.ts",
-      "fingerprint": "8770cd69437c3abe",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/photo-release.ts",
-      "fingerprint": "c2c7460a9a522f9e",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_outbox"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/tools/session-spans.ts",
-      "fingerprint": "ba3f13ce5489afac",
-      "count": 1,
-      "access": "read",
-      "reads": ["processing_attempt_lot"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "0a0472e7042217cd",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_session",
-        "agent_session_parked",
-        "agent_slot",
-        "command",
-        "processing_attempt",
-        "processing_lane"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "1df2fb72c3de6fc9",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_vm_drain_fence"]
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "32cbcae1f80ef59a",
-      "count": 1,
-      "access": "lock",
-      "reads": ["agent_session", "processing_attempt"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "40ab131d087ff028",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_parked"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "4d404feab7535508",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_vm_drain_fence"]
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "5287beca5a034312",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session", "agent_session_drain_turn"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "72c8fd531de79fae",
-      "count": 1,
-      "access": "read",
-      "reads": ["capture_batch", "processing_attempt"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "945b795056026f4c",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_parked"]
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "9f98e949c81cbec8",
-      "count": 1,
-      "access": "read",
-      "reads": [
-        "agent_batch_pause",
-        "agent_session",
-        "agent_session_parked",
-        "capture_batch",
-        "command",
-        "processing_attempt",
-        "processing_job"
-      ],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "a892067a7601825f",
-      "count": 1,
-      "access": "write",
-      "reads": ["command", "processing_attempt"],
-      "writes": ["agent_vm_drain_fence"],
-      "joined": true
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "b357837f0f27c5c0",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_batch_pause", "capture_batch"],
-      "writes": [],
-      "joined": true
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "bac91ff53cc13248",
-      "count": 2,
-      "access": "read",
-      "reads": ["agent_vm_drain_fence"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "dfbbb1abec7957c7",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_parked"],
-      "writes": []
-    },
-    {
-      "file": "src/agents/vm-drain.ts",
-      "fingerprint": "fd991bf34fbca355",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session_drain_turn"]
     },
     {
       "file": "src/capture/batch.repository.ts",
@@ -4032,15 +3026,6 @@
       "constants": ["targets"]
     },
     {
-      "file": "src/header/processing.ts",
-      "fingerprint": "a769e3eaa14fcdd5",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session"],
-      "writes": [],
-      "constants": ["agentSessions"]
-    },
-    {
       "file": "src/live/projection.ts",
       "fingerprint": "04a9b1ad727911e2",
       "count": 1,
@@ -4087,76 +3072,6 @@
       "count": 1,
       "access": "read",
       "reads": ["target"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/attempt-currentness.repository.ts",
-      "fingerprint": "ef0da5c8a74fe856",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_slot"],
-      "writes": [],
-      "constants": ["agentSlots"]
-    },
-    {
-      "file": "src/processing/attempts.repository.ts",
-      "fingerprint": "2fb9125aeda635cc",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_ack", "agent_session_cursor", "agent_session_inbox"],
-      "writes": []
-    },
-    {
-      "file": "src/processing/attempts.repository.ts",
-      "fingerprint": "3cf5f9c2e8649a14",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session"],
-      "writes": [],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/attempts.repository.ts",
-      "fingerprint": "5a7d25cb3597c300",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session"],
-      "writes": [],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/attempts.repository.ts",
-      "fingerprint": "72690c6af7501a13",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/attempts.repository.ts",
-      "fingerprint": "9aae43685bfd3f27",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/attempts.repository.ts",
-      "fingerprint": "fccc5027038edb01",
-      "count": 1,
-      "access": "write",
-      "reads": [],
-      "writes": ["agent_session"],
-      "constants": ["agentSessions"]
-    },
-    {
-      "file": "src/processing/match/attempt-modes.repository.ts",
-      "fingerprint": "ed6b79345bc9080c",
-      "count": 1,
-      "access": "read",
-      "reads": ["agent_session_cursor", "agent_session_inbox_withdrawal"],
       "writes": []
     },
     {

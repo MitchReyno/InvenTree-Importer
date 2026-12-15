@@ -16,7 +16,7 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/raw-output-storage.startup-check.test.ts",
+    "file": "intake-server/src/agents/raw-output-storage.service.startup-check.test.ts",
     "issue": 643
   },
   {

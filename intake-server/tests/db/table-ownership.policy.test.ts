@@ -795,7 +795,7 @@ export async function f(client: any) {
   })
 
   test("a fragment producer's legacy entries wait for the producer's module", () => {
-    // Like match's held.ts producers on processing's tables, or agents/pause.ts's inScope.
+    // Like match's held.ts producers on processing's tables, or agents/pause.service.ts's inScope.
     const file = 'src/review/scope.ts'
     const code = `export function liveBatch(alias: string) {
   return \`EXISTS (SELECT 1 FROM capture_batch b WHERE b.id=\${alias}.batch_id)\`

@@ -1,4 +1,4 @@
-import type { SessionProgress } from './session/sessions.ts'
+import type { SessionProgress } from './session/sessions.service.ts'
 export interface NativePrompt {
   instructions: string
   text: string

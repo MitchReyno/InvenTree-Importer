@@ -63,7 +63,7 @@
     "file": "tests/agents/agent-settings.integration.test.ts",
     "reason": "cross-area",
     "areas": ["agents", "processing"],
-    "why": "about half the cases assert saveAgentSettings and readAgentSettings alone; the rest assert what createSessionAttempt, startProcessing and triggerExamine seal from them and what the opening turn text carries. Doubt: could be read as rule 1 on src/agents/settings.ts with sealing as its observable effect"
+    "why": "about half the cases assert saveAgentSettings and readAgentSettings alone; the rest assert what createSessionAttempt, startProcessing and triggerExamine seal from them and what the opening turn text carries. Doubt: could be read as rule 1 on src/agents/settings.service.ts with sealing as its observable effect"
   },
   {
     "file": "tests/agents/answered-questions.integration.test.ts",

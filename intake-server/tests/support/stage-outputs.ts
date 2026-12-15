@@ -12,10 +12,10 @@ import { type StageToolResult } from './stage-sessions.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 

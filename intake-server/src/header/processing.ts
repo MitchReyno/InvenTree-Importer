@@ -1,12 +1,10 @@
-import { and, eq, inArray } from 'drizzle-orm'
-import { agentSessions } from '#/agents/schema.ts'
+import { sessionsResumeUnavailable } from '#/agents/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
   MAX_HEADER_BATCH_STEPS,
   type HeaderWorkDto,
   type ProcessingActivityDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { processingSummary } from '#/processing/read.service.ts'
 import { unclaimedJobs } from '#/processing/job-state.service.ts'
@@ -123,19 +121,9 @@ export async function processingHeaderWork(
   const unresumable = new Set(
     interrupted.length
       ? (
-          await executeDatabaseQuery(
-            queryDatabase(client)
-              .select({ attemptId: agentSessions.attemptId })
-              .from(agentSessions)
-              .where(
-                and(
-                  inArray(
-                    agentSessions.attemptId,
-                    interrupted.map((job) => job.attempt_id),
-                  ),
-                  eq(agentSessions.sessionState, 'resume_unavailable'),
-                ),
-              ),
+          await sessionsResumeUnavailable(
+            client,
+            interrupted.map((job) => job.attempt_id),
           )
         ).map((row) => row.attemptId)
       : [],

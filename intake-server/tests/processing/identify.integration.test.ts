@@ -20,11 +20,11 @@ import {
   readMatchWork,
   researchOwnedLots,
 } from '#/processing/match/work.service.ts'
-import { setBatchPause } from '#/agents/pause.ts'
+import { setBatchPause } from '#/agents/pause.service.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'

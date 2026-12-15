@@ -15,7 +15,7 @@ import {
   queueSessionResume,
   runSessionTurn,
   syntheticSessionDriver,
-} from '#/agents/session/session-runner.ts'
+} from '#/agents/session/session-runner.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 

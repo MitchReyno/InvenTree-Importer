@@ -34,8 +34,8 @@ import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
 import { describe } from 'node:test'
 
 describe('figure-renders', () => {

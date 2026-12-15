@@ -1,6 +1,6 @@
 import { forReadLevel } from '#/api/read-level.ts'
-import { readSessionFailure } from './failures.ts'
-import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.ts'
+import { readSessionFailure } from './failures.service.ts'
+import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.service.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import {
@@ -16,19 +16,19 @@ import {
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { readAgentSettings, saveAgentSettings } from './settings.ts'
-import { listAgentSessions } from './session/sessions.ts'
-import { setAllPause, setBatchPause } from './pause.ts'
-import { lastSignInFailures } from './sign-in-failures.ts'
-import { deliverInstructions } from './instructions.ts'
-import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.ts'
+import { readAgentSettings, saveAgentSettings } from './settings.service.ts'
+import { listAgentSessions } from './session/sessions.service.ts'
+import { setAllPause, setBatchPause } from './pause.service.ts'
+import { lastSignInFailures } from './sign-in-failures.service.ts'
+import { deliverInstructions } from './instructions.service.ts'
+import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.service.ts'
 import {
   readProviderStatus,
   workerStatusSource,
   type GuestStatusSource,
-} from './provider-status.ts'
+} from './provider-status.service.ts'
 import { registerCredentialRoutes } from './credential-routes.ts'
-import type { CredentialCommandContext } from './credential-commands.ts'
+import type { CredentialCommandContext } from './credential-commands.service.ts'
 
 /** Refusals a reload of what is saved resolves: a conflict, or a save whose outcome is unknown. */
 const RELOAD_RECOVERY = new Set([

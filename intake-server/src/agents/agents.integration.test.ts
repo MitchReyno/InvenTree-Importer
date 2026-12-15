@@ -7,13 +7,17 @@ import { randomUUID } from 'node:crypto'
 import { strictJson } from '@invimport/contracts/json'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { readAgentSettings, saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
-import { listAgentSessions } from '#/agents/session/sessions.ts'
+import {
+  readAgentSettings,
+  saveAgentSettings,
+  unsavedAgentSettings,
+} from '#/agents/settings.service.ts'
+import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { claimProcessingCommand, acceptEnvelope } from '#/processing/runner.service.ts'
-import { acquireAgentSupervisor } from '#/agents/worker.ts'
+import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
 import { startProcessing } from '#/processing/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { stageNativePrompt } from '#/agents/prompt.ts'
+import { stageNativePrompt } from '#/agents/prompt.service.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
 import type { BlobStore } from '#/media/blob-store.service.ts'
 import { describe } from 'node:test'

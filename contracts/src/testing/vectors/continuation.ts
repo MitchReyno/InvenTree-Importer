@@ -5,7 +5,7 @@ import type { SessionContinuationDto } from '../../session-continuation.ts'
 
 /**
  * One job's view of one attempt, outside a lot group: the facts `decideContinuation`
- * (`intake-server/src/agents/session/continuation.ts`) reads when every gate is open, no Start
+ * (`intake-server/src/agents/session/continuation.service.ts`) reads when every gate is open, no Start
  * fresh refusal applies and `current` says whether the job still holds the attempt.
  */
 export interface ContinuationVectorView {

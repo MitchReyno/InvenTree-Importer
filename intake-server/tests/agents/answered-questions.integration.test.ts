@@ -15,9 +15,9 @@ import { processingFixture } from '#test/support/processing.ts'
 import { legacySessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { answerMemberBytes } from '#/processing/answer-summary.ts'
@@ -258,7 +258,7 @@ describe('answered-questions', () => {
   })
 
   test('a steered turn acknowledges its delivered items, logs the advance and tells open readers', async () => {
-    const { runSessionTurn } = await import('#/agents/session/session-runner.ts')
+    const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
     await withSessions(async ({ fixture, capture, url, a }) => {
       const asked = await call(url, a.token, 'ask', ask(capture.packetA.id, [choiceStep]))
       await answer(fixture, capture, a, asked.id!, {

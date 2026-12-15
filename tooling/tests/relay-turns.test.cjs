@@ -613,7 +613,7 @@ test('the default capacity is the most slots a session limit can set', async () 
 test("pnpm dev waits for the worker's startup check of every held VM turn", async () => {
   const slots = 'intake-server/src/agents/session/slots.service.ts'
   const max = numberValue(await declaredConstant(slots, 'MAX_SESSION_SLOTS'))
-  const held = 'intake-server/src/agents/held-capacity.ts'
+  const held = 'intake-server/src/agents/held-capacity.service.ts'
   const check = numberValue(await declaredConstant(held, 'STARTUP_REAP_CHECK_MS'))
   // AGENTS_READY_MS = base + count * each
   const ready = await declaredConstant('tooling/dev.cjs', 'AGENTS_READY_MS')

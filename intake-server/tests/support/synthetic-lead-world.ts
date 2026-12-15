@@ -338,8 +338,8 @@ export const citedIn = (proposal: Record<string, unknown>) =>
 /**
  * While `removed()` holds, refuses fetches of `versionId` as removed and leaves its observations
  * out of batch reads, as Review's Remove does: both check the same removal state
- * (agents/tools/handlers.ts, refuseRemovedVersions; capture/evidence-observations.service.ts,
- * leadBatchView; agents/tools/brief-read.ts, withoutRemovedMedia).
+ * (agents/tools/handlers.service.ts, refuseRemovedVersions; capture/evidence-observations.service.ts,
+ * leadBatchView; agents/tools/brief-read.service.ts, withoutRemovedMedia).
  */
 export function removing(
   scripts: (name: string, args: Record<string, unknown>) => Promise<Reply>,

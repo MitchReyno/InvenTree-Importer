@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { answerInboxDeliveries } from '#/agents/reads.service.ts'
 import { questionView, type AnswerDeliveryDto, type ProcessingJobDto } from '@invimport/contracts'
 import type { ProcessingConfig } from './attempts.service.ts'
 import {
@@ -11,7 +12,6 @@ import {
 } from './answer-summary.ts'
 import { jobsWithSessionHistory } from './session-history-job.service.ts'
 import { selectAnswersOfJobs } from './answers.repository.ts'
-import { selectAnswerDeliveries } from './attempts.repository.ts'
 import { selectQuestionReplacements } from './question-details.repository.ts'
 
 /** Each answered question's answer, one per question, in one query for the batch's jobs. */
@@ -25,7 +25,7 @@ async function storedAnswers(client: PoolClient, jobIds: readonly string[]) {
  * the logged advance that first acknowledged it. An earlier runner answer has no item.
  */
 async function answerDeliveries(client: PoolClient, jobIds: readonly string[]) {
-  const rows = await selectAnswerDeliveries(client, jobIds)
+  const rows = await answerInboxDeliveries(client, jobIds)
   const deliveries = new Map<string, AnswerDeliveryDto>()
   for (const row of rows.rows) {
     const read = row.acked_seq !== null && BigInt(row.seq) <= BigInt(row.acked_seq)

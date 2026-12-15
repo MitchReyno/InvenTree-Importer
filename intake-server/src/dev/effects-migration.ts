@@ -1,4 +1,4 @@
-import { requireDrainComplete } from '#/agents/vm-drain.ts'
+import { requireDrainComplete } from '#/agents/vm-drain.service.ts'
 import { constants } from 'node:fs'
 import { access, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'

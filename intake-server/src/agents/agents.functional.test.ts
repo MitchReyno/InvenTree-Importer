@@ -12,7 +12,7 @@ import { agentEnvironment, nativeAgentHost } from '#/agents/environment.ts'
 import { runCodex } from '#/agents/codex.ts'
 import { runClaude } from '#/agents/claude.ts'
 import { decodeNativeResult } from '#/agents/result.ts'
-import { unsavedAgentSettings } from '#/agents/settings.ts'
+import { unsavedAgentSettings } from '#/agents/settings.service.ts'
 import { describe } from 'node:test'
 
 describe('agents', () => {

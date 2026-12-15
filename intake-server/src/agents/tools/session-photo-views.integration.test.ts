@@ -19,13 +19,16 @@ import { BlobStore } from '#/media/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
+import {
+  issueSessionCapability,
+  revokeSessionCapability,
+} from '#/agents/tools/capability.service.ts'
 import {
   SESSION_IMAGE_BUDGET_BYTES,
   sessionTools,
   type SessionToolContext,
   type SessionToolOutput,
-} from '#/agents/tools/handlers.ts'
+} from '#/agents/tools/handlers.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { describe } from 'node:test'
 

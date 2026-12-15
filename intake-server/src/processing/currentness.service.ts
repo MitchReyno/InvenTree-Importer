@@ -7,7 +7,7 @@ import type {
   RevisionSourceDto,
 } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { appendSessionInbox } from '#/agents/tools/inbox.ts'
+import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import {
   activeLotsOf,
   activeLotsOfObservation,

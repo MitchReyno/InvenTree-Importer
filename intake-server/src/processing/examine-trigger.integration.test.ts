@@ -1,7 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
-import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'

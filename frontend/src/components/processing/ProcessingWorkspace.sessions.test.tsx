@@ -453,7 +453,7 @@ const twoLots: CaptureSnapshotDto = {
 /**
  * Lot B's question, asked by the group's session unless another attempt is named. A group's
  * question is stored under its lot's job (`principalForLot` in intake-server's
- * `agents/tools/capability.ts`, inserted with `principal.jobId` in `agents/tools/handlers.ts`).
+ * `agents/tools/capability.service.ts`, inserted with `principal.jobId` in `agents/tools/handlers.service.ts`).
  */
 function packetBQuestion(
   prompt: string,
@@ -498,7 +498,7 @@ function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
 /**
  * Research with the group's read, its drawer open on lot A or its page for lot A. The history names
  * the attempt's lots as `historyAttempts` does, from `readSessionLots` (intake-server's
- * `agents/tools/history.ts` and `agents/session/session-lots.ts`).
+ * `agents/tools/history.service.ts` and `agents/session/session-lots.service.ts`).
  */
 function mountGroup(
   read: ProcessingSnapshotDto,

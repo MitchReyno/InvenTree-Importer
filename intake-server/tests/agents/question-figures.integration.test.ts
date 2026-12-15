@@ -34,14 +34,14 @@ import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-cl
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import {
   FIGURE_PREVIEW_MAX_BYTES,
   recordMediaDelivery,
   sessionTools,
   type SessionToolContext,
   type SessionToolOutput,
-} from '#/agents/tools/handlers.ts'
+} from '#/agents/tools/handlers.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   enqueueFigureRenders,

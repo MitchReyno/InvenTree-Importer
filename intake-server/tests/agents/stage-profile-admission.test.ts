@@ -7,7 +7,7 @@ import { webAccess } from '#/processing/session-policy.ts'
 import { turnPolicy } from '#/agents/shared-vm/turn-policy.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { catalogRoute } from '#/agents/model-catalog/readers.ts'
-import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'
 import { describe } from 'node:test'
 
 describe('stage-profile-admission', () => {

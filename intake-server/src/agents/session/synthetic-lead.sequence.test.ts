@@ -193,7 +193,7 @@ describe('synthetic-lead.sequence', () => {
     }
     // Under `/7` an edit makes what relies on the note or reading stale; `/6` is not told why.
     // A note edit stales nothing and sends no notice (media/edit.service.ts, evidence_note); a `/7`
-    // proposal citing the replaced note is refused instead (agents/tools/handlers.ts).
+    // proposal citing the replaced note is refused instead (agents/tools/handlers.service.ts).
     const editNote = (versionId: string, text: string) => {
       markQuiet()
       const photo = photos.get(versionId)!
@@ -205,7 +205,7 @@ describe('synthetic-lead.sequence', () => {
     }
     // An operator edit stales and reports only a `/7` session's proposals; a `/6` one is left as it
     // was (processing/currentness.service.ts, observationCorrected), and its writes are not checked against
-    // observation revisions (agents/tools/handlers.ts, requireCurrentReliance).
+    // observation revisions (agents/tools/handlers.service.ts, requireCurrentReliance).
     // TODO(#399): a `/7` correction is not itself announced, with its fields and values.
     const editReading = (id: string) => {
       if (mode === 6) {

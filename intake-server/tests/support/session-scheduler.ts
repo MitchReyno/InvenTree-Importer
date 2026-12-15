@@ -1,7 +1,7 @@
 import type { TestContext } from 'node:test'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { ownedTask, type Own } from '@invimport/test-kit/owned'
-import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.ts'
+import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.service.ts'
 import {
   executeSessionCommand,
   SESSION_RESUME_WORKFLOW,

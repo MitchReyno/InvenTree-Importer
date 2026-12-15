@@ -57,10 +57,10 @@ import {
   type Fixture,
 } from '#test/support/lot-pipeline.ts'
 import { call, requeueLot, running, withClients } from '#test/support/stage-sessions.ts'
-import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.ts'
+import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.service.ts'
 import { claimSessionSlot } from '#/agents/session/slots.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { describe } from 'node:test'
 

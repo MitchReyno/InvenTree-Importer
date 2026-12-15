@@ -36,11 +36,11 @@ import { TransferRefusal } from '#/execution/attachments/part-attachment-index.s
 import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
 import { TurnAttemptNotRunning } from '#/agents/session/slots.service.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
-import { SupervisorLockLostError } from '#/agents/supervisor-fence.ts'
+import { SupervisorLockLostError } from '#/agents/supervisor-fence.service.ts'
 import { VersionLimitError } from '#/agents/shared-vm/credential-versions.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { WalkRefused } from '#/agents/raw-output-frames.ts'
-import { RawOutputUnavailable } from '#/agents/raw-output-storage.ts'
+import { RawOutputUnavailable } from '#/agents/raw-output-storage.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 
 describe('event-log', () => {

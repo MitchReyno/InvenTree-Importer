@@ -140,7 +140,7 @@ for (const [pkg, scripts] of Object.entries(EXPECTED)) {
 function intakeTier(tier) {
   const formerPg = new Set([
     'tests/agents/agent-effort.functional.test.ts',
-    'src/agents/tools/image-tools.functional.test.ts',
+    'src/agents/tools/image-tools.service.functional.test.ts',
     'src/agents/model-catalog/model-catalog.functional.test.ts',
     'tests/capture/capture-process.functional.test.ts',
     'src/dev/dev-effects-migration.functional.test.ts',
@@ -165,7 +165,7 @@ function intakeTier(tier) {
     'tests/processing/stage-preparation.functional.test.ts',
     'tests/records/record-effects.functional.test.ts',
     'src/review/manual.functional.test.ts',
-    'src/agents/raw-output-storage.functional.test.ts',
+    'src/agents/raw-output-storage.service.functional.test.ts',
     'tests/media/host-decoder.functional.test.ts',
     'src/media/media-backfill.functional.test.ts',
     'src/media/media-busy-decoder.functional.test.ts',

@@ -15,7 +15,7 @@ import {
   parseLogoMatchOutput,
   parsePreviewOutput,
 } from '#/media/decoder-output.ts'
-import type { SessionImageOperations } from '#/agents/tools/image-tools.ts'
+import type { SessionImageOperations } from '#/agents/tools/image-tools.service.ts'
 import { killProcessGroup } from './process-group.ts'
 
 const DECODER_MAIN = fileURLToPath(

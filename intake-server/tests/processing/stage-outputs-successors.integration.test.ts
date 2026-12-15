@@ -7,9 +7,9 @@ import { running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
   edit,

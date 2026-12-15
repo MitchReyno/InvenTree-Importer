@@ -8,7 +8,7 @@ import type {
   MatchOutcomeDto,
 } from '@invimport/contracts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
-import { readAgentSettings } from '#/agents/settings.ts'
+import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { checkJobCapacity, queueJob } from '#/processing/job-queue.service.ts'
