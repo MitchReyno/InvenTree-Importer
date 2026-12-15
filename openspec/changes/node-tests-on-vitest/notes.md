@@ -272,6 +272,8 @@ Two non-blocking notes, both fixed in the commit that adds this entry, which cha
 
 2026-12-15T22:03:36+11:00, PR-B, task 2.2. From CI run 49523768800 on `d9d8aa316`, against `main`'s run 49505141886 on the built-in runner: `Test contracts` took 35 s (42 s), `Test contracts at depth` 117 s (117 s), and the timed `test:unit` run 29.7 s. The speed report read all 50 files from the two Vitest reports. The `contracts test:unit` elapsed gate moves from 67 s to 60 s, twice the measured run. The per-file unit budget is shared by every package and is not re-based from contracts' one unit file, which stays in the allow list under #643 at 3.2 s.
 
+A correction to the check behind `50f031ea6`: the impact note for that commit says the speed report passed over this PR's CI reports with the new gate. The run made before the commit had exited 1, because CI's reports name files by the runner's absolute paths, which a local checkout cannot match, so every file read as missing. Run again with those paths rewritten to the checkout, it passes: 29.67 s against 60 s, with the one unit file over its budget allowed under #643.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
