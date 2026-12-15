@@ -12,6 +12,7 @@ import { approvedTagsPresent } from '#/inventory/tags.ts'
 import type { CaptureRead, CaptureReadOperation } from './routes.ts'
 import { CaptureError, fail } from './model.ts'
 import { readBoundedBody } from './bounded-body.ts'
+import { log } from '#/events/log.ts'
 
 const READ_BODY_MAX_BYTES = 64 * 1024
 const READ_BODY_DEADLINE_MS = 5000
@@ -24,7 +25,7 @@ class InventoryAnswerUnusable extends IntakeError {
 /** Receives only a semantically constrained read closure, never a stock-send capability. */
 export function captureRead(
   read: (operation: ReadOperation) => Promise<Response>,
-  log: EventLog,
+  _log: EventLog,
 ): CaptureRead {
   return async (operation) => {
     try {
@@ -46,7 +47,11 @@ export function captureRead(
       return decodeInventoryObservation(operation, bytes)
     } catch (error) {
       // The refusal carries none of this, so the cause is logged here.
-      log.write('inventory_read_failed', { refusal_code: 'inventory_read_unavailable', error })
+      log.warn({
+        event: 'inventory_read_failed',
+        refusal_code: 'inventory_read_unavailable',
+        error,
+      })
       // Kept for callers that log the refusal; the public answer is the refusal envelope, without it.
       throw new CaptureError(503, 'inventory_read_unavailable', undefined, { cause: error })
     }

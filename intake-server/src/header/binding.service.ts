@@ -8,6 +8,7 @@ import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/con
 import type { DevConfig } from '#/config.ts'
 import { connectionStatus, type TargetProbe } from './connection.ts'
 import type { ApplyTargetView } from '#/operations/apply-target.service.ts'
+import { log } from '#/events/log.ts'
 
 type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId'>
 
@@ -36,8 +37,8 @@ export function statusBinding(binding: StatusBinding) {
  * Logs each health poll's outcome, and a failed scope read as a failure run: one warning with
  * its cause when reads start failing, and one recovery once a read works again.
  */
-export function targetHealthReport(log: EventLog) {
-  const scopeRead = failureRun(log, {
+export function targetHealthReport(_log: EventLog) {
+  const scopeRead = failureRun(undefined, {
     failed: 'target_health_scope_failed',
     recovered: 'target_health_scope_recovered',
   })
@@ -47,7 +48,7 @@ export function targetHealthReport(log: EventLog) {
     } else {
       scopeRead.failed({ error: scopeError })
     }
-    log.write('target_health', { outcome, elapsedMs })
+    log.info({ event: 'target_health', outcome, elapsedMs })
   }
 }
 

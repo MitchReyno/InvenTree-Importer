@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { database } from '#/db/database.ts'
-import { recordingLog } from '#/events/log.ts'
+import { discardLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import {
   requireHeaderContext,
   scopedConnectionStatus,
@@ -179,7 +180,7 @@ describe('connection-health', () => {
         return typeof value === 'function' ? (value as Function).bind(target) : value
       },
     })
-    const log = recordingLog()
+    const log = captureLogs(t)
     const status = scopedConnectionStatus(
       pool,
       { actorId: identity.actor, targetId: identity.target, targetContextId: identity.context },
@@ -187,7 +188,7 @@ describe('connection-health', () => {
       async () => Response.json({}),
       undefined,
       undefined,
-      targetHealthReport(log),
+      targetHealthReport(discardLog()),
     )
     const scopeEvents = () =>
       log.records.filter((record) => String(record.event).startsWith('target_health_scope'))

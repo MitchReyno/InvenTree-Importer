@@ -13,7 +13,8 @@ import type { Pool } from 'pg'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
-import { log, recordingLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { targetHealthReport } from '#/header/binding.service.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
@@ -253,9 +254,9 @@ describe('web-logging', () => {
     )
   })
 
-  test('a failing target-health scope read warns once with its cause and recovers only after a read works', () => {
-    const log = recordingLog()
-    const report = targetHealthReport(log)
+  test('a failing target-health scope read warns once with its cause and recovers only after a read works', (t) => {
+    const log = captureLogs(t)
+    const report = targetHealthReport(discardLog())
     const cause = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })
     const scopeEvents = () =>
       log.records.filter((record) => String(record.event).startsWith('target_health_scope'))

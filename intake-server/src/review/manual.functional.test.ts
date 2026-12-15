@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import type { ErrorRecord } from '#/events/error-record.ts'
-import { recordingLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -482,9 +482,9 @@ describe('manual', () => {
     }
   })
 
-  test('unavailable preparation reads retain intents/results without a plan; changed facts during reads block publication', async () => {
-    const log = recordingLog()
-    const fixture = await manualFixture({ log })
+  test('unavailable preparation reads retain intents/results without a plan; changed facts during reads block publication', async (t) => {
+    const log = captureLogs(t)
+    const fixture = await manualFixture()
     try {
       const capture = await fixture.seedCapture()
       const scope = {

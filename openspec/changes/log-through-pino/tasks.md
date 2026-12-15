@@ -112,10 +112,10 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - A function whose caller passed `discardLog`, or left a defaulted logger off, now writes. List each one in the PR body, so a newly visible record is expected.
   - A parameter left unused must pass lint. Mark it the way the lint configuration accepts, and say so in `notes.md`.
 
-- [ ] 3.1 Run it over this task's paths, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
-- [ ] 3.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside this task's paths. Find them by running the affected files, and by CI's full tiers.
-- [ ] 3.3 Search this task's paths for `.write('` and for uses of a logger parameter, record the matches in `notes.md`, and resolve each.
-- [ ] 3.4 Run the verification commands.
+- [x] 3.1 Run it over this task's paths, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
+- [x] 3.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside this task's paths. Find them by running the affected files, and by CI's full tiers.
+- [x] 3.3 Search this task's paths for `.write('` and for uses of a logger parameter, record the matches in `notes.md`, and resolve each.
+- [x] 3.4 Run the verification commands.
 
 ## 4. Convert media and processing
 

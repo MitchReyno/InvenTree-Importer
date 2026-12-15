@@ -3,7 +3,7 @@ import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { captureRead } from '#/capture/read.ts'
-import { recordingLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -44,8 +44,8 @@ describe('capture-read', () => {
     )
   })
 
-  test('a refused answer whose body has already failed keeps the upstream status in its log record', async () => {
-    const log = recordingLog()
+  test('a refused answer whose body has already failed keeps the upstream status in its log record', async (t) => {
+    const log = captureLogs(t)
     const body = new ReadableStream({
       start(controller) {
         controller.error(new Error('connection reset'))
@@ -54,7 +54,7 @@ describe('capture-read', () => {
     await assert.rejects(
       captureRead(
         async () => new Response(body, { status: 502 }),
-        log,
+        discardLog(),
       )({ model: 'part', pk: '93' }),
       /inventory_read_unavailable/,
     )
