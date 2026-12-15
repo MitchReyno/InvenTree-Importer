@@ -61,6 +61,22 @@ The unit and policy move to Vitest (#944) merged while PR-A was in CI, so PR-A t
 - `captureLogs` registers its cleanup through `testCleanup(t).after`, which works under both runners.
 - `tooling/tests/intake-suites.test.mjs` took `main`'s version, plus the empty preload file in its stand-in package.
 
+## Task 3: the web process (PR-B)
+
+The codemod converted 16 calls in 11 of the 268 source files in task 3's paths. It left three sites for a person:
+
+- `capture/catalogue.ts`: a local copy of the target's logger, now unused, was deleted. The target's `log` field stays.
+- `execution/worker-main.ts`: the handler for a failed cleanup configured a logger only when the run had not. It now tracks that with `logConfigured` and writes `process_stopped` through `log`.
+- `main.ts`: the refusal for an unknown `INTAKE_LOG_LEVEL` configures the logger at `error`, then writes `web_startup_refused` through `log`.
+
+**Renamed parameters.** A logger parameter the conversion leaves unused, or that would hide the imported `log`, is renamed with a leading underscore, which the lint configuration accepts. `main.ts`'s `main(_log)` still passes it to the functions that take one.
+
+**Search (task 3.3).** `grep -rnE "\.write\("` over task 3's paths, outside tests, now matches only `child.stdin.write` in `research/child-transport.ts` and the `process.stdout` and `process.stderr` writes of `dev/setup.ts`. `grep -rnE "\.(child|enabled|redirect)\("` matches nothing there. The remaining uses of a logger parameter in these paths pass it on to another function, and task 6 deletes them.
+
+**Newly visible records: none.** No caller outside tests passes a discarding logger to a converted function. The one `discardLog()` in `main.ts` goes to `attentionReader`, whose manual service only reads the workspace and never reaches `prepareSelection`.
+
+**Tests moved to `captureLogs` (task 3.2).** Found by running every test file that names a converted event: `drain-deadline.test.ts`, `capture/catalogue.test.ts`, `capture/read.test.ts`, `header/binding.service.connection-health.integration.test.ts`, `inventory/inventory-credential.functional.test.ts` (3 tests), `review/manual.functional.test.ts` and `tests/api/web-logging.integration.test.ts`. Each keeps its assertions on the records unchanged, which is the before-and-after comparison the task asks for.
+
 ## Open items
 
 - A credential that spells part of an event code rewrites that code in the written line, since every string is redacted by value. Low: [#945](https://github.com/MitchReyno/InvenTree-Importer/issues/945).
@@ -127,4 +143,16 @@ No blocking findings, for the second round running, so the loop stops. Two non-b
 
 - **The codemod could still change a level chosen while the fields are built** (`{ result: (level = choose()) }, { level }`). A level read when the call runs is converted only when neither it nor the fields do work of their own; otherwise the call is named for a person. No source file has such a call.
 - **The pooled-connection test skipped closing its database if closing the pool failed.** The database closes in a `finally`.
+
+### PR-B: impact check and adversarial pass before round 1 (2026-12-16)
+
+- **Readers.** Each converted function's callers still pass a logger, and its signature is unchanged, so nothing outside the function bodies changes. `pnpm typecheck:intake` and `pnpm lint:unused` pass.
+- **Bound identifiers.** A record written through `log` loses anything a passed child logger had bound. No source file outside the logger module calls `.child(`, so no converted call had bound fields to lose.
+- **Role and level.** A converted call takes its role and level from the process's configuration, not the passed logger. Each entry point in these paths configures the logger through `processLog` or `processLogFromEnvironment` before the converted code runs, and the apply worker's failed-cleanup handler still configures it at `error` when the run had not. A process that never configured it would write under role `unset` at `info`.
+- **Order.** In `main.ts` and `execution/worker-main.ts` the configuring call still comes before the first write.
+- **Tried to break.** A test that passes a recorder to a converted function and asserts no record would now pass without checking anything. Searching the tests that name a converted event found none of that shape: each asserts a record that is present.
+
+### PR-B round 1 (GPT-6.2 Sol, head `1ab24ac65`, 2026-12-16)
+
+No blocking findings. One non-blocking finding, fixed in a commit no round reviewed: the verification lines of tasks 3 to 5 named `npx tsx --test` for unit files, which run on Vitest since #944.
 

@@ -13,6 +13,7 @@ import type { EventLog } from '#/events/log.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 import { deleteCredential, saveCredential, SecretStoreError } from './credential-store.ts'
 import type { ReadTarget } from './read-target.ts'
+import { log } from '#/events/log.ts'
 
 /**
  * The longest token with every character JSON-escaped (`"` and `\` take two bytes), plus the
@@ -32,13 +33,13 @@ export interface InventoryCredentialRoutes {
 }
 
 /** Turns a store failure into its response; anything else stays an internal error. */
-async function storing<T>(log: EventLog, run: () => Promise<T>): Promise<T> {
+async function storing<T>(_log: EventLog, run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
     if (error instanceof SecretStoreError) {
       // The refusal carries only the code, so the store's own cause is logged here.
-      log.write('credential_store_failed', { refusal_code: error.code, error })
+      log.warn({ event: 'credential_store_failed', refusal_code: error.code, error })
       fail(error.code, 503)
     }
     throw error
@@ -57,13 +58,13 @@ const CHECK_BODY_DEADLINE_MS = 3000
  * and deadline that is a paginated `{results: [...]}` or a plain list. Anything else, including
  * a body that fails part-way or echoes the token, proves nothing.
  */
-async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string, log: EventLog) {
+async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string, _log: EventLog) {
   let response
   try {
     response = await probeWith(token)
   } catch (error) {
     // The refusal carries none of this, so the cause is logged here.
-    log.write('credential_probe_failed', { refusal_code: 'target_unavailable', error })
+    log.warn({ event: 'credential_probe_failed', refusal_code: 'target_unavailable', error })
     fail('target_unavailable', 503)
   }
   if (response.status === 401 || response.status === 403) {
@@ -71,7 +72,7 @@ async function requireAccepted(probeWith: ReadTarget['probeWith'], token: string
     await response.body?.cancel().catch(() => undefined)
     fail('token_refused', 422)
   }
-  if (!(await answersPartList(response, log))) {
+  if (!(await answersPartList(response, _log))) {
     fail('target_unavailable', 503)
   }
 }
@@ -91,13 +92,13 @@ class ProbeAnswerUnusable extends IntakeError {
 }
 
 /** Whether the answer is the part list in full; when it isn't, the reason is logged. */
-async function answersPartList(response: Response, log: EventLog) {
+async function answersPartList(response: Response, _log: EventLog) {
   try {
     await requirePartList(response)
     return true
   } catch (error) {
     // The refusal carries none of this, so the cause is logged here.
-    log.write('credential_probe_failed', { refusal_code: 'target_unavailable', error })
+    log.warn({ event: 'credential_probe_failed', refusal_code: 'target_unavailable', error })
     return false
   }
 }

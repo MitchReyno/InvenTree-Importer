@@ -16,6 +16,7 @@ import { readBoundedBody } from './bounded-body.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { fail } from './model.ts'
 import { IntakeError, type ErrorContext } from '#/errors/intake-error.ts'
+import { log } from '#/events/log.ts'
 
 export type { ListOperation }
 
@@ -208,7 +209,6 @@ function numericId(query: string) {
 
 export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   let inFlight = 0
-  const log = target.log
 
   async function bounded<T>(work: () => Promise<T>): Promise<T> {
     if (inFlight >= MAX_CONCURRENT_READS) {
@@ -220,7 +220,7 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
     } catch (error) {
       // Invalid shapes and transport, body or decoder failures are all unavailability,
       // never an empty catalogue. The refusal carries none of this, so the cause is logged.
-      log.write('catalogue_read_failed', { refusal_code: 'catalogue_unavailable', error })
+      log.warn({ event: 'catalogue_read_failed', refusal_code: 'catalogue_unavailable', error })
       return fail('catalogue_unavailable', 503)
     } finally {
       inFlight -= 1

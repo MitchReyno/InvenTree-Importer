@@ -17,6 +17,7 @@ import { deliverInstructions } from '#/agents/instructions.service.ts'
 import type { EventLog } from '#/events/log.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
+import { log } from '#/events/log.ts'
 
 function safeError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
   if (error instanceof CommandPayloadConflict) {
@@ -58,7 +59,7 @@ export function registerOperatorReview(
   app: FastifyInstance,
   pool: Pool,
   config: ManualConfig,
-  log: EventLog,
+  _log: EventLog,
 ) {
   const repository = operatorReviewService(pool, config)
   const configured = bootstrap(config).status === 'configured'
@@ -103,7 +104,7 @@ export function registerOperatorReview(
         // Best effort once saved, so Capture's autosave reaches the agents too; Processing
         // sends again through the delivery route to report it and retry.
         await deliverInstructions(pool, config, id).catch((error: unknown) => {
-          log.write('operator_review_delivery_failed', { error })
+          log.warn({ event: 'operator_review_delivery_failed', error })
         })
         return review
       },
