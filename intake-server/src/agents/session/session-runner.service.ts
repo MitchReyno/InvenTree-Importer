@@ -107,7 +107,7 @@ import {
 } from './session-adapters.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { workerRuns } from './worker-profiles.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { log, discardLog, type EventLog } from '#/events/log.ts'
 import {
   batchStream,
   lockBatchArchivedShared,
@@ -325,7 +325,7 @@ async function retryFenceRefusal<T>(
   write: () => Promise<T>,
   attemptId: string,
   boundMs: number,
-  log: EventLog,
+  _log: EventLog,
 ): Promise<T> {
   const until = clock.now() + boundMs
   let reported = false
@@ -339,7 +339,7 @@ async function retryFenceRefusal<T>(
       }
       if (!reported) {
         reported = true
-        log.write('settlement_fence_refused', { attempt_id: attemptId, error })
+        log.warn({ event: 'settlement_fence_refused', attempt_id: attemptId, error })
       }
     }
     const remaining = until - clock.now()
@@ -901,7 +901,7 @@ export async function runSessionTurn(
   signal: AbortSignal,
 ) {
   const { pool, config, host } = deps
-  const log = deps.log ?? discardLog()
+  const _log = deps.log ?? discardLog()
 
   const claim = () =>
     transaction(pool, async (client) => {
@@ -998,7 +998,7 @@ export async function runSessionTurn(
               provider: manifest.agent?.provider ?? null,
               model: manifest.agent?.model ?? null,
             }),
-            log,
+            _log,
           )
         }
         await publish(client, row.batchId, transitionHint('failed', retired))
@@ -1466,19 +1466,21 @@ export async function runSessionTurn(
       turnControl.abort()
       await watching
       const pendingFailure = captureFailure(new NativeSessionError('agent_reap_pending'), 'reap')
-      log.write('session_reap_pending', {
+      log.warn({
+        event: 'session_reap_pending',
         attempt_id: attemptId,
         correlation_id: pendingFailure.correlation_id,
         error,
       })
       try {
         await transaction(pool, async (client) => {
-          if (await retainSessionFailure(client, pendingFailure, log)) {
+          if (await retainSessionFailure(client, pendingFailure, _log)) {
             await publish(client, current.batchId, 'session_changed')
           }
         })
       } catch (error) {
-        log.write('session_diagnostic_unavailable', {
+        log.warn({
+          event: 'session_diagnostic_unavailable',
           correlation_id: pendingFailure.correlation_id,
           error,
         })
@@ -1631,7 +1633,7 @@ export async function runSessionTurn(
       // Job and attempt first, then the session row, as the tool handlers lock them.
       const settled = (await setSessionState(client, attemptId, current.jobId, next)) || next
       if (retainedFailure) {
-        await retainSessionFailure(client, retainedFailure, log)
+        await retainSessionFailure(client, retainedFailure, _log)
       }
       await revokeSessionCapability(client, attemptId)
       await releaseSessionSlot(client, attemptId)
@@ -1648,7 +1650,7 @@ export async function runSessionTurn(
       settle,
       attemptId,
       deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
-      log,
+      _log,
     )
   } catch (error) {
     signal.removeEventListener('abort', discardRawOutput)

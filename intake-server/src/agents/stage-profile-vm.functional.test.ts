@@ -30,7 +30,7 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from './shared-vm/turns/guest-turn.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
-import { recordingLog } from '#/events/log.ts'
+import { capturedLog } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -168,7 +168,7 @@ describe('stage-profile-vm', () => {
       toolUrl = 'http://127.0.0.1:' + (forwarder.address() as AddressInfo).port + '/mcp'
     }
     const port = await freePort()
-    const log = recordingLog()
+    const log = capturedLog(t)
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       log,
       protectedHosts,

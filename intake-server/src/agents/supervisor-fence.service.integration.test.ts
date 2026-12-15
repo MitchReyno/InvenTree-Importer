@@ -1,3 +1,4 @@
+import { capturedLog } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { test, type TestContext, describe } from 'vitest'
@@ -31,7 +32,6 @@ import { claimProcessingCommand } from '#/processing/runner.service.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { recordingLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -508,7 +508,7 @@ describe('supervisor-fence', () => {
     const running = new Promise<void>((resolve) => (reached = resolve))
     let proceed!: () => void
     const ended = new Promise<void>((resolve) => (proceed = resolve))
-    const log = recordingLog()
+    const log = capturedLog(t)
     const deps = {
       ...(await sessionDeps(fixture, old, async (_turn, context) => {
         // A host child the old worker confirmed gone; no start can confirm it from the record.

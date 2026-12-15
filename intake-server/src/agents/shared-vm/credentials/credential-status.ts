@@ -10,6 +10,7 @@ import {
   type StatusReader,
 } from '#/agents/shared-vm/provider-status.ts'
 import type { EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 
 /**
  * Claude's answer from its token versions: about the version asked for, or the default. The
@@ -75,14 +76,14 @@ export async function startStatusService(
   read: StatusReader,
   pairDirectory: string,
   socketPath: string,
-  log: EventLog,
+  _log: EventLog,
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {
     identity = await pairing(pairDirectory)
   } catch (error) {
-    log.write('provider_status_unavailable', { error })
+    log.warn({ event: 'provider_status_unavailable', error })
     return undefined
   }
-  return serveProviderStatus({ provider, pairing: identity, socketPath, read, log })
+  return serveProviderStatus({ provider, pairing: identity, socketPath, read, log: _log })
 }

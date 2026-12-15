@@ -1,7 +1,8 @@
+import { capturedLog } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
-import { recordingLog, type EventLog } from '#/events/log.ts'
+import { type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -330,7 +331,7 @@ describe('shared-vm-claude-catalog', () => {
         return { versionId, source: 'api', cliVersion: null, raw: [] }
       },
     }
-    const log = recordingLog()
+    const log = capturedLog(t)
     const request = {
       catalog: 'read',
       within_ms: 5000,
@@ -373,7 +374,7 @@ describe('shared-vm-claude-catalog', () => {
         { status: 200 },
       )
     const { fetcher } = scriptedFetch([reset, json(401, refusal('Invalid bearer token'))])
-    const log = recordingLog()
+    const log = capturedLog(t)
     const request = {
       catalog: 'read',
       within_ms: 5000,

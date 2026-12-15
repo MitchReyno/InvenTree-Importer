@@ -1,6 +1,6 @@
 import { write } from 'node:fs'
-import type { EventCode, FieldsOf } from '#/events/catalogue.ts'
-import type { EventLog } from '#/events/log.ts'
+import { eventSpec, type EventCode, type FieldsOf } from '#/events/catalogue.ts'
+import { formatRecord, type EventLog } from '#/events/log.ts'
 
 /** Raw output events held for stderr at most; past it, events are dropped and counted. */
 export const RAW_OUTPUT_EVENT_CAPACITY = 64
@@ -35,23 +35,25 @@ export class RawOutputEvents {
   private closed = false
   private lastWritten = true
   private lastWasReport = false
+  private enabled = false
 
-  constructor(
-    private writer: EventWriter = threadPoolWriter,
-    private log?: EventLog,
-  ) {}
+  constructor(private writer: EventWriter = threadPoolWriter) {}
 
   /**
-   * Formats later events as `log` does. An event emitted before any logger is attached is dropped,
-   * so each entrypoint attaches one first. Returns a function that puts the previous logger back,
-   * for tests.
+   * Switches the events on. An event emitted before this is dropped, so an entrypoint that wants
+   * them calls it at start. Returns a function that puts the previous setting back, for tests.
    */
-  attach(log: EventLog) {
-    const previous = this.log
-    this.log = log
+  enable() {
+    const previous = this.enabled
+    this.enabled = true
     return () => {
-      this.log = previous
+      this.enabled = previous
     }
+  }
+
+  /** Does nothing: the events are formatted as the process's logger formats them. */
+  attach(_log: EventLog) {
+    return () => undefined
   }
 
   emit<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
@@ -74,17 +76,14 @@ export class RawOutputEvents {
   }
 
   /**
-   * The event's record line, formatted as the process's logger formats it; none below its level,
-   * and none while no logger is attached.
+   * The event's record line, formatted as the process's logger formats it; none below the
+   * minimum level, and none until the events are enabled.
    */
   private record<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
-    let line: string | undefined
-    this.log
-      ?.redirect((formatted) => {
-        line = formatted
-      })
-      .write(event, fields)
-    return line
+    if (!this.enabled) {
+      return undefined
+    }
+    return formatRecord(eventSpec(event).level, { event, ...fields })
   }
 
   /** Drops what is queued; nothing more is written. */

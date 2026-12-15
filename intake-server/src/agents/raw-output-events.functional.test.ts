@@ -12,7 +12,8 @@ import {
   RawOutputEvents,
   type EventWriter,
 } from '#/agents/raw-output-events.ts'
-import { MAX_STRING_CHARS, recordingLog } from '#/events/log.ts'
+import { discardLog, MAX_STRING_CHARS } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { describe } from 'node:test'
 
 useSystemClock()
@@ -46,8 +47,12 @@ describe('raw-output-events', () => {
     }
   }
 
-  /** A sink whose records are formatted as a process's logger formats them. */
-  const sinkOf = (writer: EventWriter) => new RawOutputEvents(writer, recordingLog())
+  /** A sink switched on, whose records are formatted as the process's logger formats them. */
+  const sinkOf = (writer: EventWriter) => {
+    const sink = new RawOutputEvents(writer)
+    sink.enable()
+    return sink
+  }
 
   /** Emits a record standing for one event, labelled by its hop; `detail` is not compared. */
   const emit = (sink: RawOutputEvents, label: string, detail: string | number = '') =>
@@ -62,10 +67,10 @@ describe('raw-output-events', () => {
         : { event: record.hop }
     })
 
-  test('each event is written as a record of the logger the process attached', async () => {
+  test('each event is written as a record of the process’s logger', async (t) => {
+    captureLogs(t, { role: 'vm-guest' })
     const held = heldWriter()
-    const sink = new RawOutputEvents(held.writer)
-    sink.attach(recordingLog({ role: 'vm-guest' }))
+    const sink = sinkOf(held.writer)
     sink.emit('raw_output_queue_full', { dropped: 3 })
     const [record] = held.lines.map((line) => JSON.parse(line) as Record<string, unknown>)
     assert.equal(typeof record.time, 'string')
@@ -78,22 +83,41 @@ describe('raw-output-events', () => {
     assert.ok(held.lines[0].endsWith('\n'))
   })
 
-  test('an event emitted before a logger is attached is dropped, not counted', async () => {
+  test('an event emitted before the events are enabled is dropped, not counted', async () => {
     const held = heldWriter()
     const sink = new RawOutputEvents(held.writer)
     emit(sink, 'early')
-    sink.attach(recordingLog())
+    sink.enable()
     emit(sink, 'kept')
     await held.drain()
     assert.deepEqual(events(held.lines), [{ event: 'kept' }])
   })
 
-  test('an event below the logger level is never queued', async () => {
+  test('attaching a logger switches nothing on', async () => {
     const held = heldWriter()
-    const sink = new RawOutputEvents(held.writer, recordingLog({ level: 'warn' }))
+    const sink = new RawOutputEvents(held.writer)
+    sink.attach(discardLog())
+    emit(sink, 'early')
+    await held.drain()
+    assert.deepEqual(events(held.lines), [])
+  })
+
+  test('an event below the process’s minimum level is never queued', async (t) => {
+    captureLogs(t, { level: 'warn' })
+    const held = heldWriter()
+    const sink = sinkOf(held.writer)
     sink.emit('raw_output_disabled', { sqlstate: null })
     emit(sink, 'kept')
     assert.deepEqual(events(held.lines), [{ event: 'kept' }])
+  })
+
+  test('an event’s line goes to the sink’s writer, not to the process’s stream', async (t) => {
+    const captured = captureLogs(t)
+    const held = heldWriter()
+    const sink = sinkOf(held.writer)
+    emit(sink, 'queued')
+    assert.deepEqual(events(held.lines), [{ event: 'queued' }])
+    assert.deepEqual(captured.records, [])
   })
 
   test('events are written one at a time, in order', async () => {

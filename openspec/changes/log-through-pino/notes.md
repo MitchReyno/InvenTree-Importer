@@ -89,6 +89,35 @@ The codemod converted 21 calls in 12 of the 185 source files under `src/media` a
 
 **Tests moved (task 4.2).** Tests that pass their logger on to code another task still owns use the new `capturedLog(t)`: a logger to pass, whose `records` hold everything written through it or through `log`, in order. Moved: `processing/match/sweep-schedule.test.ts` (11 tests and its seeded sequence), `processing/sweep-failures.test.ts` (10), `media/decoder-admission.functional.test.ts`, `tests/agents/agent-settings.integration.test.ts`, `tests/agents/question-figures.integration.test.ts`, `tests/processing/lot-groups.functional.test.ts` (2), `tests/processing/match.integration.test.ts` (7) and `media/media-backfill.functional.test.ts` (7). Assertions on the records are unchanged. Three settle-run tests of the Match file make API requests while they capture, whose `request_completed` records the capture would include. Those three and the two tests beside them capture with `keep` and read only the sweep's `match_` records.
 
+## Task 5: agents, the guest and raw-output events (PR-D)
+
+The codemod converted 25 calls in 12 of the 173 source files under `src/agents`. Six sites were converted by hand:
+
+- `held-capacity.service.ts` chooses between `held_capacity_released` (`info`) and `agent_reap_unconfirmed` (`warn`) when the call runs, so the level is chosen with it.
+- `vm-drain.service.ts` chooses between `vm_agent_drain_waiting` and `vm_agent_drain_complete`, both `info`. Both were always-written records; the design removes that flag, so they now follow the minimum level.
+- `shared-vm/turns/turn-timing.ts` writes one of four timing events, all `info`.
+- `shared-vm/credentials/claude-token-check.ts` wrote through an optional logger; it now writes through `log`. Its one caller outside tests always passed a logger.
+- `model-catalog/worker.service.ts` passed `options.log ?? discardLog()` to the failure-run helper; it passes `undefined`.
+- `shared-vm/credentials/credential-command.ts` kept a logger it no longer used; the line is removed.
+
+**Raw-output events (5.1, design D7).** `RawOutputEvents` holds no logger. `enable()` switches the events on and returns a function that puts the previous setting back; `emit` formats through `formatRecord` with the event's catalogue level, so the line carries the process's role, redaction and minimum level. `attach` takes a logger and does nothing. RED first: the rewritten `raw-output-events.functional.test.ts` failed 13 of 14 with `sink.enable is not a function`, then passed. It also checks that an event's line goes to the sink's writer and not to the process's stream, and that `attach` switches nothing on.
+
+**`rawOutputEvents.attach` callers (5.2).** `grep -rn "rawOutputEvents\.attach" src tests` found 17:
+
+- Moved to `enable()`: the four entry points that need the events (`agents/session/session-worker-main.ts`, `agents/shared-vm/guest-main.ts`, `credential-main.ts`, `tool-worker.ts`), and three test helpers that read the events (`raw-output-storage.service.functional.test.ts`, `raw-output-storage.service.connection.integration.test.ts`, `shared-vm/shared-vm-raw-output.functional.test.ts`), which also capture at `debug` as their recorder did.
+- Left calling `attach` with a discarding logger, which did and does keep the events off: `src/main.ts`, `src/dev/setup.ts`, `tests/support/vm-smoke-world.ts` and six browser fixtures under `tests/fixtures`. Task 6 removes these calls with `attach`.
+- The remaining match is the sink's own test of `attach`.
+
+**Guest marker (5.6).** `events/interface-lines.ts` exports `writeTurnClaimed`, and `guest-main.ts` passes it as `onClaimed`. RED first: the new case in `events/log-writing.functional.test.ts` failed on the missing export, then passed. It runs `tests/fixtures/log-child.ts turn-claimed` in a child process: stderr holds one line exactly equal to `bench-turn-claimed` and one JSON record, and stdout is empty.
+
+**Guest start-up in the runner image (5.5).** Built the app (`runtime` target), tools and runner (`personal` target) images from this worktree under check-only tags, then ran `node --no-experimental-strip-types --enable-source-maps dist/guest/guest-main.mjs` in the runner image with no pairing material and no network. It exited 1 with nothing on stdout and one line on stderr: a JSON record with `"level":"error"`, `"role":"vm-guest"`, `"event":"guest_turn_refused"` and the `ENOENT` for `/run/bench-pair/ca.pem` as its cause. `require.resolve('pino')` in the image gives `/app/node_modules/.pnpm/pino@10.4.0/node_modules/pino/pino.js`. The images were removed afterwards, and the personal VM and its `bench-intake-runner:personal-dev` image were not touched.
+
+**Search (5.7).** Outside tests, `.write(` on a logger no longer matches under `src/agents`, and nothing calls `.child(`, `.enabled(` or `.redirect(`. Every failure-run helper call passes `undefined`. Seven `discardLog()` defaults remain as parameters or option defaults (`session/session-runner.service.ts` twice, `shared-vm/coordinator.ts`, `shared-vm/credentials/codex-login.ts`, `credential-command.ts`, `credential-process.ts`, `shared-vm/turns/guest-turn.ts`); they pass the logger on and task 6 deletes them.
+
+**Newly visible records.** None found. Each function whose logger defaulted to a discarding one is called outside tests with a logger: `startSessionBridge` and `interruptRunningSessions` from `session-worker-main.ts`, `CodexAccount`, `checkClaudeToken` and `startCommandService` from `credential-process.ts`, and `serveGuestTurn` from `guest-main.ts`.
+
+**Tests moved (5.4).** To `capturedLog(t)` or a capture: `shared-vm/credentials/claude-token-check.test.ts`, `shared-vm-credential-intent.test.ts`, `shared-vm/turns/turn-end.codec.test.ts`, `model-catalog/model-catalog.functional.test.ts`, `raw-output-storage.service.functional.test.ts`, `shared-vm/coordinator.turn-capacity.functional.test.ts`, `credential-process.functional.test.ts`, `shared-vm-claude-catalog.functional.test.ts`, `shared-vm-credential-command.functional.test.ts`, `shared-vm-provider-status.functional.test.ts`, `shared-vm-turn-end.functional.test.ts`, `stage-profile-vm.functional.test.ts`, `held-capacity.service.integration.test.ts` and `supervisor-fence.service.integration.test.ts`. Two needed more than a swap: the settlement-fence test in `raw-output-storage.service.functional.test.ts` watched for `settlement_fence_refused` through `redirect` and now watches through a capture started inside its stderr helper, since the newest capture receives the records; and the turn-end hop test read a second recorder from its bridge fixture and now reads the one capture.
+
 ## Open items
 
 - A credential that spells part of an event code rewrites that code in the written line, since every string is redacted by value. Low: [#945](https://github.com/MitchReyno/InvenTree-Importer/issues/945).
@@ -191,3 +220,10 @@ No blocking findings. It cross-checked the remaining recorder uses against the s
 - **Merge of `main` at `3c1f73726`** (#950, intake integration tests on Vitest). Three files conflicted: `tests/agents/agent-settings.integration.test.ts`, `tests/agents/question-figures.integration.test.ts` and `tests/processing/match.integration.test.ts`. Each took `main`'s Vitest version, and this change's edits were applied again with the same steps as before.
 - Neither commit had a review round of its own.
 
+### PR-D: impact check and adversarial pass before round 1 (2026-12-16)
+
+- **Readers.** Exported signatures are unchanged except `RawOutputEvents`: its constructor no longer takes a logger (two test call sites, both updated) and it gains `enable()`. Every caller of `attach` still compiles. `interface-lines.ts` now imports the marker constant from `agents/shared-vm/turns/turn-claimed.ts`, a module with no imports, so the guest bundle gains nothing.
+- **Siblings.** Tests naming a converted event, a failure-run event or a `raw_output_` event: 140 integration and functional files. The 16 that build a recorder were run, 11 failed and were moved; of the rest, the 23 under `src/agents` and `tests/agents` that read records or stderr were run and pass. `session-continuation-groups.integration.test.ts` was left to CI because it can hang ([#825](https://github.com/MitchReyno/InvenTree-Importer/issues/825)).
+- **Order.** Each entry point's `main` receives the logger `runEntrypoint` configured, so `enable()` runs after the role and level are set, as `attach` did.
+- **State.** `enabled` is set once at start and never cleared outside tests.
+- **Tried to break.** An event below the minimum level (not queued); an event before `enable()` (dropped, not counted); a capture running while an event is emitted (the line reaches the sink's writer only); nested `enable()` in tests (the returned function restores the earlier setting); `attach` with a logger (switches nothing on); the marker beside a record in one process (two whole lines). The drain events lose their always-written flag, as the design says. Found and fixed: the first `enable()` returned a function that switched the events off instead of restoring the earlier setting.

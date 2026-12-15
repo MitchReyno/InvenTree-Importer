@@ -29,7 +29,7 @@ import {
   type CommandRunner,
 } from './credentials/credential-command.ts'
 import { describe } from 'node:test'
-import { recordingLog } from '#/events/log.ts'
+import { capturedLog } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -54,7 +54,7 @@ describe('shared-vm-credential-command', () => {
   async function coordinator(t: TestContext, root: string) {
     await pairedCertificates(root)
     const port = await freePort()
-    const log = recordingLog()
+    const log = capturedLog(t)
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       log,
       protectedHosts: [],
@@ -105,10 +105,10 @@ describe('shared-vm-credential-command', () => {
   }
 
   /** Claude's token versions, with a keeper that holds nothing and a check that accepts. */
-  async function claudeStore(_t: TestContext, root: string) {
+  async function claudeStore(t: TestContext, root: string) {
     const directory = join(root, 'claude-versions', 'token')
     const versions = new VersionStore(directory)
-    const log = recordingLog()
+    const log = capturedLog(t)
     const runner = claudeVersionRunner({
       log,
       store: versions,

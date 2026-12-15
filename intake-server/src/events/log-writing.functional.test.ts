@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe } from 'node:test'
@@ -85,6 +85,24 @@ describe('log-writing', () => {
     assert.deepEqual(
       records(text).map((record) => record.event),
       ['web_draining', 'web_draining'],
+    )
+  })
+
+  test('the guest’s claim report is one exact stderr line beside a record, and stdout stays empty', () => {
+    const child = spawnSync(process.execPath, ['--import', 'tsx', CHILD, 'turn-claimed'], {
+      cwd: ROOT,
+      env: { PATH: process.env.PATH },
+      encoding: 'utf8',
+      timeout: EXIT_DEADLINE_MS,
+    })
+    assert.equal(child.status, 0, child.stderr)
+    assert.equal(child.stdout, '')
+    const lines = child.stderr.split('\n').filter(Boolean)
+    assert.equal(lines.length, 2, child.stderr)
+    assert.equal(lines.filter((line) => line === TURN_CLAIMED_MARKER).length, 1)
+    assert.deepEqual(
+      records(child.stderr).map((record) => record.event),
+      ['web_draining'],
     )
   })
 

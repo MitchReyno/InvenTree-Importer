@@ -24,7 +24,7 @@ import {
   type RemovalEffects,
 } from './credential-intent.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { log, discardLog, type EventLog } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
@@ -284,7 +284,7 @@ export class CodexAccount {
     this.status = { ...CODEX_STATUS_OPTIONS, ...options.status }
     this.keeper = options.keeper ?? NO_KEEPER
     this.log = options.log ?? discardLog()
-    this.checkRuns = failureRun(this.log, {
+    this.checkRuns = failureRun(undefined, {
       failed: 'codex_account_check_retrying',
       recovered: 'codex_account_check_recovered',
     })
@@ -411,7 +411,7 @@ export class CodexAccount {
       // A failed logout gives a sign-out up, which keeps only its outcome; the record keeps why.
       logOut: (versionId) =>
         this.logOut(versionId).catch((error: unknown) => {
-          this.log.write('codex_logout_failed', { error })
+          log.warn({ event: 'codex_logout_failed', error })
           throw error
         }),
       onRetired: (versionId) => {
@@ -882,7 +882,7 @@ export class CodexAccount {
     try {
       await finishRecordedChange(this.store, this.removalEffects())
     } catch (error) {
-      this.log.write('codex_replaced_removal_unfinished', { error })
+      log.warn({ event: 'codex_replaced_removal_unfinished', error })
     }
   }
 

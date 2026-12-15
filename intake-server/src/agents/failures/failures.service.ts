@@ -25,6 +25,7 @@ import {
   selectLatestFailures,
   selectScopedFailure,
 } from './failures.repository.ts'
+import { log } from '#/events/log.ts'
 
 const MAX_DIAGNOSTIC_BYTES = 16 * 1024
 
@@ -32,7 +33,7 @@ const MAX_DIAGNOSTIC_BYTES = 16 * 1024
 export async function retainSessionFailure(
   client: PoolClient,
   diagnostic: SessionFailureDto,
-  log: EventLog,
+  _log: EventLog,
 ) {
   await client.query('SAVEPOINT session_failure')
   try {
@@ -47,7 +48,8 @@ export async function retainSessionFailure(
   } catch (error) {
     await client.query('ROLLBACK TO SAVEPOINT session_failure')
     await client.query('RELEASE SAVEPOINT session_failure')
-    log.write('session_diagnostic_unavailable', {
+    log.warn({
+      event: 'session_diagnostic_unavailable',
       correlation_id: diagnostic.correlation_id,
       error,
     })

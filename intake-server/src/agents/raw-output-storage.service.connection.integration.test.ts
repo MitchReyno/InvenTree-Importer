@@ -16,7 +16,7 @@ import {
   retainRawOutput,
   sweepRawOutput,
 } from '#/agents/raw-output-storage.service.ts'
-import { recordingLog } from '#/events/log.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -47,7 +47,8 @@ describe('raw-output-connection', () => {
       return true
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
-    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
+    const capture = startLogCapture({ level: 'debug' })
+    const disable = rawOutputEvents.enable()
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)
@@ -56,7 +57,8 @@ describe('raw-output-connection', () => {
       await work()
     } finally {
       restoreWriter()
-      restoreLog()
+      disable()
+      capture.stop()
       process.stderr.write = write
     }
     return written.flatMap((text) => text.split('\n').filter(Boolean))
