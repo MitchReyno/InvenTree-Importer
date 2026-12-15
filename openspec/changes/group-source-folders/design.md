@@ -1,0 +1,105 @@
+# Design assessment
+
+## Context and grounding
+
+The proposal's table shows where files pile up. For the first folder, a script classified each file of `frontend/src/components/processing` by its name prefix and counted the imports that would cross between groups (run on `fcdd32ef2`):
+
+| Group | Source files | Members |
+| --- | --- | --- |
+| `brief` | 13 | `Brief*`, `brief-styles` |
+| `match` | 9 | `Match*`, `MatchedBy`, `ProcessingMatch` |
+| `session` | 18 | `Session*`, `ChatBubble`, `AnswerBubble`, `ConversationRow`, `DrawerAnswers`, `AttemptDivider` |
+| `questions` | 9 | `Question*` except figures, `AnsweredQuestion*`, `ClosedQuestion`, the answer forms, `StepInput`, `NeedsYouCard` |
+| `figures` | 10 | `Figure*`, `Crop*`, `QuestionFigure*`, `useRetriedImage` |
+| `images` | 7 | `Images*`, `ProcessingImage*` |
+| `history` | 7 | `History*`, the two history style files |
+| top level | 25 | `Processing*` pages, the lot table and details, `StepPage` and the rest |
+
+About 60 imports cross a group boundary, most of them between the top level and `session` or `history`. None forms a new cycle, because the imports themselves do not change.
+
+Tests, `fixtures/` and style modules sit beside these files today and are counted with their subject.
+
+## Goals and constraints
+
+- A reader finds one feature's files in one folder.
+- Each move is reviewable as a rename: `git diff -M` shows renames whose only changed lines are imports.
+- Every test runs before and after with the same name and outcome.
+- The import path rule holds: `./` for the same folder or below, `#/` for anything else in the package.
+
+## Decisions and alternatives
+
+### What makes a subfolder
+
+A subfolder is named for a responsibility in the module's own words, in kebab-case. A file joins it when its name carries the group's prefix, or when every file that imports it is in the group. A group needs at least three source files, not counting tests. A file several groups use stays at the module's top level.
+
+Rejected: grouping by file type (`components/`, `hooks/`, `styles/`, or `services/` and `repositories/`). It separates files that change together, and BI-052's suffixes already mark the type.
+
+Rejected: a size limit enforced by lint. A count cannot tell a cohesive folder from a mixed one, and the largest folder here is deliberate reference data.
+
+### One level, no renames, no barrels
+
+Subfolders are one level deep. File names keep their prefixes (`brief/BriefCard.tsx`, not `brief/Card.tsx`), so a search by name still works and the diff stays a pure rename. No folder gets an index file: the frontend guidelines limit barrels to three folders, and the intake server imports the owning module.
+
+### Tests, fixtures and styles move with their subject
+
+A test moves with the file it is named for. A fixture or style module moves with its only consumer's group, or stays at the top level when several groups use it. For intake-server tests this is BI-061's placement rule, and `intake-server/tests/placement.json` is checked for entries that name a moved subject.
+
+### Moving the files
+
+A throwaway script applies a reviewed mapping with `git mv` and rewrites import specifiers: a `./X` import whose target moved to another folder becomes `#/…`, and an import between two files in the same new folder stays `./X`. The mapping goes in the PR body. Prettier runs on the files whose import lines changed length.
+
+### Every reader of a path
+
+Before each move, every moved file's old path and base name is searched across the repository, and each match is updated or noted as needing no change. Known readers: `knip.json`, `intake-server/clock-rule.json`, `intake-server/scripts/build-guest.cjs`, `tooling/test-budgets/allow.json`, `intake-server/tests/placement.json`, `intake-server/table-ownership.json`, `tooling/deployment`, the architecture documents and active plans under `openspec/changes/`. Archived plans are left as they are.
+
+Two readers have rules of their own, as BI-052's session reported:
+
+- `intake-server/clock-rule.json` accepts a new path only when git reports the file as a rename of a listed one. A moved file therefore changes nothing but import specifiers, so git still sees a rename. Its `entryPoints` paths change in the same PR, and each entry point keeps `time/install.ts` as its first import.
+- `intake-server/table-ownership.json` names files in `joined[].file`, `fragments[].producer.file` and `fragments[].consumers[].file`. `node tooling/data-layer/ownership.cjs generate` rewrites the fragments; the joined entries are edited by hand. A plain subfolder stays in its parent's owner module, because only a folder with its own `schema.ts` is an owner, and the ESLint data-layer rules are generated from the tree, so neither needs a configuration change.
+
+`shared-vm` needs extra care. Its entry points are built into the guest image by path, and its smoke tests load over older app images. The move PR lists each entry point and shows the guest build and the build-guest tests still pass.
+
+### Candidates not planned here
+
+Seen in the same reading, for a later change or another owner:
+
+- `frontend/src/components/ui` (72 components): by role, such as `overlays`, `status`, `evidence`, `debug` and `inputs`. A judgement call; callers use the `#/components/ui` barrel and would not change.
+- `contracts/src` (57 files): `capture`, `client`, `records`, `match` and `sessions`. The package's export paths are a public surface, so this needs its own look at how other packages import them.
+- `intake-server/src/agents/session`: `synthetic-lead*` and `group-*`.
+- `intake-server/src/review`: `media-*`, `preparation*`, runs and runner, `match-*`.
+- `intake-server/src/capture` and `intake-server/src/execution`: weaker prefix families.
+
+The groups seen in the planned intake folders:
+
+- `agents/shared-vm`: `credentials` (about 15 files: `credential-*`, `claude-token-*`, `claude-credential`, `codex-login`, `api-key`), `turns` (`turn-*`, `guest-turn`, `native-turn`, `worker-turn`, `native-outcome`), `evidence` (`evidence-*`, `stage-evidence`).
+- `agents`: `raw-output` (9 files), `credentials`, `failures` (with `sign-in-failures`), `providers` (`claude`, `codex`, `provider-status*`).
+- `media`: `decoder` (`decoder-*`, `docker-decoder`, `dispatcher-*`, `local-*`), `blobs` (`blob-*`, `blobs.repository`, `store-*`), `image-selections`, `removal`, `figure-renders`.
+- `processing`: `questions`, `attempts`, `brief`, `jobs`, `sessions`.
+
+Each move PR reruns the classification on its own base, since files will have been added or renamed by then.
+
+## State, authority and failure behavior
+
+Nothing persisted changes. No stored value holds a source path.
+
+## Verification strategy
+
+| Claim | Evidence |
+| --- | --- |
+| The move is a rename | `git diff -M --stat` shows only renames; a script confirms every changed line in a renamed file is an import or export specifier |
+| Frontend tests are preserved | The list of test names from Vitest before and after, compared with file paths mapped: equal, with the same outcomes |
+| Intake tests are preserved | `pnpm tier:reports` for base and head: every case present with the same outcome, files mapped; the unit and policy suites compared locally |
+| Nothing else broke | Typecheck, lint, `lint:tests`, `lint:unused`, format check, the frontend build, and for `shared-vm` the guest build tests |
+| No stale path | The search above, recorded in the PR body |
+
+## Migration, rollout and recovery
+
+Each folder is one PR and can be reverted on its own. An open PR that touches a moved folder merges `main`; git follows the renames for edits inside files, and new files added to the old location are moved by hand using the PR's mapping.
+
+## Risks and open decisions
+
+- **Open branches.** A move conflicts with any branch adding files to the same folder. Each move is announced to the sessions known to be working there, and is done in one PR per folder to keep the window short.
+- **BI-052.** Task 3's folders are being reorganised by that change, and its archive PR shares SQL again in files task 3 would move. Task 3 starts only after that archive PR merges.
+- **A group that reads wrong in practice.** The mapping is reviewed before the move, and a later move is cheap.
+- **Guest image paths.** Covered above; if a `shared-vm` entry point cannot move without changing a built image's layout, it stays where it is and the PR says so.
+- No decision needs Mitch.
