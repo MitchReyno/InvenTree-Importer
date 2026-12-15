@@ -666,7 +666,7 @@ The intake server, contracts, media decoder and test kit run their tests on Node
 - Change: `node-tests-on-vitest`
 - Status: Planned
 - Size: L — about 450 test files by codemod, 11 by hand, and the CI shard, report, budget and coverage tooling.
-- Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/group-source-folders/) and the test changes of [BI-055](../openspec/changes/inject-the-clock/).
+- Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/group-source-folders/) and the test changes of [BI-055](../openspec/changes/inject-the-clock/).
 - OpenSpec: [node-tests-on-vitest](../openspec/changes/node-tests-on-vitest/)
 
 ### Unassessed
