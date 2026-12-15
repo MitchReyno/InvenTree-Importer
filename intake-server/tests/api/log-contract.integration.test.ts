@@ -251,4 +251,25 @@ describe('log contract through the web API', () => {
     assert.equal(everything.includes('hidden-query'), false)
     assert.equal(everything.includes('hidden-header'), false)
   })
+  test('a request\u2019s headers logged as a field never carry the command token', async (t) => {
+    const captured = captureLogs(t)
+    const { app } = server(t, () => undefined)
+    app.get('/api/v1/test/headers', async (request) => {
+      log.info({ event: 'headers_seen', headers: request.headers })
+      return {}
+    })
+    const host = new URL(devConfig({ INTAKE_DEV_API_KEY: 'k', INTAKE_CREDENTIAL_REF: 'f' }).origin)
+      .host
+    const bootstrap = await app.inject({ url: '/api/v1/bootstrap', headers: { host } })
+    const token = (bootstrap.json() as { csrf_token: string }).csrf_token
+    assert.equal(token.length, 64)
+    const response = await app.inject({
+      url: '/api/v1/test/headers',
+      headers: { host, 'x-intake-csrf': token },
+    })
+    assert.equal(response.statusCode, 200)
+    const record = captured.records.find((entry) => entry.event === 'headers_seen')
+    assert.ok(record)
+    assert.equal(captured.lines.join('').includes(token), false)
+  })
 })

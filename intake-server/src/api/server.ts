@@ -6,6 +6,7 @@ import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
 import { discardLog, log, type EventLog } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
 import { requestLogging } from '#/events/log-controller.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 import {
   hasMismatchedHistory,
   markOutdatedWrite,
@@ -114,7 +115,8 @@ export function createServer(
     connectionTimeout: 10000,
     routerOptions: { maxParamLength: 128 },
   })
-  const csrfToken = randomBytes(32).toString('hex')
+  // Registered, so a logged request's headers never carry it.
+  const csrfToken = registerSecret(randomBytes(32).toString('hex'), 'command token')
   const configured = bootstrap(config).status === 'configured'
   liveAuthorities.set(
     app,

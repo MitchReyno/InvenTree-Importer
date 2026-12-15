@@ -323,4 +323,16 @@ describe('log', () => {
     assert.equal(record.route, null)
     assert.equal(typeof record.truncated_bytes, 'number')
   })
+  test('an oversized record whose error only resembles an error record is still cut down', (t) => {
+    useClock(t, manualClock().clock)
+    const captured = captureLogs(t)
+    const filler = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => [`filler_${index}`, 'x'.repeat(4096)]),
+    )
+    const child = log.child({ ...filler, error: { type: 'upstream', errors: { first: 'nested' } } })
+    child.info({ event: 'payload_seen' })
+    const record = single(captured)
+    assert.equal(record.event, 'payload_seen')
+    assert.equal(typeof record.truncated_bytes, 'number')
+  })
 })

@@ -89,3 +89,17 @@ One blocking finding, six non-blocking.
 - **Left as a known issue:** a credential used as a property name is not redacted (#948, Low), per the standing decision on redaction edge cases.
 
 Impact check of these fixes: the hook's two deletions touch only fields JSON cannot write; no caller passes them. The serializers' callers are Pino alone. `fields.error !== undefined` changes only the null case; search `git grep -n "error: null" -- intake-server/src` finds no log call that passes it today. `cutDownLine` is read only by `finishedLine`; the byte bound holds, since `route: null` is shorter than any kept route string. The codemod change affects only a symbol that hides `log` and is unused; its other ten tests pass unchanged.
+
+### PR-A round 2 (GPT-6.2 Sol, head `6a72263b2`, 2026-12-16)
+
+One blocking finding, six non-blocking.
+
+- **Blocking, fixed: the codemod's output did not build on real inputs.** A helper-only file got an unused `log` import; a logger built where it is used (`processLog({ … }).write(…)` in `main.ts` and `execution/worker-main.ts`) lost the call that configures it; nested bindings named `log`, or an existing `_log`, gave output that still resolved to an outer `log` or declared `_log` twice.
+- **The loop was not converging on the codemod:** rounds 1 and 2 each found output that did not resolve or build. The rule the cases share is that the server's source, converted, type-checks as it did before and loses no effect. It is now tested directly: `log-codemod.test.cjs` converts every source file in memory and type-checks the whole program, allowing only an unused local the codemod itself named for removal. That test found one more case (a helper given `options.log ?? discardLog()`), also fixed. The codemod now adds the import only when it writes a `log` call, leaves a logger that is not a plain name or property for a person, renames every enclosing `log` binding, and picks a name not taken in an overlapping scope. A dry run converts 63 calls in 36 files and names 13 for conversion by hand.
+- **Fixed: logged request headers could carry the command (CSRF) token.** The web API registers the token with the redactor when it makes it.
+- **Fixed: an oversized record whose `error` only resembles an error record wrote no line.** The shortening step is guarded and falls through to the cut-down record (mutation-checked).
+- **Fixed: task 1.8 named the wrong runner.**
+- **Left as a known issue (#949, Low):** a child logger made with its own options, `setBindings()`, or a custom stream that throws after storing a line can get past the guarantees. No code uses these.
+
+Impact check of these fixes: `registerSecret` on the token affects only written log lines; the bootstrap response and the header comparison use the same string. Search `git grep -n "csrfToken" -- intake-server/src`: `api/server.ts` compares it and hands it to `bootstrap` in `config.ts` for the response; neither is a log line. `shortenedOrUndefined` is called only by `fittedLine`; a valid error record takes the same path as before. The codemod's changes are covered by its sixteen tests and the whole-source check.
+

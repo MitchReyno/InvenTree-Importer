@@ -167,14 +167,26 @@ function cutDownLine(record: LogRecord, wholeBytes: number): string {
   return serialized({ ...kept, truncated_bytes: wholeBytes - keptBytes })
 }
 
+/** The record with its error shortened, when it has one of our shape and that makes it fit. */
+function shortenedOrUndefined(record: LogRecord): string | undefined {
+  if (!isErrorRecord(record.error)) {
+    return undefined
+  }
+  try {
+    return shortenedLine(record, record.error)
+  } catch {
+    // A caller's own object under `error` only resembles an error record.
+    return undefined
+  }
+}
+
 /** The record as it is written: whole, shortened in its error, or cut down to the fixed set. */
 function fittedLine(record: LogRecord): string {
   const whole = serialized(record)
   if (fits(whole)) {
     return whole
   }
-  const shortened = isErrorRecord(record.error) ? shortenedLine(record, record.error) : undefined
-  return shortened ?? cutDownLine(record, utf8Bytes(whole))
+  return shortenedOrUndefined(record) ?? cutDownLine(record, utf8Bytes(whole))
 }
 
 function parsedLine(raw: string): LogRecord {

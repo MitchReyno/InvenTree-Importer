@@ -275,6 +275,7 @@ class Channel {
   }
 
   /** A Pino instance whose every record, from any call shape or child logger, meets our rules. */
+  // TODO(#949): a child made with its own options, or `setBindings`, can get past these rules.
   private build(): Logger {
     // Pino calls its hook with the logger as `this`, so the channel's part is in these closures.
     const begins = (level: Level) => {

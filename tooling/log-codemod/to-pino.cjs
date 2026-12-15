@@ -144,6 +144,50 @@ function isSignatureBinding(declaration) {
   return ts.isParameter(node)
 }
 
+/** The node whose scope declares `symbol`. */
+function scopeOf(symbol) {
+  let node = symbol.declarations[0].parent
+  while (node.parent && node.locals?.get(symbol.name) !== symbol) {
+    node = node.parent
+  }
+  return node
+}
+
+/** Whether one scope is the other or lies inside it. */
+function nested(first, second) {
+  const within = (inner, outer) => {
+    for (let node = inner; node; node = node.parent) {
+      if (node === outer) {
+        return true
+      }
+    }
+    return false
+  }
+  return within(first, second) || within(second, first)
+}
+
+/** A name or a property of one: reading it does nothing, so the rewrite may drop it. */
+function isPlainReference(expression) {
+  let node = expression
+  while (ts.isPropertyAccessExpression(node) || ts.isNonNullExpression(node)) {
+    node = node.expression
+  }
+  return ts.isIdentifier(node) || node.kind === ts.SyntaxKind.ThisKeyword
+}
+
+/** Every identifier's text in the file, for choosing a new name that is not taken. */
+function identifierNames(source) {
+  const names = new Set()
+  const visit = (node) => {
+    if (ts.isIdentifier(node)) {
+      names.add(node.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return names
+}
+
 function containsChildCall(receiver) {
   let found = false
 
@@ -217,6 +261,9 @@ function convert(fileName, text, levels) {
   const hidingLog = new Set()
   const receivers = new Set()
   let converted = 0
+  /** Whether an edit writes a reference to the imported `log`. */
+  let writesLog = false
+  const taken = identifierNames(source)
 
   const noteReceiver = (expression) => {
     if (ts.isIdentifier(expression)) {
@@ -228,12 +275,13 @@ function convert(fileName, text, levels) {
     }
   }
 
+  /** Every enclosing scope's own `log`, innermost first: renaming one can uncover the next. */
   const noteHiddenLog = (node) => {
-    const inScope = checker
-      .getSymbolsInScope(node, ts.SymbolFlags.Value)
-      .find((symbol) => symbol.name === 'log')
-    if (isLocalBinding(inScope)) {
-      hidingLog.add(inScope)
+    for (let scope = node.parent; scope; scope = scope.parent) {
+      const local = scope.locals?.get('log')
+      if (isLocalBinding(local)) {
+        hidingLog.add(local)
+      }
     }
   }
 
@@ -244,6 +292,12 @@ function convert(fileName, text, levels) {
     const access = levelAccess(source, options, levels.get(event))
     if (containsChildCall(receiver)) {
       manual.push(`${lineOf(source, call)}: a child logger; give its fields through a context`)
+      return
+    }
+    if (!isPlainReference(receiver)) {
+      manual.push(
+        `${lineOf(source, call)}: a logger built where it is used; keep what building it does`,
+      )
       return
     }
     if (!access || call.arguments.length > 3) {
@@ -258,12 +312,17 @@ function convert(fileName, text, levels) {
       text: `log${access}(${recordText(source, event, fields)})`,
     })
     converted += 1
+    writesLog = true
   }
 
   const convertHelper = (call) => {
     const [logger] = call.arguments
     const isUndefined = ts.isIdentifier(logger) && logger.text === 'undefined'
     if (isUndefined) {
+      return
+    }
+    if (!isPlainReference(logger)) {
+      manual.push(`${lineOf(source, call)}: a logger chosen where it is passed; pass undefined`)
       return
     }
     noteReceiver(logger)
@@ -305,6 +364,8 @@ function convert(fileName, text, levels) {
     return { text, converted, manual }
   }
 
+  /** Each new name with the scope it was given in; nested scopes may not share one. */
+  const renames = []
   for (const symbol of new Set([...receivers, ...hidingLog])) {
     const declaration = symbol.declarations[0]
     const remaining = referencesTo(source, checker, symbol).filter((node) => !consumed.has(node))
@@ -319,7 +380,15 @@ function convert(fileName, text, levels) {
         continue
       }
     }
-    const renamed = `_${symbol.name}`
+    const scope = scopeOf(symbol)
+    const clashes = (candidate) =>
+      taken.has(candidate) ||
+      renames.some((other) => other.name === candidate && nested(other.scope, scope))
+    let renamed = `_${symbol.name}`
+    for (let count = 2; clashes(renamed); count += 1) {
+      renamed = `_${symbol.name}${count}`
+    }
+    renames.push({ name: renamed, scope })
     const name = declaration.name
     const shorthandBinding = ts.isBindingElement(declaration) && !declaration.propertyName
     edits.push({
@@ -343,7 +412,7 @@ function convert(fileName, text, levels) {
   if (isLocalBinding(moduleLog) && !hidingLog.has(moduleLog)) {
     manual.push(`${lineOf(source, moduleLog.declarations[0])}: a module-level \`log\`; remove it`)
   }
-  const added = importEdit(source)
+  const added = writesLog ? importEdit(source) : undefined
   if (added) {
     edits.push(added)
   }

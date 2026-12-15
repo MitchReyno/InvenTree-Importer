@@ -176,6 +176,57 @@ test('a local named log that the rewrite leaves unused is renamed, so calls reac
   }
 })
 
+test('nested bindings named log, beside an existing _log, each get a name of their own', () => {
+  const result = converted(
+    [
+      'export function outer(log: EventLog, _log: number) {',
+      '  return function inner(log: EventLog) {',
+      "    log.write('scan_failed')",
+      '    return _log',
+      '  }',
+      '}',
+      'export function sibling(log: EventLog) {',
+      "  log.write('scan_recovered')",
+      '}',
+    ].join('\n'),
+  )
+  assert.equal(result.converted, 2)
+  assert.deepEqual(localLogBindings(result.text), [], result.text)
+  assert.match(result.text, /outer\(_log3: EventLog, _log: number\)/)
+  assert.match(result.text, /inner\(_log2: EventLog\)/)
+  assert.match(result.text, /sibling\(_log2: EventLog\)/)
+})
+
+test('a logger built where it is used is left, so what building it does is kept', () => {
+  const text = "processLog({ role: 'web', level: 'error' }).write('scan_failed', { error })\n"
+  const result = converted(text)
+  assert.equal(result.text, text)
+  assert.deepEqual(result.manual, [
+    '1: a logger built where it is used; keep what building it does',
+  ])
+})
+
+test('a logger chosen where it is passed to a helper is left and named', () => {
+  const text =
+    "const runs = keyedFailureRun(options.log ?? discardLog(), { failed: 'scan_failed' })\n"
+  const result = converted(text)
+  assert.equal(result.text, text)
+  assert.deepEqual(result.manual, ['1: a logger chosen where it is passed; pass undefined'])
+})
+
+test('a file that only passes its logger to a helper gets no import', () => {
+  const result = converted(
+    [
+      'export function schedule(log: EventLog) {',
+      "  return failureRun(log, { failed: 'scan_failed', recovered: 'scan_recovered' })",
+      '}',
+    ].join('\n'),
+  )
+  assert.equal(result.converted, 1)
+  assert.equal(result.text.includes(IMPORT), false)
+  assert.match(result.text, /schedule\(_log: EventLog\)/)
+})
+
 test('a logger with another name that is still passed on keeps its name', () => {
   const text = [
     IMPORT,
@@ -248,4 +299,59 @@ test('what it cannot rewrite is left as written and named by line', () => {
 test('a file with no logger call is returned unchanged', () => {
   const text = "export const ready = () => stream.write('READY')\n"
   assert.deepEqual(converted(text), { text, converted: 0, manual: [] })
+})
+
+/**
+ * The rule every shape above is a case of: the server's source, converted, type-checks as it did
+ * before. The one error allowed is an unused name the codemod itself named for removal.
+ */
+test('the server\u2019s converted source type-checks, apart from locals it names for removal', () => {
+  const ts = require('typescript')
+  const server = resolve(__dirname, '../../intake-server')
+  const config = ts.getParsedCommandLineOfConfigFile(
+    resolve(server, 'tsconfig.json'),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'))
+      },
+    },
+  )
+  const levels = catalogueLevels(readFileSync(resolve(server, 'src/events/catalogue.ts'), 'utf8'))
+  const results = new Map()
+  for (const file of config.fileNames) {
+    const inSource = file.startsWith(resolve(server, 'src') + '/') && !file.endsWith('.test.ts')
+    if (!inSource || file.endsWith('.d.ts')) {
+      continue
+    }
+    const text = readFileSync(file, 'utf8')
+    const result = convert(file, text, levels)
+    if (result.text !== text) {
+      results.set(file, result)
+    }
+  }
+  assert.ok(results.size > 20, `converted ${results.size} files`)
+
+  const host = ts.createCompilerHost(config.options, true)
+  const readFile = host.readFile.bind(host)
+  host.readFile = (file) => results.get(file)?.text ?? readFile(file)
+  const program = ts.createProgram(config.fileNames, { ...config.options, noEmit: true }, host)
+  const unexpected = []
+  for (const [file, result] of results) {
+    const named = new Set(
+      result.manual.flatMap((note) => /`(\w+)` is no longer used/.exec(note)?.[1] ?? []),
+    )
+    const source = program.getSourceFile(file)
+    for (const diagnostic of program.getSemanticDiagnostics(source)) {
+      const text = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')
+      const unusedRename = /^'_(\w+?)\d*' is declared but its value is never read/.exec(text)
+      if (diagnostic.code === 6133 && unusedRename && named.has(unusedRename[1])) {
+        continue
+      }
+      const { line } = source.getLineAndCharacterOfPosition(diagnostic.start)
+      unexpected.push(`${file.slice(server.length + 1)}:${line + 1} TS${diagnostic.code} ${text}`)
+    }
+  }
+  assert.deepEqual(unexpected, [])
 })
