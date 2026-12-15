@@ -274,3 +274,35 @@ Impact check: documents only. Sibling search: every `` `<group>/<file>.ts` `` me
 The document fix was confirmed and no finding was made about the change itself. The reviewer reported that the branch no longer merged with `main`: #924 of `inject-the-clock` had merged meanwhile and touched `agents/child.ts` and the `legacy` list.
 
 `main` (`14a6196c6`) was merged in as `a86a7f0d8`. Two conflicts, both resolved to keep each side's change: `child.ts` takes #924's `clock` import and this change's `./failures/failure-model.ts` specifier; `clock-rule.json` takes #924's removals (`child.ts` leaves the list, 16 entries remain) with this change's five new paths. Checked on the merge: typecheck for every package, `lint:readability`, `lint:tests`, `format:check`, `ownership.cjs check`, `legacy-shrinks.cjs` against `main`, the clock tooling test, the policy suite (62 pass) and three affected unit files (52 pass). A search found no import of a moved file's old path in what #924 added.
+
+### PR-C merged
+
+#927 merged as `3daea953a` on 2026-12-15, after round 4 found nothing blocking in the merge of `main`. Every CI check passed on its head `0069b95f2`. Evidence for task 3.4: `pnpm tier:reports` fetched nine shard reports for `main` at `14a6196c6` (the commit merged into the branch) and nine for the head, each manifest on its commit. Both sides hold 2,243 integration and functional cases, 2,224 passed and 19 skipped, equal as a multiset of tier, file (with moved paths mapped), suite, name and outcome. This comparison finished after the merge; Mitch asked for the merge once CI was green.
+
+## Evidence gaps closed at the archive (2026-12-15)
+
+The archive review found four places where a checked task or gate was not fully evidenced. Each is settled here, and where the evidence differs from what the task asked, that is said.
+
+- **Task 1.2, frontend outcomes on the base.** The base's test names were recorded with `vitest list --json` (2,897). No separate run recorded their outcomes. The baseline outcome is `main`'s own CI: `Test / Frontend` passed on `fcdd32ef2`, the commit the classification ran on, and the moved tree's `pnpm test:frontend` and #907's CI passed with the same names. This is weaker than a recorded per-case list of base outcomes, and it is what the task is checked on.
+- **Task 3.4, local unit and policy comparison.** Both suites were run on the base `42f72d969` in a clean checkout and on the moved tree, as for task 2.4. Policy: 62 tests pass on both, and the 69 reported suite and case lines are equal. Unit: 2,347 tests on both and the 2,487 reported lines are equal by name; outcomes are equal except in `agents/raw-output.test.ts`, where one case failed on the base and three or four on the moved tree, a different set each run (#777). That file did not move and passes alone. So the criterion "every case has the same outcome" was met locally for every file but that one, and for that one by CI, whose unit job passed on #927's head.
+- **PR-B's exact-head review.** #914 merged at `2b3557475`, one commit after its last clean round. A post-merge review of `8f9f469fd..2b3557475` on 2026-12-15 found no blocking finding: the moved test's imports resolve and follow the rule, its one subject is `turns/guest-turn.ts`, and the eight document replacements name real files.
+- **An inbound link.** `log-through-pino`'s proposal linked to this change's folder; it now links to the archive.
+
+## Final open items (2026-12-15)
+
+All three moves are merged: #907 (frontend processing, 82 files), #912 (three frontend tests renamed for what they mount), #914 (shared-vm, 39 files) and #927 (agents, media and processing, 62 files).
+
+Known issues, all open, none caused by a move:
+
+- #777 (Low, Testing): `agents/raw-output.test.ts` cases fail in a full local unit run under load.
+- #910 and #911 (Low, Testing): two CI flakes seen once on #907's first run.
+- #913 (Medium, Bug): a push and a ready-for-review event a second apart can leave a mergeable PR whose test jobs skipped.
+- #915 (Low, Testing): `codex-login.catalog-read.test.ts` also asserts on the model-catalogue normaliser.
+
+Unbuilt, with no owner yet:
+
+- The `agents/raw-output` and `media/decoder` groups, and `processing/session-input.ts` joining `sessions/`. Each waits until the deployment smoke tests stop loading `raw-output-storage.service.ts`, `decoder-runner.ts` and `session-input.ts` from an older app image by path. No backlog item owns this; it is small enough to do when that constraint goes.
+- The candidates [the design](design.md#candidates-not-planned-here) lists: `frontend/src/components/ui`, `contracts/src`, `agents/session`, `review`, `capture` and `execution`.
+- Seven intake tests named for a moved file stay at their module's top level because they import another module at run time. Whether each has one subject is a placement question for a later test tidy-up, not a defect.
+
+Still open for Mitch, not blocking: whether `clock-rule.json`'s `entryPoints` should match a pattern.
