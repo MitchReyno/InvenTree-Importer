@@ -151,7 +151,21 @@ export async function refreshModelCatalog(
         authentication,
         version_id: current.latestGeneration,
       })
-      return { provider: request.provider, authentication, stale_sign_in: current.staleSignIn }
+      if (request.invalidate !== true) {
+        return { provider: request.provider, authentication, stale_sign_in: current.staleSignIn }
+      }
+      // The changed sign-in is not observed yet: the scope request has the worker ask the guest.
+      await requestCatalogRefresh(
+        pool,
+        config,
+        { provider: request.provider, authentication },
+        true,
+      )
+      return {
+        provider: request.provider,
+        authentication,
+        stale_sign_in: current.staleSignIn || current.models !== null,
+      }
     }
   }
   const stale = await requestCatalogRefresh(

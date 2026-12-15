@@ -14,7 +14,6 @@ import {
   catalogReadDue,
   clearCatalogRequest,
   clearStaleReads,
-  clearScopeRequests,
   observeCatalogGeneration,
   publishCatalogRead,
   readCatalogRows,
@@ -186,6 +185,39 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     }
   }
 
+  /**
+   * A scope request stands where no version read can answer: no version is known yet, or a
+   * sign-in change is unconfirmed. Asking the guest for the kind's default records it, and a
+   * failure is kept on the scope's row.
+   */
+  async function discoverDefaults() {
+    const rows = await readCatalogRows(pool, scope)
+    for (const row of rows) {
+      if (!row.refreshRequestedAt || stopping.signal.aborted) {
+        continue
+      }
+      const key = { provider: row.provider, authentication: row.authentication }
+      const reader = options.reader(key)
+      if (!reader) {
+        await clearCatalogRequest(pool, scope, key)
+        continue
+      }
+      const started = await beginCatalogRead(pool, scope, key, reader.readIn, clock.wallNow())
+      const signal = generationSignal()
+      try {
+        await reader.generation(signal)
+        await clearCatalogRequest(pool, scope, key)
+      } catch (error) {
+        if (stopping.signal.aborted) {
+          return
+        }
+        const timedOut = signal.aborted && !(error instanceof CatalogReadError)
+        const code = timedOut ? 'timeout' : failureCode(error)
+        await recordCatalogFailure(pool, scope, key, code, started, clock.wallNow())
+      }
+    }
+  }
+
   async function versionPass() {
     const rows = await vmCatalogRows(pool)
     for (const provider of ['claude', 'codex'] as const) {
@@ -248,7 +280,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         },
       )
       await cleared
-      await clearScopeRequests(pool, scope)
+      await discoverDefaults()
       return versionPass()
     }
     cleared ??= clearStaleReads(pool, scope).catch((error: unknown) => {

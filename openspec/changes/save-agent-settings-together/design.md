@@ -316,7 +316,7 @@ The specs name these uses, so "supplied only to …" stays true.
   - Rows hold no secret. A deleted version's row is kept while it is the newest list of its provider and method, so it can still stand in as the earlier list, and is removed once a later version's list lands. Host profiles keep today's scope-keyed rows.
   - Before the page shows the save as confirmed, it cancels its own catalogue queries for the changed kinds and marks them stale locally.
   - The dialog-owned marking, and the store's `stale_sign_in` write (`model-catalog/model-catalog.service.ts`), are removed in task 9.
-  - A refresh asked for while no version is known still writes the scope's request, as it does today. The VM worker reads only by version, so each pass it clears the scope's requests; the list then shows as never read, not as reading without end. A scope row's unfinished read from before the worker started is cleared the same way.
+  - A refresh asked for while no version is known still writes the scope's request, as it does today, and so does a refresh that invalidates (today's dialogs send one when a sign-in change may have landed). The VM worker reads lists only by version, so it answers a scope request by asking the guest for the kind's default: the answer records the observed default, and a failure, an outdated guest included, is kept on the scope's row. A scope row's unfinished read from before the worker started is cleared at startup.
 - Codex with an API key lists the pinned Codex's built-in catalogue, marked by the IDs OpenAI's `/v1/models` gives for the key, as `hostCodexApiReader` does on the host. Without a key, the read answers `signed_out`. An outdated guest reads as unavailable, and Settings shows the built-in list.
 - Guest models-endpoint answers are cut down before framing to the fields the normaliser reads:
   - Anthropic: `id`, `display_name`, `capabilities.effort`;
@@ -587,6 +587,15 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 
 - This widens what a compromised guest could use. The keys sit in their own directories, which are mounted only into their route's turns and the provider's management and catalogue processes.
 - #447 (Codex tool workers can read kept Claude transcripts) shows the isolation must be tested, not assumed. Task 3 tests it.
+
+**A restored database and the versions its source created**
+
+- A restore gives the database a new credential owner ID, so a restored copy sharing its source's VM can never delete the source's versions.
+- The restored database's own holds then name versions it no longer owns. Versions in use keep working. A clean-up delete for one is refused as not owned, stays `deleting` and is sent again each pass, and the version stays in the guest. Handing ownership to a database that replaces its source is not built: it needs an operator step in the guest, which is out of proportion to this change while every database holds test data.
+
+**A sign-in changed by today's dialogs, before the guest reports it**
+
+- Until task 9 removes them, today's dialogs send an invalidating refresh when a change may have landed and its answer was lost. The worker then asks the guest for its default, and the earlier list is marked once that answer is stored. If the VM is unreachable at that moment, the earlier list reads as current until the next guest answer (a status read or a command) reports the new default.
 
 **Old credentials stay on the guest a little longer**
 

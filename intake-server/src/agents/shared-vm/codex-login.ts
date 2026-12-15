@@ -353,6 +353,11 @@ export class CodexAccount {
         return 'is_default'
       }
       if (!info.present) {
+        // A retry after the files went still finishes the retirement the first attempt began.
+        if ((await this.keeper.retire(versionId)) === 'in_use') {
+          return 'in_use'
+        }
+        await this.keeper.release(versionId)
         return 'deleted'
       }
       if (info.ownerId !== ownerId) {

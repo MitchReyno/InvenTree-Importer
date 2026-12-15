@@ -1,8 +1,9 @@
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { transaction } from '#/db/database.ts'
 import {
   insertObservedDefault,
   lockObservedDefault,
+  replaceCredentialOwner,
   replaceObservedDefault,
   type CredentialKind,
 } from './credential-holds.repository.ts'
@@ -37,4 +38,9 @@ export async function observeDefault(
       await replaceObservedDefault(client, kind, fact, order > storedOrder ? order : storedOrder)
     }
   })
+}
+
+/** For a restore: the restored database owns none of the versions its source created. */
+export async function renewCredentialOwner(client: PoolClient) {
+  await replaceCredentialOwner(client)
 }

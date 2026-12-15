@@ -214,3 +214,14 @@ export async function replaceObservedDefault(
     [kind.provider, kind.authentication, fact.version_id, fact.epoch, fact.generation, order],
   )
 }
+
+/** A restored database is another owner: it must not delete its source's versions in a shared VM. */
+export async function replaceCredentialOwner(client: PoolClient) {
+  await client.query(
+    'ALTER TABLE agent_credential_owner DISABLE TRIGGER agent_credential_owner_immutable',
+  )
+  await client.query('UPDATE agent_credential_owner SET owner_id=gen_random_uuid()')
+  await client.query(
+    'ALTER TABLE agent_credential_owner ENABLE TRIGGER agent_credential_owner_immutable',
+  )
+}

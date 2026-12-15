@@ -95,6 +95,12 @@ describe('operations', () => {
         const rotated = await restored.pool.query<{ id: string }>('SELECT id FROM history_identity')
         assert.equal(rotated.rows.length, 1)
         assert.notEqual(rotated.rows[0].id, original)
+        // And another credential owner, so it never deletes the source's versions in a shared VM.
+        const owner = 'SELECT owner_id FROM agent_credential_owner'
+        const restoredOwner = await restored.pool.query<{ owner_id: string }>(owner)
+        const sourceOwner = await fixture.db.pool.query<{ owner_id: string }>(owner)
+        assert.equal(restoredOwner.rows.length, 1)
+        assert.notEqual(restoredOwner.rows[0].owner_id, sourceOwner.rows[0].owner_id)
         // A restricted web role on the restored database reads the rotated identity and boots cleanly.
         const webRole = `intake_${randomUUID().replaceAll('-', '')}`
         const webPassword = randomUUID()

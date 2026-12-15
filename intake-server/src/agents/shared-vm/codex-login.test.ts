@@ -58,6 +58,7 @@ describe('shared-vm-codex-login', () => {
 
   function keeper(inUse: Set<string> = new Set()) {
     const retired: string[] = []
+    const released: string[] = []
     const client: RetireClient = {
       retire: async (versionId) => {
         if (inUse.has(versionId)) {
@@ -66,9 +67,11 @@ describe('shared-vm-codex-login', () => {
         retired.push(versionId)
         return 'retired'
       },
-      release: async () => {},
+      release: async (versionId) => {
+        released.push(versionId)
+      },
     }
-    return { client, retired }
+    return { client, retired, released }
   }
 
   test("today's start and status promote a completed sign-in to the default version", async (t) => {
@@ -222,6 +225,10 @@ describe('shared-vm-codex-login', () => {
       (await store.list()).versions.map((version) => version.version_id),
       [held],
     )
+    // A retry after the files went, as when the first attempt stopped before the keeper's release.
+    turnKeeper.released.length = 0
+    assert.equal(await account.deleteVersion(spare, owner), 'deleted')
+    assert.deepEqual(turnKeeper.released, [spare])
   })
 
   test('a status read for another version stops the running check, whose result is never reported for it', async (t) => {
