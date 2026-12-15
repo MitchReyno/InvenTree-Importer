@@ -52,7 +52,7 @@ export class RawOutputEvents {
   }
 
   /** Does nothing: the events are formatted as the process's logger formats them. */
-  attach(_log: EventLog) {
+  attach(_log: EventLog): () => void {
     return () => undefined
   }
 

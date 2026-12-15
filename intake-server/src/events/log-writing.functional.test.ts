@@ -97,9 +97,9 @@ describe('log-writing', () => {
     })
     assert.equal(child.status, 0, child.stderr)
     assert.equal(child.stdout, '')
-    const lines = child.stderr.split('\n').filter(Boolean)
-    assert.equal(lines.length, 2, child.stderr)
-    assert.equal(lines.filter((line) => line === TURN_CLAIMED_MARKER).length, 1)
+    // The relay matches this text and its newline, so both are spelled out here.
+    const record = child.stderr.slice(0, child.stderr.indexOf('\n') + 1)
+    assert.equal(child.stderr, `${record}bench-turn-claimed\n`)
     assert.deepEqual(
       records(child.stderr).map((record) => record.event),
       ['web_draining'],

@@ -12,7 +12,7 @@ import {
   RawOutputEvents,
   type EventWriter,
 } from '#/agents/raw-output-events.ts'
-import { discardLog, MAX_STRING_CHARS } from '#/events/log.ts'
+import { MAX_STRING_CHARS, recordingLog } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { describe } from 'node:test'
 
@@ -96,7 +96,8 @@ describe('raw-output-events', () => {
   test('attaching a logger switches nothing on', async () => {
     const held = heldWriter()
     const sink = new RawOutputEvents(held.writer)
-    sink.attach(discardLog())
+    // A recorder would format the event, so an attach that still used its logger would queue it.
+    sink.attach(recordingLog())
     emit(sink, 'early')
     await held.drain()
     assert.deepEqual(events(held.lines), [])

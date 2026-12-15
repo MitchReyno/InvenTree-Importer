@@ -227,3 +227,13 @@ No blocking findings. It cross-checked the remaining recorder uses against the s
 - **Order.** Each entry point's `main` receives the logger `runEntrypoint` configured, so `enable()` runs after the role and level are set, as `attach` did.
 - **State.** `enabled` is set once at start and never cleared outside tests.
 - **Tried to break.** An event below the minimum level (not queued); an event before `enable()` (dropped, not counted); a capture running while an event is emitted (the line reaches the sink's writer only); nested `enable()` in tests (the returned function restores the earlier setting); `attach` with a logger (switches nothing on); the marker beside a record in one process (two whole lines). The drain events lose their always-written flag, as the design says. Found and fixed: the first `enable()` returned a function that switched the events off instead of restoring the earlier setting.
+
+### PR-D round 1 (GPT-6.2 Sol, head `b79779f6a`, 2026-12-16)
+
+Two blocking and one non-blocking, all fixed:
+
+- `attach` had an inferred return type of `() => undefined` where it was `() => void` (D10 keeps exported signatures). It now declares `() => void`.
+- The guest marker test filtered empty lines and compared against the production constant, so it would have passed a marker without its newline or with a changed spelling; the relay matches both. It now compares stderr with the record followed by the literal `bench-turn-claimed\n`. Checked by removing the newline from `writeMarker`: the test fails.
+- Non-blocking: the `attach` test passed a discarding logger, which could not have shown an `attach` that still formatted through it. It passes a recorder.
+
+Impact check of the fixes: the return type has no reader that used the narrower type (`grep -rn "rawOutputEvents.attach"`: every caller discards or calls the result); the two test edits touch no source.
