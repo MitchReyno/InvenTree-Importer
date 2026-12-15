@@ -87,7 +87,7 @@ The codemod converted 21 calls in 12 of the 185 source files under `src/media` a
 
 **The warning-failing test logger.** Six Match-sweep tests pass `failOnWarnings()` to the sweep, which now writes through `log`, so the helper would have stopped seeing the sweep's warnings. It now takes the test context, also captures the process's logger, and fails the test at its end on any `warn` or `error` record written there.
 
-**Tests moved (task 4.2).** Tests that pass their logger on to code another task still owns use the new `capturedLog(t)`: a logger to pass, whose `records` hold everything written through it or through `log`, in order. Moved: `processing/match/sweep-schedule.test.ts` (11 tests and its seeded sequence), `processing/sweep-failures.test.ts` (10), `media/decoder-admission.functional.test.ts`, `tests/agents/agent-settings.integration.test.ts`, `tests/agents/question-figures.integration.test.ts`, `tests/processing/lot-groups.functional.test.ts` (2) and `tests/processing/match.integration.test.ts` (7). Assertions on the records are unchanged. The five settle-run tests of the Match file also make API requests, whose `request_completed` records the capture would include, so they capture with `keep` and read only the sweep's `match_` records.
+**Tests moved (task 4.2).** Tests that pass their logger on to code another task still owns use the new `capturedLog(t)`: a logger to pass, whose `records` hold everything written through it or through `log`, in order. Moved: `processing/match/sweep-schedule.test.ts` (11 tests and its seeded sequence), `processing/sweep-failures.test.ts` (10), `media/decoder-admission.functional.test.ts`, `tests/agents/agent-settings.integration.test.ts`, `tests/agents/question-figures.integration.test.ts`, `tests/processing/lot-groups.functional.test.ts` (2), `tests/processing/match.integration.test.ts` (7) and `media/media-backfill.functional.test.ts` (7). Assertions on the records are unchanged. The five settle-run tests of the Match file also make API requests, whose `request_completed` records the capture would include, so they capture with `keep` and read only the sweep's `match_` records.
 
 ## Open items
 
@@ -174,4 +174,10 @@ No blocking findings. One non-blocking finding, fixed in a commit no round revie
 - **Siblings.** The same search as PR-B for tests that name a converted event, including the failure-run events, found the files listed under task 4.
 - **Bound identifiers, role and level.** As PR-B: no source calls `.child(`, and each worker entry point configures the logger before the converted code runs. The local decoder dispatcher is the exception recorded above.
 - **Tried to break.** `capturedLog` nested inside another capture, as the seeded sweep sequence does once per seed: the newest capture receives the records and each stops in turn at the test's end. A test that expects no warning from the sweep while other code writes a warning through `log` would now fail; the six tests pass, so none does.
+
+### PR-C round 1 (GPT-6.2 Sol, head `32add0291`, 2026-12-16)
+
+One blocking finding, fixed: seven tests of `media/media-backfill.functional.test.ts` still read a passed recorder. They skip themselves unless `INTAKE_MEDIA_DECODER_IMAGE` names an image, so the local run had shown 20 skipped cases and no failure. They now use `capturedLog(t)`.
+
+**What hid it, and the check added.** A skipped case proves nothing about the conversion. The decoder image was built with `intake-server/scripts/build-media-image.cjs`, as CI does, and all 25 integration and functional files under `src/media` and `tests/media` were run with it set: every one passes with no case skipped. `media/stop-report.functional.test.ts` keeps its `recordingLog`: it writes to that recorder itself.
 
