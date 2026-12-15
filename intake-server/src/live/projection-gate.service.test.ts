@@ -133,6 +133,7 @@ describe('projection-gate', () => {
     })
     await assert.rejects(result, (error) => error instanceof ProjectionAborted)
     const elapsed = Date.now() - started
+    // TODO(#926): the upper bound is real elapsed time, so a loaded machine fails it.
     assert.ok(elapsed >= CANCEL_SETTLE_MS - 50 && elapsed < CANCEL_SETTLE_MS + 500, `${elapsed} ms`)
     assert.deepEqual(fake.statements, ['BEGIN', 'SELECT stuck'])
     assert.deepEqual(fake.releases, [true])
@@ -195,6 +196,7 @@ describe('projection-gate', () => {
     setImmediate(() => pass.abort(new ProjectionAborted('deadline')))
     await assert.rejects(result, (error) => error instanceof ProjectionAborted)
     const elapsed = Date.now() - started
+    // TODO(#926): the upper bound is real elapsed time, so a loaded machine fails it.
     assert.ok(elapsed >= CANCEL_SETTLE_MS - 50 && elapsed < CANCEL_SETTLE_MS + 500, `${elapsed} ms`)
     assert.equal(worked, false)
     assert.deepEqual(fake.releases, [true])

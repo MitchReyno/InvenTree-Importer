@@ -1709,3 +1709,10 @@ If a further round finds this class again, the alternative is to move discovery'
 - **State.** The scope row's `failure` gains a clearer, a successful discovery. No field is added.
 
 **Adversarial pass.** Codex: today's `status` with and without the login ID, and `cancel`, against a held sign-in (refused, no device code); hold actions against a sign-in today's dialog started (refused); an expired sign-in of either flow (ended by any action, as before). Projection: an outstanding discovery over a signed-out default, over a version with a list, and a failure older than the version's attempt (not shown). Scheduling: a burst of five rounds during one discovery (two discoveries in all); closing during a discovery with another round waiting (no second discovery). Profile: a synthetic-profile refresh with a default observed writes the scope row only. Found nothing further.
+
+### Third merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `42f72d969`: logging and the server modules read the process-wide clock (#919), and a docs change (#922). Three files conflicted, each on an import line or the architecture's Time paragraph: `model-catalog/worker.service.ts`, `shared-vm/coordinator.ts` and `intake-server/ARCHITECTURE.md`. Two test files had gained the same clock install from both sides. No behaviour changed.
+
+In the fast suite after this merge one test in `src/live/projection-gate.service.test.ts` failed on an elapsed-time bound while the machine was loaded, and passed three times alone. It is not PR-C's code; it is recorded as #926, and both assertions of that bound are marked. The merge commit's message says it adds the mark; the mark is in the commit after it.
+
