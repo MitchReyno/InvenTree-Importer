@@ -1,7 +1,14 @@
 'use strict'
 
 const assert = require('node:assert/strict')
-const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const test = require('node:test')
@@ -71,6 +78,12 @@ test('a suite’s totals are read from its report; a missing or empty report is 
   mkdirSync(join(directory, 'test-kit'))
   writeFileSync(join(directory, 'test-kit/lcov.info'), 'TN:\n')
   assert.equal(readTotals(directory, 'test-kit'), null)
+  assert.equal(existsSync(join(directory, 'test-kit/lcov.info')), false)
+
+  // A record cut off before its end is not a counted file.
+  mkdirSync(join(directory, 'media-decoder'))
+  writeFileSync(join(directory, 'media-decoder/lcov.info'), 'TN:\nSF:src/a.ts\nLF:3\n')
+  assert.equal(readTotals(directory, 'media-decoder'), null)
 })
 
 test('no suite names selects every suite, and named suites keep the table’s order', () => {

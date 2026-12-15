@@ -104,7 +104,7 @@ A rule the frontend copies from the server, such as how a session continues, is 
 `pnpm coverage` measures which source lines the tests run. It covers the frontend, contracts, the test kit, media decoder and the intake server's unit and policy tests. Name suites to run only those: `pnpm coverage frontend contracts`. The suite names are `frontend`, `contracts`, `test-kit`, `media-decoder` and `intake-server`.
 
 - Each suite leaves `coverage/<suite>/lcov.info`, which editor coverage extensions read. The frontend also leaves an HTML report at `coverage/frontend/index.html`. The command ends with one table of lines, functions and branches per suite.
-- Every suite runs even when an earlier one fails. The command fails if any test failed, unless `--tolerate-test-failures` is given, and always fails when a suite wrote no report or an empty one.
+- Every suite runs even when an earlier one fails. The command fails if any test failed, unless `--tolerate-test-failures` is given, and always fails when a suite wrote no report or an empty one. An empty report is removed.
 - Coverage is opt-in. A Node package's `test` script adds its coverage flags only when `COVERAGE_DIR` is set, which the command does. The frontend has a separate `test:coverage` script. An ordinary test run is unchanged.
 - Coverage makes a run 30 to 50 percent slower, so a time-sensitive test can fail under it and pass without it. The table names a suite whose tests failed. Its figures are then incomplete: they count what ran, which can be lower or higher than a passing run's.
 
@@ -117,7 +117,7 @@ A rule the frontend copies from the server, such as how a session continues, is 
 
 What the figures leave out:
 
-- A Node package counts the files under its `src` that a test run loads, directly or through another module. A file nothing loads is absent rather than counted as uncovered, so the package's figure is higher than it would be with every file counted. The frontend counts every `.ts` and `.tsx` file under `src`, loaded or not, except test files, `src/test/` and `src/test-setup.ts`.
+- A Node package counts the files under its `src` that a test run loads, directly or through another module, except `*.test.ts` files. A file nothing loads is absent rather than counted as uncovered, so the package's figure is higher than it would be with every file counted. The frontend counts every `.ts` and `.tsx` file under `src`, loaded or not, except `*.test.ts` and `*.test.tsx` files, `src/test/` and `src/test-setup.ts`. Fixture modules elsewhere under `src` are counted.
 - The intake server's integration and functional tests, the Python backend, the end-to-end journeys and the tooling tests are not measured.
 - There is no threshold: no figure fails a check.
 

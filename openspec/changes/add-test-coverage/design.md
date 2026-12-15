@@ -34,7 +34,7 @@ Accepted cost: each covered suite runs twice in CI. The repository is public, so
 
 The required test jobs remain the judge of whether tests pass. A coverage job that went red on a timing failure would teach readers to ignore it. A suite that fails under coverage still reports what ran. Its figures are incomplete for that run, lower or higher than a passing run's, and the summary names the suite.
 
-The frontend's coverage script raises the test and hook timeouts to 120 s, as `deep.yml` already does, so slower runs time out less often.
+The frontend's coverage script raises the test timeout to 120 s, as `deep.yml` does, and the hook timeout to the same, so slower runs time out less often.
 
 ### Scripts opt in through `COVERAGE_DIR`
 
@@ -46,7 +46,7 @@ ${COVERAGE_DIR:+--experimental-test-coverage '--test-coverage-include=src/**' '-
 
 Unset, the script runs exactly as before. `contracts`, `media-decoder` and `test-kit` name the `spec` reporter only when `TEST_JUNIT` is set; their `test` scripts now name it always, because naming any reporter replaces the default. Node's default is already `spec` when output is piped (checked 2026-12-15), so the output does not change.
 
-The frontend gets a `test:coverage` script and a `coverage` block in `vite.config.ts`: the V8 provider, `src/**/*.{ts,tsx}` included, test files and test support excluded, `text-summary`, `lcovonly` and `html` reporters, a report even when tests fail, and the reports written under the root `coverage/frontend/`. Its `test` script is unchanged.
+The frontend gets a `test:coverage` script and a `coverage` block in `vite.config.ts`: the V8 provider, the include and exclude lists that [TESTING.md](../../../TESTING.md#coverage) describes, `text-summary`, `lcovonly` and `html` reporters, a report even when tests fail, and the reports written under the root `coverage/frontend/`. Its `test` script is unchanged.
 
 Rejected: passing the flags through `NODE_OPTIONS` from the runner, with no script change. Every Node process in the tree would inherit them, including children a test starts, and a child that ran tests would overwrite the report.
 
@@ -104,9 +104,10 @@ No persisted application state changes. The only new files are reports under the
 Failure behavior:
 
 - A suite that fails: the runner continues, reports it, and exits non-zero unless told to tolerate it.
-- A suite that writes no report, or one with no source file: its row says so and the command fails even when test failures are tolerated, so the coverage job fails. That job is not a required check. The other suites' uploads still run, the missing suite's upload finds no file and does not fail its step, and the flag is carried forward.
+- A suite that writes no report, or one with no complete source record: the runner removes an empty report, its row says so and the command fails even when test failures are tolerated, so the coverage job fails. That job is not a required check. The other suites' uploads still run, the missing suite's upload finds no file and does not fail its step, and the flag is carried forward.
 - Coveralls unreachable or the repository not enabled there: uploads fail quietly. The job summary and the artifact still hold the figures.
-- A failed coverage job: the Report job still closes the build, and the missing flags are carried forward. A cancelled run closes nothing; the run that replaced it does.
+- A failed coverage job: the Report job still closes the build, and the missing flags are carried forward.
+- A run cancelled before its Report job starts makes no closing call. The run that replaced it decides by its own draft state and changed paths whether it measures and closes a build.
 
 Authority: the workflow uses the default token with read permission. No secret is added.
 
@@ -132,7 +133,7 @@ No migration. Rollout is the merge of the first pull request, after the owner en
 ## Risks and open decisions
 
 - **Coveralls unknowns.** Its documentation does not say what the comment contains, how far back a carry-forward looks, or whether the free tier withholds a feature. The first real runs answer these. If project coverage or carry-forward does not work, the fallback is the in-repo script from the proposal, and the collection work stands.
-- **Node packages report only files a test run loads.** A source file nothing loads, directly or through another module, is absent from the report, so a package's figure is higher than it would be with every file counted. The frontend counts every source file except tests and test support. This is recorded in `TESTING.md`. The integration and functional tiers load most of the server, which narrows the gap for `intake-server`.
+- **Node packages report only files a test run loads.** A source file nothing loads, directly or through another module, is absent from the report, so a package's figure is higher than it would be with every file counted. The frontend counts files no test loads. [TESTING.md](../../../TESTING.md#coverage) states exactly what each runner counts. The integration and functional tiers load most of the server, which narrows the gap for `intake-server`.
 - **Killed children are not counted.** A process a test stops with `SIGKILL`, or with a `SIGTERM` it does not handle, writes no coverage. This affects the second step's functional tier and is recorded there.
 - **No HTML report for the Node packages locally.** They write lcov, which editor coverage extensions read, and the terminal table lists uncovered lines. Coveralls gives the per-line view for CI runs.
 - **Experimental flag.** `--experimental-test-coverage` may change in a later Node major. The pinned `.node-version` controls when that is met.

@@ -88,7 +88,7 @@ const COUNTS = {
   BRH: ['branches', 'hit'],
 }
 
-/** Sums an lcov report's per-file summary records. */
+/** Sums an lcov report's per-file summary records. A file counts once its record is complete. */
 function lcovTotals(text) {
   const totals = {
     files: 0,
@@ -99,7 +99,7 @@ function lcovTotals(text) {
   for (const line of text.split('\n')) {
     const split = line.indexOf(':')
     const key = line.slice(0, split)
-    if (key === 'SF') {
+    if (line === 'end_of_record') {
       totals.files += 1
     } else if (Object.hasOwn(COUNTS, key)) {
       const [kind, count] = COUNTS[key]
@@ -112,7 +112,8 @@ function lcovTotals(text) {
 
 /**
  * A suite's totals from its report under `directory`. Null when it wrote none, or one with no
- * source file: a run that collected nothing still leaves the reporter's empty file.
+ * complete source record: a run that collected nothing still leaves the reporter's empty file,
+ * which is removed so that nothing uploads it.
  */
 function readTotals(directory, suite) {
   const report = join(directory, suite, 'lcov.info')
@@ -120,8 +121,12 @@ function readTotals(directory, suite) {
     return null
   }
   const totals = lcovTotals(readFileSync(report, 'utf8'))
+  if (totals.files === 0) {
+    rmSync(report)
+    return null
+  }
 
-  return totals.files === 0 ? null : totals
+  return totals
 }
 
 function share({ found, hit }) {
