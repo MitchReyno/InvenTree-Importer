@@ -252,6 +252,31 @@ describe('clock timer helpers', () => {
     assert.equal(fake.pending(), 0)
   })
 
+  it('sleep rejects with AbortError when a synchronous clock aborts and fires inside after()', async (t) => {
+    const syncController = new AbortController()
+    const syncCause = new Error('aborted during sync after')
+    let syncCancelled = 0
+    t.after(
+      installClock({
+        now: () => 0,
+        wallNow: () => new Date(0),
+        epochMs: () => 0,
+        after(_ms, fire) {
+          syncController.abort(syncCause)
+          fire()
+          return () => {
+            syncCancelled += 1
+          }
+        },
+      }),
+    )
+    await assert.rejects(sleep(10, { signal: syncController.signal }), (error: unknown) => {
+      const err = error as Error & { code?: string; cause?: unknown }
+      return err.name === 'AbortError' && err.code === 'ABORT_ERR' && err.cause === syncCause
+    })
+    assert.equal(syncCancelled, 1)
+  })
+
   it('every clamps zero intervals, cancels cleanly, and rearms from actual start with ceil rounding', (t) => {
     const fake = fakeClock()
     t.after(installClock(fake.clock))

@@ -100,6 +100,7 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let settled = false
     let abortSubscription: Disposable | undefined
+    let cancelTimer: (() => void) | undefined
 
     const finish = () => {
       if (settled) {
@@ -115,11 +116,11 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
       if (!finish()) {
         return
       }
-      cancelTimer()
+      cancelTimer?.()
       reject(abortError(signal?.reason))
     }
 
-    const cancelTimer = clock.after(
+    const cancel = clock.after(
       ms,
       () => {
         if (signal?.aborted) {
@@ -133,8 +134,13 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
       },
       options?.unref === undefined ? undefined : { unref: options.unref },
     )
-    if (!settled && signal) {
-      abortSubscription = addAbortListener(signal, onAbort)
+    if (settled) {
+      cancel()
+    } else {
+      cancelTimer = cancel
+      if (signal) {
+        abortSubscription = addAbortListener(signal, onAbort)
+      }
     }
   })
 }
@@ -202,15 +208,16 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
   const unref = options?.unref ?? true
   let settled = false
   let abortSubscription: Disposable | undefined
+  let cancelTimer: (() => void) | undefined
 
   const onParentAbort = () => {
     settled = true
     abortSubscription?.[Symbol.dispose]()
     abortSubscription = undefined
-    cancelTimer()
+    cancelTimer?.()
   }
 
-  const cancelTimer = clock.after(
+  const cancel = clock.after(
     ms,
     () => {
       settled = true
@@ -220,8 +227,13 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
     },
     { unref },
   )
-  if (!settled && parent) {
-    abortSubscription = addAbortListener(parent, onParentAbort)
+  if (settled) {
+    cancel()
+  } else {
+    cancelTimer = cancel
+    if (parent) {
+      abortSubscription = addAbortListener(parent, onParentAbort)
+    }
   }
   const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
   return {
@@ -230,7 +242,7 @@ export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): Timeo
       settled = true
       abortSubscription?.[Symbol.dispose]()
       abortSubscription = undefined
-      cancelTimer()
+      cancelTimer?.()
     },
   }
 }

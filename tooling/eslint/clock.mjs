@@ -5,7 +5,13 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import astHelpers from '../clock/ast-helpers.cjs'
 
-const { buildReferenceMap, classifyReceiver, staticPatternKey, staticPropertyName } = astHelpers
+const {
+  buildReferenceMap,
+  classifyReceiver,
+  hasRuntimeBinding,
+  staticPatternKey,
+  staticPropertyName,
+} = astHelpers
 
 const RULE_FILE = 'intake-server/clock-rule.json'
 const PACKAGE = 'intake-server'
@@ -76,9 +82,11 @@ export const noDirectTimersRule = {
         for (const ref of scope.through) {
           if (TIMER_GLOBALS.has(ref.identifier.name)) reportGlobalRef(ref)
         }
-        for (const variable of scope.variables) {
-          if (variable.defs.length === 0 && TIMER_GLOBALS.has(variable.name)) {
-            for (const ref of variable.references) reportGlobalRef(ref)
+        for (const current of context.sourceCode.scopeManager?.scopes ?? [scope]) {
+          for (const variable of current.variables) {
+            if (!hasRuntimeBinding(variable) && TIMER_GLOBALS.has(variable.name)) {
+              for (const ref of variable.references) reportGlobalRef(ref)
+            }
           }
         }
       },
@@ -114,7 +122,8 @@ export const noDirectTimersRule = {
             if (spec.importKind === 'type') continue
             const imported =
               spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value
-            if (TIMER_GLOBALS.has(imported)) context.report({ node: spec, message: TIMER_MESSAGE })
+            if (TIMER_GLOBALS.has(imported) || imported === 'default')
+              context.report({ node: spec, message: TIMER_MESSAGE })
           } else {
             context.report({ node: spec, message: TIMER_MESSAGE })
           }
@@ -132,7 +141,8 @@ export const noDirectTimersRule = {
         for (const spec of node.specifiers) {
           if (spec.exportKind === 'type') continue
           const local = spec.local.type === 'Identifier' ? spec.local.name : spec.local.value
-          if (TIMER_GLOBALS.has(local)) context.report({ node: spec, message: TIMER_MESSAGE })
+          if (TIMER_GLOBALS.has(local) || local === 'default')
+            context.report({ node: spec, message: TIMER_MESSAGE })
         }
       },
       ExportAllDeclaration(node) {
@@ -153,9 +163,32 @@ export const noDirectTimersRule = {
             : node.source.type === 'TemplateLiteral' && node.source.expressions.length === 0
               ? (node.source.quasis[0]?.value?.cooked ?? '')
               : null
-        if (specifier !== null && TIMER_MODULES.test(specifier)) {
-          context.report({ node, message: TIMER_MESSAGE })
+        if (specifier === null || !TIMER_MODULES.test(specifier)) return
+        const awaited = node.parent?.type === 'AwaitExpression' ? node.parent : node
+        const holder = awaited.parent
+        if (
+          holder?.type === 'MemberExpression' &&
+          holder.object === awaited &&
+          staticPropertyName(holder) === 'setImmediate'
+        ) {
+          return
         }
+        const pattern =
+          holder?.type === 'VariableDeclarator' && holder.init === awaited
+            ? holder.id
+            : holder?.type === 'AssignmentExpression' && holder.right === awaited
+              ? holder.left
+              : null
+        if (
+          pattern?.type === 'ObjectPattern' &&
+          pattern.properties.length > 0 &&
+          pattern.properties.every(
+            (prop) => prop.type === 'Property' && staticPatternKey(prop) === 'setImmediate',
+          )
+        ) {
+          return
+        }
+        context.report({ node, message: TIMER_MESSAGE })
       },
     }
   },

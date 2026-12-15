@@ -55,12 +55,27 @@ function buildReferenceMap(scopeManager) {
   return map
 }
 
+function isAmbientDef(def) {
+  for (let current = def?.node; current; current = current.parent) {
+    if (current.declare === true) return true
+  }
+  for (let current = def?.parent; current; current = current.parent) {
+    if (current.declare === true) return true
+  }
+  return false
+}
+
+/** True when `variable` has at least one non-ambient runtime declaration. */
+function hasRuntimeBinding(variable) {
+  return Boolean(variable && variable.defs.some((def) => !isAmbientDef(def)))
+}
+
 function isUnshadowedGlobal(refMap, node, name) {
   const unwrapped = unwrapExpression(node)
   if (!unwrapped || unwrapped.type !== 'Identifier' || unwrapped.name !== name) return false
   const ref = refMap.get(unwrapped)
   if (!ref) return true
-  return !ref.resolved || ref.resolved.defs.length === 0
+  return !hasRuntimeBinding(ref.resolved)
 }
 
 function isGlobalObject(refMap, node) {
@@ -98,6 +113,7 @@ function classifyReceiver(refMap, node) {
 module.exports = {
   buildReferenceMap,
   classifyReceiver,
+  hasRuntimeBinding,
   isGlobalAbortSignal,
   isGlobalObject,
   isUnshadowedGlobal,

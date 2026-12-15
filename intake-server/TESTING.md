@@ -71,7 +71,7 @@ The helpers nest: each puts back the clock from before it, and ending an outer o
 
 The clocks to install:
 
-- **`manualClock()`** moves only when the test calls `advance`. `stepWall` moves its wall readings alone, as a clock change does, and `stepNow` advances monotonic and wall readings without firing due timers (modelling an event-loop stall where a deadline passes before its timer callback runs). Prefer it in new tests.
+- **`manualClock()`** moves only when the test calls it: `advance` moves time and runs due timers, `stepNow` moves monotonic and wall readings without running due timers (modelling an event-loop stall where a deadline passes before its timer callback runs), and `stepWall` moves wall readings alone, as a clock change does. Prefer it in new tests.
 - **`fastClock(speed, dropAfterMs?, { scaleWall })`** runs real time faster for a process under test. Pass `{ scaleWall: false }` to scale monotonic readings and timers while keeping wall readings aligned with real time across processes.
 - **`capturedClock()`** stays on real time after a later mock.
 - **`{ ...systemClock, wallNow: () => later }`** fakes one reading and leaves the others real.

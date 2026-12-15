@@ -159,3 +159,13 @@
   5. Minor: `every` dropped the interval if the callback threw. Moved rearming into `finally` when `!stopped`, with a regression.
   6. Minor: `timeoutSignal` returned `parent` directly when pre-aborted instead of `AbortSignal.any([parent])`. Updated to return `AbortSignal.any([parent])` (still scheduling zero timers), with a regression.
 - **Pre-review impact check (Round 5):** Verified zero `/* eslint ... */` inline configs exist in `intake-server/src`; ran clock tests, clock tooling tests, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:tests`, `lint:markdown`, `typecheck:intake`, and `format:check`.
+
+### 2026-12-16 — PR-A Review Round 5 (Codex `gpt-6.2-sol`, reviewed `cfd856d36`)
+
+- **Findings (0 Critical, 4 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `sleep` could hit a `ReferenceError` on `cancelTimer` if a synchronous test clock aborted the signal and invoked the callback before `clock.after()` returned. Declared `let cancelTimer` before `clock.after()` and invoked `cancel()` immediately when `settled` is already true on return (applied symmetrically to `timeoutSignal`), with a synchronous abort-and-fire regression.
+  2. Important: `import { default as timers } from 'node:timers'` and `export { default as timers } from 'node:timers'` bypassed `clock/no-direct-timers`. Refused `default` named specifiers in both `ImportDeclaration` and `ExportNamedDeclaration`, with fixtures.
+  3. Important: ambient `declare const setInterval` / `declare const globalThis` hid runtime timer calls from `clock/no-direct-timers` and `ast-helpers.cjs`. Added `hasRuntimeBinding(variable)` (ignoring ambient `declare` defs) and used it in both `ast-helpers.cjs` and `Program:exit`, with fixtures.
+  4. Important: dynamic `import('node:timers/promises')` rejected explicit `setImmediate` selection (`const { setImmediate } = await import('node:timers/promises')`). Allowed statically identifiable `setImmediate`-only destructuring and member access while continuing to reject timer selections and unrestricted imports, with fixtures.
+  5. Minor: Clarified `manualClock()` wording in `intake-server/TESTING.md` (`advance`, `stepNow`, `stepWall`).
+- **Pre-review impact check (Round 6):** Verified `clock.test.ts`, `clocks.test.ts`, `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `timer-legacy-shrinks.cjs`, `eslint`, `lint:tooling`, `typecheck`, `lint:markdown`, and `format:check`.

@@ -53,20 +53,25 @@ const TIMERS = [
   'export const doubleGlobal = globalThis.globalThis.setTimeout(() => {}, 10)',
   'export function defaultParamDestructure({ setTimeout: later } = globalThis) { return later }',
   'export function defaultParamInit(x = globalThis.setTimeout(() => {}, 10)) { const globalThis = { setTimeout() {} }; return [x, globalThis] }',
+  "import { default as timersDefault } from 'node:timers'",
+  "export { default as timersReexport } from 'node:timers'",
+  "export const dynTimer = async () => { const { setTimeout: s } = await import('node:timers/promises'); return s }",
   "export { setTimeout as reexportedTimeout } from 'node:timers'",
   "export * from 'node:timers/promises'",
   "import { setImmediate as immediate } from 'node:timers/promises'",
   "export { setImmediate as reexportedImmediate } from 'node:timers/promises'",
+  "export const dynImmediate = async () => { const { setImmediate: imm } = await import('node:timers/promises'); return imm }",
+  "export const dynImmediateMember = async () => (await import('node:timers/promises')).setImmediate",
   "export type { setTimeout as TimeoutType } from 'node:timers'",
   'export const ok1 = setImmediate(() => {})',
   'export const ok2 = (sock: { setTimeout(ms: number): void }) => sock.setTimeout(10)',
   'export type Handle = ReturnType<typeof setTimeout>',
   'export const ok3 = (setTimeout: () => void) => setTimeout()',
   'export const ok4 = (globalThis: { setTimeout(): void; AbortSignal: { timeout(): void } }, AbortSignal: { timeout(): void }) => { const { "setTimeout": s } = globalThis; const { "timeout": t } = AbortSignal; const { AbortSignal: { timeout: gt } } = globalThis; const fn = ({ setTimeout: d } = globalThis) => d; return [s, t, gt, fn, (AbortSignal!).timeout()] }',
-  'export const ok5 = [delay, repeat, timersNs, immediate]',
+  'export const ok5 = [delay, repeat, timersNs, timersDefault, immediate]',
 ]
 const TIMER_LINES = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
 ]
 const TEST_SUPPORT = "export const support = () => import('#test/support/clocks.ts')"
 
@@ -99,6 +104,12 @@ const FILES = {
     "export const install = () => import('#/time/install.ts')",
   ],
   'agents/timers.ts': TIMERS,
+  'agents/ambient-timer.ts': [
+    'declare const setInterval: (cb: () => void, ms: number) => unknown',
+    'declare const globalThis: { setInterval(cb: () => void, ms: number): unknown }',
+    'export const a = setInterval(() => {}, 10)',
+    'export const b = globalThis.setInterval(() => {}, 10)',
+  ],
   'agents/legacy-timer.ts': [...TIMERS, 'export const readStillFails = Date.now()'],
   'agents/real-timer.ts': [
     '// eslint-disable-next-line clock/no-direct-timers -- real time timer: native pool handle',
@@ -157,7 +168,8 @@ const REFUSED = {
   'time/deadline.ts': [1, 3, 4, 5],
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/timers.ts': TIMER_LINES,
-  'agents/legacy-timer.ts': [33],
+  'agents/ambient-timer.ts': [3, 4],
+  'agents/legacy-timer.ts': [38],
   'agents/real-timer.ts': [3],
   'agents/cross-category.ts': [2, 4],
   'agents/library.test.ts': [11, 12, 13],
