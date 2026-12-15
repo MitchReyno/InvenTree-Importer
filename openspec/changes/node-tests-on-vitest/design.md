@@ -74,11 +74,21 @@ The files `tests/placement.json` marks `vm-mounted` run inside app images, which
 
 Alternative: install Vitest in app images. Rejected here because it grows every image for nine files; recorded as open for Mitch.
 
+### Every file has one owner at every entry point
+
+Each test file is run by exactly one leaf script, and each aggregate script and CI job reaches each of its files exactly once. The collection check enforces this for the four packages from PR-A on: it expands every package script, aggregate included, and every CI entry point into the files it runs and under which runner, and fails a file run twice, by neither runner, or by the wrong one. It runs the aggregates against stub runners, so a script that calls another twice is caught.
+
+Two consequences are fixed here rather than left to the check. `test:process` stays parallel then serial, and `test:process:serial` is the only caller of the mounted script. The `node:test` file kept in `test-kit` for `ownedResources` is run by `test-kit`'s `test` script through the built-in runner, beside the Vitest projects, and PR-A's evidence shows its cases in that package's case list.
+
 ### One launcher for named files
 
 Two review rounds each found callers that start the runner on named files outside the package scripts: `pnpm db:intake test:files`, `run-media-pg.cjs`, `deep.yml`, and the host-decoder contention check (`intake-server/tests/qualification/host-decoder-contention.ts`) that runs one named case in each of two checkouts and reads the built-in runner's `pass 1` line. While the change is open a selection can mix files owned by different runners, and afterwards the nine mounted files still differ from the rest. Fixing each caller alone leaves the next one to be found, so the rule is built once.
 
-`intake-server/scripts/run-test-files.cjs` takes file paths, an optional case-name filter and options for concurrency and the database sweep. It reads which runner owns each file from the same list the collection check uses, runs each group with its runner (serial files last and one at a time), and prints one result line per file in a form of its own, so no caller parses a runner's output. Every caller above goes through it. `run-media-pg.cjs` passes the no-sweep option, as its contract requires. In the contention check each checkout runs its own copy of the launcher, so a built-in-runner checkout and a Vitest one can be paired.
+`intake-server/scripts/run-test-files.cjs` takes file paths, an optional case-name filter and options for concurrency and the database sweep. It reads which runner owns each file from the same list the collection check uses, runs each group with its runner (serial files last and one at a time), and prints one result line per file in a form of its own, so no caller parses a runner's output. Every caller above goes through it.
+
+A run with a case-name filter is a different thing from a file's full run. The functional rule, that a file running a case starts a process or worker, is a verdict on the whole file; one selected case may rightly start nothing, as the media helper's `empty media handles reject rollback` selection does. So the launcher's filtered mode keeps the guard's capability checks, drops the whole-file verdict, and fails if the filter selected no case. The kind scripts and CI always run whole files and keep the verdict.
+
+The contention check pairs two checkouts, and one may predate the launcher. The launcher run from the newer checkout drives both: for a checkout with no launcher of its own it uses the built-in runner's command and reads its result itself, which is the only place that output is parsed. PR-A qualifies one pairing against a commit from before the launcher. `run-media-pg.cjs` passes the no-sweep option, as its contract requires. In the contention check a built-in-runner checkout and a Vitest one can be paired.
 
 A policy test fails any workflow, package script or script under `tooling/`, `.github/`, `intake-server/scripts/` or `intake-server/tests/qualification/` that starts a runner on the four packages' files, whether written as a command line (`tsx --test`, `node --test`, `vitest run`) or as an argument list containing `--test` or `vitest`. The launcher, the package scripts' own kind commands and the two VM smoke scripts are the listed exceptions; the workflow step that runs `tooling`'s own tests is outside its scope. A new caller therefore fails CI until it uses the launcher.
 
@@ -111,7 +121,8 @@ Nothing persisted changes.
 | No test lost or renamed | The case-list comparison above, per PR, with the comparator's own delete and duplicate tests |
 | The functional rule still holds | The three fixture files through the `functional` project |
 | Budgets still gate each package | The over-budget and missing-report fixtures |
-| Named-file callers route by owner | The launcher's tests: a mixed selection runs each file once under its owner, serial files last, with and without the sweep and a name filter; the policy test fails a fixture script that calls a runner directly |
+| One owner per file at every entry point | The collection check over every script and CI entry point, with its own fixtures for a file run twice, by neither runner and by the wrong one |
+| Named-file callers route by owner | The launcher's tests: a mixed selection runs each file once under its owner, serial files last, with and without the sweep; a filtered case that starts no process passes and a filter matching nothing fails; a checkout without a launcher is driven by the built-in runner; the policy test fails a fixture script that calls a runner directly |
 | Deep workflow still runs its files | A dispatched run on the head of PR-D and PR-E |
 | Older commits still replay | PR-E's two baseline replays |
 | Coverage still collected | `pnpm coverage <suite>` per package, covered-file list compared with the base |

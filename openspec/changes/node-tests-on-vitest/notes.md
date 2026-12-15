@@ -48,3 +48,20 @@ Searches for the class: `git grep -lE "tsx --test|node --test|--import tsx --tes
 ### Adversarial pass before round 3
 
 Tried the launcher against each caller's contract: `test:files` with a serial file (one at a time, last), `run-media-pg.cjs` (no sweep), the contention check (a name filter, one case per side, either runner), the deep workflow (timeouts passed through), and a replay of an old commit (its own scripts run; no launcher is required of it, because the workflow calls only package scripts). Tried the policy test against the kind commands in package scripts and the smoke scripts (allowed) and a new helper script (refused). Nothing new found.
+
+### Round 3 (commit 06593984e, 2026-12-15)
+
+The reviewer confirmed the launcher accounts for the existing named-file callers and that the serial-job merge keeps the five-report shape. Four blocking findings in the fixes themselves:
+
+1. The mounted script was called from both `test:process` and `test:process:serial`, so the aggregate ran nine files twice.
+2. A filtered media run selects a case that starts no process and would fail the whole-file functional verdict.
+3. The contention check can pair with a checkout from before the launcher.
+4. The kept `node:test` file in `test-kit` had no script running it.
+
+Findings 1 and 4 share a rule, now stated in the design and enforced by the collection check from PR-A: one owning script per file, each reached once from every aggregate and CI entry point. Findings 2 and 3 are fixed in the launcher's design: a filtered mode without the whole-file verdict, and a path for a checkout with no launcher.
+
+Three rounds have each found new blocking points (5, 3, 4). The later ones are narrower and sit in the fixes rather than the original plan, but the count is not falling. One more round is run on this commit's successor. If it again finds only defects in new fix text, the remaining ones are recorded under the design's risks for the PR that builds the piece, since each of the seven PRs is reviewed on its own.
+
+### Adversarial pass before round 4
+
+Tried the one-owner rule on each package's aggregate (`test`, `test:process`, root `test:intake`) and on the kept `test-kit` file; tried the filtered mode with a filter matching nothing (fails), one case that starts nothing (passes) and a whole-file run through the kind script (verdict kept); tried the contention pairing with an older checkout on either side. Nothing new found.

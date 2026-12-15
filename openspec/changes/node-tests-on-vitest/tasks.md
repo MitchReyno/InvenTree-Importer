@@ -45,13 +45,13 @@ Complete and verify a checkbox action, then check it before committing the work,
 
 - [ ] 1.1 Move the Vitest runner to `tooling/test-placement/` and point the frontend at it, with the frontend suite unchanged.
 - [ ] 1.2 Add the shared setup that returns to real timers, and the leak test.
-- [ ] 1.3 Make `vitest-guard.mjs` take the package's policy, with a guarded fixture per package, and move the collection check and the static placement checker to read Vitest projects.
+- [ ] 1.3 Make `vitest-guard.mjs` take the package's policy, with a guarded fixture per package, and move the collection check and the static placement checker to read Vitest projects. Extend the collection check to every script, aggregate and CI entry point, with its fixtures.
 - [ ] 1.4 Add the top-level-case check to the runner and re-point the ESLint rule.
 - [ ] 1.5 Write the characterisation test of teardown order. Add `testCleanup` to `test-kit` and use it in `ownedResources` and the seven support modules, importing nothing from `vitest`. Search for tests that register several cleanup hooks and depend on order.
 - [ ] 1.6 Bring the codemod from the trial branch under `tooling/`, with tests for each row of the conversion table.
 - [ ] 1.7 Extend the budget report to take several package-labelled Vitest reports beside JUnit, with the over-budget and missing-report fixtures, and write the case-list comparator with its mapping input and its delete and duplicate tests.
-- [ ] 1.9 Convert `test-kit` and `media-decoder`, their scripts, workflow steps, budgets and coverage, updating the tooling tests that quote the old flags. Keep `test-kit`'s `node:test` file for `ownedResources` and add the Vitest pair. Run the comparison, the two mutations and `pnpm coverage`.
-- [ ] 1.10 Add `run-test-files.cjs` with its tests, move `test:files`, `run-media-pg.cjs`, `deep.yml` and the host-decoder contention check onto it, and add the policy test against direct runner calls. Dispatch the deep workflow on the PR's head.
+- [ ] 1.9 Convert `test-kit` and `media-decoder`, their scripts, workflow steps, budgets and coverage, updating the tooling tests that quote the old flags. Keep `test-kit`'s `node:test` file for `ownedResources`, run by the package's `test` script, and add the Vitest pair. Run the comparison, the two mutations and `pnpm coverage`.
+- [ ] 1.10 Add `run-test-files.cjs` with its tests, move `test:files`, `run-media-pg.cjs`, `deep.yml` and the host-decoder contention check onto it, and add the policy test against direct runner calls. Give the launcher its filtered mode and its path for a checkout without a launcher, and qualify the contention check against a commit from before the launcher. Update the fake `pnpm` expectations in `tooling.functional.test.ts`. Dispatch the deep workflow on the PR's head.
 - [ ] 1.8 Prove `--shard`, `globalSetup`, `fileParallelism: false`, a suite-level timeout and the case-list reporter on these packages, and record a CI timing.
 
 ## 2. Contracts
@@ -96,7 +96,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 
 - [ ] 5.1 Fetch the base's tier reports.
 - [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, and move the scripts. Make the runner give the functional rule's verdict, with its three fixtures.
-- [ ] 5.3 Add `test:process:mounted` to `test:process` and inside `test:process:serial`, with the merge and its test, and list the nine files in the collection check.
+- [ ] 5.3 Add `test:process:mounted`, called only from `test:process:serial`, with the merge and its test, and list the nine files in the collection check.
 - [ ] 5.5 Dispatch the deep workflow on the PR's head, run the contention check with one checkout on each runner, and replay a pre-conversion commit and the head through the baseline workflow.
 - [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing.
 
