@@ -57,7 +57,7 @@ Each conversion PR runs, and records in its body with the commit they ran on:
 | PR-D | Agent sessions, tools, raw output and the host-side channels read time from the clock | 7 | The session worker's files call each other | PR-A | Base `main`; branch `refactor/inject-the-clock-sessions`; `refactor(inject-the-clock): pass the clock to agent sessions (PR-D)` | As PR-B, plus the seeded harnesses that cover the converted files |
 | PR-E | `AgentChild` and the VM guest files read time from the clock | 8 | These files are bundled into the guest, so they share one piece of evidence: the bundle builds and runs | PR-A | Base `main`; branch `refactor/inject-the-clock-vm`; `refactor(inject-the-clock): pass the clock to the agent child and VM guest (PR-E)` | As PR-B, plus the guest bundle build and, with Mitch's go-ahead, a real-VM smoke run |
 | PR-F | The legacy list is empty and its machinery is gone; the documents describe the finished rule | 9 | It can only be done once every conversion has merged | PR-B to PR-E | Base `main`; branch `refactor/inject-the-clock-close`; `refactor(inject-the-clock): remove the legacy list (PR-F)` | Lint over the whole tree with no list; tooling tests; review; green CI |
-| PR-Z | Archive the change, then remove its worktrees and local branches | 10 | It closes the change once its delivered work has merged | Every other bundle merged | Base `main`; branch `docs/inject-the-clock-archive`; `docs(inject-the-clock): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, worktrees and local branches removed after the archive, review, CI green |
+| PR-Z | Archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | 10 | It closes the change once its delivered work has merged | Every other bundle merged | Base `main`; branch `docs/inject-the-clock-archive`; `docs(inject-the-clock): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
 
 PR-B to PR-E merge in any order. Each takes a merge of `main` before review if another has landed, and re-runs its checks. Because no read changes clock, a value produced in one PR's files and read in another's stays on one clock whichever lands first.
 
@@ -230,25 +230,23 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 ## 10. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
-- Outcome: every `tasks.md` box is checked and the change is moved to `openspec/changes/archive/`. The worktrees and local branches used by the change are then removed.
+- Outcome: every `tasks.md` box is checked and the change is moved to `openspec/changes/archive/`. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
 - Prerequisites: Every other task is complete and every other PR bundle has merged.
-- Verification: `pnpm openspec:overlap --change inject-the-clock`, strict validation of the change, and no unchecked box left in `tasks.md`. The change's worktrees and local branches are removed after the archive.
+- Verification: `pnpm openspec:overlap --change inject-the-clock`, strict validation of the change, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
 - [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
 - [ ] 10.2 Run `pnpm openspec:overlap --change inject-the-clock`. The change declares `skip_specs: true`, so there is nothing to sync.
 - [ ] 10.3 Record the final open items in `notes.md`, archive the change, and update to the archived path the BI-055 index entry's status and links, BI-062's index link to this change, and the link in `openspec/changes/monotonic-deadlines-and-clock-timers/README.md`. Check each resolves after the move.
 
-- [ ] 10.4 After the change is archived and that commit is pushed, remove the worktrees and local branches used by the change. Follow the removal rules below. Check this box only once every belonging checkout except this one is gone.
+Keep the following removal rules in every change. Do not drop them when rewriting the plan. Do not make this removal a checkbox. An unchecked box blocks the archive, and the removal happens only after the archive pull request has merged.
 
-Keep the following removal rules in every change. Do not drop them when rewriting the plan.
-
-Do this only after the change directory is under `openspec/changes/archive/` and the commit that put it there has been pushed. Do not remove these checkouts before the archive. Leave remote branches in place; the archive pull request keeps its remote branch.
+Do this only after the sync-and-archive pull request has merged into `main`. Do not remove these checkouts before that merge. Leave remote branches in place; the archive pull request keeps its remote branch. The change is fully archived only once these removals are done.
 
 A local branch belongs to this change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. The other names are the active directories under `openspec/changes/` and the archived directory names with the leading `YYYY-MM-DD-` removed. Do not judge the rest of the path.
 
 Remove each belonging worktree with `git worktree remove` and no `--force`, then delete each belonging local branch with `git branch -d`. Use `git branch -D` only when `-d` refuses a branch that has no commit missing from its upstream, or whose upstream ref is gone and whose tip is the head of a merged pull request for this change. Leave the trunk, another change's checkout, a dirty or locked worktree, and any branch that is ahead of its upstream or that has commits not on a remote.
 
-Run the removals from a checkout that is not being removed. Remove every belonging worktree and local branch except the checkout that will push this box. Check the box, commit and push, then from the main checkout remove that last worktree and its local branch. If a removal is refused, report it and do not force it. If the last removal fails after this box was pushed, say so on the archive pull request; the step is not finished. A belonging checkout that remains, or one left because its name is ambiguous, keeps this box unchecked until the user says to leave it.
+Run the removals from a checkout that is not being removed. After the pull request has merged, remove every belonging worktree and local branch from the main checkout. If you are in one of those checkouts, remove the others first, then from the main checkout remove that last worktree and its local branch. If a removal is refused, report it and do not force it. If a removal fails after the pull request has merged, say so on that pull request; the change is not fully archived. A belonging checkout that remains, or one left because its name is ambiguous, means the change is not fully archived until the user says to leave it.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -256,4 +254,4 @@ For each bundle, record the reviewed commit, the check results and the published
 
 Findings outside a PR's scope become known issues with a priority and are listed in the PR body and `notes.md`. The blocking bar for the conversion PRs: a read that changed clock or moved, a changed stored or sent value, a changed wait, a changed test expectation, or a production path left on a default clock. A finding that a wait follows the wall clock, or that a timer is not on the clock, is BI-062's and is not a finding here. Test-only and wording findings are fixed in batch.
 
-The BI-055 entry moves to In progress when PR-A opens and to Done only after PR-F has merged. PR-Z then archives the change and, after that commit is pushed, removes the change's worktrees and local branches.
+The BI-055 entry moves to In progress when PR-A opens and to Done only after PR-F has merged. PR-Z then archives the change. After that pull request merges into `main`, remove the change's worktrees and local branches. The change is fully archived only then.
