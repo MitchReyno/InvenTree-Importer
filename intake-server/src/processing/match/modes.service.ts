@@ -24,7 +24,7 @@ import {
 } from '#/processing/reads.service.ts'
 import {
   insertAttemptMode,
-  MATCH_ITEMS,
+  selectAcknowledgedMatchItems,
   selectAppliedMode,
   selectContinuationOwed,
   selectOwedModes,
@@ -193,9 +193,11 @@ export async function applyAcknowledgedModes(
   fromSeq: bigint,
   toSeq: bigint,
 ): Promise<boolean> {
-  const rows = await client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
-    `${MATCH_ITEMS} AND i.seq > $2 AND i.seq <= $3 ORDER BY i.seq`,
-    [lineageId, fromSeq.toString(), toSeq.toString()],
+  const rows = await selectAcknowledgedMatchItems(
+    client,
+    lineageId,
+    fromSeq.toString(),
+    toSeq.toString(),
   )
   if (!rows.rows.length) {
     return false

@@ -1091,7 +1091,7 @@ PR-F merged as `add977615` ([#873](https://github.com/MitchReyno/InvenTree-Impor
 - Nullable conditionals: `selectMatchLots` (`lotId === null`) and `selectAppliedMode` (`lotId === undefined`) keep the base expressions, so the filter is still dropped in exactly the same cases.
 - Merges: each merged pair read the same table from the same module with the same text, so a merge cannot change which rows a call reaches. `updateMatchDecided`'s two sources listed `SET` columns in a different order, which changes nothing.
 - Services hold no SQL beyond transaction control (`settle.service.ts`'s savepoints, `read.service.ts`'s `SET TRANSACTION`). Only the listed fragment consumers import a match repository from outside the module (ESLint clean).
-- Searches still run outside locks and validation reruns them under its locks: `search.service.ts` and `validation.service.ts` keep their call order, and `order-g` shows no change in either.
+- Searches still run outside locks. Validation still reads the standing under locks, reruns the remote reads between transactions and rechecks the pins under locks (`validation.service.ts`, `review/prepare-selection.service.ts`). Both keep their call order, and `order-g` shows no change in either.
 
 ### PR-G: gates before round 1 (2026-12-15)
 
@@ -1100,3 +1100,15 @@ PR-F merged as `add977615` ([#873](https://github.com/MitchReyno/InvenTree-Impor
 - `entries-shrink.cjs` against `add977615`: passes.
 - Prettier on every changed file: clean.
 - Root: `lint:readability`, `lint:tests`, `lint:markdown`, `test:tooling`, `test:known-issues` and `lint:unused` all pass.
+
+### PR-G: review round 1 (2026-12-15, GPT-6.2 Sol, `3c05385e4`)
+
+No runtime behaviour change found. Three blocking findings, all under the layer rules, and two Low.
+
+1. **Blocking: `applyAcknowledgedModes` ran the `MATCH_ITEMS` read in a service.** Fixed: the statement moved unchanged into `attempt-modes.repository.ts` (`selectAcknowledgedMatchItems`), called at the same point on the same client with the same decimal-string bounds. Its fingerprint is unchanged; the fragment's two consumers now both sit in the producer's file, and `MATCH_ITEMS` is no longer exported.
+2. **Blocking: the Capture edit hook's `has_table_privilege` read sat in a service.** Not moved: it names no table, and PR-B's decision (notes, "What counts as a statement to move") leaves privilege and catalogue reads where they are, as in `operations`. The service rule in `intake-server/CODE_GUIDELINES.md` did not say so; it now names those reads as allowed in a service.
+3. **Blocking: `updateRequestDeferred` embedded the doubling factor.** Fixed: the service passes `MATCH_RETRY_GROWTH = 2` as `$4::integer` beside the cap, so `power` resolves to the same overload as with the integer literal. The delay stays in the same atomic `UPDATE`, from the row's own attempt counter; the guideline's storage-shape list now names that case.
+4. **Low: the validation lock wording.** Fixed in `tasks.md` section 7 and the adversarial pass: the standing and pin rechecks run under locks, the remote reads between transactions.
+5. **Low: two colocated tests kept the old stems.** Renamed to `sweep.service.test.ts` and `work.service.test.ts`.
+
+Class check: searched every `*.service.ts` in `intake-server/src` for `.query`, `.query<`, `sql\``, `.execute(` and Drizzle query helpers. The earlier search missed `.query<T>(`. The matches outside transaction control: the two above, and `operations`' `deployment-provision`, `effects-activation` and `archive` services, which hold the role, catalogue and snapshot statements PR-B decided stay in services. No other match service runs SQL.

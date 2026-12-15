@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { processingAttemptModes } from './schema.ts'
 
-export const MATCH_ITEMS = `SELECT i.id, i.seq::text AS seq, c.change
+const MATCH_ITEMS = `SELECT i.id, i.seq::text AS seq, c.change
   FROM public.agent_session_inbox i
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof(i.payload->'changes')='array' THEN i.payload->'changes' ELSE '[]'::jsonb END
@@ -92,5 +92,17 @@ export function updateModesContinued(
        AND ($2::uuid[] IS NULL OR inbox_item_id = ANY($2::uuid[]))
        AND ($3::uuid IS NULL OR lot_id=$3)`,
     [attemptId, inboxItemIds, lotId, continued],
+  )
+}
+
+export function selectAcknowledgedMatchItems(
+  client: PoolClient,
+  lineageId: string,
+  fromSeq: string,
+  toSeq: string,
+) {
+  return client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
+    `${MATCH_ITEMS} AND i.seq > $2 AND i.seq <= $3 ORDER BY i.seq`,
+    [lineageId, fromSeq, toSeq],
   )
 }

@@ -682,9 +682,12 @@ export async function nextRetryInMs(pool: Pool, config: ProcessingConfig) {
 /** The longest a failed request waits before it is tried again. */
 const MATCH_RETRY_MAX_SECONDS = 300
 
+/** Each failed attempt multiplies a request's backoff by this, up to the cap. */
+const MATCH_RETRY_GROWTH = 2
+
 /** Puts a request whose search or settlement failed back, after a backoff that doubles. */
 async function deferRequest(pool: Pool, lotId: string, generation: string) {
-  await updateRequestDeferred(pool, lotId, generation, MATCH_RETRY_MAX_SECONDS)
+  await updateRequestDeferred(pool, lotId, generation, MATCH_RETRY_MAX_SECONDS, MATCH_RETRY_GROWTH)
 }
 
 /** Discards a request a newer one has replaced, without reading anything for it. */

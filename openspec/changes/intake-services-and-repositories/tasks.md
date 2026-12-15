@@ -225,7 +225,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 - Acceptance: the owner PR gates, which include the legacy conditions for `match`.
 - TDD approach: as task 2.
 - Verification: the owner PR gates. The Match validation journal (intents and results bound into the preparation seal) is covered by the review PG tests.
-- Risks and decisions: Match searches run outside locks, and validation reruns them under locks. That split must stay exactly where it is.
+- Risks and decisions: Match searches run outside locks. Validation reads the lot's standing under its locks, reruns the remote reads between transactions, then rechecks the pins under locks before publication or approval. Those phases must stay exactly where they are.
 
 - [x] 7.1 Inventory match's SQL and group its tables.
 - [x] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.

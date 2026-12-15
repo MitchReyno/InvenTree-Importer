@@ -223,10 +223,7 @@
         "processing_match_own_part": "Moved from processing: Match's choice decides every row; no other module reads it."
       }
     },
-    "research": {
-      "tables": ["research_receipt"],
-      "decisions": {}
-    },
+    "research": { "tables": ["research_receipt"], "decisions": {} },
     "review": {
       "tables": [
         "manual_approval",
@@ -1139,14 +1136,14 @@
       "consumers": [
         {
           "file": "src/processing/match/attempt-modes.repository.ts",
-          "function": "selectPendingMatchItems",
-          "fingerprint": "ed6b79345bc9080c",
+          "function": "selectAcknowledgedMatchItems",
+          "fingerprint": "17f0c5a0bca71a53",
           "count": 1
         },
         {
-          "file": "src/processing/match/modes.service.ts",
-          "function": "applyAcknowledgedModes",
-          "fingerprint": "17f0c5a0bca71a53",
+          "file": "src/processing/match/attempt-modes.repository.ts",
+          "function": "selectPendingMatchItems",
+          "fingerprint": "ed6b79345bc9080c",
           "count": 1
         }
       ]
@@ -1399,10 +1396,7 @@
       "fingerprint": "af79ce9d887da698",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_evidence_observation": "capture",
-        "media_version": "media"
-      },
+      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
       "reason": "Reads the batch's observations whose evidence version is not removed, so the lead session's view drops observations on deleted evidence in one snapshot."
     },
     {
@@ -1410,10 +1404,7 @@
       "fingerprint": "ca197be54bda61cf",
       "count": 1,
       "access": "read",
-      "tables": {
-        "agent_settings": "agents",
-        "batch_defaults": "capture"
-      },
+      "tables": { "agent_settings": "agents", "batch_defaults": "capture" },
       "reason": "Reads the actor's agent settings with the target's batch defaults in one snapshot, so a new batch starts from both as they stood together."
     },
     {
@@ -1421,10 +1412,7 @@
       "fingerprint": "adf465ed02bd944d",
       "count": 1,
       "access": "read",
-      "tables": {
-        "executor_deployment": "execution",
-        "target": "db"
-      },
+      "tables": { "executor_deployment": "execution", "target": "db" },
       "constants": ["targets"],
       "reason": "Reads a deployment with its target's current context and profile, so the binding check sees both at one snapshot."
     },
@@ -1433,10 +1421,7 @@
       "fingerprint": "fbc77cce200a706f",
       "count": 1,
       "access": "read",
-      "tables": {
-        "executor_deployment": "execution",
-        "target": "db"
-      },
+      "tables": { "executor_deployment": "execution", "target": "db" },
       "reason": "Reads the plan's deployment with its target's current context and profile in one snapshot."
     },
     {
@@ -1444,11 +1429,7 @@
       "fingerprint": "a348370f97e3755e",
       "count": 1,
       "access": "read",
-      "tables": {
-        "command": "db",
-        "executor_approval": "execution",
-        "executor_run": "execution"
-      },
+      "tables": { "command": "db", "executor_approval": "execution", "executor_run": "execution" },
       "constants": ["commands"],
       "reason": "Reads a run's approval with its command's payload and scope, so the authority check compares them at one snapshot."
     },
@@ -1529,10 +1510,7 @@
       "fingerprint": "0444014d16121af6",
       "count": 1,
       "access": "read",
-      "tables": {
-        "command": "db",
-        "executor_run": "execution"
-      },
+      "tables": { "command": "db", "executor_run": "execution" },
       "reason": "Reads when each approval's run was started, so the media snapshot shows pinned evidence with its run at one snapshot."
     },
     {
@@ -1540,10 +1518,7 @@
       "fingerprint": "f2c72704c7659022",
       "count": 1,
       "access": "read",
-      "tables": {
-        "command": "db",
-        "media_command_binding": "media"
-      },
+      "tables": { "command": "db", "media_command_binding": "media" },
       "constants": ["commands"],
       "reason": "Reads a command's media binding with the command's owner, so decode inputs are bound only for the command's own actor and target."
     },
@@ -1552,10 +1527,7 @@
       "fingerprint": "7b0ead366789b19b",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_evidence_observation": "capture",
-        "media_preview": "media"
-      },
+      "tables": { "capture_evidence_observation": "capture", "media_preview": "media" },
       "reason": "Reads an observation's region with its page preview, so a region crop is served only for a page that exists."
     },
     {
@@ -1577,10 +1549,7 @@
       "fingerprint": "53e317d247b5cc23",
       "count": 1,
       "access": "write",
-      "tables": {
-        "capture_batch": "capture",
-        "media_rendition_backfill": "media"
-      },
+      "tables": { "capture_batch": "capture", "media_rendition_backfill": "media" },
       "reason": "Settles abandoned backfill claims in the worker's batch scope in one statement, so a claim recovered meanwhile is not settled twice."
     },
     {
@@ -1613,10 +1582,7 @@
       "fingerprint": "00921a04cccab150",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_evidence_observation": "capture",
-        "media_version": "media"
-      },
+      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
       "reason": "Reads an observation with its photo's evidence and version, so the lot's sessions get a new-evidence notice naming the photo it sits on."
     },
     {
@@ -1710,10 +1676,7 @@
       "fingerprint": "34f56dfafa280e6e",
       "count": 1,
       "access": "read",
-      "tables": {
-        "agent_session": "agents",
-        "processing_attempt_lot": "processing"
-      },
+      "tables": { "agent_session": "agents", "processing_attempt_lot": "processing" },
       "reason": "Reads how many earlier attempts with a session each job took part in, joining its memberships to their sessions, so the session history counts what the snapshot shows."
     },
     {
@@ -1911,10 +1874,7 @@
       "fingerprint": "5d3816f00e04385d",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_evidence_observation": "capture",
-        "media_version": "media"
-      },
+      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
       "reason": "Reads the batch's observations whose evidence version is removed, so a brief entry naming one of them is left out."
     },
     {
@@ -1979,10 +1939,7 @@
       "fingerprint": "40761a0d7d2274c8",
       "count": 1,
       "access": "read",
-      "tables": {
-        "agent_session_lineage": "processing",
-        "capture_batch": "capture"
-      },
+      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
       "reason": "Reads a lot group lineage's batch revision, so a group notice names the capture revision its brief shows."
     },
     {
@@ -2002,10 +1959,7 @@
       "fingerprint": "ca816ba2c57d5777",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_batch": "capture",
-        "processing_job": "processing"
-      },
+      "tables": { "capture_batch": "capture", "processing_job": "processing" },
       "reason": "Reads a lot's Research and Images jobs in unarchived batches, so an archived batch's sessions are told nothing of a Match hold."
     },
     {
@@ -2144,10 +2098,7 @@
       "fingerprint": "dd44e6b6ec39a86b",
       "count": 1,
       "access": "write",
-      "tables": {
-        "capture_selection": "capture",
-        "processing_match_own_part": "processing/match"
-      },
+      "tables": { "capture_selection": "capture", "processing_match_own_part": "processing/match" },
       "reason": "Records a lot's confirmed Part draft as its own, reading the draft's identifiers from Capture's latest choice selection, so Capture's binding stays the one Match searched."
     },
     {
@@ -2155,10 +2106,7 @@
       "fingerprint": "8820c2cea4bda9f7",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_batch": "capture",
-        "processing_match_search": "processing/match"
-      },
+      "tables": { "capture_batch": "capture", "processing_match_search": "processing/match" },
       "reason": "Reads due, unsettled search requests in the scope's batches, scoping through Capture's batch, so the sweep runs the oldest first."
     },
     {
@@ -2275,10 +2223,7 @@
       "fingerprint": "331bd2629a88e83e",
       "count": 1,
       "access": "lock",
-      "tables": {
-        "command": "db",
-        "manual_dispatch": "review"
-      },
+      "tables": { "command": "db", "manual_dispatch": "review" },
       "constants": ["commands"],
       "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"],
       "reason": "Locks a workflow's dispatch and reads its command, found by the command's workflow ID."
@@ -2304,10 +2249,7 @@
       "fingerprint": "73633b92fecd8cc7",
       "count": 1,
       "access": "lock",
-      "tables": {
-        "executor_run": "execution",
-        "manual_dispatch": "review"
-      },
+      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
       "locks": ["FOR SHARE OF d"],
       "reason": "Shares every dispatch of a target's runs, so a dispatch moving to running and the deployment switch wait for each other."
     },
@@ -2316,10 +2258,7 @@
       "fingerprint": "b9ad1c6de1c423f3",
       "count": 1,
       "access": "read",
-      "tables": {
-        "executor_run": "execution",
-        "manual_dispatch": "review"
-      },
+      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
       "constants": ["executorRuns"],
       "reason": "Reads each of a target's runs' latest dispatch, found through the run's target."
     },
@@ -2328,10 +2267,7 @@
       "fingerprint": "3a222d94ca9ad738",
       "count": 1,
       "access": "read",
-      "tables": {
-        "capture_batch": "capture",
-        "manual_preparation_issue_page": "review"
-      },
+      "tables": { "capture_batch": "capture", "manual_preparation_issue_page": "review" },
       "reason": "Reads an issue page only within its batch's actor and target context, so the scope check and read are one statement."
     }
   ],

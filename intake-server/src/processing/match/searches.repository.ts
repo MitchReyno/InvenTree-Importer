@@ -89,13 +89,14 @@ export function updateRequestDeferred(
   lotId: string,
   generation: string,
   maxSeconds: number,
+  growth: number,
 ) {
   return pool.query(
     `UPDATE public.processing_match_search
      SET attempts=attempts+1,
-         retry_after=now() + make_interval(secs => least(power(2, attempts+1), $3))
+         retry_after=now() + make_interval(secs => least(power($4::integer, attempts+1), $3))
      WHERE lot_id=$1 AND generation=$2 AND settlement IS NULL`,
-    [lotId, generation, maxSeconds],
+    [lotId, generation, maxSeconds, growth],
   )
 }
 
