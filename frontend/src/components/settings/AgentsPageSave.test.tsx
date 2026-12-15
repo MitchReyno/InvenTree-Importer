@@ -758,6 +758,22 @@ describe('leaving with unsaved changes', () => {
     expect(server.saved.session_concurrency).toBe(4)
   })
 
+  test('a save that applied but couldn’t be read back leaves only later edits marked', async () => {
+    const { server } = await renderAgents()
+    moreSessions()
+    server.deliver('lost-after-commit')
+    press('Save changes')
+    await wait()
+    server.client.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    press('Try again')
+    await wait()
+
+    expect(bar().getByText('Saved.')).toBeVisible()
+    expect(screen.queryByLabelText('Changed, not saved')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: 'Suggest tags for new batches' }))
+    expect(screen.getAllByLabelText('Changed, not saved')).toHaveLength(1)
+  })
+
   test('leaving after a save that applied but couldn’t be read back says it was applied', async () => {
     const { server, leave } = await renderAgents()
     moreSessions()

@@ -194,7 +194,8 @@ export function useAgentsPage({
 
   const values = form.watch()
   const saved = fieldsOf(base)
-  const changes = pageChanges(values, saved)
+  // A save known to have applied is what is saved, though the read of it failed.
+  const changes = pageChanges(values, appliedUnread && frozen ? draftFields(frozen.values) : saved)
   const changed = new Set(changes.map((change) => change.key))
   // A field set to the newer value is no longer in conflict, and a draft with none left is settled.
   const stillBoth = both.filter((key) => changed.has(key))
@@ -264,6 +265,11 @@ export function useAgentsPage({
     // The server's refusal was of the draft as sent; the page's own check follows the edit.
     setServerProblems([])
     setAnnounced(false)
+    if (pending.current === null && pageChanges(form.getValues(), fieldsOf(against)).length === 0) {
+      // The draft a past attempt spoke of is gone; a new edit starts with nothing said.
+      setStatus({ kind: 'idle' })
+      setMarking(false)
+    }
     report(form.getValues(), against, frozen !== null)
   }
 

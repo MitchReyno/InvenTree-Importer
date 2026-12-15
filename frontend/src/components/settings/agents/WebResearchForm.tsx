@@ -40,7 +40,10 @@ export function WebResearchForm({ web }: Props) {
             disabledBadge="Not for this profile"
           >
             {({ disabled }) => (
-              <Stack>{SWITCHES.map(([field, label]) => box(label, values[field], disabled))}</Stack>
+              <Stack>
+                {SWITCHES.map(([field, label]) => box(label, values[field], disabled))}
+                <FieldMark keys={['web.public_pages', 'web.prefer_datasheets']} />
+              </Stack>
             )}
           </SettingRow>
         </SettingsCard>

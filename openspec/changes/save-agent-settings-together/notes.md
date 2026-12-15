@@ -1968,3 +1968,11 @@ Non-blocking, left as they are (test fidelity, Low): the fake settings server co
 Non-blocking, fixed: a step's instructions box opened, filled, saved, cleared and saved in one visit now gives its button back; `changesSince` counts a credential change that was cleared; the sequence test's model no longer drops a value set back to the saved one while a save is out.
 
 Non-blocking, left (Low): between a replayed save's receipt and the read that follows it, the leave prompt still says the save may apply. It lasts for that one read.
+
+**PR-D1 review round 5 (`e776e0daf`).** Independent read-only review, with the blocking bar stated as: lost edits, a false statement about whether a save applied, an unrequested or doubled save, or a page the operator cannot leave without reloading. BLOCKING, one finding (Rule 1). Fixed.
+
+1. After a replayed save was confirmed but its read failed, the bar said "Saved" while the saved fields still carried "Changed, not saved". The unsaved marks and count now compare against the request known to have applied, so only edits made since it was sent are marked. The sequence test asserts it.
+
+Non-blocking, fixed: a conflict banner no longer comes back on a new edit after the draft was undone to nothing; the Web research row keeps its mark when readiness disables it.
+
+Non-blocking, left for follow-up (to file as known issues when this merges): a save the app's write gate blocks before it is sent reads as a lost answer (Low; needs an app-wide lifecycle transition at the moment of the first Save); the sequence test's model accepts the base value for a field set back to the saved value while a save was out, so it could miss that edit being dropped (Low, Testing).

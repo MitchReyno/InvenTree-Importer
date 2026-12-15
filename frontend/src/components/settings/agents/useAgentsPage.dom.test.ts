@@ -218,6 +218,13 @@ async function run(seed: number, steps: number) {
     if (leaving) {
       expect(dirty, `prompt over nothing to lose; ${where}`).toBe(true)
     }
+    if (status.kind === 'savedUnread') {
+      // Rule 1: a save known to have applied leaves none of its own edits marked unsaved.
+      const sinceSent = [...mine].filter(([, edit]) => edit.at > frozenAt).length
+      expect(changes.length, `applied edits marked unsaved; ${where}`).toBeLessThanOrEqual(
+        sinceSent,
+      )
+    }
     if (changes.length === 0 && !unsettled) {
       // Rule 2: with no change and no save out, nothing is left to report.
       expect(status.kind, `bar outlives the draft; ${where}`).toBe('idle')
