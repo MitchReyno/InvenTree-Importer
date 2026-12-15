@@ -147,18 +147,52 @@ class ShardRollupTests(unittest.TestCase):
 
     def test_shard_scripts_can_write_a_junit_report(self) -> None:
         scripts = json.loads(PACKAGE.read_text(encoding="utf-8"))["scripts"]
-        for script in ("test:process:parallel", "test:process:serial"):
-            with self.subTest(script=script):
-                self.assertIn("INTAKE_TEST_JUNIT", scripts[script])
-                self.assertIn("--test-reporter=junit", scripts[script])
+        # The files kept on the built-in runner report beside the serial job's own files,
+        # and the shard step joins the two.
+        mounted = scripts["test:process:mounted"]
+        self.assertIn("--test-reporter-destination=$INTAKE_TEST_JUNIT.mounted", mounted)
+        self.assertIn(
+            "--test-reporter-destination=$INTAKE_TEST_INVENTORY.mounted", mounted
+        )
+        self.assertTrue(
+            scripts["test:process:serial"].endswith("&& pnpm run test:process:mounted")
+        )
+        workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            'node tooling/test-placement/merge-reports.cjs "$REPORT_DIR/inventory.jsonl" '
+            '"$REPORT_DIR/junit.xml"',
+            workflow,
+        )
+        self.assertLess(
+            workflow.index("merge-reports.cjs"),
+            workflow.index("name: Upload the shard report"),
+        )
+        # The functional speed report reads both: Vitest's report for its files, and JUnit
+        # for the files on the built-in runner.
+        speed = workflow[workflow.index("REPORT_TITLE: Intake functional") :]
+        speed = speed[: speed.index("Intake functional speed")]
+        self.assertIn('args+=(--vitest "intake-server=${shard}vitest.json")', speed)
+        # Not an `else`: the serial shard has both.
+        self.assertIn(
+            '            fi\n            if [ -f "${shard}junit.xml" ]; then\n'
+            '              args+=(--junit "intake-server=${shard}junit.xml")',
+            speed,
+        )
         # A Vitest script takes its reporters from the shared list, which reads this name.
         reporting = (
             ROOT / "tooling" / "test-placement" / "node-projects.cjs"
         ).read_text(encoding="utf-8")
         self.assertIn("env.TEST_VITEST_JUNIT", reporting)
-        for script in ("test", "test:unit", "test:policy", "test:pg"):
+        for script in (
+            "test",
+            "test:unit",
+            "test:policy",
+            "test:pg",
+            "test:process:parallel",
+            "test:process:serial",
+        ):
             with self.subTest(script=script):
-                self.assertEqual(scripts[script].split()[0], "vitest")
+                self.assertIn("vitest run --project ", scripts[script])
                 self.assertNotIn("--test-reporter", scripts[script])
 
     def test_intake_tests_are_their_own_actions_group(self) -> None:

@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
@@ -42,7 +42,6 @@ import {
 } from '#/processing/lot-work.service.ts'
 import { discardLog } from '#/events/log.ts'
 import { capturedLog } from '#test/support/logs.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

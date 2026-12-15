@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { errorRecord } from '#/events/error-record.ts'
 import { recordingLog } from '#/events/log.ts'
@@ -19,7 +19,6 @@ import {
   type StopReport,
 } from '#/media/stop-report.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

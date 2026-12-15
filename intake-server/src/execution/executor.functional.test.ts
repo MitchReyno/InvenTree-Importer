@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
@@ -18,7 +18,6 @@ import { encodePlan, contributionBarcode } from '#/execution/plan.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { grantExecutor } from '#/execution/grants.ts'
 import { verifyKnownStock } from '#/execution/verification.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

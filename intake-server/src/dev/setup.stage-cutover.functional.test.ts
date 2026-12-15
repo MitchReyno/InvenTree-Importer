@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
@@ -14,7 +14,6 @@ import { readDevState, type FakeDevState } from '#/dev/state.ts'
 import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

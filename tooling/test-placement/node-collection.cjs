@@ -10,7 +10,14 @@ const { execFileSync } = require('node:child_process')
 const { existsSync, globSync, readFileSync, readdirSync, writeFileSync } = require('node:fs')
 const { join, relative, sep } = require('node:path')
 
-const { NODE_TEST, PROJECTS, VITEST, keptOnNodeTest, projectOf } = require('./node-projects.cjs')
+const {
+  NODE_TEST,
+  NO_SWEEP,
+  PROJECTS,
+  VITEST,
+  keptOnNodeTest,
+  projectOf,
+} = require('./node-projects.cjs')
 
 const ROOT = join(__dirname, '../..')
 
@@ -75,7 +82,12 @@ function words(command) {
       return ' '
     })
     .replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1')
-  return { tokens: split(always), conditional }
+  const tokens = split(always)
+  // The one assignment a script may make: it leaves the database sweep out and chooses no file.
+  if (tokens[0] === `${NO_SWEEP}=1`) {
+    tokens.shift()
+  }
+  return { tokens, conditional }
 }
 
 // Every argument a runner command may carry. Anything else might change which files run, so the
@@ -96,9 +108,9 @@ const NODE_TEST_CONDITIONAL_FLAGS = [
   // A shard set from the environment: CI's matrix runs every shard, which the workflow check holds.
   /^--test-shard=\$[A-Z_]+$/,
 ]
-// Neither changes which files a run finds: one is the exit code of a run that finds none, the
-// other how many files run at a time.
-const VITEST_FLAGS = [/^--passWithNoTests$/, /^--maxWorkers=\d+$/]
+// None changes which files a run finds: one is the exit code of a run that finds none, the
+// others how many files run at a time.
+const VITEST_FLAGS = [/^--passWithNoTests$/, /^--maxWorkers=\d+$/, /^--no-file-parallelism$/]
 
 const VITEST_CONDITIONAL_FLAGS = [
   /^--coverage$/,

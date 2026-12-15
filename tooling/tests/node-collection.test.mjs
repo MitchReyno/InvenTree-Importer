@@ -15,6 +15,8 @@ const {
   workflows,
 } = require('../test-placement/node-collection.cjs')
 
+const { keptOnNodeTest } = require('../test-placement/node-projects.cjs')
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
 const VITEST_UNIT = 'tests/unit/local/a.test.ts'
@@ -139,6 +141,109 @@ test('reporting, coverage and a shard set from the environment are read', () => 
     "tsx --test --test-timeout=60000 --import ../guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${JUNIT:+--test-reporter=junit --test-reporter-destination=$JUNIT} ${COVERAGE_DIR:+--experimental-test-coverage '--test-coverage-include=src/**'} --test-concurrency=${N:-4} ${SHARD:+--test-shard=$SHARD}"
   const coverage = '${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/x}'
   assert.deepEqual(problemsOf({ test: `vitest run ${coverage} && ${builtIn} '${KEPT}'` }), [])
+})
+
+/** The problems of a stand-in intake server holding these scripts and files. */
+function intakeProblems(scripts, files) {
+  const directory = mkdtempSync(join(tmpdir(), 'node-collection-intake-'))
+  try {
+    mkdirSync(join(directory, 'intake-server'))
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ scripts: {} }))
+    writeFileSync(join(directory, 'intake-server/package.json'), JSON.stringify({ scripts }))
+    for (const file of files) {
+      mkdirSync(dirname(join(directory, 'intake-server', file)), { recursive: true })
+      writeFileSync(join(directory, 'intake-server', file), '')
+    }
+    return checkCollection({
+      root: directory,
+      packages: [{ name: 'intake-server', complete: ['test:process'] }],
+    }).problems
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+const [MOUNTED] = keptOnNodeTest('intake-server')
+const SERIAL = 'src/a/x.functional.serial.test.ts'
+const FUNCTIONAL = 'tests/a/y.functional.test.ts'
+const INTAKE_SCRIPTS = {
+  'test:process': 'pnpm run test:process:parallel && pnpm run test:process:serial',
+  'test:process:parallel': 'vitest run --project functional --maxWorkers=${N:-2}',
+  'test:process:serial':
+    'INTAKE_TEST_NO_SWEEP=1 vitest run --project functional-serial --no-file-parallelism && pnpm run test:process:mounted',
+  'test:process:mounted': `tsx --test --test-concurrency=2 ${MOUNTED}`,
+}
+
+test('a serial script that leaves the sweep out and runs one file at a time is read', () => {
+  const files = [SERIAL, FUNCTIONAL, MOUNTED]
+  assert.deepEqual(intakeProblems(INTAKE_SCRIPTS, files), [])
+
+  // Any other assignment could change what runs, so the command is not followed.
+  for (const assignment of ['INTAKE_TEST_NO_SWEEP=0', 'INTAKE_TEST_SHARD=1/2', 'NO_SWEEP=1']) {
+    const scripts = {
+      ...INTAKE_SCRIPTS,
+      'test:process:serial': INTAKE_SCRIPTS['test:process:serial'].replace(
+        'INTAKE_TEST_NO_SWEEP=1',
+        assignment,
+      ),
+    }
+    const [first] = intakeProblems(scripts, files)
+    assert.match(first, /cannot follow/, assignment)
+    assert.ok(first.includes(assignment), first)
+  }
+  // The assignment is read only where it starts the command.
+  assert.match(
+    intakeProblems(
+      {
+        ...INTAKE_SCRIPTS,
+        'test:process:parallel': 'vitest run --project functional INTAKE_TEST_NO_SWEEP=1',
+      },
+      files,
+    )[0],
+    /argument this check cannot read: INTAKE_TEST_NO_SWEEP=1/,
+  )
+})
+
+test('a mounted file runs once: by the built-in runner, through the serial script', () => {
+  const files = [SERIAL, FUNCTIONAL, MOUNTED]
+  // Left out of the mounted script, no runner runs it: no project collects a kept file.
+  assert.deepEqual(
+    intakeProblems(
+      {
+        ...INTAKE_SCRIPTS,
+        'test:process:serial':
+          'INTAKE_TEST_NO_SWEEP=1 vitest run --project functional-serial --no-file-parallelism',
+      },
+      files,
+    ),
+    [`intake-server: none of test:process runs ${MOUNTED}`],
+  )
+  // Named in a second script of the tier, it runs twice.
+  const twice = intakeProblems(
+    {
+      ...INTAKE_SCRIPTS,
+      'test:process:parallel': `${INTAKE_SCRIPTS['test:process:parallel']} && tsx --test ${MOUNTED}`,
+    },
+    files,
+  )
+  assert.deepEqual(twice, [
+    `intake-server test:process runs a file more than once: intake-server/${MOUNTED}`,
+    `intake-server: more than one of test:process runs intake-server/${MOUNTED}`,
+  ])
+  // A converted file named to the built-in runner is run by the runner that does not own it.
+  const wrong = intakeProblems(
+    {
+      ...INTAKE_SCRIPTS,
+      'test:process:mounted': `${INTAKE_SCRIPTS['test:process:mounted']} ${FUNCTIONAL}`,
+    },
+    files,
+  )
+  assert.ok(
+    wrong.includes(
+      `intake-server test:process:mounted runs intake-server/${FUNCTIONAL} under node:test; vitest owns it`,
+    ),
+    wrong.join('\n'),
+  )
 })
 
 test('a command the check cannot follow, a missing script and a loop are named', () => {

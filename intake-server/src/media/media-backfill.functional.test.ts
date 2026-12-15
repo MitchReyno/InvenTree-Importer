@@ -1,6 +1,6 @@
 import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
-import { after, before, test } from 'node:test'
+import { afterAll, beforeAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chmod, writeFile } from 'node:fs/promises'
@@ -18,13 +18,13 @@ import { database } from '#/db/database.ts'
 import { mediaWorld } from '#test/support/media-world.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('media-backfill', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  const skip = image ? false : 'Explicit decoder image needed for PG/decoder boundary'
+  // 'Explicit decoder image needed for PG/decoder boundary'
+  const skip = !image
   /** A well-formed image reference that no container can run, so the render is interrupted. */
   const missingImage = `sha256:${'0'.repeat(64)}`
 
@@ -37,10 +37,10 @@ describe('media-backfill', () => {
   // No test here is about admission, so the file admits through a private dispatcher, which its own
   // hooks remove whatever happens to a fixture.
   let restoreDispatcher: (() => Promise<void>) | undefined
-  before(async () => {
+  beforeAll(async () => {
     restoreDispatcher = await installPrivateDispatcher()
   })
-  after(() => restoreDispatcher?.())
+  afterAll(() => restoreDispatcher?.())
 
   /** Decoded media with its renditions removed, as if it were decoded before renditions existed. */
   async function retainedFixture() {

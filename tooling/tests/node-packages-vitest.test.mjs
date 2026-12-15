@@ -126,13 +126,23 @@ test('every listed file has one runner, and a kept file is not a project file', 
   assert.equal(projectOf('intake-server', 'tests/db/table-ownership.policy.test.ts'), 'policy')
   assert.equal(projectOf('intake-server', 'src/header/routes.integration.test.ts'), 'integration')
   assert.equal(projectOf('intake-server', 'tests/app/world.integration.test.ts'), 'integration')
-  for (const kind of ['functional', 'functional.serial']) {
-    assert.equal(runnerOf('intake-server', `src/header/routes.${kind}.test.ts`), 'node:test')
-    assert.equal(runnerOf('intake-server', `tests/app/world.${kind}.test.ts`), 'node:test')
+  for (const directory of ['src/header', 'tests/app']) {
+    assert.equal(projectOf('intake-server', `${directory}/x.functional.test.ts`), 'functional')
+    assert.equal(
+      projectOf('intake-server', `${directory}/x.functional.serial.test.ts`),
+      'functional-serial',
+    )
   }
-  for (const kept of keptOnNodeTest('test-kit')) {
-    assert.equal(runnerOf('test-kit', kept), 'node:test')
+  for (const name of ['test-kit', 'intake-server']) {
+    for (const kept of keptOnNodeTest(name)) {
+      assert.equal(runnerOf(name, kept), 'node:test')
+    }
   }
+  // The files that also run inside app images, as the placement list marks them.
+  const mounted = JSON.parse(readFileSync(join(root, 'intake-server/tests/placement.json'), 'utf8'))
+    .filter((entry) => entry.reason === 'vm-mounted')
+    .map((entry) => entry.file)
+  assert.deepEqual([...keptOnNodeTest('intake-server')].sort(), mounted.sort())
   assert.throws(() => runnerOf('frontend', 'src/a.test.ts'), /no test projects/)
 })
 
@@ -595,49 +605,125 @@ afterAll(() => {
   }
 })
 
-test('a functional intake file that runs a case fails under Vitest until its rule is checked there', () => {
-  const { status, output } = runIntakeProbe(
-    `
+/** Runs functional probe files through intake's real `functional` or `functional-serial` project. */
+function runFunctional(files, { project = 'functional', env = {} } = {}) {
+  return runInStandIn(
+    'intake-server',
+    {
+      ...files,
+      'tests/support/global-setup.ts':
+        "export function setup() {\n  process.stderr.write('the sweep ran\\n')\n}\n",
+      'tests/support/quiet-logs.ts': '',
+    },
+    "export default { test: { projects: projects.vitestProjects('intake-server') } }",
+    ['--project', project],
+    env,
+  )
+}
+
+const functionalProbe = (body) => `
+import { spawnSync } from 'node:child_process'
 import { describe, test } from 'vitest'
 
 describe('probe', () => {
-  test('starts nothing', () => {})
+  ${body}
 })
-`,
-    { suffix: '.functional.test.ts' },
-  )
-  assert.notEqual(status, 0, output)
+`
+const STARTS_NOTHING = functionalProbe("test('starts nothing', () => {})")
+const STARTS_A_PROCESS = functionalProbe(
+  "test('starts a process', () => {\n    spawnSync(process.execPath, ['-e', ''])\n  })",
+)
+
+test('a functional file that runs a case must start a process, under the real project', () => {
+  const nothing = runFunctional({ 'src/a/nothing.functional.test.ts': STARTS_NOTHING })
+  assert.notEqual(nothing.status, 0, nothing.output)
   assert.match(
+    nothing.output,
+    /functional file started no process in src\/a\/nothing\.functional\.test\.ts/,
+  )
+  // The case itself passed: the verdict is on the file.
+  assert.equal(nothing.report.numPassedTests, 1, nothing.output)
+
+  const started = runFunctional({ 'src/a/started.functional.test.ts': STARTS_A_PROCESS })
+  assert.equal(started.status, 0, started.output)
+  assert.match(started.output, /the sweep ran/)
+
+  // A file that runs no case is outside the rule: skipped where it is declared, or as it runs.
+  for (const skipping of [
+    "test.skip('starts nothing', () => {})",
+    "test('starts nothing', { skip: true }, () => {})",
+    "test('starts nothing', (context) => {\n    context.skip('not here')\n  })",
+  ]) {
+    const skipped = runFunctional({ 'src/a/skipped.functional.test.ts': functionalProbe(skipping) })
+    assert.equal(skipped.status, 0, skipping + skipped.output)
+  }
+
+  // One case that starts a process covers the file, as under the built-in runner.
+  const mixed = runFunctional({
+    'src/a/mixed.functional.test.ts': functionalProbe(
+      "test('starts nothing', () => {})\n  test('starts a process', () => {\n    spawnSync(process.execPath, ['-e', ''])\n  })",
+    ),
+  })
+  assert.equal(mixed.status, 0, mixed.output)
+})
+
+test('each functional file gets its own verdict, and a failing case does not hide it', () => {
+  const { status, report, output } = runFunctional({
+    'src/a/nothing.functional.test.ts': STARTS_NOTHING,
+    'src/a/started.functional.test.ts': STARTS_A_PROCESS,
+    'src/a/failing.functional.test.ts': functionalProbe(
+      "test('fails and starts nothing', () => {\n    throw new Error('refused')\n  })",
+    ),
+  })
+  assert.notEqual(status, 0, output)
+  const failed = report.testResults
+    .filter((result) => result.status === 'failed')
+    .map((result) => result.name.split('/intake-server/')[1])
+    .sort()
+  assert.deepEqual(failed, ['src/a/failing.functional.test.ts', 'src/a/nothing.functional.test.ts'])
+  assert.match(output, /started no process in src\/a\/failing\.functional\.test\.ts/)
+})
+
+test('a name filter lifts the functional verdict and keeps the capability checks', () => {
+  const filtered = runFunctional(
+    { 'src/a/nothing.functional.test.ts': STARTS_NOTHING },
+    { env: { INTAKE_TEST_CASE_FILTER: '1' } },
+  )
+  assert.equal(filtered.status, 0, filtered.output)
+})
+
+test('the serial project holds a serial file to the same rule and leaves the functional files out', () => {
+  const files = {
+    'src/a/nothing.functional.serial.test.ts': STARTS_NOTHING,
+    'src/a/started.functional.test.ts': STARTS_A_PROCESS,
+  }
+  const serial = runFunctional(files, { project: 'functional-serial' })
+  assert.notEqual(serial.status, 0, serial.output)
+  assert.deepEqual(
+    serial.report.testResults.map((result) => result.name.split('/intake-server/')[1]),
+    ['src/a/nothing.functional.serial.test.ts'],
+  )
+  assert.match(serial.output, /functional file started no process/)
+
+  const functional = runFunctional(files)
+  assert.equal(functional.status, 0, functional.output)
+  assert.deepEqual(
+    functional.report.testResults.map((result) => result.name.split('/intake-server/')[1]),
+    ['src/a/started.functional.test.ts'],
+  )
+})
+
+test('a mounted file is not collected by the functional project', () => {
+  const [mounted] = keptOnNodeTest('intake-server')
+  const { report, output } = runFunctional({
+    [mounted]: "import { test } from 'node:test'\ntest('mounted', () => {})\n",
+    'src/a/started.functional.test.ts': STARTS_A_PROCESS,
+  })
+  assert.deepEqual(
+    report.testResults.map((result) => result.name.split('/intake-server/')[1]),
+    ['src/a/started.functional.test.ts'],
     output,
-    /functional files are not checked under Vitest: src\/probe\.functional\.test\.ts/,
   )
-
-  // A name filter lifts the functional rule, not the refusal to run unchecked.
-  const filtered = runIntakeProbe(
-    `
-import { describe, test } from 'vitest'
-
-describe('probe', () => {
-  test('starts nothing', () => {})
-})
-`,
-    { suffix: '.functional.test.ts', env: { INTAKE_TEST_CASE_FILTER: '1' } },
-  )
-  assert.notEqual(filtered.status, 0, filtered.output)
-  assert.match(filtered.output, /functional files are not checked under Vitest/)
-
-  // A file that runs no case is outside the rule under both runners.
-  const skipped = runIntakeProbe(
-    `
-import { describe, test } from 'vitest'
-
-describe('probe', () => {
-  test.skip('starts nothing', () => {})
-})
-`,
-    { suffix: '.functional.test.ts' },
-  )
-  assert.equal(skipped.status, 0, skipped.output)
 })
 
 test('the shards of a package run every file once', () => {

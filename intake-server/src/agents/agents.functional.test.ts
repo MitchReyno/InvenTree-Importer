@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { AgentChild } from '#/agents/child.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -14,7 +14,6 @@ import { runCodex } from './providers/codex.ts'
 import { runClaude } from './providers/claude.ts'
 import { decodeNativeResult } from '#/agents/result.ts'
 import { unsavedAgentSettings } from '#/agents/settings.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

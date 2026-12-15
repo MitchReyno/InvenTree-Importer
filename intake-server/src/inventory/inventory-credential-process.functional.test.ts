@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,7 +9,6 @@ import { HISTORY_HEADER } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
 import { captureProcess } from '#test/support/capture-process.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -17,7 +17,7 @@ describe('inventory-credential-process', () => {
 
   test('a replaced token is used by the running server and again after a restart, and never leaves it', async (t) => {
     const parent = await mkdtemp(join(tmpdir(), 'intake-secrets-'))
-    t.after(() => rm(parent, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(parent, { recursive: true, force: true }))
     const h = await captureProcess(await freePort(), {
       env: { INTAKE_SECRETS_DIR: join(parent, 'secrets') },
       acceptedToken: PLANTED,

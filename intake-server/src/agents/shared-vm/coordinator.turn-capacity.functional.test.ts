@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -19,7 +20,6 @@ import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/s
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import type { TurnChild } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { describe } from 'node:test'
 import type { RecordingLog } from '#/events/log.ts'
 import { capturedLog } from '#test/support/logs.ts'
 
@@ -50,9 +50,9 @@ describe('shared-vm-turn-capacity', () => {
     startedIdleMs: 1000,
   }
 
-  async function bridgeFixture(t: TestContext) {
+  async function bridgeFixture(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'turn-capacity-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
     const log = capturedLog(t)
@@ -64,7 +64,7 @@ describe('shared-vm-turn-capacity', () => {
       undefined,
       TIMING,
     )
-    t.after(() => bridge.close())
+    testCleanup(t).after(() => bridge.close())
     return { root, port, bridge, log }
   }
 
@@ -77,7 +77,7 @@ describe('shared-vm-turn-capacity', () => {
    * `resolveSelector`; `guest-turn.ts`, the greeting's `lane`).
    */
   async function startedGuest(
-    t: TestContext,
+    t: TestHooks,
     root: string,
     lane: Awaited<ReturnType<typeof offer>>,
     extra: Record<string, unknown> = {},
@@ -90,7 +90,7 @@ describe('shared-vm-turn-capacity', () => {
       socket: lane.socket,
       servername: 'bench-coordinator',
     })
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     await once(socket, 'secureConnect')
     const frames = new Frames(socket)
     const probe = selector === 'probe'
@@ -109,9 +109,9 @@ describe('shared-vm-turn-capacity', () => {
   }
 
   /** A relay lane's offer for tool turns; resolves with what the coordinator wrote back. */
-  async function offer(t: TestContext, port: number, provider = 'claude') {
+  async function offer(t: TestHooks, port: number, provider = 'claude') {
     const socket = netConnect(port, '127.0.0.1')
-    t.after(() => socket.destroy())
+    testCleanup(t).after(() => socket.destroy())
     await once(socket, 'connect')
     socket.write(`bench-lane/2 ${provider} subscription tools\n`)
     let received = ''
@@ -123,7 +123,7 @@ describe('shared-vm-turn-capacity', () => {
 
   /** A guest offered on its own lane; `greeted` resolves once a turn or probe has started it. */
   async function guest(
-    t: TestContext,
+    t: TestHooks,
     root: string,
     port: number,
     extra: Record<string, unknown> = {},
@@ -222,7 +222,7 @@ describe('shared-vm-turn-capacity', () => {
       }
     }
     subscribe('net.server.socket', onAccepted)
-    t.after(() => unsubscribe('net.server.socket', onAccepted))
+    testCleanup(t).after(() => unsubscribe('net.server.socket', onAccepted))
     const offered = await guest(t, root, port)
     const turnContext = context(claudeManifest('shared-vm-agent/3'), new AbortController().signal)
     const recorded = turnContext.value.recordChild!
@@ -269,7 +269,7 @@ describe('shared-vm-turn-capacity', () => {
 
   /** A turn on a guest of its own lane that greets with `extra`, run to its end. */
   async function completedTurn(
-    t: TestContext,
+    t: TestHooks,
     fixture: Awaited<ReturnType<typeof bridgeFixture>>,
     extra: Record<string, unknown> = {},
   ) {

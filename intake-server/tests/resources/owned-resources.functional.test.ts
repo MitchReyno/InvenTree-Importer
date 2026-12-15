@@ -1,8 +1,8 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { ChildProcess, spawn } from 'node:child_process'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
-import { describe } from 'node:test'
 
 describe('owned-resources', () => {
   /** Resolves after pending callbacks and promise jobs have had a turn. */
@@ -78,7 +78,7 @@ describe('owned-resources', () => {
   test('a stop ends a running child and returns once it has exited', async (t) => {
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
     // Independent of the stop under test, so a regression cannot leave the child running.
-    t.after(() => {
+    testCleanup(t).after(() => {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill('SIGKILL')
       }

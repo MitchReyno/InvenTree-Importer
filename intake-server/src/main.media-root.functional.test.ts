@@ -4,9 +4,8 @@ import { once } from 'node:events'
 import { access, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { fileURLToPath } from 'node:url'
-import { describe } from 'node:test'
 
 describe('media-startup', () => {
   test(

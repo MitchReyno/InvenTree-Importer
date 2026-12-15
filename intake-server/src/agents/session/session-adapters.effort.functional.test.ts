@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { ChildProcess } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
-import { deferred } from '@invimport/test-kit'
+import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import {
   deliveryLoop,
@@ -21,7 +21,6 @@ import {
 import { TurnEnding, type TurnFailureSource } from '#/agents/session/turn-error.ts'
 import { AgentChild } from '#/agents/child.ts'
 import { holdItemWrite, loggedBlocking as blockUntilLogged } from '#test/support/held-write.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -29,9 +28,9 @@ describe('session-effort', () => {
   const TOOLS = ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status']
 
   /** The fake CLI, a stub app tool endpoint and a private session directory for one adapter. */
-  async function harness(t: TestContext) {
+  async function harness(t: TestHooks) {
     const root = await mkdtemp(join(tmpdir(), 'session-effort-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const executable = join(root, 'provider.cjs')
     const source = await readFile(
       new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url),
@@ -53,7 +52,7 @@ describe('session-effort', () => {
     })
     tools.listen(0, '127.0.0.1')
     await once(tools, 'listening')
-    t.after(() => tools.close())
+    testCleanup(t).after(() => tools.close())
     const cwd = join(root, 'session')
     await mkdir(cwd, { mode: 0o700 })
     const log = join(root, 'events')
@@ -405,10 +404,10 @@ describe('session-effort', () => {
   }
 
   /** The CLI process of each `AgentChild` the test's turns start, in order. */
-  function childProcesses(t: TestContext) {
+  function childProcesses(t: TestHooks) {
     const original = AgentChild.prototype.send
     const started: ChildProcess[] = []
-    t.after(() => {
+    testCleanup(t).after(() => {
       AgentChild.prototype.send = original
     })
     AgentChild.prototype.send = function (this: AgentChild, frame: unknown) {
@@ -449,10 +448,10 @@ describe('session-effort', () => {
    * Holds what the adapter's reads report once the child has failed, until `release`, so the body
    * hasn't observed the failure when the test acts.
    */
-  function holdChildFailures(t: TestContext) {
+  function holdChildFailures(t: TestHooks) {
     const original = AgentChild.prototype.next
     const gate = deferred<void>()
-    t.after(() => {
+    testCleanup(t).after(() => {
       AgentChild.prototype.next = original
     })
     AgentChild.prototype.next = async function (this: AgentChild) {
@@ -470,10 +469,10 @@ describe('session-effort', () => {
    * Plays the kernel's out-of-memory kill: SIGKILLs the CLI in the same step in which its child
    * records `agent_input_closed`, before the app's own escalation timer can run.
    */
-  function killOnInputClosed(t: TestContext) {
+  function killOnInputClosed(t: TestHooks) {
     const prototype = AgentChild.prototype as unknown as { apply(event: unknown): void }
     const original = prototype.apply
-    t.after(() => {
+    testCleanup(t).after(() => {
       prototype.apply = original
     })
     prototype.apply = function (this: AgentChild, event: unknown) {

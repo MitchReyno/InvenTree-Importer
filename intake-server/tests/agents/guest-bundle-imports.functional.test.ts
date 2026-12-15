@@ -1,11 +1,11 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('guest-bundle-imports', () => {
   const SCRIPT = join(PACKAGE_ROOT, 'scripts/build-guest.cjs')
@@ -57,10 +57,10 @@ describe('guest-bundle-imports', () => {
     return { packages, sources }
   }
 
-  function buildOutdir(t: { after: (cleanup: () => void) => void }, name: string) {
+  function buildOutdir(t: TestHooks, name: string) {
     // Under the package, so the build's resolution check finds its dependencies.
     const outdir = join(PACKAGE_ROOT, 'dist', `guest-imports-${process.pid}-${name}`)
-    t.after(() => rmSync(outdir, { recursive: true, force: true }))
+    testCleanup(t).after(() => rmSync(outdir, { recursive: true, force: true }))
     return outdir
   }
 
@@ -76,7 +76,7 @@ describe('guest-bundle-imports', () => {
 
   test('the guard sees a database source that tree-shaking drops from the bundle', (t) => {
     const root = mkdtempSync(join(tmpdir(), 'guest-imports-'))
-    t.after(() => rmSync(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rmSync(root, { recursive: true, force: true }))
     const entry = join(root, 'entry.mjs')
     const unused = join(PACKAGE_ROOT, 'src/db/storable-text.ts')
     writeFileSync(

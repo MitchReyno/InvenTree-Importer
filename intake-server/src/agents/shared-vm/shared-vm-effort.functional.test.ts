@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { guestTurn } from '#test/support/guest-turn.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

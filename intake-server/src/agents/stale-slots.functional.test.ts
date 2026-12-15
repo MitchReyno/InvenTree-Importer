@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, describe, vi } from 'vitest'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -17,7 +18,6 @@ import { ownedResources, type Own } from '@invimport/test-kit/owned'
 import { freePort } from '@invimport/test-kit/io'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -98,18 +98,18 @@ describe('stale-slots', () => {
     }
   }
 
-  function workerLane(t: TestContext, root: string, port: number) {
+  function workerLane(t: TestHooks, root: string, port: number) {
     return whenListening(() => laneOffer(t, { port, root }, 'claude', 'tools'))
   }
 
-  function offeredPeer(t: TestContext, root: string, port: number) {
+  function offeredPeer(t: TestHooks, root: string, port: number) {
     return whenListening(() =>
       offerGuest(t, { port, root }, 'claude', 'tools', TOOL_GUEST_GREETING),
     )
   }
 
   /** A paired guest that has greeted, once a turn or probe of the worker starts it. */
-  async function guestPeer(t: TestContext, root: string, port: number) {
+  async function guestPeer(t: TestHooks, root: string, port: number) {
     return (await offeredPeer(t, root, port)).greeted
   }
 
@@ -167,10 +167,10 @@ describe('stale-slots', () => {
   }
 
   /** A fixture with one running `/3` Claude subscription turn dispatched to a paired fake guest. */
-  async function startVmTurn(t: TestContext) {
+  async function startVmTurn(t: TestHooks) {
     // Short: the pairing directory sits in it.
     const root = await mkdtemp('/tmp/stale-slots-')
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     await mkdir(join(root, 'state'), { mode: 0o700 })
     const own = ownedResources(t)
@@ -212,7 +212,7 @@ describe('stale-slots', () => {
     }
   }
 
-  async function runningVmTurn(t: TestContext) {
+  async function runningVmTurn(t: TestHooks) {
     const { own, root, fixture, port, first, started } = await startVmTurn(t)
     const frames = await rawGuest(started, TOOL_GUEST_GREETING)
     const command = await frames.read()
@@ -272,13 +272,13 @@ describe('stale-slots', () => {
       const probe = await (await workerLane(t, root, port)).started
       assert.equal(probe.selector, 'probe')
       assert.equal(probe.binding.version_id, null)
-      const reads = t.mock.method(Frames.prototype, 'read')
+      const reads = vi.spyOn(Frames.prototype, 'read')
       let providerStarts = 0
       await realGuest({ root, recordsDir, sessionsRoot }, probe, async () => {
         providerStarts++
         throw new Error('unexpected provider start')
       })
-      const packet = await reads.mock.calls[0].result
+      const packet = await reads.mock.results[0].value
       assert.ok(packet)
       assertSameCommand(packet, command)
       assert.equal(providerStarts, 0)
@@ -530,10 +530,10 @@ describe('stale-slots', () => {
     { timeout: 120_000 },
     async (t) => {
       const root = await mkdtemp('/tmp/stale-record-')
-      t.after(() => rm(root, { recursive: true, force: true }))
+      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
       const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-      t.after(() => fixture.dispose())
+      testCleanup(t).after(() => fixture.dispose())
       const capture = await fixture.seedCapture()
       const { attempt } = await lotSession(fixture, capture, capture.packetA, {
         state: 'queued',
@@ -547,7 +547,7 @@ describe('stale-slots', () => {
       const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
         protectedHosts: [],
       })
-      t.after(() => bridge.close())
+      testCleanup(t).after(() => bridge.close())
       const offered = await offeredPeer(t, root, port)
       let received = false
       void offered.greeted
