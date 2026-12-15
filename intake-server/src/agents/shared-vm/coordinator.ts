@@ -1,6 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
-import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence-release.ts'
-import { evidenceRequest } from './evidence-request.ts'
+import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence/evidence-release.ts'
+import { evidenceRequest } from './evidence/evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -16,7 +16,7 @@ import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './
 import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
-import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
+import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turns/turn-end.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
 import {
@@ -46,8 +46,8 @@ import {
   timingEvent,
   type GuestAsker,
   type GuestLaunch,
-} from './turn-timing.ts'
-import { reportedMemory, vmTurnCapacity } from './turn-capacity.ts'
+} from './turns/turn-timing.ts'
+import { reportedMemory, vmTurnCapacity } from './turns/turn-capacity.ts'
 import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
 import {
@@ -66,7 +66,7 @@ import {
   LEGACY_COMMAND_PROTOCOL,
   type CredentialCommand,
   type GuestCommandAnswer,
-} from './credential-command.ts'
+} from './credentials/credential-command.ts'
 import {
   CATALOG_FRAME_BYTES,
   CATALOG_PROTOCOL,

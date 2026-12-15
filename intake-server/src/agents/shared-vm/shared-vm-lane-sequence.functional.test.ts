@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { NativeSessionError } from '#/agents/failure-model.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import type { nativeTurn } from './turns/native-turn.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import {
   laneContext,

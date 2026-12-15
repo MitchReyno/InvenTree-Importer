@@ -13,10 +13,10 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { startSessionBridge, type BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import { claudeStatusReader, startStatusService } from '#/agents/shared-vm/credential-status.ts'
-import { catalogByMethod, keyCatalogReader, keyRunner } from './api-key.ts'
-import { claudeCatalogReader, startCatalogService } from '#/agents/shared-vm/credential-catalog.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
+import { claudeStatusReader, startStatusService } from './credentials/credential-status.ts'
+import { catalogByMethod, keyCatalogReader, keyRunner } from './credentials/api-key.ts'
+import { claudeCatalogReader, startCatalogService } from './credentials/credential-catalog.ts'
 import {
   CATALOG_PROTOCOL,
   LEGACY_CATALOG_PROTOCOL,

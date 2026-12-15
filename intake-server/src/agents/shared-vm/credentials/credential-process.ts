@@ -19,7 +19,7 @@ import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { codexCatalogReader, startCatalogService } from './credential-catalog.ts'
-import type { StatusProvider } from './provider-status.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 
 /**

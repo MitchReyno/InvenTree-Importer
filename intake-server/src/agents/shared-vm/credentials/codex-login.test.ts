@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { CodexAccount, parseDevice, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
+import { CodexAccount, parseDevice, type AccountRpc } from './codex-login.ts'
+import { VersionStore } from './credential-versions.ts'
+import type { RetireClient } from './credential-command.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-codex-login', () => {

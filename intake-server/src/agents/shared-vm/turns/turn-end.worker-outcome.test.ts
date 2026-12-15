@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-import { readWorkerFrame, turnEndError, workerFailure } from '#/agents/shared-vm/turn-end.ts'
+import { readWorkerFrame, turnEndError, workerFailure } from './turn-end.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-worker-outcome', () => {

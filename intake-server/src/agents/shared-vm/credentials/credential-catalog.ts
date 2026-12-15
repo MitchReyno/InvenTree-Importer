@@ -3,9 +3,9 @@ import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
 import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import type { CodexAccount } from './codex-login.ts'
 import type { VersionStore } from './credential-versions.ts'
-import { pairing } from './pair.ts'
-import { serveModelCatalog, type GuestCatalogReader } from './model-catalog.ts'
-import type { StatusProvider } from './provider-status.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
+import { serveModelCatalog, type GuestCatalogReader } from '#/agents/shared-vm/model-catalog.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import type { EventLog } from '#/events/log.ts'
 
 /**
