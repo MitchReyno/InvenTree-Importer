@@ -137,6 +137,10 @@ test('an argument that could narrow a run is refused, not read as the whole run'
     `tsx --test \${C:+--experimental-test-coverage} '${KEPT}'`,
     '--experimental-test-coverage',
   )
+  for (const side of ['include', 'exclude']) {
+    const flag = `'--test-coverage-${side}=src/**'`
+    refused(`tsx --test \${C:+${flag}} '${KEPT}'`, flag)
+  }
   refused('pnpm run test ${ONLY:+--bail}', '--bail')
   refused(`tsx --test --test-name-pattern=one '${KEPT}'`, '--test-name-pattern=one')
   refused(`tsx --test '${KEPT}' scripts/other.ts`, 'scripts/other.ts')
