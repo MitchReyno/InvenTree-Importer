@@ -324,6 +324,10 @@ function ownerOf(pkg, file) {
 const WORKFLOW_CALL =
   /pnpm --filter ['"]?@invimport\/([a-z-]+)['"]? (?:run )?("?\$[A-Z_]+"?|[\w:-]+)([^\n]*)/g
 const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
+// A case deadline changes how long a case may run, not which files run. pnpm hands an argument
+// to a script's last command, so it is read only where the script is one Vitest run.
+const CASE_DEADLINE = /^\s+--testTimeout=\d+(?=\s|$)/
+const ONE_VITEST_RUN = /^vitest run\b(?!.*(?:&&|\|\||;))/
 
 /**
  * Problems in how one workflow calls the packages' test scripts. A script named through a
@@ -347,8 +351,11 @@ function workflowProblems(context, { name, text }) {
       if (!(script in pkg.scripts)) {
         problems.push(`${name} calls ${packageName} ${script}, which the package does not have`)
       }
+      const read = ONE_VITEST_RUN.test(pkg.scripts[script] ?? '')
+        ? rest.replace(CASE_DEADLINE, '')
+        : rest
       // The line may go on with the shell's own words, or close a quoted command.
-      if (!/^\s*(?:$|["']|\d?>|[|;&])/.test(rest)) {
+      if (!/^\s*(?:$|["']|\d?>|[|;&])/.test(read)) {
         problems.push(
           `${name} passes ${packageName} ${script} an argument this check cannot read:${rest}`,
         )

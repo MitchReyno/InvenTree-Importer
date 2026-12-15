@@ -377,6 +377,17 @@ Neither is fixed. The five timer lists and every `before` and `after` in the int
 - **Deep.** The three seeded cases that stopped at the deadline on the loaded machine pass in CI with about half the deadline to spare, faster than under the built-in runner. The deep unit run has 143 files and 1,506 cases.
 - **Executed tuples.** The deep unit log carries the same 15 harness and variant pairs as `main`'s, each on the `deep` profile with the same count. The ten seeded ones have the same tuples. The five fast-check ones differ, as they do between any two runs: fast-check draws a new seed each time and prints it for replay.
 
+#### The deep unit run's case deadline (PR-C)
+
+2026-12-16T02:29:25+11:00, PR-C, task 3. On `75b6956c6`, whose only changes since the green `eb028782d` are the notes, a task box and the gate value, the Deep workflow's `Intake unit` job failed (run 49573804771): the three `fast-check: sequences of Review events` cases stopped at 60 s, and the run took 500 s against 290 s.
+
+- **Cause.** That runner's disk was slow. Between the two runs, the cases that compute ran at the same speed (the child lifecycle sequence 47.4 and 49.9 s, the raw-output properties within 8 percent), and the ones that write files ran 1.7 to 3.4 times slower: `synthetic-lead.resume.test.ts` 21.7 and 36.0 s, the credential-intent file 5.2 and 9.2 s. The three cases write a checkpoint at every step, ten times as many steps as under `ci`.
+- **Not new with Vitest.** The 60-second deadline is the built-in runner's, and those cases took 38 to 46 s under it on `main`. A disk this slow would have stopped them there too. I had read the first green run as settling it; one run does not.
+- **Fix.** `deep.yml` gives the intake unit run a five-minute case deadline, as it gives the frontend run a longer one for the same reason. The collection check refused any argument after a script's name in a workflow. It now reads `--testTimeout` after a script that is a single Vitest run, since pnpm hands the argument to a script's last command, and still refuses it elsewhere and refuses anything after it. A 1 ms deadline passed the same way fails 627 cases, which shows the argument reaches Vitest and overrides the project's deadline.
+- **Not done.** The projects' own deadline stays 60 s, so the `ci` and `quick` runs are unchanged.
+
+Adversarial pass on it, before round 3: the deadline followed by `--project policy` or `-t name`, written with a space or with a word for its value, and passed to a script that ends in the kept file's built-in-runner command are each refused by the check, with tests. With the check reading the deadline for any script, the last of those tests fails; the file was restored from a copy. The intake `test` script is also a single Vitest run, so the check would read a deadline there too, which pnpm would hand to Vitest. Nothing found.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
