@@ -6,7 +6,7 @@
 // runner's command or reads a runner's output.
 
 const { spawn } = require('node:child_process')
-const { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } = require('node:fs')
+const { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { dirname, join, relative, resolve, sep } = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -91,7 +91,8 @@ function parseArguments(argv) {
 function packageFiles(files, packageRoot) {
   const named = files.map((file) => {
     const inPackage = relative(packageRoot, resolve(packageRoot, file)).split(sep).join('/')
-    if (inPackage.startsWith('..') || !existsSync(join(packageRoot, inPackage))) {
+    const stat = statSync(join(packageRoot, inPackage), { throwIfNoEntry: false })
+    if (inPackage.startsWith('..') || !stat?.isFile() || !inPackage.endsWith('.test.ts')) {
       throw new Error(`not a test file in ${PACKAGE}: ${file}`)
     }
     return inPackage
@@ -225,7 +226,7 @@ function nodeTestCounts(lines) {
     const count = counts.get(file) ?? emptyCounts()
     counts.set(file, count)
     if (entry === 'file') {
-      count.fileFailed = true
+      count.fileFailed ||= outcome === 'fail'
     } else if (outcome === 'skip') {
       count.skipped++
     } else {
@@ -256,6 +257,10 @@ function vitestCounts(report, packageRoot) {
 /** Counts for one file from the built-in runner's spec summary. */
 function specCounts(output, file) {
   const total = (label) => Number(new RegExp(`^ℹ ${label} (\\d+)$`, 'm').exec(output)?.[1] ?? 0)
+  // No summary means the runner did not finish the file.
+  if (!/^ℹ tests \d+$/m.test(output)) {
+    return new Map()
+  }
   const count = emptyCounts()
   // A file whose cases a name filter all left out is itself reported as one passing test.
   const fileOnly = output.split('\n').some((line) => line.startsWith(`✔ ${file} (`))
@@ -309,6 +314,8 @@ async function runStep(step, { packageRoot, env, stdout }) {
 /** Each file's result from one finished invocation. */
 function stepResults(step, { code, counts }) {
   const results = step.files.map((file) => {
+    // A file the runner reported nothing for is not proved, even when the others passed.
+    const reported = counts.has(file)
     const count = counts.get(file) ?? emptyCounts()
     return {
       file,
@@ -316,7 +323,8 @@ function stepResults(step, { code, counts }) {
       passed: count.passed,
       failed: count.failed,
       skipped: count.skipped,
-      ok: count.failed === 0 && !count.fileFailed,
+      reported,
+      ok: reported && count.failed === 0 && !count.fileFailed,
     }
   })
   // A runner that failed without naming a file leaves none of its files proved.
@@ -423,6 +431,9 @@ async function runTestFiles(options, dependencies = {}) {
   }
   for (const result of results) {
     stdout.write(`${resultLine(result)}\n`)
+    if (!result.reported) {
+      stderr.write(`test-files: the runner reported no result for ${result.file}\n`)
+    }
   }
   const ran = results.reduce((sum, result) => sum + result.passed + result.failed, 0)
   if (options.namePattern && ran === 0) {

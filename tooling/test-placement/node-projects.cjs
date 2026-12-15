@@ -43,6 +43,9 @@ const KEPT_ON_NODE_TEST = {
   'test-kit': ['tests/unit/local/owned.test.ts'],
 }
 
+/** Packages whose every case sits inside a `describe`, which the runner checks as a file loads. */
+const ONE_SUITE = new Set(['intake-server'])
+
 function projectsOf(packageName) {
   const projects = PROJECTS[packageName]
   if (!projects) {
@@ -92,10 +95,14 @@ function projectConfig({ name, include, exclude = [], guarded = false, env = {} 
   }
 }
 
-/** The `test.projects` entries of a package's Vitest configuration. */
-function vitestProjects(packageName) {
+/**
+ * The `test.projects` entries of a package's Vitest configuration. `projects` stands in for the
+ * listed ones in a test of a package that has none yet.
+ */
+function vitestProjects(packageName, projects = projectsOf(packageName)) {
   const exclude = keptOnNodeTest(packageName)
-  return projectsOf(packageName).map((project) => projectConfig({ ...project, exclude }))
+  const env = ONE_SUITE.has(packageName) ? { TEST_RUNNER_ONE_SUITE: '1' } : {}
+  return projects.map((project) => projectConfig({ ...project, exclude, env }))
 }
 
 /**

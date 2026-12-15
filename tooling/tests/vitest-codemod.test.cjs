@@ -145,3 +145,42 @@ test('a file with no node:test import is left alone and named', () => {
   assert.equal(source, "import { test } from 'vitest'\n")
   assert.deepEqual(notes, ['no single-line import from node:test'])
 })
+
+test('a context of another name converts as `t` does', () => {
+  const { body, importLine, notes } = converted(
+    [
+      'test("x", async (context) => {',
+      '  context.mock.method(globalThis, "fetch", async () => reply)',
+      '  context.mock.timers.enable({ apis: ["Date"] })',
+      '  context.after(() => close())',
+      '  context.mock.restoreAll()',
+      '})',
+    ].join('\n'),
+  )
+  assert.equal(
+    body,
+    [
+      'test("x", async (context) => {',
+      '  vi.spyOn(globalThis, "fetch").mockImplementation(async () => reply)',
+      '  vi.useFakeTimers({ toFake: ["Date"] })',
+      '  context.onTestFinished(() => close())',
+      '  vi.restoreAllMocks()',
+      '})',
+    ].join('\n'),
+  )
+  assert.equal(importLine, "import { describe, test, vi } from 'vitest'")
+  assert.deepEqual(notes, [])
+})
+
+test('a tracker call with no row is left and named, whatever its receiver', () => {
+  for (const call of ['t.mock.reset()', 'context.mock.module("x")', 'this.mock.getter(a, "b")']) {
+    const { body, notes } = converted(call)
+    assert.equal(body, call)
+    assert.deepEqual(notes, ['a mock call with no table row'], call)
+  }
+  // A mock function's own record is not a tracker.
+  assert.deepEqual(converted('spy.mock.calls.length').notes, [])
+  assert.deepEqual(converted('context.todo("later")').notes, [
+    'a test-context member with no table row',
+  ])
+})

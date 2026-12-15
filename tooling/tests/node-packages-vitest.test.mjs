@@ -90,12 +90,10 @@ function runIntakeProbe(source, { suffix = '.test.ts', env = {}, files = {}, opt
   return runInStandIn(
     'intake-server',
     { [`src/probe${suffix}`]: source, ...files },
-    `const project = projects.projectConfig({
-  name: 'probe',
-  include: ['src/**/*.test.ts'],
-  guarded: true,
-  env: ${JSON.stringify(env)},
-})
+    `const [project] = projects.vitestProjects('intake-server', [
+  { name: 'probe', include: ['src/**/*.test.ts'], guarded: true },
+])
+Object.assign(project.test.env, ${JSON.stringify(env)})
 Object.assign(project.test, ${JSON.stringify(options)})
 export default { test: { projects: [project] } }`,
   )
@@ -281,9 +279,7 @@ test.concurrent('b', () => {})
   assert.match(output, /concurrent tests are not allowed here: a, b/)
 })
 
-const ONE_SUITE = { TEST_RUNNER_ONE_SUITE: '1' }
-
-test('a case outside every suite fails where the one-suite rule is on', () => {
+test('a case outside every suite fails in an intake project', () => {
   const { status, output } = runIntakeProbe(
     `
 import { describe, test } from 'vitest'
@@ -294,13 +290,12 @@ describe('inside', () => {
 
 test('stray', () => {})
 `,
-    { env: ONE_SUITE },
   )
   assert.notEqual(status, 0, output)
   assert.match(output, /test outside a suite in src\/probe\.test\.ts: stray/)
 })
 
-test('cases inside suites pass the one-suite rule, and the rule is off by default', () => {
+test('cases inside suites pass, and a package without the rule takes a case outside one', () => {
   const inside = runIntakeProbe(
     `
 import { describe, test } from 'vitest'
@@ -311,16 +306,19 @@ describe('inside', () => {
   })
 })
 `,
-    { env: ONE_SUITE },
   )
   assert.equal(inside.status, 0, inside.output)
   assert.equal(inside.report.numPassedTests, 1, inside.output)
 
-  const off = runIntakeProbe(`
+  const off = runProbe(
+    'test-kit',
+    'unit',
+    `
 import { test } from 'vitest'
 
 test('stray', () => {})
-`)
+`,
+  )
   assert.equal(off.status, 0, off.output)
 })
 
@@ -329,12 +327,14 @@ test('an intake unit file may write temporary files and nowhere else', () => {
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'vitest'
+import { describe, test } from 'vitest'
 
+describe('probe', () => {
 test('writes under the temporary directory', () => {
   const directory = mkdtempSync(join(tmpdir(), 'intake-probe-'))
   writeFileSync(join(directory, 'a.json'), '{}')
   rmSync(directory, { recursive: true })
+})
 })
 `)
   assert.equal(allowed.status, 0, allowed.output)
@@ -342,14 +342,16 @@ test('writes under the temporary directory', () => {
 
   const refused = runIntakeProbe(`
 import { writeFileSync } from 'node:fs'
-import { test } from 'vitest'
+import { describe, test } from 'vitest'
 
+describe('probe', () => {
 test('writes beside itself', () => {
   try {
     writeFileSync(new URL('./written.json', import.meta.url), '{}')
   } catch {
     // swallowed on purpose
   }
+})
 })
 `)
   assert.notEqual(refused.status, 0, refused.output)
@@ -359,8 +361,9 @@ test('writes beside itself', () => {
 test('an intake unit file cannot replace its process, even when it catches the refusal', () => {
   const { status, report, output } = runIntakeProbe(`
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { describe, test } from 'vitest'
 
+describe('probe', () => {
 test('tries to exec', () => {
   let refused = false
   try {
@@ -369,6 +372,7 @@ test('tries to exec', () => {
     refused = (error as { code?: string }).code === 'TEST_PLACEMENT_GUARD'
   }
   assert.equal(refused, true)
+})
 })
 `)
   assert.equal(report.numTotalTests, 1, output)
@@ -382,7 +386,7 @@ test('a launch from an exit listener never happens under Vitest', () => {
   const marker = join(tmpdir(), `intake-probe-exit-${process.pid}-${Date.now()}`)
   const { report, output } = runIntakeProbe(`
 import { execFileSync } from 'node:child_process'
-import { test } from 'vitest'
+import { describe, test } from 'vitest'
 
 process.on('exit', () => {
   try {
@@ -392,7 +396,9 @@ process.on('exit', () => {
   }
 })
 
-test('passes, then cleans up at exit', () => {})
+describe('probe', () => {
+  test('passes, then cleans up at exit', () => {})
+})
 `)
   try {
     assert.equal(report.numPassedTests, 1, output)
@@ -404,11 +410,13 @@ test('passes, then cleans up at exit', () => {})
 
 test('a launch after the file ends is still refused', () => {
   const marker = join(tmpdir(), `intake-probe-late-${process.pid}-${Date.now()}`)
-  const { output } = runIntakeProbe(`
+  const { status, output } = runIntakeProbe(`
 import { execFileSync } from 'node:child_process'
-import { afterAll, test } from 'vitest'
+import { afterAll, describe, test } from 'vitest'
 
-test('passes', () => {})
+describe('probe', () => {
+  test('passes', () => {})
+})
 
 afterAll(() => {
   setImmediate(() => {
@@ -422,17 +430,21 @@ afterAll(() => {
 `)
   try {
     assert.throws(() => readFileSync(marker), /ENOENT/, `the launch ran\n${output}`)
+    assert.notEqual(status, 0, output)
+    assert.match(output, /test_placement_guard: process in /)
   } finally {
     rmSync(marker, { force: true })
   }
 })
 
-test('a functional intake file fails under Vitest until its rule is checked there', () => {
+test('a functional intake file that runs a case fails under Vitest until its rule is checked there', () => {
   const { status, output } = runIntakeProbe(
     `
-import { test } from 'vitest'
+import { describe, test } from 'vitest'
 
-test('starts nothing', () => {})
+describe('probe', () => {
+  test('starts nothing', () => {})
+})
 `,
     { suffix: '.functional.test.ts' },
   )
@@ -441,6 +453,19 @@ test('starts nothing', () => {})
     output,
     /functional files are not checked under Vitest: src\/probe\.functional\.test\.ts/,
   )
+
+  // A file that runs no case is outside the rule under both runners.
+  const skipped = runIntakeProbe(
+    `
+import { describe, test } from 'vitest'
+
+describe('probe', () => {
+  test.skip('starts nothing', () => {})
+})
+`,
+    { suffix: '.functional.test.ts' },
+  )
+  assert.equal(skipped.status, 0, skipped.output)
 })
 
 test('the shards of a package run every file once', () => {

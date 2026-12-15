@@ -13,6 +13,7 @@ const ts = require('typescript')
 const { headerAllowances } = require('./allow.cjs')
 const { COVERAGE } = require('./coverage.cjs')
 const { subjectPlacement } = require('./intake-rules.cjs')
+const { isVitestRun, vitestCommand, words } = require('./node-collection.cjs')
 const { PROJECTS } = require('./node-projects.cjs')
 
 const ROOT = resolve(__dirname, '../..')
@@ -577,16 +578,19 @@ const INTAKE_CI_SCRIPTS = [
  * script's own built-in-runner command, which the collection check holds to one runner.
  */
 function vitestGlobs(script, packageName) {
+  const projects = PROJECTS[packageName] ?? []
   const globs = []
   for (const command of script.split('&&')) {
-    const tokens = command.trim().split(/\s+/)
-    if (tokens[0] !== 'vitest' || tokens[1] !== 'run') {
+    const parsed = words(command)
+    if (!isVitestRun(parsed.tokens)) {
       continue
     }
-    const named = tokens.flatMap((token, index) =>
-      token === '--project' ? [tokens[index + 1]] : [],
-    )
-    for (const project of PROJECTS[packageName] ?? []) {
+    // An argument the collection check cannot read may narrow the run, so it owns no file here.
+    const { named, refused } = vitestCommand(parsed, projects)
+    if (refused.length > 0) {
+      continue
+    }
+    for (const project of projects) {
       if (named.length === 0 || named.includes(project.name)) {
         globs.push(...project.include)
       }

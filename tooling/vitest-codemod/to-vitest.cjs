@@ -62,9 +62,19 @@ function importedNames(clause) {
   return names
 }
 
+// The mock tracker is the imported `mock` or a test context's `.mock`, whatever the context is
+// called (`t`, `context`). Only a tracker has these members, so any receiver is one.
+const TRACKER = String.raw`(?:\b[A-Za-z_$][\w$]*\.)?\bmock`
+// The names the tests give a test context.
+const CONTEXT = String.raw`\b(?:t|context)`
+
+function tracker(member, flags = 'g') {
+  return new RegExp(TRACKER + member, flags)
+}
+
 /** `mock.method(object, name, implementation?, { times: 1 }?)` as a Vitest spy. */
 function spyCalls(source) {
-  const call = /\b(?:t\.)?mock\.method\(/g
+  const call = tracker(String.raw`\.method\(`)
   let result = source
   for (let match = call.exec(result); match; match = call.exec(result)) {
     const { parts, end } = callArguments(result, match.index + match[0].length)
@@ -103,16 +113,19 @@ function convert(source) {
     .map((name) => RENAMED_IMPORTS[name] ?? name)
 
   let result = spyCalls(source)
-    .replace(/\b(?:t\.)?mock\.fn\(/g, 'vi.fn(')
-    .replace(/\b(?:t\.)?mock\.timers\.enable\(\{\s*apis:/g, 'vi.useFakeTimers({ toFake:')
-    .replace(/\b(?:t\.)?mock\.timers\.enable\(/g, 'vi.useFakeTimers(')
-    .replace(/\b(?:t\.)?mock\.timers\.tick\(/g, 'vi.advanceTimersByTime(')
-    .replace(/\b(?:t\.)?mock\.timers\.setTime\(/g, 'vi.setSystemTime(')
-    .replace(/\b(?:t\.)?mock\.timers\.reset\(\)/g, 'vi.useRealTimers()')
+    .replace(tracker(String.raw`\.fn\(`), 'vi.fn(')
+    .replace(tracker(String.raw`\.timers\.enable\(\{\s*apis:`), 'vi.useFakeTimers({ toFake:')
+    .replace(tracker(String.raw`\.timers\.enable\(`), 'vi.useFakeTimers(')
+    .replace(tracker(String.raw`\.timers\.tick\(`), 'vi.advanceTimersByTime(')
+    .replace(tracker(String.raw`\.timers\.setTime\(`), 'vi.setSystemTime(')
+    .replace(tracker(String.raw`\.timers\.reset\(\)`), 'vi.useRealTimers()')
+    .replace(tracker(String.raw`\.restoreAll\(\)`), 'vi.restoreAllMocks()')
     .replace(/\.mock\.restore\(\)/g, '.mockRestore()')
     .replace(/\.mock\.calls\[([^\]]+)\]\.arguments\b/g, '.mock.calls[$1]')
     .replace(/\.mock\.callCount\(\)/g, '.mock.calls.length')
-    .replace(/\bt\.after\(/g, 't.onTestFinished(')
+    .replace(new RegExp(CONTEXT + String.raw`\.after\(`, 'g'), (call) =>
+      call.replace('.after(', '.onTestFinished('),
+    )
     .replace(/(?<![.\w])before\(/g, 'beforeAll(')
     .replace(/(?<![.\w])after\(/g, 'afterAll(')
   result = suiteOptions(result)
@@ -123,10 +136,12 @@ function convert(source) {
   result = result.replace(found[0], `import { ${names.join(', ')} } from 'vitest'`)
 
   const notes = []
-  if (/\bt\.test\(/.test(result)) {
+  if (new RegExp(CONTEXT + String.raw`\.test\(`).test(result)) {
     notes.push('subtests')
   }
-  if (/\b(?:t\.)?mock\.(?:method|timers|module|getter|setter|property)\b/.test(result)) {
+  // What is left is a call with no row, such as `mock.reset()`, which also resets the timers.
+  const unconverted = String.raw`\.(?:method|fn|timers|restoreAll|reset|module|getter|setter|property)\b`
+  if (tracker(unconverted, '').test(result)) {
     notes.push('a mock call with no table row')
   }
   if (
@@ -134,9 +149,8 @@ function convert(source) {
   ) {
     notes.push('a mock-call record with no table row')
   }
-  if (
-    /\bt\.(?:diagnostic|plan|runOnly|todo|skip|signal|name|fullName|assert|waitFor)\b/.test(result)
-  ) {
+  const members = String.raw`\.(?:diagnostic|plan|runOnly|todo|skip|signal|name|fullName|assert|waitFor)\b`
+  if (new RegExp(CONTEXT + members).test(result)) {
     notes.push('a test-context member with no table row')
   }
   return { source: result, notes }

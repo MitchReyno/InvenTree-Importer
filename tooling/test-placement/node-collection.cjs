@@ -18,36 +18,17 @@ const TEST_LIKE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
 const NEVER_TESTS = new Set(['node_modules', '.git', 'dist', 'coverage'])
 
 /**
- * Each package's test scripts. The `complete` scripts together run every test file of the package
- * exactly once; a `partial` script runs some of them, each at most once.
+ * Each package, with the scripts that together run every one of its test files exactly once.
+ * Every other script named `test` or `test:…` runs some of them, each at most once.
  */
 const PACKAGES = [
-  { name: 'test-kit', complete: ['test'], partial: ['test:unit'] },
-  { name: 'media-decoder', complete: ['test'], partial: ['test:unit', 'test:policy'] },
-  { name: 'contracts', complete: ['test', 'test:deep'], partial: ['test:unit', 'test:policy'] },
-  {
-    name: 'intake-server',
-    complete: ['test:unit', 'test:policy', 'test:pg', 'test:process'],
-    partial: [
-      'test',
-      'test:integration',
-      'test:functional',
-      'test:process:parallel',
-      'test:process:serial',
-    ],
-  },
+  { name: 'test-kit', complete: ['test'] },
+  { name: 'media-decoder', complete: ['test'] },
+  { name: 'contracts', complete: ['test', 'test:deep'] },
+  { name: 'intake-server', complete: ['test:unit', 'test:policy', 'test:pg', 'test:process'] },
 ]
 
-/** Root scripts that run the packages' tests. Each may reach a file at most once. */
-const ROOT_SCRIPTS = [
-  'test:intake',
-  'test:intake:unit',
-  'test:intake:policy',
-  'test:intake:integration',
-  'test:intake:functional',
-  'test:intake:pg',
-  'test:intake:process',
-]
+const TEST_SCRIPT = /^test(?::|$)/
 
 function testFiles(directory, root = directory) {
   if (!existsSync(directory)) {
@@ -75,31 +56,104 @@ function manifestScripts(directory) {
   return JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).scripts ?? {}
 }
 
-/** A command's words, without the arguments a script adds only when a variable is set. */
-function words(command) {
-  return command
-    .replace(/\$\{[A-Z_]+:\+[^}]*\}/g, ' ')
-    .replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1')
-    .trim()
-    .split(/\s+/)
+function split(text) {
+  return text.trim().split(/\s+/).filter(Boolean)
 }
 
-function quotedGlobs(tokens) {
-  return tokens.flatMap((token) => {
-    const quoted = /^['"]/.test(token)
-    const path = token.replace(/^['"]|['"]$/g, '')
-    if (!(path.startsWith('tests/') || path.startsWith('src/')) || !TEST_LIKE.test(path)) {
-      return []
+/**
+ * A command's words. `conditional` holds the words a script adds only when a variable is set
+ * (`${VAR:+…}`), which may report or shard a run and may not choose its files otherwise.
+ */
+function words(command) {
+  const conditional = []
+  const always = command
+    .replace(/\$\{[A-Z_]+:\+([^}]*)\}/g, (_, added) => {
+      conditional.push(...split(added))
+      return ' '
+    })
+    .replace(/\$\{[A-Z_]+:-([^}]*)\}/g, '$1')
+  return { tokens: split(always), conditional }
+}
+
+// Every argument a runner command may carry. Anything else might change which files run, so the
+// command is refused instead of read as running them all.
+const NODE_TEST_FLAGS = [
+  /^--test$/,
+  /^--max-opt=\d+$/,
+  /^--test-timeout=\d+$/,
+  /^--test-reporter=\S+$/,
+  /^--test-reporter-destination=\S+$/,
+  /^--test-global-setup=\S+$/,
+  /^--test-concurrency=\d+$/,
+]
+const NODE_TEST_CONDITIONAL_FLAGS = [
+  /^--test-reporter=\S+$/,
+  /^--test-reporter-destination=\S+$/,
+  /^--experimental-test-coverage$/,
+  /^'--test-coverage-(?:include|exclude)=[^']+'$/,
+  // A shard set from the environment: CI's matrix runs every shard, which the workflow check holds.
+  /^--test-shard=\$[A-Z_]+$/,
+]
+const VITEST_CONDITIONAL_FLAGS = [
+  /^--coverage$/,
+  /^--coverage\.reportsDirectory=\S+$/,
+  /^--shard=\$[A-Z_]+$/,
+]
+
+function unread(tokens, allowed) {
+  return tokens.filter((token) => !allowed.some((flag) => flag.test(token)))
+}
+
+/** The Vitest projects a `vitest run` command names (none: every project), and what it cannot read. */
+function vitestCommand({ tokens, conditional }, projects) {
+  const named = []
+  const refused = unread(conditional, VITEST_CONDITIONAL_FLAGS)
+  for (let index = 2; index < tokens.length; index++) {
+    if (tokens[index] !== '--project') {
+      refused.push(tokens[index])
+      continue
     }
-    // Unquoted, the shell expands it first, and its `**` matches one level, like `*`.
-    return [quoted ? path : path.replaceAll('**', '*')]
-  })
+    const project = tokens[++index]
+    if (projects.some(({ name }) => name === project)) {
+      named.push(project)
+    } else {
+      refused.push(`--project ${project}`)
+    }
+  }
+  return { named, refused }
+}
+
+/** The file globs a built-in runner command is given, and what it cannot read. */
+function nodeTestCommand({ tokens, conditional }) {
+  const globs = []
+  const refused = unread(conditional, NODE_TEST_CONDITIONAL_FLAGS)
+  for (let index = 1; index < tokens.length; index++) {
+    const token = tokens[index]
+    const path = token.replace(/^['"]|['"]$/g, '')
+    if (token === '--import' && index + 1 < tokens.length) {
+      index++
+    } else if (/^(?:src|tests)\//.test(path) && TEST_LIKE.test(path)) {
+      // Unquoted, the shell expands it first, and its `**` matches one level, like `*`.
+      globs.push(path === token ? path.replaceAll('**', '*') : path)
+    } else if (unread([token], NODE_TEST_FLAGS).length > 0) {
+      refused.push(token)
+    }
+  }
+  return { globs, refused }
+}
+
+function isVitestRun(tokens) {
+  return tokens[0] === 'vitest' && tokens[1] === 'run'
+}
+
+function isNodeTest(tokens) {
+  return ['tsx', 'node'].includes(tokens[0]) && tokens.includes('--test')
 }
 
 /**
  * The runs a package script makes, in order: `{ package, runner, project, file }` for every file
- * each runner command is given, following `pnpm run` into the scripts it names. A command that is
- * none of these is returned in `unknown`.
+ * each runner command is given, following `pnpm run` into the scripts it names. A command, or an
+ * argument, that is none of these is returned in `unknown`.
  */
 function scriptRuns(context, packageName, scriptName, seen = []) {
   const pkg = context.packages.get(packageName)
@@ -113,17 +167,35 @@ function scriptRuns(context, packageName, scriptName, seen = []) {
   const path = [...seen, `${packageName} ${scriptName}`]
   const runs = []
   const unknown = []
+  const refuse = (refused) => {
+    for (const argument of refused) {
+      unknown.push(
+        `${packageName} ${scriptName} has an argument this check cannot read: ${argument}`,
+      )
+    }
+  }
   for (const command of script.split('&&')) {
-    const tokens = words(command)
-    const nested = nestedScript(tokens, packageName)
-    if (nested) {
-      const inner = scriptRuns(context, nested.package, nested.script, path)
+    const parsed = words(command)
+    const { tokens } = parsed
+    if (tokens[0] === 'pnpm' && tokens[1] === 'run' && tokens.length === 3) {
+      const inner = scriptRuns(context, packageName, tokens[2], path)
       runs.push(...inner.runs)
       unknown.push(...inner.unknown)
-    } else if (tokens[0] === 'vitest' && tokens[1] === 'run') {
-      runs.push(...vitestRuns(pkg, tokens))
-    } else if (tokens.includes('--test') && ['tsx', 'node'].includes(tokens[0])) {
-      for (const file of matching(pkg.directory, quotedGlobs(tokens))) {
+    } else if (isVitestRun(tokens)) {
+      const { named, refused } = vitestCommand(parsed, pkg.projects)
+      refuse(refused)
+      for (const project of pkg.projects) {
+        if (named.length > 0 && !named.includes(project.name)) {
+          continue
+        }
+        for (const file of matching(pkg.directory, project.include, pkg.kept)) {
+          runs.push({ package: packageName, runner: VITEST, project: project.name, file })
+        }
+      }
+    } else if (isNodeTest(tokens)) {
+      const { globs, refused } = nodeTestCommand(parsed)
+      refuse(refused)
+      for (const file of matching(pkg.directory, globs)) {
         runs.push({ package: packageName, runner: NODE_TEST, project: null, file })
       }
     } else {
@@ -135,32 +207,53 @@ function scriptRuns(context, packageName, scriptName, seen = []) {
   return { runs, unknown }
 }
 
-function nestedScript(tokens, packageName) {
-  if (tokens[0] !== 'pnpm') {
+/** The package script a `pnpm --filter @invimport/<package> [run] <script>` command calls. */
+function filteredScript(tokens) {
+  const filtered = /^['"]?@invimport\/([^'"]+)['"]?$/.exec(tokens[2] ?? '')
+  if (tokens[0] !== 'pnpm' || tokens[1] !== '--filter' || !filtered) {
     return null
   }
-  if (tokens[1] === 'run') {
-    return { package: packageName, script: tokens[2] }
-  }
-  const filtered = /^@invimport\/(.+)$/.exec(tokens[2] ?? '')
-  if (tokens[1] === '--filter' && filtered) {
-    return { package: filtered[1], script: tokens[3] === 'run' ? tokens[4] : tokens[3] }
-  }
-  return null
+  return { package: filtered[1], script: tokens[3] === 'run' ? tokens[4] : tokens[3] }
 }
 
-function vitestRuns(pkg, tokens) {
-  const named = tokens.flatMap((token, index) => (token === '--project' ? [tokens[index + 1]] : []))
+/**
+ * The runs a root script makes in the packages, following the root and package test scripts it
+ * calls. Its other commands are not test runs of these packages, unless one starts a runner on
+ * their files itself, which is refused.
+ */
+function rootRuns(context, scriptName, seen = []) {
+  const script = context.rootScripts[scriptName]
+  if (script === undefined || seen.includes(scriptName)) {
+    return { runs: [], unknown: [] }
+  }
   const runs = []
-  for (const project of pkg.projects) {
-    if (named.length > 0 && !named.includes(project.name)) {
-      continue
-    }
-    for (const file of matching(pkg.directory, project.include, pkg.kept)) {
-      runs.push({ package: pkg.name, runner: VITEST, project: project.name, file })
+  const unknown = []
+  const follow = (inner) => {
+    runs.push(...inner.runs)
+    unknown.push(...inner.unknown)
+  }
+  for (const command of script.split('&&')) {
+    const { tokens } = words(command)
+    const filtered = filteredScript(tokens)
+    if (filtered) {
+      if (!context.packages.has(filtered.package)) {
+        continue
+      }
+      if (TEST_SCRIPT.test(filtered.script ?? '')) {
+        follow(scriptRuns(context, filtered.package, filtered.script))
+      } else if (tokens.includes('vitest') || tokens.includes('--test')) {
+        unknown.push(`root ${scriptName} starts a runner in ${filtered.package}: ${command.trim()}`)
+      }
+    } else if (tokens[0] === 'pnpm') {
+      follow(rootRuns(context, tokens[1] === 'run' ? tokens[2] : tokens[1], [...seen, scriptName]))
+    } else if (
+      (isVitestRun(tokens) || isNodeTest(tokens)) &&
+      [...context.packages.keys()].some((name) => command.includes(`${name}/`))
+    ) {
+      unknown.push(`root ${scriptName} starts a runner on a package's files: ${command.trim()}`)
     }
   }
-  return runs
+  return { runs, unknown }
 }
 
 function repeated(runs) {
@@ -176,12 +269,16 @@ function loadPackages(packages, root) {
   return new Map(
     packages.map((pkg) => {
       const directory = pkg.directory ?? join(root, pkg.name)
+      const scripts = manifestScripts(directory)
       return [
         pkg.name,
         {
           ...pkg,
           directory,
-          scripts: manifestScripts(directory),
+          scripts,
+          partial: Object.keys(scripts).filter(
+            (name) => TEST_SCRIPT.test(name) && !pkg.complete.includes(name),
+          ),
           projects: PROJECTS[pkg.name] ?? [],
           kept: keptOnNodeTest(pkg.name),
           files: testFiles(directory),
@@ -196,17 +293,59 @@ function ownerOf(pkg, file) {
   return { runner: project === null ? NODE_TEST : VITEST, project }
 }
 
+const WORKFLOW_CALL =
+  /pnpm --filter ['"]?@invimport\/([a-z-]+)['"]? (?:run )?("?\$[A-Z_]+"?|[\w:-]+)/g
+const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
+
+/**
+ * Problems in how one workflow calls the packages' test scripts. A script named through a
+ * variable is one of the file's matrix `script:` values, and a script's shards must be every
+ * shard of one count, or part of its files would run nowhere.
+ */
+function workflowProblems(context, { name, text }) {
+  const problems = []
+  const matrix = [...text.matchAll(MATRIX_ENTRY)].map(([, script, shard]) => ({ script, shard }))
+  for (const [, packageName, called] of text.matchAll(WORKFLOW_CALL)) {
+    const pkg = context.packages.get(packageName)
+    if (!pkg) {
+      continue
+    }
+    const variable = called.includes('$')
+    const scripts = variable ? [...new Set(matrix.map(({ script }) => script))] : [called]
+    if (variable && scripts.length === 0) {
+      problems.push(`${name} calls a ${packageName} script through ${called} with no matrix script`)
+    }
+    for (const script of scripts.filter((candidate) => TEST_SCRIPT.test(candidate))) {
+      if (!(script in pkg.scripts)) {
+        problems.push(`${name} calls ${packageName} ${script}, which the package does not have`)
+      }
+    }
+  }
+  const shards = new Map()
+  for (const { script, shard } of matrix.filter((entry) => entry.shard)) {
+    shards.set(script, [...(shards.get(script) ?? []), shard])
+  }
+  for (const [script, listed] of shards) {
+    const total = Number(listed[0].split('/')[1])
+    const expected = Array.from({ length: total }, (_, index) => `${index + 1}/${total}`)
+    if (listed.slice().sort().join() !== expected.join()) {
+      problems.push(
+        `${name} runs ${script} in shards ${listed.join(', ')}, not every shard of ${total}`,
+      )
+    }
+  }
+  return problems
+}
+
 /**
  * Every problem in how the scripts run the packages' test files, and the list of every file with
- * its owner. `workflowText` is the text of the CI workflows, searched for the scripts they call.
+ * its owner. `workflows` holds each CI workflow's name and text.
  */
-function checkCollection({
-  packages = PACKAGES,
-  root = ROOT,
-  rootScripts = ROOT_SCRIPTS,
-  workflowText = '',
-} = {}) {
-  const context = { packages: loadPackages(packages, root) }
+function checkCollection({ packages = PACKAGES, root = ROOT, workflows = [] } = {}) {
+  const context = {
+    packages: loadPackages(packages, root),
+    rootScripts: existsSync(join(root, 'package.json')) ? manifestScripts(root) : {},
+  }
   const problems = []
   const collection = []
 
@@ -249,20 +388,11 @@ function checkCollection({
     }
   }
 
-  const rootManifest = existsSync(join(root, 'package.json')) ? manifestScripts(root) : {}
-  context.packages.set('', { name: '', directory: root, scripts: rootManifest, projects: [] })
-  for (const script of rootScripts.filter((name) => name in rootManifest)) {
-    checkRuns(`root ${script}`, scriptRuns(context, '', script))
+  for (const script of Object.keys(context.rootScripts)) {
+    checkRuns(`root ${script}`, rootRuns(context, script))
   }
-  context.packages.delete('')
-
-  // A script CI calls must be one this check follows, or its files are checked nowhere.
-  const called = /pnpm --filter @invimport\/([a-z-]+) (test[\w:]*)/g
-  for (const [, name, script] of workflowText.matchAll(called)) {
-    const pkg = context.packages.get(name)
-    if (pkg && ![...pkg.complete, ...pkg.partial].includes(script)) {
-      problems.push(`a workflow calls ${name} ${script}, which this check does not follow`)
-    }
+  for (const workflow of workflows) {
+    problems.push(...workflowProblems(context, workflow))
   }
   return { problems: [...new Set(problems)], collection }
 }
@@ -304,12 +434,11 @@ function workflows(root) {
   const directory = join(root, '.github/workflows')
   return readdirSync(directory)
     .filter((name) => /\.ya?ml$/.test(name))
-    .map((name) => readFileSync(join(directory, name), 'utf8'))
-    .join('\n')
+    .map((name) => ({ name, text: readFileSync(join(directory, name), 'utf8') }))
 }
 
 function main(argv) {
-  const { problems, collection } = checkCollection({ workflowText: workflows(ROOT) })
+  const { problems, collection } = checkCollection({ workflows: workflows(ROOT) })
   for (const { name } of PACKAGES.filter(({ name }) => PROJECTS[name].length > 0)) {
     problems.push(...compareWithVitest(name, collection, vitestCollected(join(ROOT, name))))
   }
@@ -331,7 +460,16 @@ function main(argv) {
   }
 }
 
-module.exports = { PACKAGES, ROOT_SCRIPTS, checkCollection, compareWithVitest, scriptRuns }
+module.exports = {
+  PACKAGES,
+  checkCollection,
+  compareWithVitest,
+  isVitestRun,
+  scriptRuns,
+  vitestCommand,
+  words,
+  workflows,
+}
 
 if (require.main === module) {
   main(process.argv.slice(2))

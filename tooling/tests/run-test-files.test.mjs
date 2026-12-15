@@ -251,6 +251,8 @@ test("the built-in runner's summary is read without counting a file left with no
     fileFailed: false,
   })
   assert.equal(launcher.specCounts(`✔ ${UNIT} (40ms)\n${summary(1)}`, UNIT).get(UNIT).passed, 0)
+  // Output with no summary is a run that did not finish the file.
+  assert.equal(launcher.specCounts('  ✔ one (1ms)\n', UNIT).has(UNIT), false)
 })
 
 function stubbedRun(outcomes) {
@@ -315,7 +317,10 @@ test('one result line per file, and a failed file fails the run', async () => {
 test('a file the runner failed outside any case fails, and so does a runner that names none', async () => {
   const whole = await launched(existing, {}, () => ({
     code: 1,
-    counts: new Map([[existing[1], count(2, 0, true)]]),
+    counts: new Map([
+      [existing[0], count(1)],
+      [existing[1], count(2, 0, true)],
+    ]),
   }))
   assert.deepEqual(
     whole.lines.map((line) => line.split(' ')[1]),
@@ -333,7 +338,7 @@ test('each file is named to its runner once, however often the caller names it',
   const result = await launched(
     [existing[0], `./${existing[0]}`, `src/../${existing[1]}`],
     {},
-    () => ({ code: 0, counts: new Map() }),
+    () => ({ code: 0, counts: new Map(existing.map((file) => [file, count(1)])) }),
   )
   assert.equal(result.code, 0)
   assert.deepEqual(
@@ -342,8 +347,21 @@ test('each file is named to its runner once, however often the caller names it',
   )
 })
 
-test('a file outside the package, or missing, is refused before anything runs', async () => {
-  for (const file of ['../package.json', 'src/missing.test.ts']) {
+test('a file the runner reported nothing for fails, though the runner and the others passed', async () => {
+  const result = await launched(existing, {}, () => ({
+    code: 0,
+    counts: new Map([[existing[0], count(3)]]),
+  }))
+  assert.equal(result.code, 1)
+  assert.deepEqual(
+    result.lines.map((line) => line.split(' ')[1]),
+    ['pass', 'fail'],
+  )
+  assert.equal(result.stderr, `test-files: the runner reported no result for ${existing[1]}\n`)
+})
+
+test('a file outside the package, missing, a directory or not a test is refused before anything runs', async () => {
+  for (const file of ['../package.json', 'src/missing.test.ts', 'src/header', 'src/config.ts']) {
     await assert.rejects(
       launched([file], {}, () => assert.fail('nothing should run')),
       /not a test file in intake-server/,
@@ -374,9 +392,10 @@ test('only a run with a name pattern is marked filtered for the guard', async ()
 })
 
 test('a name pattern that ran no case fails, though every file passed', async () => {
+  // A file a filter leaves with no case is still reported, with no case counted.
   const none = await launched(existing, { namePattern: 'no such case' }, () => ({
     code: 0,
-    counts: new Map(),
+    counts: new Map(existing.map((file) => [file, count(0)])),
   }))
   assert.equal(none.code, 1)
   assert.match(none.stderr, /the name pattern ran no case/)
@@ -386,7 +405,10 @@ test('a name pattern that ran no case fails, though every file passed', async ()
   )
   const one = await launched(existing, { namePattern: 'one case' }, () => ({
     code: 0,
-    counts: new Map([[existing[1], count(1)]]),
+    counts: new Map([
+      [existing[0], count(0)],
+      [existing[1], count(1)],
+    ]),
   }))
   assert.equal(one.code, 0)
   assert.equal(one.stderr, '')
@@ -471,6 +493,18 @@ test('a filtered case that starts no process passes, with the capability checks 
   const refused = await real(t, files, [selects('starts a child'), '--no-sweep', INTEGRATION_CHILD])
   assert.equal(refused.code, 1)
   assert.equal(refused.results[0].ok, false)
+})
+
+test('a file whose only suite is skipped passes with no case counted', async (t) => {
+  const file = 'src/a/skipped.integration.test.ts'
+  const source = `import { describe, test } from 'node:test'
+describe.skip('needs a service', () => { test('never runs', () => {}) })\n`
+  const { code, results, stderr } = await real(t, { [file]: source }, ['--no-sweep', file])
+  assert.equal(code, 0, stderr)
+  assert.deepEqual(
+    results.map(({ ok, passed, failed }) => ({ ok, passed, failed })),
+    [{ ok: true, passed: 0, failed: 0 }],
+  )
 })
 
 test('a filter matching nothing fails', async (t) => {

@@ -23,6 +23,7 @@ const EXEMPT = {
   'tooling/deployment/tests/dispatch/live-tools.sh': 'runs against a paired VM, as smoke.sh does',
   'tooling/test-budgets/vitest-projects.cjs': 'lists the frontend projects only',
   'tooling/test-placement/vitest-collection.cjs': 'collects the frontend projects only',
+  'tooling/test-placement/node-collection.cjs': 'reads the package scripts to check them',
   '.github/scripts/test_ci_paths.py': 'a unit test that quotes a package script as data',
 }
 
@@ -47,7 +48,7 @@ function callsRunner(source) {
   return COMMAND_LINES.some((pattern) => pattern.test(code)) || ARGUMENT_LIST.test(code)
 }
 
-/** A package script that is not one of the package's own kind commands. */
+/** A package script other than its `test` scripts, which the collection check follows instead. */
 function checkedScripts(manifest) {
   return Object.entries(JSON.parse(manifest).scripts ?? {}).filter(
     ([name]) => !/^test(?::|$)/.test(name),

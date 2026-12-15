@@ -160,12 +160,15 @@ function block(state, capability, call, args, receiver) {
   state.violations.push(message)
   state.fileViolations.push(message)
   // An exit listener that runs after the verdict cannot leave the file passing.
+  const error = new Error(message)
+  error.code = 'TEST_PLACEMENT_GUARD'
   if (state.verdictGiven) {
     process.stderr.write(`${message}\n`)
     process.exitCode = 1
+    if (process.env.VITEST) {
+      process.emit('uncaughtException', error)
+    }
   }
-  const error = new Error(message)
-  error.code = 'TEST_PLACEMENT_GUARD'
   throw error
 }
 

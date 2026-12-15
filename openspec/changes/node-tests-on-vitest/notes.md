@@ -48,6 +48,49 @@ Tried, and what each found:
 
 Not run locally: the full PostgreSQL and process tiers, `run-media-pg.cjs` for real, and the deep workflow. CI and the dispatch cover them.
 
+#### Round 1 (commit f4ae35cc7, 2026-12-15)
+
+2026-12-15T18:54:37+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol. Seven blocking findings and one non-blocking.
+
+1. The collection check read a run with a narrowing argument (`--test-shard=1/2`, a file after `vitest run`) as running every file. Fixed: every word of a runner command must be one the check knows, and anything else fails as an argument it cannot read. The static checker reads Vitest commands through the same parser. A shard set from the environment is allowed, and the check then requires the workflow to list every shard of one count.
+2. Entry points sat outside the check: root `test:policy`, workflow calls written `pnpm --filter … run <script>` or through a matrix variable, and package `test` scripts the list did not name. Fixed: the check follows every `test` script of a package and every root script, and resolves a workflow's variable call through its matrix. The hand-kept lists of partial and root scripts are gone.
+3. The launcher passed a file its runner reported nothing for, and accepted a directory. Fixed: a file with no result line fails with a message, the reporter writes a line for a file left with no case, and an argument must be a regular `.test.ts` file.
+4. A launch after a file's verdict was refused but left the Vitest run green. Fixed: the guard raises it as an uncaught exception under Vitest, and the fixture asserts the exit code.
+5. A functional file whose cases all skip passes the interim refusal. Kept: the rule exempts such a file under both runners. The design now says so, and a fixture pins it.
+6. The one-suite rule was switched on only by the probe. Fixed: the shared project builder sets it for the intake server, and the probe builds its project through that builder.
+7. The codemod turned `context.mock.method(...)` into `context.vi.spyOn(...)`. Fixed: it converts a tracker call on any receiver, and names a tracker or context member it has no row for.
+8. Non-blocking: the test kit's case list leaves out the file kept on the built-in runner. Kept: that file never changes runner, so it is outside the comparison; the design says so.
+
+Findings 1 and 2 are one class. The shared rule: the collection check fails on anything it cannot read, and finds entry points by reading the manifests and workflows instead of a list someone keeps.
+
+#### Impact check and adversarial pass before round 2 (2026-12-15)
+
+2026-12-15T18:54:37+11:00, PR-A, task 1.
+
+Readers of what the fixes changed, found with `git grep -n "ROOT_SCRIPTS\|workflowText\|partial:\|vitestProjects(\|file-results-reporter\|verdictGiven" -- tooling .github intake-server/scripts '*/vitest.config.ts'`:
+
+- `ROOT_SCRIPTS` and `workflowText`: no reader left. `partial` is now worked out in `loadPackages` only.
+- `vitestProjects`: the two package configs, which are not in the one-suite set and so are unchanged, and the probe.
+- `file-results-reporter.mjs`: read by the launcher only. Its new whole-file lines are counted by `resultCounts`, which fails a file only on a `fail` line.
+- `verdictGiven` in the guard: set in one place and read in `block()`. The frontend runs the same guard, so its suite was re-run.
+- `check.cjs` now imports the collection check's parser; `node-collection.cjs` does not import `check.cjs`, so there is no cycle.
+
+Siblings: the built-in and Vitest command parsers follow the same rule (known words only). The launcher's two result readers (its reporter, and the summary it reads from a checkout without one) both return no entry for a file the runner did not finish.
+
+Tried, and what each found:
+
+- A file whose only suite is skipped (`describe.skip`), through the launcher. The first version of fix 3 reported nothing for it and failed it. Fixed: the reporter writes a skipped suite as its file's line. A real-run test pins it.
+- A root script that starts a runner inside a package through `pnpm --filter … exec vitest run <file>`. Went unseen; now refused, with a test.
+- A quoted package filter in a root script or a workflow. Went unseen; now read, with tests.
+- `vitest run --project gone`, `--project=unit`, a conditional `--testNamePattern`, `--test-name-pattern`, and a non-test path after a built-in command. All refused.
+- A workflow that lists shards 1/3 and 3/3, and one that lists 2/2 twice. Both refused.
+- A name filter across two real files that matches no case. Both files get a line with no case counted, and the run fails on the filter, as before.
+- An unknown project name was first reported as two arguments. Now one.
+
+Left as it is: a workflow whose matrix is written in another YAML form reads as having no matrix script and fails, which is the safe side. A Vitest file whose cases a filter all leaves out must still appear in Vitest's report or the launcher fails it; no intake file is on Vitest yet, so task 3.3 checks this on a real file.
+
+Checks on the working tree before the commit: `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`, `pnpm test:intake`, `pnpm test:formatting` and `pnpm test:unused` passed. `pnpm test:frontend` failed with ten timeouts at a load average of 50 from other sessions; those ten files passed when run alone (145 tests). CI runs the whole frontend suite.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
