@@ -1,12 +1,11 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
-import { fastifyLogger } from '#/events/fastify-logger.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { discardLog, log, type EventLog } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
-import { SilentLogController } from '#/events/log-controller.ts'
+import { requestLogging } from '#/events/log-controller.ts'
 import {
   hasMismatchedHistory,
   markOutdatedWrite,
@@ -106,13 +105,10 @@ const apiMiss = (request: FastifyRequest) =>
 export function createServer(
   config: DevConfig,
   features: RuntimeFeatures = { mediaEnabled: false },
-  log: EventLog = discardLog(),
+  _log: EventLog = discardLog(),
 ) {
   const app = Fastify({
-    loggerInstance: fastifyLogger(log),
-    logController: new SilentLogController(),
-    // Random, so a `correlation_id` names one request across restarts; a client's ID is ignored.
-    genReqId: () => randomUUID(),
+    ...requestLogging(),
     bodyLimit: 262144,
     requestTimeout: 10000,
     connectionTimeout: 10000,
@@ -129,7 +125,7 @@ export function createServer(
   )
   installContracts(app)
   // First, so a request the guards below refuse is still recorded.
-  installRequestRecorder(app, log, { quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
+  installRequestRecorder(app, _log, { quietRoutes: QUIET_ROUTES, unmatched: apiMiss })
   app.addHook('onRequest', async (req, reply) => {
     reply.header('cache-control', 'no-store').header('x-content-type-options', 'nosniff')
     if (
@@ -188,7 +184,8 @@ export function createServer(
     const status =
       typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500
     if (status === 500) {
-      log.write('request_failed', {
+      log.error({
+        event: 'request_failed',
         request_id: req.id,
         method: req.method,
         route: req.routeOptions.url ?? null,

@@ -1,9 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { recordingLog } from '#/events/log.ts'
+import { discardLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 
@@ -13,7 +14,7 @@ describe('session tool server', () => {
   const token = 'A'.repeat(43)
 
   /** A server whose capability lookup fails with an error that quotes the token. */
-  async function failingServer() {
+  async function failingServer(t: TestContext) {
     const { pool } = fakePool([
       {
         match: /./,
@@ -22,13 +23,13 @@ describe('session tool server', () => {
         },
       },
     ])
-    const log = recordingLog()
+    const log = captureLogs(t)
     const server = await startSessionToolServer({
       pool,
       // Never read: the request fails before a tool runs.
       config: {} as ProcessingConfig,
       statusIntervalMs: 0,
-      log,
+      log: discardLog(),
     })
     return { server, log }
   }
@@ -45,7 +46,7 @@ describe('session tool server', () => {
     })
 
   test('a failed capability lookup is logged with its cause and answered 500', async (t) => {
-    const { server, log } = await failingServer()
+    const { server, log } = await failingServer(t)
     t.after(() => server.close())
     const response = await post(server.url, { authorization: `Bearer ${token}` })
     assert.equal(response.status, 500)
@@ -63,7 +64,7 @@ describe('session tool server', () => {
   })
 
   test('a request without a capability is refused without a failure record', async (t) => {
-    const { server, log } = await failingServer()
+    const { server, log } = await failingServer(t)
     t.after(() => server.close())
     const response = await post(server.url)
     assert.equal(response.status, 401)
@@ -74,7 +75,7 @@ describe('session tool server', () => {
   })
 
   test('a value not shaped like a capability is refused without being looked up or registered', async (t) => {
-    const { server, log } = await failingServer()
+    const { server, log } = await failingServer(t)
     t.after(() => server.close())
     const response = await post(server.url, { authorization: 'Bearer request_failed' })
     assert.equal(response.status, 401)

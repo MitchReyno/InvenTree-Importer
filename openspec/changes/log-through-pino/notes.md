@@ -1,0 +1,77 @@
+# Implementation notes
+
+In progress: PR-A (tasks 1 and 2) is in review. Tasks 3 to 6 remain.
+
+## Changes to the plan
+
+None.
+
+## Unexpected challenges
+
+- **2026-12-16, task 2.2.3 (PR-A): a pooled connection keeps the context it was opened in.** A probe opened a `pg` pool's connection inside `AsyncLocalStorage.run`, ended that connection from another session, and read the store in the pool's `error` handler: it held the request's value. Node runs a socket's later callbacks in the context the socket was made in, and a pool opens a connection inside whichever request first needs one. `database()` now gives its pool a `Client` subclass whose `connect` runs outside any log context (`withoutLogContext`). The contract file's pool case fails without it (checked by removing the option, then restoring the file from a copy).
+- **2026-12-16, task 1.5 (PR-A): Node's type stripping refuses parameter properties.** The integration runner loads `src` with Node's own type stripping, which rejected `constructor(readonly redactor …)` in `log.ts`; `tsc` and `tsx` accept it, so the unit suite had passed. The class declares its fields and assigns them.
+
+## Proof of fit (task 1.2)
+
+- **1.2.1, the guest bundle.** With `pino` a direct dependency of `intake-server`, a temporary guest entry that imports it, built by `scripts/build-guest.cjs`, left `pino` external and resolved it from the output directory; the built `.mjs` ran and wrote a record. The runner image is built `FROM app`, so it has the package's dependencies. Start-up inside the image is task 5's check.
+- **1.2.2, DBOS.** A temporary integration test (removed) found: a workflow started directly inside `AsyncLocalStorage.run` keeps the identifier in its body and in its step; a queued workflow run by the poller has none; a context opened inside a workflow reaches its step. So a workflow that needs identifiers opens its own context.
+- **1.2.3, cost.** 10,000 records through parse, redact and a synchronous write to the null device, with 20 registered secrets, after a 2,000-record warm-up: 156 ms for a request record (16 µs each) and 649 ms for an error record with one cause and two stacks (65 µs each). A call below the minimum level costs nothing measurable.
+
+## Baseline (tasks 1.1 and 2.1)
+
+On the branch point `3d2008f27`, all passing: unit files `event-log.test.ts` 25, `event-log.policy.test.ts` 2, `log-redaction.planted-credentials.test.ts` 1, `log-redaction.test.ts` 4, `agents/tools/server.test.ts` 3; integration and functional files `log-writing.functional` 6, `build-guest.functional` 7, `guest-bundle-imports.functional` 2, `web-logging.integration` 11, `web-process-logging.functional` 4, `request-recorder.sequence.integration` 2, `log.pg-cause.integration` 2, `server.refusal.integration` 2; `pnpm test:dev`.
+
+## Decisions made during implementation
+
+All 2026-12-16, PR-A.
+
+- **Task 1.5: one Pino instance per logger, not a second one for `formatRecord`.** `formatRecord` swaps the instance's stream for the length of one call and returns the line it captured. Rejected: a second instance, which would need the same options, hooks and context kept in step.
+- **Task 1.5: Pino's own level is always `trace`; the call hook applies the minimum.** A child logger copies its parent's level when it is made, so a level set later through Pino would not reach `request.log` or any earlier child. The hook reads the minimum from the logger's state on every call.
+- **Task 1.5: the clock is read in the call hook, and the stream stamps `time` and `role`.** The design put `role` in the mixin. Stamping both where the line is finished keeps them out of the caller's reach, and a call that writes nowhere (no stream, or below the minimum) reads no clock. A process with a stream and no installed clock throws `clock_not_installed` from the call, as any clock read does.
+- **Task 1.5: `depthLimit` is not set.** Pino applies it only in its fallback serializer, so it did nothing on the ordinary path. A nested value that cannot be serialized becomes a marker string for its whole top-level field, and its siblings are kept; a circular reference is written as `[Circular]`. The size cap bounds the line.
+- **Task 1.5: the exported stream factories** are `outputStream(fd, redactor)` and `recordStream(redactor, deliver)`; `swapLogStream(stream | undefined)` is the test seam and restores correctly in any order; `configureLog` returns the earlier settings.
+- **Task 1.7: lifecycle records obey the minimum** (design D2). `tests/api/web-process-logging.functional.test.ts` had a case that `web_draining` is written at `error`; it is now two cases, written at the default level and not written at `error`, both exiting 0.
+- **Task 1.8: the file-selecting runner is `intake-server/scripts/run-test-files.cjs`**, not `scripts/dev-services.cjs` as the task says; the quiet preload is added there and to the six test scripts. `tooling/tests/intake-suites.test.mjs` runs the real `test` script in a stand-in package, which now gets an empty preload file.
+- **Task 2.2: the Fastify rows run on the web API factory only.** The tool server does not expose its Fastify app, so both servers take their logger options from one function, `requestLogging()` in `events/log-controller.ts`, and the contract's `request.log` and `fastify.log` rows are built by `createServer`. The tool server has record-level cases instead (`server.test.ts`, `server.refusal.integration.test.ts`).
+- **Task 2.3: the request context opens inside the request recorder's `onRequest` hook**, not in a hook of its own, so both servers get it from the one call they already make. A case sends a 70 KB POST over a real socket and finds the request's ID on a record written below the route.
+- **Task 2.4: `media_decode_interrupted` is written with `log.warn`**, its catalogue level, with the `batch_id` from the context opened when the command is claimed.
+- **Task 2.5: `startLogCapture`** is the capture a fixture stops itself (`captureLogs` wraps it for a test). `loggedServer` passes its recorder's lists as `into`, so records from the process logger and from routes still handed the recorder read as one list, and stops capturing when the app closes. While several captures run the most recent receives the records.
+- **Task 2.7: an event with a message renders as `event text: message`.** A message record needs `level` and `role` to count as the server's envelope; without a role it renders as a legacy line, as before.
+- **Task 2.8: the listing attached to the PR is the real web process run directly**, with its lines rendered by `tooling/dev/log-format.cjs`, not a full `pnpm dev` run. `pnpm dev` also starts the agent VM, which this change does not touch.
+- **#693 is fixed:** `errorRecord` reads each aggregate entry guarded and records `{ type: 'unreadable_error' }` for one that throws. **#845 is fixed:** `session_tool_failed` carries its request's ID from the context; `server.refusal.integration.test.ts` fails a tool's connection and matches the record's ID to that request's `tool_request_completed`.
+
+## Tests that read the moved events (task 2.6)
+
+Search, from `intake-server`: `git grep -ln "request_failed\|request_completed\|request_aborted\|tool_request_\|session_tool_failed\|media_decode_interrupted\|framework_" -- 'src/**/*.test.ts' 'tests/**/*.ts'`. Matches:
+
+- `src/agents/tools/server.test.ts`: moved to `captureLogs`.
+- `src/agents/tools/server.refusal.integration.test.ts`: moved to `captureLogs`.
+- `src/events/log.pg-cause.integration.test.ts`: the request case moved to `captureLogs`; the direct `recordingLog` case writes to its own recorder and stays.
+- `tests/api/web-logging.integration.test.ts`: reads through `loggedServer`, which now holds both sources; the `framework_info` and `framework_debug` assertions became assertions on a record with no event.
+- `src/events/request-recorder.sequence.integration.test.ts`: reads through `loggedServer`; unchanged.
+- `src/events/event-log.test.ts`: its `framework_*` cases build `fastifyLogger` on a recorder directly, which still works and goes with the adapter in task 6.
+- `tests/operations/operations-recovery.functional.test.ts`: reads a real process's stderr; unchanged.
+
+## Coordination with `node-tests-on-vitest`
+
+`intake-server` still runs on `node:test`. `captureLogs` registers its cleanup through `testCleanup(t).after` from `@invimport/test-kit`, which works under both runners. The quiet preload is an `--import` in the scripts and the runner; the Vitest move needs the same file as a setup file. Whichever change merges second takes a merge of `main`.
+
+## Open items
+
+- A credential that spells part of an event code rewrites that code in the written line, since every string is redacted by value. Low; to be filed as a known issue with PR-A.
+- A timer, socket or listener first started inside a request, and kept for the life of the process, writes its later records under that request's ID, because Node keeps the context a resource was made in. Pooled database connections are handled; other such resources are not searched for. Low; to be filed as a known issue with PR-A.
+- Only pools made by `database()` open their connections outside the log context. The DBOS system pools in `session-worker-main.ts` and the dev pools do not; no request context exists in those processes today. Task 4 checks this when the session worker gets its contexts.
+- `intake-server/ARCHITECTURE.md` and the README still describe the catalogue and the always-written lifecycle records; task 6 rewrites them (design, "Docs").
+
+## Review rounds
+
+### PR-A: impact check and adversarial pass before round 1 (2026-12-16)
+
+Done by the implementing agent on the first commit.
+
+- **Readers.** `log.ts` keeps every name its 196 importers use (`EventLog`, `processLog`, `processLogFromEnvironment`, `discardLog`, `recordingLog`); `processLog` no longer takes `fd` or `redactor`, and the only callers that passed them were `event-log.test.ts` and `tests/fixtures/log-child.ts`, both moved. `createServer`, `startSessionToolServer`, `installRequestRecorder`, `processMediaCommand` and the failure-run helpers keep their signatures. `database.ts` now imports `events/log.ts`; that module imports nothing that reaches `database.ts`, so there is no cycle, and the guest build and bundle-import files pass with it.
+- **Siblings.** Search `git grep -n "new Pool(" -- 'intake-server/src'`: `db/database.ts` (now opens connections outside the log context), `agents/session/session-worker-main.ts` (DBOS system pools), `dev/agent-writer.ts` and `dev/scheduler-owner.ts`. The last three run in processes with no request context today and are left; see open items. Both Fastify servers take their logger options from `requestLogging()`.
+- **Order.** The request context now opens in the recorder's `onRequest` hook, which both servers install before any other hook or route, so every later hook, handler and error handler of the request runs inside it.
+- **State.** The logger's role, minimum and stream are process state set by `configureLog` at the entry point and by `swapLogStream` in tests. Captures restore both in any order (`log.test.ts`).
+- **Tried to break.** Every call shape of the contract through `log`, a child logger, `request.log` (in the handler and after the response) and `fastify.log`; a 70 KB POST over a real socket (the context survives body parsing); two requests held in flight and released in reverse order; a timer started before a request firing during it; a pooled connection ended after the request that opened it (found the defect above, fixed); captures stopped out of order (found that an ended capture's settings stayed in force, fixed); a nested value with a throwing getter and a circular value; a tool whose transaction cannot get a connection; the web process stopped at `error` and at the default level.
+- **Left open, recorded as known issues with the PR:** a credential that spells part of an event code; a background resource first started inside a request keeps that request's ID on its later records.

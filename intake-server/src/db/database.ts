@@ -2,6 +2,7 @@ import type { EventEmitter } from 'node:events'
 import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
+import { withoutLogContext } from '#/events/log.ts'
 import * as schema from './schema.ts'
 
 /** Reuse the caller's connection and transaction; this adapter never checks out a client. */
@@ -18,6 +19,19 @@ export async function executeDatabaseQuery<T>(query: PromiseLike<T>): Promise<T>
       throw error.cause
     }
     throw error
+  }
+}
+
+/**
+ * A pooled connection, opened in no log context. A pool opens a connection inside whichever
+ * request first needs one, and Node runs the connection's later callbacks, such as an idle
+ * client's error, in the context it was opened in.
+ */
+class PooledClient extends Client {
+  override connect(): Promise<void>
+  override connect(callback: (error: Error) => void): void
+  override connect(callback?: (error: Error) => void): Promise<void> | void {
+    return withoutLogContext(() => (callback ? super.connect(callback) : super.connect()))
   }
 }
 
@@ -41,6 +55,7 @@ export function database(
     idleTimeoutMillis: keepOpen ? 0 : 5000,
     statement_timeout: 5000,
     idle_in_transaction_session_timeout: 10000,
+    Client: PooledClient,
   })
   pool.on('error', () => {
     /* No reconnect confers writer authority. Apply owns fatal lock loss. */

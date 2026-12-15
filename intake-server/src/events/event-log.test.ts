@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { describe, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
@@ -7,11 +8,15 @@ import { join } from 'node:path'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
+  configureLog,
   InvalidLogLevel,
+  MAX_IDENTITY_CHARS,
   MAX_RECORD_BYTES,
+  outputStream,
   parseLogLevel,
   processLog,
   recordingLog,
+  swapLogStream,
   type LogRecord,
 } from './log.ts'
 import { errorRecord, type ErrorRecord } from './error-record.ts'
@@ -62,6 +67,21 @@ describe('event-log', () => {
     return directory
   }
 
+  /** The process's logger writing to `fd` until the test ends, behind the old interface. */
+  function processLogOn(
+    t: TestContext,
+    fd: number,
+    level: Parameters<typeof processLog>[0]['level'],
+  ) {
+    const restoreStream = swapLogStream(outputStream(fd, new LogRedactor()))
+    const earlier = configureLog({ role: 'unset', level: 'info' })
+    t.after(() => {
+      configureLog(earlier)
+      restoreStream()
+    })
+    return processLog({ role: 'web', level })
+  }
+
   function fileLog(t: TestContext, level: Parameters<typeof processLog>[0]['level'] = 'info') {
     const directory = mkdtempSync(join(tmpdir(), 'event-log-'))
     const path = join(directory, 'log')
@@ -73,12 +93,7 @@ describe('event-log', () => {
       }
       rmSync(directory, { recursive: true, force: true })
     })
-    const log = processLog({
-      role: 'web',
-      level,
-      fd,
-      redactor: new LogRedactor(),
-    })
+    const log = processLogOn(t, fd, level)
     return {
       log,
       lines() {
@@ -116,27 +131,32 @@ describe('event-log', () => {
     })
   })
 
-  test('records below the minimum level are not written; lifecycle records always are', (t) => {
+  test('records below the minimum level are not written, lifecycle records included', (t) => {
     const file = fileLog(t, 'error')
     file.log.write('target_health', { outcome: 'reachable', elapsedMs: 1 })
     file.log.write('match_scan_failed', { error: new TestFailure('x') })
     file.log.write('web_draining')
+    file.log.write('process_stopped', { error: new TestFailure('x') })
     file.close()
     assert.deepEqual(
       file.records().map((record) => record.event),
-      ['web_draining'],
+      ['process_stopped'],
     )
   })
 
-  test('drain progress is written at the highest minimum, as the cutover waits on it', () => {
-    const log = recordingLog({ level: 'error' })
+  test('drain progress is written at the default minimum and hidden above it', () => {
     const counts = { running: 0, queued: 0, held_slots: 0, held_lanes: 0 }
-    log.write('vm_agent_drain_waiting', { ...counts, running: 1, setting: 'INTAKE_VM_AGENT_DRAIN' })
-    log.write('vm_agent_drain_complete', { ...counts, setting: 'INTAKE_VM_AGENT_DRAIN' })
-    assert.deepEqual(
-      log.records.map((record) => record.event),
-      ['vm_agent_drain_waiting', 'vm_agent_drain_complete'],
-    )
+    const written = ['info', 'warn'].map((level) => {
+      const log = recordingLog({ level: level as 'info' | 'warn' })
+      log.write('vm_agent_drain_waiting', {
+        ...counts,
+        running: 1,
+        setting: 'INTAKE_VM_AGENT_DRAIN',
+      })
+      log.write('vm_agent_drain_complete', { ...counts, setting: 'INTAKE_VM_AGENT_DRAIN' })
+      return log.records.map((record) => record.event)
+    })
+    assert.deepEqual(written, [['vm_agent_drain_waiting', 'vm_agent_drain_complete'], []])
   })
 
   test('a lower level for one record is filtered like any other', () => {
@@ -175,25 +195,20 @@ describe('event-log', () => {
   test('a closed stream stops writing without reaching the caller', (t) => {
     const fd = openSync(join(temporaryDirectory(t), 'log'), 'w')
     closeSync(fd)
-    const log = processLog({
-      role: 'web',
-      level: 'debug',
-      fd,
-      redactor: new LogRedactor(),
-    })
+    const log = processLogOn(t, fd, 'debug')
     log.write('web_draining')
     log.write('web_draining')
   })
 
-  test('an undeclared or wrongly typed field is dropped and counted', () => {
+  test('a field the event does not declare is written as given', () => {
     const log = recordingLog()
     const fields = { outcome: 'reachable', elapsedMs: 'slow', extra: 1 }
     log.write('target_health', fields as never)
     const record = single(log)
     assert.equal(record.outcome, 'reachable')
-    assert.equal('elapsedMs' in record, false)
-    assert.equal('extra' in record, false)
-    assert.equal(record.dropped_fields, 2)
+    assert.equal(record.elapsedMs, 'slow')
+    assert.equal(record.extra, 1)
+    assert.equal('dropped_fields' in record, false)
   })
 
   test('typechecking refuses an undeclared field and a field of the wrong kind', () => {
@@ -358,33 +373,33 @@ describe('event-log', () => {
     job_id: '\u0001'.repeat(4096),
   }
 
-  test('a record that cannot fit falls back to the fixed small record, within the byte cap', () => {
-    const log = recordingLog()
-    log
-      .child(OVERSIZED_BINDINGS)
-      .write('match_scan_failed', { error: new TestFailure('t'.repeat(4096)) })
-    const line = log.lines[0]!
-    assert.ok(Buffer.byteLength(line, 'utf8') <= MAX_RECORD_BYTES)
-    const record = single(log)
-    assert.ok('record_omitted' in record, line.slice(0, 200))
-    assert.deepEqual(record.error, { type: 'TestFailure', code: 'test_failure' })
-  })
-
-  test('the fixed small record holds only the base envelope, the leading identity and what was omitted', () => {
-    for (const fields of [{ error: new TestFailure('m') }, {}]) {
+  test('a record that cannot fit is cut down to the fixed set, within the byte cap', () => {
+    for (const fields of [{ error: new TestFailure('t'.repeat(4096)) }, {}]) {
       const log = recordingLog()
       log.child(OVERSIZED_BINDINGS).write('match_scan_failed', fields)
-      const record = single(log)
-      const { time: _time, ...rest } = record
-      const expected = ['event', 'level', 'record_omitted', 'role']
-      assert.deepEqual(
-        Object.keys(rest).sort(),
-        'error' in fields ? ['error', ...expected] : expected,
-      )
+      const line = log.lines[0]!
+      assert.ok(Buffer.byteLength(line, 'utf8') <= MAX_RECORD_BYTES)
+      const { time: _time, error, truncated_bytes: truncatedBytes, ...rest } = single(log)
+      assert.deepEqual(Object.keys(rest).sort(), [
+        'batch_id',
+        'event',
+        'job_id',
+        'level',
+        'lot_id',
+        'request_id',
+        'role',
+        'session_id',
+      ])
       assert.equal(rest.event, 'match_scan_failed')
-      const omitted = rest.record_omitted as { bytes: number; errors: number }
-      assert.ok(omitted.bytes > MAX_RECORD_BYTES)
-      assert.equal(omitted.errors, 'error' in fields ? 1 : 0)
+      assert.equal(
+        rest.request_id,
+        `${'\u0001'.repeat(MAX_IDENTITY_CHARS)}…[${4096 - MAX_IDENTITY_CHARS} more]`,
+      )
+      assert.deepEqual(
+        error,
+        'error' in fields ? { type: 'TestFailure', code: 'test_failure' } : undefined,
+      )
+      assert.ok((truncatedBytes as number) > MAX_RECORD_BYTES)
     }
   })
 
@@ -402,6 +417,35 @@ describe('event-log', () => {
       log.records.map((record) => record.event),
       ['match_scan_failed', 'match_scan_recovered', 'match_scan_failed'],
     )
+  })
+
+  test('failureRun and keyedFailureRun given no logger write to the process logger', (t) => {
+    useClock(t, manualClock().clock)
+    const captured = captureLogs(t)
+    const run = failureRun(undefined, {
+      failed: 'match_scan_failed',
+      recovered: 'match_scan_recovered',
+    })
+    run.failed({ error: new TestFailure('a') })
+    run.failed({ error: new TestFailure('b') })
+    run.succeeded()
+    const keyed = keyedFailureRun(undefined, {
+      failed: 'lot_claim_retrying',
+      recovered: 'lot_claim_recovered',
+    })
+    keyed.failed('a', { error: new TestFailure('a') })
+    keyed.succeeded('a', { stage: 'a' })
+    assert.deepEqual(
+      captured.records.map((record) => [record.event, record.level]),
+      [
+        ['match_scan_failed', 'warn'],
+        ['match_scan_recovered', 'info'],
+        ['lot_claim_retrying', 'warn'],
+        ['lot_claim_recovered', 'info'],
+      ],
+    )
+    assert.equal((captured.records[0]!.error as ErrorRecord).message, 'a')
+    assert.equal(captured.records[3]!.stage, 'a')
   })
 
   test('keyedFailureRun warns once per failing key and recovers each key on its own success', () => {

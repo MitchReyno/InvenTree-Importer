@@ -224,7 +224,11 @@ function jsonRecord(line) {
   const explicit = normalizeLevel(value.level ?? value.lvl)
   // Only the server's envelope gets its own clock, a hidden role and error rendering; every
   // other JSON line renders as it always has.
-  const envelope = isEnvelope(value, event, explicit)
+  const envelope = isEnvelope(value, explicit)
+  if (envelope && event !== null && typeof value.message === 'string') {
+    message = `${message}: ${value.message}`
+    delete fields.message
+  }
   const errors = []
   if (envelope) {
     for (const [key, field] of Object.entries(fields)) {
@@ -245,10 +249,11 @@ function jsonRecord(line) {
   }
 }
 
-/** The server's log envelope: an event, a known level and a role. */
+/** The server's log envelope: a known level and a role, with an event, a message or both. */
 // TODO(#706): checks a normalized level, so a legacy `lvl` line passes as an envelope.
-function isEnvelope(value, event, level) {
-  return event !== null && level !== null && typeof value.role === 'string'
+function isEnvelope(value, level) {
+  const labelled = typeof value.event === 'string' || typeof value.message === 'string'
+  return labelled && level !== null && typeof value.role === 'string'
 }
 
 /** A record's own ISO time, or null when it has none. */

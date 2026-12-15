@@ -1,8 +1,10 @@
-import { clock } from '#/time/clock.ts'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { writeSync } from 'node:fs'
+import pino, { type LogFn, type Logger } from 'pino'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
 import { processRedactor, registerEnvironmentSecrets } from '#/redaction/secrets.ts'
+import { clock } from '#/time/clock.ts'
 import {
   BINDINGS,
   LEVELS,
@@ -12,39 +14,33 @@ import {
   type FieldsOf,
   type Level,
 } from './catalogue.ts'
-import { errorRecord, type ErrorRecord } from './error-record.ts'
+import { errorRecord } from './error-record.ts'
+import { finishedLine, type Envelope, type LogRecord } from './record-line.ts'
 
-/** Longest string a record keeps, in UTF-16 code units, before it is clipped with a marker. */
-export const MAX_STRING_CHARS = 4096
-/** Longest stack a record keeps. */
-export const MAX_STACK_CHARS = 16384
-/** Longest error identity (`type`, `name`, `code`) a record keeps. */
-export const MAX_IDENTITY_CHARS = 256
-/** Largest serialized record, newline included, in UTF-8 bytes; relays hold lines this long. */
-export const MAX_RECORD_BYTES = 65536
-/** A leading error's message and stack once a record has been reduced to fit. */
-const REDUCED_MESSAGE_CHARS = 1024
-const REDUCED_STACK_CHARS = 4096
+export {
+  MAX_IDENTITY_CHARS,
+  MAX_RECORD_BYTES,
+  MAX_STACK_CHARS,
+  MAX_STRING_CHARS,
+  type LogRecord,
+} from './record-line.ts'
+
+/** The message of a record whose call gave neither an event nor a message. */
+const UNLABELLED_MESSAGE = 'unlabelled record'
+/** What a field holds when reading it threw. */
+const UNREADABLE = '[unreadable]'
+/** Names only the process gives a record; a caller's field of one of them is dropped. */
+const ENVELOPE_NAMES: ReadonlySet<string> = new Set(['time', 'level', 'role'])
 /** How long one wait for a full pipe lasts before the write is tried again. */
 const FULL_PIPE_WAIT_MS = 5
-
-export type LogRecord = Record<string, unknown>
-
-export interface WriteOptions {
-  /** Overrides the event's level for this record, such as health requests at `debug`. */
-  level?: Level
-}
-
-export interface EventLog {
-  write<E extends EventCode>(event: E, fields?: FieldsOf<E>, options?: WriteOptions): void
-  /** A logger whose records also carry these bindings. */
-  child(bindings: Partial<Record<Binding, string>>): EventLog
-  /**
-   * This logger with each formatted line handed to `sink` instead of written, for records a
-   * process writes off the event loop.
-   */
-  redirect(sink: (line: string) => void): EventLog
-  enabled(level: Level): boolean
+/** Pino's level numbers as ours: its `trace` is our `debug` and its `fatal` our `error`. */
+const PINO_LEVELS: Readonly<Record<string, Level>> = {
+  trace: 'debug',
+  debug: 'debug',
+  info: 'info',
+  warn: 'warn',
+  error: 'error',
+  fatal: 'error',
 }
 
 /** `INTAKE_LOG_LEVEL` names no level. */
@@ -67,266 +63,18 @@ function rank(level: Level) {
   return LEVELS.indexOf(level)
 }
 
-/** One record's pipeline from fields to a line, shared by the real writer and the test double. */
-interface Formatter {
-  role: string
-  level: Level
-  redactor: LogRedactor
+/** Where a logger's serialized lines go, each with the envelope the process gives it. */
+export interface LogStream {
+  write(raw: string, envelope: Envelope): void
 }
 
-function buildFields(event: EventCode, fields: Record<string, unknown>) {
-  const declared = eventSpec(event).fields
-  const built: LogRecord = {}
-  let dropped = 0
-  for (const [key, value] of Object.entries(fields)) {
-    // TODO(#725): an explicit `error: undefined` (a caught `throw undefined`) is dropped here.
-    if (value === undefined) {
-      continue
-    }
-    const kind = declared[key]
-    if (kind === 'error') {
-      built[key] = errorRecord(value, event)
-      continue
-    }
-    const fits =
-      (kind === 'string' && (typeof value === 'string' || value === null)) ||
-      (kind === 'number' &&
-        ((typeof value === 'number' && Number.isFinite(value)) || value === null)) ||
-      (kind === 'boolean' && typeof value === 'boolean')
-    if (fits) {
-      built[key] = value
-    } else {
-      dropped += 1
-    }
-  }
-  return { built, dropped }
-}
-
-/** Every string in a value passed through `transform`, keys left alone. */
-function mapStrings(
-  value: unknown,
-  transform: (text: string, key: string) => string,
-  key = '',
-): unknown {
-  if (typeof value === 'string') {
-    return transform(value, key)
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => mapStrings(item, transform, key))
-  }
-  if (value !== null && typeof value === 'object') {
-    const mapped: LogRecord = {}
-    for (const [childKey, child] of Object.entries(value)) {
-      mapped[childKey] = mapStrings(child, transform, childKey)
-    }
-    return mapped
-  }
-  return value
-}
-
-function clipped(text: string, limit: number) {
-  if (text.length <= limit) {
-    return text
-  }
-  return `${text.slice(0, limit)}…[${text.length - limit} more]`
-}
-
-function capString(text: string, key: string) {
-  if (key === 'stack') {
-    return clipped(text, MAX_STACK_CHARS)
-  }
-  if (key === 'type' || key === 'name' || key === 'code') {
-    return clipped(text, MAX_IDENTITY_CHARS)
-  }
-  return clipped(text, MAX_STRING_CHARS)
-}
-
-function utf8Bytes(text: string) {
-  return Buffer.byteLength(text, 'utf8')
-}
-
-function isErrorRecord(value: unknown): value is ErrorRecord {
-  return value !== null && typeof value === 'object' && 'type' in value
-}
-
-/** An error record and everything under it reduced to its identity. */
-function identityOf(record: ErrorRecord): ErrorRecord {
-  const reduced: ErrorRecord = { type: record.type }
-  if (record.name !== undefined) {
-    reduced.name = record.name
-  }
-  if (record.code !== undefined) {
-    reduced.code = record.code
-  }
-  if (record.cause) {
-    reduced.cause = identityOf(record.cause)
-  }
-  if (record.errors) {
-    reduced.errors = record.errors.map(identityOf)
-  }
-  if (record.more_errors !== undefined) {
-    reduced.more_errors = record.more_errors
-  }
-  return reduced
-}
-
-function withoutStacks(record: ErrorRecord): ErrorRecord {
-  const { stack: _stack, ...rest } = record
+/** A stream that finishes each line (envelope, redaction, clipping, size cap) and hands it on. */
+export function recordStream(redactor: LogRedactor, deliver: (line: string) => void): LogStream {
   return {
-    ...rest,
-    ...(record.cause ? { cause: withoutStacks(record.cause) } : {}),
-    ...(record.errors ? { errors: record.errors.map(withoutStacks) } : {}),
-  }
-}
-
-function countErrors(record: ErrorRecord): number {
-  return (
-    1 +
-    (record.cause ? countErrors(record.cause) : 0) +
-    (record.errors ?? []).map(countErrors).reduce((a, b) => a + b, 0)
-  )
-}
-
-/** The record as it is written: whole, or reduced in the design's fixed order until it fits. */
-function fittedLine(envelope: LogRecord, fields: LogRecord): string {
-  const line = (body: LogRecord) => `${JSON.stringify({ ...envelope, ...body })}\n`
-
-  const fits = (text: string) => utf8Bytes(text) <= MAX_RECORD_BYTES
-
-  const whole = line(fields)
-  if (fits(whole)) {
-    return whole
-  }
-  const errorKey = Object.keys(fields).find((key) => isErrorRecord(fields[key]))
-  const leading = errorKey ? (fields[errorKey] as ErrorRecord) : undefined
-
-  const withError = (error: ErrorRecord, others: LogRecord) =>
-    errorKey ? { ...others, [errorKey]: error } : others
-
-  if (leading) {
-    // 1. The causes' stacks go.
-    const causesWithoutStacks: ErrorRecord = {
-      ...leading,
-      ...(leading.cause ? { cause: withoutStacks(leading.cause) } : {}),
-      ...(leading.errors ? { errors: leading.errors.map(withoutStacks) } : {}),
-    }
-    const first = line(withError(causesWithoutStacks, fields))
-    if (fits(first)) {
-      return first
-    }
-    // 2. The causes are reduced to their identities.
-    const causesReduced: ErrorRecord = {
-      ...causesWithoutStacks,
-      ...(leading.cause ? { cause: identityOf(leading.cause) } : {}),
-      ...(leading.errors ? { errors: leading.errors.map(identityOf) } : {}),
-    }
-    const second = line(withError(causesReduced, fields))
-    if (fits(second)) {
-      return second
-    }
-    // 3. The leading error keeps its identity, a short message and a short stack.
-    const leadingReduced: ErrorRecord = {
-      ...identityOf(leading),
-      ...(leading.message !== undefined
-        ? { message: clipped(leading.message, REDUCED_MESSAGE_CHARS) }
-        : {}),
-      ...(leading.stack !== undefined
-        ? { stack: clipped(leading.stack, REDUCED_STACK_CHARS) }
-        : {}),
-    }
-    const third = line(withError(leadingReduced, fields))
-    if (fits(third)) {
-      return third
-    }
-    // 4. Every other field goes.
-    const dropped = Object.keys(fields).filter(
-      (key) => key !== errorKey && key !== 'dropped_fields',
-    ).length
-    const fourth = line(
-      withError(leadingReduced, { dropped_fields: Number(fields.dropped_fields ?? 0) + dropped }),
-    )
-    if (fits(fourth)) {
-      return fourth
-    }
-  }
-  // 5. A fixed small record that always fits.
-  const omitted = {
-    bytes: utf8Bytes(whole),
-    errors: leading ? countErrors(leading) : 0,
-  }
-  const identity = leading
-    ? { type: leading.type, ...(leading.code ? { code: leading.code } : {}) }
-    : undefined
-  // Without the bindings, which a child logger can make too large on their own.
-  const { time, level, role, event } = envelope
-  return `${JSON.stringify({
-    time,
-    level,
-    role,
-    event,
-    ...(identity && errorKey ? { [errorKey]: identity } : {}),
-    record_omitted: omitted,
-  })}\n`
-}
-
-function formatRecord(
-  formatter: Formatter,
-  bindings: LogRecord,
-  event: EventCode,
-  fields: Record<string, unknown>,
-  level: Level,
-): string {
-  const { built, dropped } = buildFields(event, fields)
-  const redacted = mapStrings(built, (text) => formatter.redactor.redact(text)) as LogRecord
-  const capped = mapStrings(redacted, capString) as LogRecord
-  if (dropped > 0) {
-    capped.dropped_fields = dropped
-  }
-  const boundBindings = mapStrings(bindings, (text) =>
-    capString(formatter.redactor.redact(text), ''),
-  ) as LogRecord
-  const envelope: LogRecord = {
-    time: clock.wallNow().toISOString(),
-    level,
-    role: formatter.role,
-    event,
-    ...boundBindings,
-  }
-  return fittedLine(envelope, capped)
-}
-
-function onlyBindings(bindings: Partial<Record<Binding, string>>) {
-  const kept: LogRecord = {}
-  for (const name of BINDINGS) {
-    const value = bindings[name]
-    if (typeof value === 'string') {
-      kept[name] = value
-    }
-  }
-  return kept
-}
-
-function logger(formatter: Formatter, bindings: LogRecord, emit: (line: string) => void): EventLog {
-  const self: EventLog = {
-    write(event, fields = {}, options = {}) {
-      const spec = eventSpec(event)
-      const level = options.level ?? spec.level
-      if (!spec.always && rank(level) < rank(formatter.level)) {
-        return
-      }
-      emit(formatRecord(formatter, bindings, event, fields as Record<string, unknown>, level))
-    },
-    child(childBindings) {
-      return logger(formatter, { ...bindings, ...onlyBindings(childBindings) }, emit)
-    },
-    redirect(sink) {
-      return logger(formatter, bindings, sink)
-    },
-    enabled(level) {
-      return rank(level) >= rank(formatter.level)
+    write(raw, envelope) {
+      deliver(finishedLine(raw, envelope, redactor))
     },
   }
-  return self
 }
 
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
@@ -352,28 +100,14 @@ export function writeWhole(fd: number, line: string) {
   }
 }
 
-export interface ProcessLogOptions {
-  role: string
-  level: Level
-  /** Defaults to stderr. */
-  fd?: number
-  redactor?: LogRedactor
-}
-
 /**
- * A process's root logger. Records are written synchronously, one JSON line each, so nothing is
- * lost when the process exits. A failed write (a closed stderr) stops writing and never reaches
- * the caller.
+ * The stream a process writes its records to: each finished line goes to `fd` synchronously, so
+ * nothing is lost when the process exits. A failed write (a closed stderr) stops writing and never
+ * reaches the caller.
  */
-export function processLog(options: ProcessLogOptions): EventLog {
-  const fd = options.fd ?? 2
+export function outputStream(fd: number, redactor: LogRedactor): LogStream {
   let broken = false
-  const formatter: Formatter = {
-    role: options.role,
-    level: options.level,
-    redactor: options.redactor ?? processRedactor(),
-  }
-  return logger(formatter, {}, (line) => {
+  return recordStream(redactor, (line) => {
     if (broken) {
       return
     }
@@ -383,6 +117,355 @@ export function processLog(options: ProcessLogOptions): EventLog {
       broken = true
     }
   })
+}
+
+/** Identifiers of the request or command in progress, added to every record written inside it. */
+export type LogContext = Partial<Record<Binding, string>>
+
+const context = new AsyncLocalStorage<LogContext>()
+
+/**
+ * Runs `run` with `fields` on every record it and the work it awaits write, whichever module
+ * writes them. An inner context adds to the outer one.
+ */
+export function withLogContext<T>(fields: LogContext, run: () => T): T {
+  return context.run({ ...context.getStore(), ...fields }, run)
+}
+
+/**
+ * Runs `run` in no context, for work that outlives whichever request started it. A pooled
+ * connection is opened this way, so a later error on it is not recorded under that request.
+ */
+export function withoutLogContext<T>(run: () => T): T {
+  return context.exit(run)
+}
+
+export interface LogSettings {
+  role: string
+  level: Level
+}
+
+const boundNames = new WeakMap<object, ReadonlySet<string>>()
+
+/** The field names a logger has bound, which no call or context may write a second time. */
+function boundTo(logger: Logger): ReadonlySet<string> {
+  const known = boundNames.get(logger)
+  if (known) {
+    return known
+  }
+  const names = new Set(Object.keys(logger.bindings()))
+  boundNames.set(logger, names)
+  return names
+}
+
+function safeString(value: unknown) {
+  try {
+    return String(value)
+  } catch {
+    return UNREADABLE
+  }
+}
+
+/** A call's own fields, each read once and guarded, without the names it may not give. */
+function readableFields(source: object, bound: ReadonlySet<string>): Record<string, unknown> {
+  const entries: [string, unknown][] = []
+  for (const key of Object.keys(source)) {
+    if (ENVELOPE_NAMES.has(key) || bound.has(key)) {
+      continue
+    }
+    try {
+      entries.push([key, (source as Record<string, unknown>)[key]])
+    } catch {
+      entries.push([key, UNREADABLE])
+    }
+  }
+  return Object.fromEntries(entries)
+}
+
+/** The fields a call's first argument gives: an object's own, a bare error as `error`, or none. */
+function givenFields(first: unknown, bound: ReadonlySet<string>): Record<string, unknown> {
+  if (first instanceof Error) {
+    return { error: first }
+  }
+  if (first !== null && typeof first === 'object') {
+    return readableFields(first, bound)
+  }
+  return {}
+}
+
+/**
+ * A log call's arguments as Pino is given them: plain fields, a message and any format arguments.
+ * An `error` or `err` value becomes an error record under `error`, before Pino can read the
+ * error's message. A call with neither a string `event` nor a message gets the fixed one.
+ */
+function normalisedCall(args: readonly unknown[], bound: ReadonlySet<string>): Parameters<LogFn> {
+  const [first, ...rest] = args
+  const messageFirst = first !== null && first !== undefined && typeof first !== 'object'
+  const { err, message: messageField, ...fields } = givenFields(first, bound)
+  // TODO(#725): an explicit `error: undefined` (a caught `throw undefined`) is dropped here.
+  const thrown = fields.error ?? err
+  if (thrown === undefined) {
+    delete fields.error
+  } else {
+    const caughtBy = typeof fields.event === 'string' ? fields.event : 'log'
+    fields.error = errorRecord(thrown, caughtBy)
+  }
+
+  const given = messageFirst ? first : rest[0]
+  const formatArguments = messageFirst ? rest : rest.slice(1)
+  if (given !== undefined && given !== null) {
+    return [fields, typeof given === 'string' ? given : safeString(given), ...formatArguments]
+  }
+  if (typeof messageField === 'string') {
+    return [fields, messageField]
+  }
+  if (typeof fields.event === 'string') {
+    return [messageField === undefined ? fields : { ...fields, message: messageField }]
+  }
+  return [fields, UNLABELLED_MESSAGE]
+}
+
+/** What is still written when a call's fields cannot be: its event and message, if readable. */
+function lastResortCall(args: readonly unknown[]): Parameters<LogFn> {
+  const [first, second] = args
+  let event: unknown
+  try {
+    event = first !== null && typeof first === 'object' ? Reflect.get(first, 'event') : undefined
+  } catch {
+    event = undefined
+  }
+  const message = [first, second].find((argument) => typeof argument === 'string')
+  return [
+    { ...(typeof event === 'string' ? { event } : {}), fields: UNREADABLE },
+    typeof message === 'string' ? message : UNLABELLED_MESSAGE,
+  ]
+}
+
+/** One Pino instance with the state its hooks read. */
+class Channel {
+  role: string
+  minimum: Level
+  /** The clock's reading for the record being written, taken before Pino runs. */
+  private time = ''
+  readonly redactor: LogRedactor
+  /** Where lines go; a channel with none writes nothing and reads no clock. */
+  stream: LogStream | undefined
+  readonly logger: Logger
+
+  constructor(settings: LogSettings, redactor: LogRedactor, stream: LogStream | undefined) {
+    this.role = settings.role
+    this.minimum = settings.level
+    this.redactor = redactor
+    this.stream = stream
+    this.logger = this.build()
+  }
+
+  /** A Pino instance whose every record, from any call shape or child logger, meets our rules. */
+  private build(): Logger {
+    // Pino calls its hook with the logger as `this`, so the channel's part is in these closures.
+    const begins = (level: Level) => {
+      if (!this.stream || rank(level) < rank(this.minimum)) {
+        return false
+      }
+      // Read before Pino runs, so a process with no clock fails here as any clock read does.
+      this.time = clock.wallNow().toISOString()
+      return true
+    }
+
+    const deliver = (raw: string) => {
+      this.stream?.write(raw, { time: this.time, role: this.role })
+    }
+
+    return pino(
+      {
+        // Pino passes every call on; the hook applies the minimum, so one setting reaches every
+        // child logger, however early it was made.
+        level: 'trace',
+        base: undefined,
+        timestamp: false,
+        messageKey: 'message',
+        formatters: {
+          level: (label) => ({ level: PINO_LEVELS[label] ?? 'error' }),
+        },
+        serializers: {
+          req: (request: { method?: unknown }) => ({ method: request.method }),
+          res: (reply: { statusCode?: unknown }) => ({ status: reply.statusCode }),
+        },
+        mixin(_fields, _level, logger) {
+          const bound = boundTo(logger)
+          const identifiers = Object.entries(context.getStore() ?? {})
+          return Object.fromEntries(identifiers.filter(([name]) => !bound.has(name)))
+        },
+        // The context's identifiers replace a caller's fields of the same names.
+        mixinMergeStrategy: (fields, identifiers) => Object.assign(fields, identifiers),
+        hooks: {
+          logMethod(args, method, levelNumber) {
+            const level = PINO_LEVELS[pino.levels.labels[levelNumber] ?? 'fatal'] ?? 'error'
+            if (!begins(level)) {
+              return
+            }
+            try {
+              method.apply(this, normalisedCall(args, boundTo(this)))
+            } catch {
+              writeLastResort(this, method, args)
+            }
+          },
+        },
+      },
+      { write: deliver },
+    )
+  }
+}
+
+function writeLastResort(logger: Logger, method: LogFn, args: readonly unknown[]) {
+  try {
+    method.apply(logger, lastResortCall(args))
+  } catch {
+    // Recording never throws; a record that cannot be written at all is lost.
+  }
+}
+
+const root = new Channel(
+  { role: 'unset', level: 'info' },
+  processRedactor(),
+  outputStream(2, processRedactor()),
+)
+
+/**
+ * The process's logger. Any module writes a record with `log.warn({ event, ...fields }, message)`:
+ * the method sets the level, and `event`, `message` or both name the record. It works from
+ * import, with role `unset` at `info` until the entry point calls `configureLog`.
+ */
+export const log: Logger = root.logger
+
+/** Sets the process's role and minimum level, at its entry point. Returns the earlier settings. */
+export function configureLog(settings: LogSettings): LogSettings {
+  const earlier = { role: root.role, level: root.minimum }
+  root.role = settings.role
+  root.minimum = settings.level
+  return earlier
+}
+
+/** The streams swapped in and not yet put back, oldest first, over the process's own. */
+const swapped: { stream: LogStream | undefined }[] = []
+const processStream = root.stream
+
+/**
+ * Sends the logger's lines to `stream`, or nowhere, until the returned function is called; the
+ * logger then writes to the most recent stream still swapped in, or to the process's own. For
+ * tests: production code never swaps it.
+ */
+export function swapLogStream(stream: LogStream | undefined): () => void {
+  const mine = { stream }
+  swapped.push(mine)
+  root.stream = stream
+  return () => {
+    const at = swapped.indexOf(mine)
+    if (at !== -1) {
+      swapped.splice(at, 1)
+    }
+    const latest = swapped.at(-1)
+    root.stream = latest ? latest.stream : processStream
+  }
+}
+
+/** Each line `write` produces on `target`, handed to `sink` and not written. */
+function redirected(target: Channel, sink: (line: string) => void, write: () => void) {
+  const earlier = target.stream
+  target.stream = recordStream(target.redactor, sink)
+  try {
+    write()
+  } finally {
+    target.stream = earlier
+  }
+}
+
+/**
+ * The line a record would be written as, without writing it, for a process that writes some
+ * records off the event loop. None when the level is below the minimum.
+ */
+export function formatRecord(level: Level, fields: Record<string, unknown>): string | undefined {
+  let line: string | undefined
+  redirected(
+    root,
+    (formatted) => {
+      line = formatted
+    },
+    () => root.logger[level](fields),
+  )
+  return line
+}
+
+// The old interface, kept until every area writes through `log`.
+
+export interface WriteOptions {
+  /** Overrides the event's level for this record, such as health requests at `debug`. */
+  level?: Level
+}
+
+export interface EventLog {
+  write<E extends EventCode>(event: E, fields?: FieldsOf<E>, options?: WriteOptions): void
+  /** A logger whose records also carry these bindings. */
+  child(bindings: Partial<Record<Binding, string>>): EventLog
+  /**
+   * This logger with each formatted line handed to `sink` instead of written, for records a
+   * process writes off the event loop.
+   */
+  redirect(sink: (line: string) => void): EventLog
+  enabled(level: Level): boolean
+}
+
+function onlyBindings(bindings: Partial<Record<Binding, string>>) {
+  const kept: Partial<Record<Binding, string>> = {}
+  for (const name of BINDINGS) {
+    const value = bindings[name]
+    if (typeof value === 'string') {
+      kept[name] = value
+    }
+  }
+  return kept
+}
+
+function eventLog(
+  target: Channel,
+  bindings: Partial<Record<Binding, string>>,
+  sink?: (line: string) => void,
+): EventLog {
+  // Made from the root each time, so a rebound name is written once.
+  const logger = Object.keys(bindings).length > 0 ? target.logger.child(bindings) : target.logger
+  return {
+    write(event, fields = {}, options = {}) {
+      const level = options.level ?? eventSpec(event).level
+
+      const write = () => logger[level]({ event, ...fields })
+
+      if (sink) {
+        redirected(target, sink, write)
+      } else {
+        write()
+      }
+    },
+    child(childBindings) {
+      return eventLog(target, { ...bindings, ...onlyBindings(childBindings) }, sink)
+    },
+    redirect(nextSink) {
+      return eventLog(target, bindings, nextSink)
+    },
+    enabled(level) {
+      return rank(level) >= rank(target.minimum)
+    },
+  }
+}
+
+export interface ProcessLogOptions {
+  role: string
+  level: Level
+}
+
+/** Configures the process's logger and returns it behind the old interface. */
+export function processLog(options: ProcessLogOptions): EventLog {
+  configureLog(options)
+  return eventLog(root, {})
 }
 
 /**
@@ -395,14 +478,15 @@ export function processLogFromEnvironment(role: string, env: NodeJS.ProcessEnv):
   return processLog({ role, level: parseLogLevel(env.INTAKE_LOG_LEVEL) })
 }
 
+let discarding: EventLog | undefined
+
 /** A logger that writes nothing, for servers built where no record matters. */
 export function discardLog(): EventLog {
-  const formatter: Formatter = {
-    role: 'discard',
-    level: 'error',
-    redactor: processRedactor(),
-  }
-  return logger(formatter, {}, () => undefined)
+  discarding ??= eventLog(
+    new Channel({ role: 'discard', level: 'error' }, processRedactor(), undefined),
+    {},
+  )
+  return discarding
 }
 
 export interface RecordingLog extends EventLog {
@@ -412,20 +496,17 @@ export interface RecordingLog extends EventLog {
   readonly lines: string[]
 }
 
-/** A logger for tests: it formats records exactly as `processLog` does and keeps them. */
+/** A logger for tests: it formats records exactly as the process's logger does and keeps them. */
 export function recordingLog(
   options: { role?: string; level?: Level; redactor?: LogRedactor } = {},
 ): RecordingLog {
   const lines: string[] = []
   const records: LogRecord[] = []
-  const formatter: Formatter = {
-    role: options.role ?? 'test',
-    level: options.level ?? 'debug',
-    redactor: options.redactor ?? processRedactor(),
-  }
-  const root = logger(formatter, {}, (line) => {
+  const redactor = options.redactor ?? processRedactor()
+  const stream = recordStream(redactor, (line) => {
     lines.push(line)
     records.push(JSON.parse(line) as LogRecord)
   })
-  return Object.assign(root, { records, lines })
+  const settings = { role: options.role ?? 'test', level: options.level ?? 'debug' }
+  return Object.assign(eventLog(new Channel(settings, redactor, stream), {}), { records, lines })
 }

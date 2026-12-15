@@ -23,7 +23,9 @@ for (const [label, source] of Object.entries({
     t.after(() => rmSync(base, { recursive: true, force: true }))
     const cwd = join(base, 'intake-server')
     mkdirSync(join(cwd, 'src'), { recursive: true })
-    mkdirSync(join(cwd, 'tests'))
+    // The script preloads this file; the stand-in package has no logger to quieten.
+    mkdirSync(join(cwd, 'tests/support'), { recursive: true })
+    writeFileSync(join(cwd, 'tests/support/quiet-logs.ts'), '')
     symlinkSync(join(root, 'tooling'), join(base, 'tooling'), 'dir')
     symlinkSync(join(root, 'intake-server/node_modules'), join(cwd, 'node_modules'), 'dir')
     writeFileSync(join(cwd, 'package.json'), '{"type":"module"}')
