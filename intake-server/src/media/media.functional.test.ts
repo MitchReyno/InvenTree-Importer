@@ -14,7 +14,7 @@ import {
 import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
-import { blobReferenced, retainBlob } from '#/media/blob-reference.service.ts'
+import { blobReferenced, retainBlob } from './blobs/blob-reference.service.ts'
 import { lockMediaBatch, lockMediaRevision } from '#/media/batches.service.ts'
 import { lockMediaInputs } from '#/media/locked-inputs.service.ts'
 import { canonical } from '@invimport/contracts/json'

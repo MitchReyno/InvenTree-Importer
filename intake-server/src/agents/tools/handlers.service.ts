@@ -4,7 +4,7 @@ import {
   versionDigests,
   versionPreviewPages,
 } from '#/media/reads.service.ts'
-import { channelToken } from '#/processing/attempts.service.ts'
+import { channelToken } from '#/processing/attempts/attempts.service.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool, PoolClient } from 'pg'
@@ -68,14 +68,14 @@ import {
   regroup,
   type LotFormingResult,
 } from '#/capture/evidence-observations.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError, sealed } from '#/processing/model.ts'
 import { MAX_JOB_RESULTS, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { deliveredSourceCheck, proposalCitations } from '#/processing/provenance.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { lockProcessingAttempt } from '#/processing/state.service.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import {
   capabilityDigest,
@@ -133,8 +133,8 @@ import {
   pendingPreviewCount,
   previewRenders,
   type PreviewRow,
-} from '#/media/figure-renders.service.ts'
-import { removedVersionIds } from '#/media/removal.service.ts'
+} from '#/media/figure-renders/figure-renders.service.ts'
+import { removedVersionIds } from '#/media/removal/removal.service.ts'
 import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
 import { MEDIA_PREVIEW_MAX_BYTES, PREVIEW_MAX_PAGES } from '@invimport/contracts/media'
 import {

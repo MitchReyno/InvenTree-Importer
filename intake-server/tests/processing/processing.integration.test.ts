@@ -15,7 +15,7 @@ import {
   acceptEnvelope,
   interruptProcessing,
 } from '#/processing/runner.service.ts'
-import { answerQuestion } from '#/processing/answers.service.ts'
+import { answerQuestion } from '#/processing/questions/answers.service.ts'
 import { lockCaptureForEdit, captureService } from '#/capture/capture.service.ts'
 import { database, transaction } from '#/db/database.ts'
 import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'

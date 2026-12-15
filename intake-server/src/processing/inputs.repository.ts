@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { versionRemovedSql } from '#/media/removals.repository.ts'
+import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
 import type { CurrentJob, Stage } from './model.ts'
 import { processingInputs } from './schema.ts'
 

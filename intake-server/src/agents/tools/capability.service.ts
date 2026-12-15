@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { isSessionProfile } from '#/processing/session-policy.ts'
+import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
 import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 import { activeMemberInputs } from '#/processing/reads.service.ts'

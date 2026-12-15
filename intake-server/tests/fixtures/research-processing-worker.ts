@@ -3,8 +3,8 @@ import { discardLog } from '#/events/log.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { readFile } from 'node:fs/promises'
 import { database } from '#/db/database.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   dispatchProcessingCommands,
   executeProcessingCommand,

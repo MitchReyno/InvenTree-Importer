@@ -18,7 +18,7 @@ import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

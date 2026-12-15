@@ -5,14 +5,14 @@ import type {
   CaptureSnapshotDto,
   SessionAskArgsV2Dto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   answerEntry,
   questionEntry,
   readAnswers,
   readQuestions,
   type StoredQuestion,
-} from '#/processing/brief.service.ts'
+} from '#/processing/brief/brief.service.ts'
 import { questionEvidence } from '#/processing/reads.service.ts'
 import { addQuestionBasis } from '#/processing/writes.service.ts'
 

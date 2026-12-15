@@ -17,9 +17,9 @@ import { verifyBytes } from '#/db/authority.ts'
 import { processingProfiles } from './policy.ts'
 import type { MediaInputs } from '#/media/inputs.service.ts'
 import { verifyRetainedProcessingMedia } from './media.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { selectDependenciesUpTo } from './lanes.repository.ts'
-import { selectAttemptAuthority } from './attempts.repository.ts'
+import { selectAttemptAuthority } from './attempts/attempts.repository.ts'
 
 async function verifyDependencyBinding(
   client: PoolClient,

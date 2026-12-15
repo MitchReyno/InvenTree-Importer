@@ -26,9 +26,9 @@ import {
   selectAttemptStage,
   selectEvidenceSourceIds,
   selectObservationVersion,
-} from './attempt-currentness.repository.ts'
+} from './attempts/attempt-currentness.repository.ts'
 import { selectProposalKinds, selectProposalsVisible } from './proposals.repository.ts'
-import { selectLotSessionJobs } from './jobs.repository.ts'
+import { selectLotSessionJobs } from './jobs/jobs.repository.ts'
 import { selectLineagesPinningProposals } from './inputs.repository.ts'
 import {
   insertCascadedStale,

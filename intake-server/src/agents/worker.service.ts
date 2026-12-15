@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { tryLockSupervisor } from './locks.repository.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { requireFreeCapacity, type HeldCapacityChecks } from './held-capacity.service.ts'
 import {
   awaitFencedWrites,

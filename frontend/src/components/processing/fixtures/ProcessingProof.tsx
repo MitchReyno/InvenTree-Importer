@@ -505,7 +505,7 @@ const failure: SessionFailureDto = imagesCrash
 
 /**
  * The failure as the server's reads give it now: an interruption's advice is its session's
- * continuation's (`recoveryFor` in `agents/failure-model.ts`), so it follows the fixture's pause.
+ * continuation's (`recoveryFor` in `agents/failures/failure-model.ts`), so it follows the fixture's pause.
  */
 function shownFailure(): SessionFailureDto {
   if (failure.category !== 'interrupted') {

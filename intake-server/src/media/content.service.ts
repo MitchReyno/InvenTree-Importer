@@ -15,13 +15,13 @@ import {
 import {
   selectProposalImageRender,
   selectQuestionFigureRender,
-} from './figure-renders.repository.ts'
+} from './figure-renders/figure-renders.repository.ts'
 import { observationCropRevision, type MediaRenditionSize } from '@invimport/contracts/media'
-import type { BlobStore } from './blob-store.service.ts'
+import type { BlobStore } from './blobs/blob-store.service.ts'
 import { validate, type SessionPhotoViewDto } from '@invimport/contracts'
 import sharp from 'sharp'
 import { regionCropCache } from './region-crops.ts'
-import { requirePresentVersion } from './removal.service.ts'
+import { requirePresentVersion } from './removal/removal.service.ts'
 
 /** Object authorization precedes every private-byte read; hashes are never capabilities. */
 export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobStore) {

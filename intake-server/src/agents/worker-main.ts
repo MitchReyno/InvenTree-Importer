@@ -5,8 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { database } from '#/db/database.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import {
   dispatchProcessingCommands,
   executeProcessingCommand,

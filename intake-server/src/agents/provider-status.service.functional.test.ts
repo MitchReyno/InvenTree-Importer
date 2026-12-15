@@ -26,13 +26,13 @@ import {
   codexStatusReader,
   startStatusService,
 } from './shared-vm/credentials/credential-status.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import { serveProviderStatusRequests } from './providers/provider-status-channel.ts'
 import {
   claudeVersionRunner,
   startCommandService,
 } from './shared-vm/credentials/credential-command.ts'
 import { VersionStore } from './shared-vm/credentials/credential-versions.ts'
-import { lastSignInFailures } from '#/agents/sign-in-failures.service.ts'
+import { lastSignInFailures } from './failures/sign-in-failures.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

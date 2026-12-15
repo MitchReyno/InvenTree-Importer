@@ -1,4 +1,4 @@
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { ClaudeEndedBeforeAdmission } from './claude-session-admission.ts'
 
 /** The resumed conversation can't be continued; the session needs Start fresh. */

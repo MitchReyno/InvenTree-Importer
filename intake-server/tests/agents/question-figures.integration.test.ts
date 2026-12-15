@@ -29,10 +29,10 @@ import {
   type FigureSpec,
 } from '#test/support/question-figures.ts'
 import { seedAuthority } from '#test/support/database.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { lockBlob } from '#/media/blob-locks.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { lockBlob } from '#/media/blobs/blob-locks.service.ts'
 import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
@@ -56,8 +56,8 @@ import {
   type FigureRenderRequest,
   type RenderView,
   type SweepOutcome,
-} from '#/media/figure-renders.service.ts'
-import { runFigureRenderConsumer } from '#/media/figure-render-consumer.ts'
+} from '#/media/figure-renders/figure-renders.service.ts'
+import { runFigureRenderConsumer } from '#/media/figure-renders/figure-render-consumer.ts'
 import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
 import { stageEvidence } from '#/agents/shared-vm/evidence/stage-evidence.ts'

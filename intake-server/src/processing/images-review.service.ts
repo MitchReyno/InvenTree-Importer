@@ -8,12 +8,12 @@ import {
   type RetainedSessionProposalDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { imageSelections } from '#/media/image-selections.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import { imageSelections } from '#/media/image-selections/image-selections.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { fail, unseal } from './model.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { scopedBatchExists } from '#/capture/reads.service.ts'
-import { selectImagesProposals } from './attempts.repository.ts'
+import { selectImagesProposals } from './attempts/attempts.repository.ts'
 import { selectBatchProposalImages } from './proposals.repository.ts'
 import { CropRow, ImagesProposalRow } from './model.ts'
 

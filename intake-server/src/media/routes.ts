@@ -7,7 +7,7 @@ import { Id, Revision, schemas, validInt64, type MediaEditDto } from '@invimport
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { CaptureError, fail } from '#/capture/model.ts'
-import { BlobStore, MAX_UPLOAD_BYTES } from './blob-store.service.ts'
+import { BlobStore, MAX_UPLOAD_BYTES } from './blobs/blob-store.service.ts'
 import { mediaService } from './media.service.ts'
 import { mediaContent } from './content.service.ts'
 import { editMedia } from './edit.service.ts'

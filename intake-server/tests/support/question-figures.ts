@@ -7,8 +7,12 @@ import { database, transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
-import type { RenderView, RenderedView, ViewRenderInput } from '#/media/figure-renders.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import type {
+  RenderView,
+  RenderedView,
+  ViewRenderInput,
+} from '#/media/figure-renders/figure-renders.service.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 

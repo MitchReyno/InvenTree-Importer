@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { Pool } from 'pg'
 import { recordingLog, type LogRecord } from '#/events/log.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import {
   applyPendingIdentityWork,

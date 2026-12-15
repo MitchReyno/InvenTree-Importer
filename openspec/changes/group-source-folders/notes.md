@@ -2,6 +2,7 @@
 
 ## Open items
 
+- #777 (Low, Testing): `agents/raw-output.test.ts` cases fail in a full local unit run under load. Seen again during PR-C on its base; not caused by a move.
 - #915 (Low, Testing): `codex-login.catalog-read.test.ts` also asserts on the model-catalogue normaliser. It sat beside `codex-login.ts` before PR-B and still does.
 - #910 and #911 (Low, Testing): two CI flakes seen once on PR-A's first run, in the end-to-end fixture's shutdown and the request-targets check's dev-server pass. Neither touched moved code; a rerun passed.
 - The BI-052 session answered on 2026-12-15: it leaves the `agents`, `media` and `processing` folders to task 3, to start after its archive PR merges, and it does not touch `agents/shared-vm`.
@@ -208,3 +209,68 @@ Groups, to be settled on PR-C's base:
 - `processing`: `questions` (8), `attempts` (5), `brief` (4), `jobs` (5) and `sessions` (6, with `session-input.ts` left at the top level).
 
 Other readers found: `clock-rule.json` lists five of the `agents` files to move; `table-ownership.json` names eleven repositories to move, in `joined` and `fragments` entries; `scripts/native-session-probe/codex.cjs` names `agents/codex.ts`. One candidate, `media/local-launcher.ts`, works out a path from its own location; it is in the `decoder` group.
+
+## PR-C: the agents, media and processing modules (2026-12-15)
+
+Base `42f72d969` (after #919, which the `inject-the-clock` session asked this PR to wait for). 62 files moved (57 source files and 5 tests), one commit for each module and one for the tests round 1 moved back:
+
+| Module | Group | Source files | Tests |
+| --- | --- | --- | --- |
+| `agents` | `credentials` | 3 | 1 |
+| `agents` | `failures` | 4 | 0 |
+| `agents` | `providers` | 4 | 1 |
+| `media` | `blobs` | 7 | 2 |
+| `media` | `image-selections` | 4 | 0 |
+| `media` | `removal` | 4 | 0 |
+| `media` | `figure-renders` | 3 | 0 |
+| `processing` | `questions` | 8 | 1 |
+| `processing` | `attempts` | 5 | 0 |
+| `processing` | `brief` | 4 | 0 |
+| `processing` | `jobs` | 5 | 0 |
+| `processing` | `sessions` | 6 | 0 |
+
+Departures and decisions:
+
+- **Left for later:** `agents/raw-output` and `media/decoder`. Each would move without the file an older app image loads (`raw-output-storage.service.ts`, `decoder-runner.ts`), and `decoder` also without two entry points and `decoder-admission.ts`, which a smoke script names. A group missing its central file is not worth making. `processing/session-input.ts` stays at the top level for the same reason, and `sessions` moves without it.
+- **Which tests moved.** A test moved when it is named for a moved file and imports no source module outside that group at run time. Five did: `credential-commands.service.locks.test.ts`, `provider-status-channel.test.ts`, the two `blob-store` tests and `answer-summary.test.ts`. Every other test stays where BI-061 placed it, including seven named for a moved file that also import another module at run time (the route registration, the session runner, the VM coordinator, another group's channel): whether such a module is a second subject or only setup is a judgement this change does not make, so those tests keep the place they had.
+- **Path worked out from a file's own location:** none in a moved file.
+- **Readers changed:** five `legacy` paths in `clock-rule.json` (all reported by git as renames; `legacy-shrinks.cjs` passes against the base), the `file` entries of `table-ownership.json` (fragments regenerated, joined entries by search; `ownership.cjs check` reports no failure), import strings in three tooling test fixtures, and comments and documents that name the paths. Nothing in the Deep workflow's matrix, `run-media-pg.cjs`, `knip.json` or the unused-code baseline names a moved file.
+- **VM-mounted tests:** the files they reach under `tests/` import one moved path, `media/blobs/blob-store.service.ts`, as a type only, which is erased before an older image runs it.
+
+Checks on `1dd9325de`: typecheck for every package, `lint:readability`, `lint:tests`, `lint:unused`, `lint:frontend`, `format:check`, `lint:markdown`, `test:tooling` and `test:intake:policy` pass. `test:intake:unit` ran 2,347 tests with the same suite and case names as the base (2,487 reported lines on each side); 3 or 4 cases of `agents/raw-output.test.ts` failed in each of two runs, and one failed on the base in a clean checkout. That file did not move, passes alone (107 of 107, twice), and the failure is known issue #777. Nine affected integration and functional files pass through `pnpm db:intake test:files` (53 tests: 50 passed, 3 skipped). The test-file list is unchanged with paths mapped (381).
+
+### Adversarial pass before round 1 (PR-C)
+
+- Walked every file the VM-mounted tests reach under `tests/` for an import of a moved path: one, type-only (above).
+- Searched workflows, scripts, `knip.json`, the unused-code baseline and `tooling/deployment` for every moved file's base name: one comment, updated.
+- Searched the moved files for `import.meta` paths: none after round 1.
+- Checked each moved test imports a file of the group it joined, after PR-B's lane-sequence finding; that check moved `figure-renders.functional.test.ts` back.
+- Checked the clock list: the five new `legacy` paths are each a git rename of a listed file, and no entry point moved.
+- Checked that `decoder-runner.ts`, `decoder-admission.ts`, `raw-output-storage.service.ts`, `raw-output-events.ts`, `session-input.ts` and everything under `shared-vm` are where they were.
+
+### Round 1 (PR-C, commit ef3d110ed, 2026-12-15)
+
+Three blocking findings. Two were tests moved away from other modules their cases drive: `provider-status.service.functional.test.ts` (the VM coordinator, the session runner, the sign-in failures) and `provider-status.service.integration.test.ts` (the route in `agents/routes.ts`). The third was the test-file count in these notes, 377 where both trees have 381; the list used a pattern that missed four files.
+
+This is the class PR-B's round 1 found, and the adversarial pass's check (a moved test imports a file of its group) did not prevent it. So the rule changed instead of the two cases: a test moves only when it imports no source module outside its group at run time. Applied to all eleven tests first moved, that sent six back to their module's top level (the two above, `credential-command-channel.test.ts`, `credential-commands.service.integration.test.ts`, `credential-routes.integration.test.ts` and `session-replacement.integration.test.ts`), each restored from the base with only the specifiers of moved targets rewritten. The path literal PR-C had corrected went back with its test.
+
+Impact check: readers of the six paths, by search for each base name outside `openspec/`: two test-budget allow-list entries, put back to the old paths; no other reader. Siblings: the rule was run over every moved test, not only the two reported; the five that remain import only their group's files and test support. Git reports 62 renames, equal to the mapping.
+
+### Adversarial pass before round 2 (PR-C)
+
+- Printed, for each of the five moved tests, every run-time import that resolves into `src` outside its group: none.
+- Compared git's rename list with the mapping file: equal, 62.
+- Recounted test files on both trees from `git ls-tree` and `git ls-files`: 381 each, equal with paths mapped.
+- Diffed three of the six restored tests against the base: only import specifiers of moved targets differ.
+
+### Round 2 (PR-C, commit acda6126c, 2026-12-15)
+
+The test fix was confirmed: six tests back at their old paths, five moved tests within the rule, 62 renames, 381 test files on each side. One finding marked blocking, in documents: where a guide outside the module named a moved file by its bare name, the rewrite had put only the new folder in front (`sessions/session-policy.ts`), which reads as a path from the repository root and is not one. Seven lines in `docs/agent-sessions.md`, `docs/tech-debt.md` and the agents architecture now give the path from the root, or from `src` inside the intake server. Two non-blocking notes were the same fault and a sentence in these notes, both corrected.
+
+Impact check: documents only. Sibling search: every `` `<group>/<file>.ts` `` mention of a moved source file in a tracked Markdown file outside its own module's folder, and outside `openspec/`; seven lines matched and all were rewritten. A module's own architecture file keeps paths relative to its folder.
+
+### Round 3 (PR-C, commit 27357128b, 2026-12-15)
+
+The document fix was confirmed and no finding was made about the change itself. The reviewer reported that the branch no longer merged with `main`: #924 of `inject-the-clock` had merged meanwhile and touched `agents/child.ts` and the `legacy` list.
+
+`main` (`14a6196c6`) was merged in as `a86a7f0d8`. Two conflicts, both resolved to keep each side's change: `child.ts` takes #924's `clock` import and this change's `./failures/failure-model.ts` specifier; `clock-rule.json` takes #924's removals (`child.ts` leaves the list, 16 entries remain) with this change's five new paths. Checked on the merge: typecheck for every package, `lint:readability`, `lint:tests`, `format:check`, `ownership.cjs check`, `legacy-shrinks.cjs` against `main`, the clock tooling test, the policy suite (62 pass) and three affected unit files (52 pass). A search found no import of a moved file's old path in what #924 added.

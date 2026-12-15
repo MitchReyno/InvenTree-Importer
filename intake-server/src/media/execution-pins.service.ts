@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from './batches.service.ts'
-import { lockBlob } from './blob-locks.service.ts'
+import { lockBlob } from './blobs/blob-locks.service.ts'
 import {
   insertApprovalPin,
   selectApprovalPinVersions,
@@ -11,7 +11,7 @@ import {
 } from './pins.repository.ts'
 import { selectReadyVersions } from './evidence.repository.ts'
 import type { MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { removedVersionIds } from './removal.service.ts'
+import { removedVersionIds } from './removal/removal.service.ts'
 import { sourceBatch } from '#/capture/reads.service.ts'
 
 function versionMatches(expected: MediaPlanEvidence, retained: RetainedVersion) {

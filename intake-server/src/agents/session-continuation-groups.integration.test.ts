@@ -10,7 +10,7 @@ import {
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from './failures/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import {

@@ -6,7 +6,7 @@ import type {
   AgentProviderSettingsDto,
   SessionFailureDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import type { CatalogAuthentication, CatalogProvider } from './model-catalog/readers.ts'
 
 export const OUTBOX_STREAM = 1

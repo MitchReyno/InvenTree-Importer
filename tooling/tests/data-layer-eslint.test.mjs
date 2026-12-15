@@ -63,7 +63,7 @@ const FILES = {
     "import { captureBatches } from '../capture/schema.ts'",
     "import { older } from '../capture/repository.ts'",
     "import { holds } from '../processing/match/held.repository.ts'",
-    "import { jobs } from '../processing/jobs.repository.ts'",
+    "import { jobs } from '../processing/jobs/jobs.repository.ts'",
   ],
   'review/live.repository.ts': [
     "import { liveBatch } from '../capture/live.repository.ts'",

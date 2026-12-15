@@ -1,8 +1,11 @@
 import type { PoolClient } from 'pg'
 import { endGroupMembership, LIVE_ATTEMPT_STATES, lotGroupOf } from './lot-groups.service.ts'
-import { selectJobLiveAttempts, updateLiveAttemptsState } from './attempt-state.repository.ts'
-import { updateJobOpenQuestions } from './questions.repository.ts'
-import { updateMembershipsReleased } from './attempt-lots.repository.ts'
+import {
+  selectJobLiveAttempts,
+  updateLiveAttemptsState,
+} from './attempts/attempt-state.repository.ts'
+import { updateJobOpenQuestions } from './questions/questions.repository.ts'
+import { updateMembershipsReleased } from './attempts/attempt-lots.repository.ts'
 import { MembershipEnd } from './model.ts'
 
 /** The per-lot sessions a stable identity starts, in parallel. Inventory waits for both. */

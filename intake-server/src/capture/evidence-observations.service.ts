@@ -17,7 +17,7 @@ import type {
 import { lotItemCount, validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { lockMediaRevision } from '#/media/batches.service.ts'
-import { requirePresentVersion } from '#/media/removal.service.ts'
+import { requirePresentVersion } from '#/media/removal/removal.service.ts'
 import { selectBatchRevision } from './batch.repository.ts'
 import {
   clearBrokenSameItems,

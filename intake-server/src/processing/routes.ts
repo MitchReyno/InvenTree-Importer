@@ -11,13 +11,13 @@ import {
   type SessionReplacementDto,
 } from '@invimport/contracts'
 import { commandKey } from '#/api/request.ts'
-import { replaceSession } from './session-replacement.service.ts'
+import { replaceSession } from './sessions/session-replacement.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { readSessionBrief, readSessionHistory } from '#/agents/tools/history.service.ts'
 import { readBatchActivity } from '#/agents/tools/activity.service.ts'
 import { readImagesReview } from './images-review.service.ts'
 import type { LockCapture } from './capture.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { processingService } from './processing.service.ts'
 import { registerMatchRoutes } from './match/routes.ts'
 import {

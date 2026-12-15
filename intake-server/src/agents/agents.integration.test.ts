@@ -15,11 +15,11 @@ import {
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import { claimProcessingCommand, acceptEnvelope } from '#/processing/runner.service.ts'
 import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { stageNativePrompt } from '#/agents/prompt.service.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

@@ -2,11 +2,18 @@ import { clock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
-import type { BlobStore } from './blob-store.service.ts'
+import type { BlobStore } from './blobs/blob-store.service.ts'
 import { backfillRuns, mediaWorkerStep, pauseAfter } from './backfill.service.ts'
 import { processMediaCommand } from './worker.service.ts'
-import { figureRenderRuns, renderFigureStep, sweepFigureRenders } from './figure-renders.service.ts'
-import { isolatedViewRenderer, RENDER_SWEEP_INTERVAL_MS } from './figure-render-consumer.ts'
+import {
+  figureRenderRuns,
+  renderFigureStep,
+  sweepFigureRenders,
+} from './figure-renders/figure-renders.service.ts'
+import {
+  isolatedViewRenderer,
+  RENDER_SWEEP_INTERVAL_MS,
+} from './figure-renders/figure-render-consumer.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
 import type { EventLog } from '#/events/log.ts'
 

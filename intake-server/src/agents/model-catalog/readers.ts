@@ -9,12 +9,12 @@ import type {
   AgentSelectionDto,
 } from '@invimport/contracts'
 import { AgentChild } from '#/agents/child.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/providers/codex.ts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
 import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
-import { vmAgentProfile } from '#/processing/session-policy.ts'
+import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { readClaudeCliModels, readCodexCliModels } from './cli-readers.ts'
 import {
   CatalogReadError,

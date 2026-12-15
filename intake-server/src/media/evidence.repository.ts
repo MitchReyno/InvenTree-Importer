@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { captureEvidenceObservations, captureLotEvidenceObservations } from '#/capture/schema.ts'
 import type { RetainedVersion } from './pins.repository.ts'
-import { versionRemovedSql } from './removals.repository.ts'
+import { versionRemovedSql } from './removal/removals.repository.ts'
 import {
   mediaBlobs,
   mediaDecodeCommands,

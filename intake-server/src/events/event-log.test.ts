@@ -23,7 +23,7 @@ import { ProjectionAborted } from '#/live/projection-gate.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
-import { BlobCorruptError } from '#/media/blob-store.service.ts'
+import { BlobCorruptError } from '#/media/blobs/blob-store.service.ts'
 import { SecretStoreError } from '#/inventory/credential-store.ts'
 import { TokenEchoError, InventoryTransportError } from '#/inventory/transport.ts'
 import { BoundedBodyError } from '#/capture/bounded-body.ts'
@@ -41,7 +41,7 @@ import { VersionLimitError } from '#/agents/shared-vm/credentials/credential-ver
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { WalkRefused } from '#/agents/raw-output-frames.ts'
 import { RawOutputUnavailable } from '#/agents/raw-output-storage.service.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 
 useSystemClock()
 
