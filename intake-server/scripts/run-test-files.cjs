@@ -159,6 +159,11 @@ function vitestStep(project, files, serial, sweep, options, tools) {
   }
 }
 
+/** The sweep needs the test database, which a unit or policy file does not. */
+function reachesDatabase(file) {
+  return !['unit', 'policy'].includes(intakeKind(file))
+}
+
 /**
  * The runner invocations for a selection, in the order they run: each owner's parallel files,
  * then each owner's serial files, which change the checkout or measure time and so run alone.
@@ -166,10 +171,9 @@ function vitestStep(project, files, serial, sweep, options, tools) {
 function plan(files, options, { ownership = nodeProjects, tools = TOOLS } = {}) {
   const steps = []
   let sweep = options.sweep
-  // The sweep needs the test database, which a unit or policy file does not. The selection is
-  // swept once, by the first step with a file that reaches the database.
+  // The selection is swept once, by the first step with a file that reaches the database.
   const sweptBy = (owned) => {
-    const sweeps = sweep && owned.some((file) => !['unit', 'policy'].includes(intakeKind(file)))
+    const sweeps = sweep && owned.some(reachesDatabase)
     sweep &&= !sweeps
     return sweeps
   }
@@ -198,12 +202,13 @@ function plan(files, options, { ownership = nodeProjects, tools = TOOLS } = {}) 
  * belongs to one file. The only path whose result is read from runner output.
  */
 function legacyPlan(files, options, tools) {
+  const swept = options.sweep ? files.findIndex(reachesDatabase) : -1
   return files.map((file, index) => {
     const args = [tools.tsxCli(), '--test', '--test-reporter=spec']
     if (options.timeoutMs !== null) {
       args.push(`--test-timeout=${options.timeoutMs}`)
     }
-    if (options.sweep && index === 0) {
+    if (index === swept) {
       args.push(`--test-global-setup=${SWEEP}`)
     }
     if (options.namePattern) {

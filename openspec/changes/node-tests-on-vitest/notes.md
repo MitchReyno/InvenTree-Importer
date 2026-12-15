@@ -173,6 +173,23 @@ Tried, and what each found:
 
 Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test:formatting`, `pnpm test:unused` and `pnpm test:tooling` passed. `pnpm test:intake` failed once on two cases of `src/agents/raw-output.test.ts`, the known flake [#777](https://github.com/MitchReyno/InvenTree-Importer/issues/777), which this change does not touch; the file passed twice alone and the whole command passed when run again.
 
+#### Round 5 (commit f7f9b16c4, 2026-12-15)
+
+2026-12-15T19:58:58+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, on the round-4 fixes only. Two findings it called blocking and two non-blocking.
+
+1. The codemod does not name a skip reason held in a variable (`{ skip }`, `{ skip: skipDecoder }`), in five files task 5.2 converts. Not fixed in the codemod, and not blocking: the conversion is not silent. A probe file with such a variable fails `pnpm typecheck` (TS2769), and the design already makes typecheck the net for what the codemod's text matching cannot see. The table row now says which skip reasons the codemod names and which typecheck names. This is the second round with a finding about skip reasons; the shared rule is that the codemod names only what is written in the options, and typecheck covers the rest.
+2. The plan had only the collection check learn the `INTAKE_TEST_NO_SWEEP=1` prefix, so the static placement check would drop the serial command. Fixed in the plan: the parser both checks share learns it, with a fixture in each (task 5.2).
+3. Non-blocking: a boolean comparison that contains a quoted word (`skip || provider !== 'claude'`) is named though it needs no change. Kept: the note asks a person to look, and the file it names stays on the built-in runner.
+4. Non-blocking: the launcher's path for a checkout without a launcher still swept for a unit file. Fixed: the same rule as the main path, with a test.
+
+#### Impact check and adversarial pass before round 6 (2026-12-15)
+
+2026-12-15T19:58:58+11:00, PR-A, task 1.
+
+Readers: `reachesDatabase` is used by `plan` and `legacyPlan`, the two places a sweep is chosen, so both follow one rule. `legacyPlan` is called from `runTestFiles` for a checkout without a launcher; its one caller in the repository, the contention check, names functional files, whose first file still sweeps. Found with `git grep -n "reachesDatabase\|legacyPlan(" -- tooling intake-server`.
+
+Tried: legacy plans for a unit file alone (no sweep), a unit file before a functional and a serial file (the functional file sweeps), and the earlier functional-then-serial case (unchanged). A probe test with `{ skip }` holding `string | false` under `pnpm --filter @invimport/test-kit typecheck`: refused, then removed.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
