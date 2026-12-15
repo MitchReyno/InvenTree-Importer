@@ -62,3 +62,6 @@ pnpm-debug.log*
 
 # Local screenshot-diff baseline and output (frontend/scripts/check-screenshots.cjs)
 frontend/.screenshots/
+
+# Coverage reports written by `pnpm coverage`.
+/coverage/
