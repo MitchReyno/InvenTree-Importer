@@ -198,6 +198,14 @@ Tried: legacy plans for a unit file alone (no sweep), a unit file before a funct
 
 Impact check and adversarial pass on this fix: `legacyPlan` is back to the code rounds 1 to 4 reviewed, plus a comment. `reachesDatabase` is now read by `plan` only, which runs in a checkout that has the launcher and therefore the name suffixes. Tried the legacy plan with an old-style path first and a functional file second: the first sweeps, the second does not. `pnpm lint`, `pnpm test:formatting` and the launcher's tests pass.
 
+#### Round 7 (commit 45100bd32, 2026-12-15)
+
+2026-12-15T20:13:17+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, on the round-6 fix only. No blocking finding. One non-blocking: the testing guide said a checkout without a launcher is always swept, and `--no-sweep` still turns it off. The wording is fixed in the commit that adds this entry, which changes no code and was not reviewed again.
+
+A correction to the checks behind 45100bd32: the `pnpm test:tooling` run made just before that commit failed in one file, `tooling/tests/turn-keeper-install.test.cjs`, where a stand-in `rc-service` call was ended by its alarm. That is the known load flake [#917](https://github.com/MitchReyno/InvenTree-Importer/issues/917) in code this change does not touch. The file passed alone, and the whole suite passed when run again on the same content (53 of 53 files). The impact note recorded for that commit, and the round-7 brief, said the suite had passed; it had not yet.
+
+The loop took seven rounds. Rounds 1 to 3 each found the same class in the collection check, so the design was changed in round 2 to say what the check proves (the scripts) and what the runs prove (that CI ran every file), and the bar was applied strictly from round 4. Rounds 4 to 6 found single, unrelated items, the last of them a regression from a round-5 fix to a non-blocking finding.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
