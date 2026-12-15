@@ -1,49 +1,18 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
+import { useId, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import styled from 'styled-components'
-import {
-  AGENT_INSTRUCTION_STAGES,
-  STEP_INSTRUCTIONS_MAX_CHARACTERS,
-  type AgentInstructionStage,
-  type AgentSettingsDto,
-} from '@invimport/contracts'
+import { STEP_INSTRUCTIONS_MAX_CHARACTERS, type AgentInstructionStage } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
+import { useAgentsPageDraft } from '#/context'
 import { TextArea } from '#/forms'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
-import { SaveBar } from './SaveBar'
-import { storable, STAGE_LABEL } from './provider-form'
-import type { FieldKey, SettingsFields } from './settings-fields'
-import { useSubsectionForm, type SubsectionFormProps } from './useSubsectionForm'
+import { FieldMark, FieldProblem } from './FieldMark'
+import { STAGE_LABEL } from './provider-form'
 
 /** The count turns amber from here, so the limit is in view before typing stops. */
 const NEAR_LIMIT = 900
+
 const CUT_MESSAGE = `${STEP_INSTRUCTIONS_MAX_CHARACTERS.toLocaleString()} characters is the most a step can hold. The pasted text was cut at ${STEP_INSTRUCTIONS_MAX_CHARACTERS.toLocaleString()}.`
-
-type Values = { text: string }
-
-/** Each step's form wiring, at module scope so the subsection form sees stable functions. */
-const FORMS = Object.fromEntries(
-  AGENT_INSTRUCTION_STAGES.map((stage) => [
-    stage,
-    {
-      keys: [`stage_instructions.${stage}`] as readonly FieldKey[],
-      read: (settings: AgentSettingsDto): Values => ({
-        text: settings.stage_instructions[stage] ?? '',
-      }),
-      // An empty box saves as no instructions.
-      write: ({ text }: Values): Partial<SettingsFields> => ({
-        stage_instructions: text === '' ? {} : { [stage]: text },
-      }),
-    },
-  ]),
-) as Record<
-  AgentInstructionStage,
-  {
-    keys: readonly FieldKey[]
-    read: (settings: AgentSettingsDto) => Values
-    write: (values: Values) => Partial<SettingsFields>
-  }
->
 
 function characters(text: string) {
   return [...text].length
@@ -59,81 +28,25 @@ function pastedWithin(text: string, start: number, end: number, pasted: string) 
 }
 
 /**
- * One step's own instructions, under its model and effort, saved with Save and Discard. A step
- * without any shows a quiet button that opens an empty box. The count turns amber from 900;
- * typing stops at 1,000, and a paste past it is cut there with a message.
+ * One step's own instructions, under its model and effort. A step without any shows a quiet
+ * button that opens an empty box; an emptied box saves as no instructions. The count turns amber
+ * from 900; typing stops at 1,000, and a paste past it is cut there with a message.
  */
-export function StepInstructions({
-  stage,
-  ...props
-}: SubsectionFormProps & { stage: AgentInstructionStage }) {
-  const { keys, read, write } = FORMS[stage]
-  const { form, markEdited, text } = useSubsectionForm({
-    ...props,
-    id: `step-instructions-${stage}`,
-    read,
-    write,
-    keys,
-  })
+export function StepInstructions({ stage }: { stage: AgentInstructionStage }) {
+  const { form, edited, busy, saved: savedSettings } = useAgentsPageDraft()
+  const name = `stage_instructions.${stage}` as const
   const [open, setOpen] = useState(false)
   // Which of two live regions holds the cut message, so a cut repeated in a row is a new
   // announcement rather than the same text again.
   const [cutIn, setCutIn] = useState<0 | 1 | null>(null)
   const box = useRef<HTMLTextAreaElement | null>(null)
-  const button = useRef<HTMLButtonElement | null>(null)
-  const editor = useRef<HTMLDivElement | null>(null)
-  // Set by Save until the save is confirmed or the edit dropped.
-  const [saving, setSaving] = useState(false)
-  // Whether the operator is in the editor while it saves: focusing or pressing anything changes it,
-  // so when the save removes the focused Save button, focus follows only an operator still here.
-  const inEditor = useRef(false)
   const id = useId()
   const label = `Instructions for ${STAGE_LABEL[stage]}`
-  const value = form.watch('text')
+  const value = form.watch(name)
   const count = characters(value)
-  const saved = props.loaded.stage_instructions[stage] !== undefined
-  // A box stays while it holds an edit or a save's unsettled outcome; once instructions are
-  // saved as removed, the step shows its button again.
-  const unsettled = text.state !== 'idle' && text.state !== 'saved'
-  const shown = open || saved || text.dirty || unsettled
-  const field = form.register('text', {
-    validate: (next) => characters(next) <= STEP_INSTRUCTIONS_MAX_CHARACTERS && storable(next),
-    onChange: () => markEdited('text'),
-  })
-
-  // Follows the document while a save is pending, so the operator's place is known when it ends.
-  useEffect(() => {
-    if (!saving) {
-      return
-    }
-
-    const followed = (event: Event) => {
-      inEditor.current = event.target instanceof Node && !!editor.current?.contains(event.target)
-    }
-
-    document.addEventListener('pointerdown', followed, true)
-    document.addEventListener('focusin', followed, true)
-    return () => {
-      document.removeEventListener('pointerdown', followed, true)
-      document.removeEventListener('focusin', followed, true)
-    }
-  }, [saving])
-
-  // Syncs DOM focus with a confirmed save, once: Save's button goes, and an operator still in the
-  // editor gets focus back in the box, or on the step's button when the save removed the box.
-  useEffect(() => {
-    if (!saving || text.dirty) {
-      return
-    }
-    // A cleared box waits for the read that removes it, so focus lands on the step's button.
-    if (shown && form.getValues('text') === '') {
-      return
-    }
-    setSaving(false)
-    if (inEditor.current) {
-      ;(box.current ?? button.current)?.focus()
-    }
-  }, [saving, text.dirty, shown, form])
+  // The box stays while the step has instructions, saved or typed, or the operator opened it.
+  const shown = open || value !== '' || savedSettings.stage_instructions[stage] !== undefined
+  const field = form.register(name, { onChange: edited })
 
   function openBox() {
     flushSync(() => setOpen(true))
@@ -167,15 +80,15 @@ export function StepInstructions({
       return
     }
     event.preventDefault()
-    form.setValue('text', next.text)
+    form.setValue(name, next.text, { shouldDirty: true })
     target.setSelectionRange(next.caret, next.caret)
-    markEdited('text')
+    edited()
     setCutIn((region) => (region === 0 ? 1 : 0))
   }
 
   if (!shown) {
     return (
-      <Button ref={button} type="button" variant="ghost" size="sm" onClick={openBox}>
+      <Button type="button" variant="ghost" size="sm" onClick={openBox}>
         <span aria-hidden="true">＋ </span>
         {label}
       </Button>
@@ -185,12 +98,12 @@ export function StepInstructions({
   const near = count >= NEAR_LIMIT
 
   return (
-    <Box ref={editor}>
+    <Box>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Text
         id={id}
         rows={3}
-        readOnly={text.busy}
+        readOnly={busy}
         aria-describedby={`${id}-help ${id}-count`}
         $near={near}
         {...field}
@@ -213,34 +126,8 @@ export function StepInstructions({
           {count.toLocaleString()} / {STEP_INSTRUCTIONS_MAX_CHARACTERS.toLocaleString()}
         </Count>
       </Foot>
-      <SaveBar
-        state={text.state}
-        busy={text.busy}
-        waiting={text.waiting}
-        savedMessage={`Saved. New ${STAGE_LABEL[stage]} sessions read it; queued and running ones keep theirs.`}
-        onSave={() => {
-          // Saving an empty box removes the instructions, and the step shows its button again.
-          if (form.getValues('text') === '') {
-            setOpen(false)
-          }
-          inEditor.current = true
-          setSaving(true)
-          text.save()
-        }}
-        onRetry={text.retry}
-        onReload={text.reload}
-        onDiscard={() => {
-          setSaving(false)
-          flushSync(() => {
-            setOpen(false)
-            setCutIn(null)
-            text.discard()
-          })
-          // Into the box when it stays for saved instructions, else to the step's button.
-          ;(box.current ?? button.current)?.focus()
-        }}
-        dirty={text.dirty}
-      />
+      <FieldMark keys={[name]} />
+      <FieldProblem keys={[name]} />
     </Box>
   )
 }

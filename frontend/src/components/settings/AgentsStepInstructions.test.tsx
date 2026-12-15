@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type {
@@ -8,7 +8,6 @@ import type {
   ProviderStatusDto,
 } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
-import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -91,6 +90,8 @@ async function renderAgents(api: Api) {
 
 const step = (name: string) => screen.getByRole('group', { name })
 
+const bar = () => within(screen.getByRole('region', { name: 'Unsaved changes' }))
+
 /** What a step's live regions say about a paste cut, across both of them. */
 function cutMessage(name: string) {
   return within(step(name))
@@ -120,17 +121,21 @@ test('a step without instructions shows one quiet button, which opens an empty b
   expect(box).toHaveValue('')
   expect(box).toHaveFocus()
   expect(count('Examine')).toHaveTextContent('0 / 1,000')
-  expect(within(step('Examine')).queryByRole('button', { name: 'Save' })).toBeNull()
+  // An opened, empty box is no change.
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()
 })
 
-test('Research’s instructions save on their own, and Save and Discard go until the next edit', async () => {
+test('a step’s instructions are a change of the page, saved with its Save', async () => {
   const user = userEvent.setup()
   const api = client(settings({ stage_instructions: { images: IMAGES } }))
   await renderAgents(api)
   const box = await openBox(user, 'Research')
   await user.type(box, RESEARCH)
   expect(count('Research')).toHaveTextContent('66 / 1,000')
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
+  expect(within(step('Research')).queryByRole('button', { name: 'Save' })).toBeNull()
+  expect(bar().getByText('Research instructions')).toBeVisible()
+  expect(api.saveSettings).not.toHaveBeenCalled()
+  await user.click(bar().getByRole('button', { name: 'Save changes' }))
   await waitFor(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       agentSettingsUpdate('7', SELECTION, {
@@ -138,20 +143,15 @@ test('Research’s instructions save on their own, and Save and Discard go until
       }),
     ),
   )
-  expect(await within(step('Research')).findByText(/^Saved\. New Research sessions/)).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull())
   expect(box).toHaveValue(RESEARCH)
   expect(
     within(step('Research')).getByText('Read by new Research sessions, after the app’s own rules.'),
   ).toBeVisible()
-  expect(within(step('Research')).queryByRole('button', { name: 'Save' })).toBeNull()
-  expect(within(step('Research')).queryByRole('button', { name: 'Discard my edit' })).toBeNull()
-  // Images shows its saved text, and no Save until it is edited.
-  const images = within(step('Images')).getByRole('textbox', { name: 'Instructions for Images' })
-  expect(images).toHaveValue(IMAGES)
-  expect(within(step('Images')).queryByRole('button', { name: 'Save' })).toBeNull()
-  await user.type(box, ' Again.')
-  expect(within(step('Research')).getByRole('button', { name: 'Save' })).toBeVisible()
-  expect(within(step('Research')).getByRole('button', { name: 'Discard my edit' })).toBeVisible()
+  // Images shows its saved text.
+  expect(
+    within(step('Images')).getByRole('textbox', { name: 'Instructions for Images' }),
+  ).toHaveValue(IMAGES)
 })
 
 test('the count turns amber from 900, and typing stops at 1,000', async () => {
@@ -184,7 +184,7 @@ test('a paste past the limit is cut at 1,000 with an announced message', async (
   expect(cutMessage('Images')).toEqual([
     '1,000 characters is the most a step can hold. The pasted text was cut at 1,000.',
   ])
-  await user.click(within(step('Images')).getByRole('button', { name: 'Save' }))
+  await user.click(bar().getByRole('button', { name: 'Save changes' }))
   await waitFor(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       agentSettingsUpdate('7', SELECTION, {
@@ -209,24 +209,22 @@ test('Discard drops the edit; clearing and saving removes the instructions', asy
   await renderAgents(api)
   const box = within(step('Research')).getByRole('textbox', { name: 'Instructions for Research' })
   await user.type(box, ' Mine.')
-  await user.click(within(step('Research')).getByRole('button', { name: 'Discard my edit' }))
-  expect(box).toHaveValue(RESEARCH)
-  expect(api.saveSettings).not.toHaveBeenCalled()
-  // An opened empty box that is discarded goes back to its button.
   await openBox(user, 'Examine')
   await user.type(within(step('Examine')).getByRole('textbox'), 'x')
-  await user.click(within(step('Examine')).getByRole('button', { name: 'Discard my edit' }))
-  expect(
-    within(step('Examine')).getByRole('button', { name: 'Instructions for Examine' }),
-  ).toBeVisible()
+  await user.click(bar().getByRole('button', { name: 'Discard' }))
+  expect(box).toHaveValue(RESEARCH)
+  expect(within(step('Examine')).getByRole('textbox')).toHaveValue('')
+  expect(api.saveSettings).not.toHaveBeenCalled()
 
   await user.clear(box)
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
+  expect(bar().getByText('Research instructions')).toBeVisible()
+  await user.click(bar().getByRole('button', { name: 'Save changes' }))
   await waitFor(() =>
     expect(api.saveSettings).toHaveBeenCalledWith(
       agentSettingsUpdate('7', SELECTION, { stage_instructions: {} }),
     ),
   )
+  // Saved as none, the step shows its button again.
   expect(
     await within(step('Research')).findByRole('button', { name: 'Instructions for Research' }),
   ).toBeVisible()
@@ -250,36 +248,11 @@ test('a paste while a save is in flight changes nothing', async () => {
   await renderAgents(api)
   const box = await openBox(user, 'Research')
   await user.type(box, RESEARCH)
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
+  await user.click(bar().getByRole('button', { name: 'Save changes' }))
   await waitFor(() => expect(box).toHaveAttribute('readonly'))
   fireEvent.paste(box, { clipboardData: { getData: () => 'x'.repeat(2000) } })
   expect(box).toHaveValue(RESEARCH)
   expect(cutMessage('Research')).toEqual([])
-})
-
-test('focus goes back to the step when its box closes, and into the box when it stays', async () => {
-  const user = userEvent.setup()
-  const api = client(settings({ stage_instructions: { research: RESEARCH } }))
-  await renderAgents(api)
-  await openBox(user, 'Examine')
-  await user.type(within(step('Examine')).getByRole('textbox'), 'x')
-  await user.click(within(step('Examine')).getByRole('button', { name: 'Discard my edit' }))
-  expect(
-    within(step('Examine')).getByRole('button', { name: 'Instructions for Examine' }),
-  ).toHaveFocus()
-
-  const box = within(step('Research')).getByRole('textbox', { name: 'Instructions for Research' })
-  await user.type(box, ' Mine.')
-  await user.click(within(step('Research')).getByRole('button', { name: 'Discard my edit' }))
-  expect(box).toHaveFocus()
-
-  await user.clear(box)
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(
-      within(step('Research')).getByRole('button', { name: 'Instructions for Research' }),
-    ).toHaveFocus(),
-  )
 })
 
 test('a second cut paste in a row is announced in the other live region', async () => {
@@ -303,140 +276,4 @@ test('a second cut paste in a row is announced in the other live region', async 
   // The message moved to the region that was empty, so it is announced again.
   expect(second.findIndex(Boolean)).not.toBe(first.findIndex(Boolean))
   expect(box).toHaveValue(`${'a'.repeat(999)}b`)
-})
-
-test('after a save focus goes back into the box, unless the operator moved it', async () => {
-  const user = userEvent.setup()
-  const api = client()
-  await renderAgents(api)
-  const box = await openBox(user, 'Research')
-  await user.type(box, RESEARCH)
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
-  await within(step('Research')).findByText(/^Saved\. New Research sessions/)
-  await waitFor(() => expect(box).toHaveFocus())
-
-  // A clear whose save is answered after the operator tabbed away leaves their focus alone.
-  let answer: (value: AgentSettingsDto) => void = () => undefined
-
-  api.saveSettings.mockImplementationOnce(
-    () => new Promise<AgentSettingsDto>((resolve) => (answer = resolve)),
-  )
-  await user.clear(box)
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
-  const examine = within(step('Examine')).getByRole('button', { name: 'Instructions for Examine' })
-  examine.focus()
-  answer({ ...settings(), revision: '9' })
-  const button = await within(step('Research')).findByRole('button', {
-    name: 'Instructions for Research',
-  })
-  expect(examine).toHaveFocus()
-  expect(button).not.toHaveFocus()
-})
-
-test('a finished save leaves nothing armed: a later read that changes the step takes no focus', async () => {
-  const user = userEvent.setup()
-  const api = client(settings({ stage_instructions: { research: RESEARCH } }))
-  const { readSettingsAgain } = await renderAgents(api)
-  const box = within(step('Research')).getByRole('textbox', { name: 'Instructions for Research' })
-  await user.type(box, ' Mine.')
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
-  await within(step('Research')).findByText(/^Saved\. New Research sessions/)
-  await waitFor(() => expect(box).toHaveFocus())
-  act(() => box.blur())
-  // Removed elsewhere: the read takes Research's box away, and its button comes back.
-  api.settings.mockResolvedValue({ ...settings(), revision: '9' })
-  await act(() => readSettingsAgain())
-  expect(
-    await within(step('Research')).findByRole('button', { name: 'Instructions for Research' }),
-  ).not.toHaveFocus()
-  expect(document.body).toHaveFocus()
-})
-
-test('a resend confirmed after the operator clicked elsewhere leaves focus where it is', async () => {
-  const user = userEvent.setup()
-  const api = client()
-  api.saveSettings.mockRejectedValueOnce(new Error('offline'))
-  await renderAgents(api)
-  const box = await openBox(user, 'Research')
-  await user.type(box, RESEARCH)
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
-  // A click on the page itself, which takes focus to no control.
-  await user.click(document.body)
-  await within(step('Research')).findByText(/^Saved\. New Research sessions/, undefined, {
-    timeout: 4000,
-  })
-  expect(box).not.toHaveFocus()
-  expect(document.body).toHaveFocus()
-})
-
-test('an operator who tabs away during a resend keeps their place when it is confirmed', async () => {
-  const user = userEvent.setup()
-  const api = client()
-  const resend = deferred<AgentSettingsDto>()
-  api.saveSettings
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockImplementationOnce(() => resend.promise)
-  await renderAgents(api)
-  const box = await openBox(user, 'Research')
-  await user.type(box, RESEARCH)
-  const save = within(step('Research')).getByRole('button', { name: 'Save' })
-  await user.click(save)
-  await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2), { timeout: 3000 })
-  await user.tab()
-  const elsewhere = document.activeElement
-  expect(save).not.toHaveFocus()
-  expect(elsewhere).not.toBe(document.body)
-  await act(async () => {
-    resend.resolve({
-      ...settings({ stage_instructions: { research: RESEARCH } }),
-      revision: '8',
-    })
-    await resend.promise
-  })
-  await within(step('Research')).findByText(/^Saved\. New Research sessions/)
-  expect(box).not.toHaveFocus()
-  expect(document.activeElement).toBe(elsewhere)
-})
-
-test('an operator who tabs away during a resend and back to Save gets focus back', async () => {
-  const user = userEvent.setup()
-  const api = client()
-  const resend = deferred<AgentSettingsDto>()
-  api.saveSettings
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockImplementationOnce(() => resend.promise)
-  await renderAgents(api)
-  const box = await openBox(user, 'Research')
-  await user.type(box, RESEARCH)
-  const save = within(step('Research')).getByRole('button', { name: 'Save' })
-  await user.click(save)
-  await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2), { timeout: 3000 })
-  await user.tab()
-  expect(save).not.toHaveFocus()
-  await user.tab({ shift: true })
-  expect(save).toHaveFocus()
-  await act(async () => {
-    resend.resolve({
-      ...settings({ stage_instructions: { research: RESEARCH } }),
-      revision: '8',
-    })
-    await resend.promise
-  })
-  await within(step('Research')).findByText(/^Saved\. New Research sessions/)
-  await waitFor(() => expect(box).toHaveFocus())
-})
-
-test('a save confirmed on its automatic resend still returns focus into the box', async () => {
-  const user = userEvent.setup()
-  const api = client()
-  api.saveSettings.mockRejectedValueOnce(new Error('offline'))
-  await renderAgents(api)
-  const box = await openBox(user, 'Research')
-  await user.type(box, RESEARCH)
-  await user.click(within(step('Research')).getByRole('button', { name: 'Save' }))
-  await within(step('Research')).findByText(/^Saved\. New Research sessions/, undefined, {
-    timeout: 4000,
-  })
-  expect(api.saveSettings).toHaveBeenCalledTimes(2)
-  await waitFor(() => expect(box).toHaveFocus())
 })

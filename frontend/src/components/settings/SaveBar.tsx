@@ -1,7 +1,23 @@
 import styled from 'styled-components'
 import { Banner, Button, Small } from '#/components/ui'
 import { color, space } from '#/theme/generated/tokens'
-import type { SaveState } from './useSettingsSave'
+
+export type SaveState =
+  | 'idle'
+  /** A save is waiting for its turn. */
+  | 'pending'
+  | 'saving'
+  | 'saved'
+  /** Refused: the settings changed elsewhere, so this save never applied. */
+  | 'conflict'
+  | 'invalid'
+  /** No answer: the save may or may not have applied; resending it is safe. */
+  | 'failed'
+  /** The server can't tell whether the save applied; only a Reload resolves it. */
+  | 'unresolved'
+  | 'reloading'
+  /** A Reload that didn't answer; the conflict and the edit stay. */
+  | 'reloadFailed'
 
 const CONFLICT =
   'These settings changed in another tab, so this save was refused. Your edit is kept here; Reload to see the saved settings.'
@@ -28,7 +44,7 @@ const TRY_AGAIN: ReadonlySet<SaveState> = new Set(['failed'])
 const RELOAD_ONLY: ReadonlySet<SaveState> = new Set(['unresolved'])
 
 /**
- * A text field's Save and Discard, shown while it holds an edit, with what its last save or
+ * A settings form's Save and Discard, shown while it holds an edit, with what its last save or
  * reload did.
  */
 export function SaveBar({
@@ -50,7 +66,7 @@ export function SaveBar({
   savedMessage?: string
   /** Whether the form has an edit, which Discard my edit can drop. */
   dirty?: boolean
-  /** Another subsection's save is running: this Save waits, recovery stays available. */
+  /** Another save is running: this Save waits, recovery stays available. */
   waiting?: boolean
   onSave: () => void
   /** Sends the same save again after it got no answer. */

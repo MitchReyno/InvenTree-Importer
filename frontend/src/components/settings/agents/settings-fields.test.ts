@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { agentSettings } from '#/test/agent-settings'
-import { fieldValue, sameField, withFields, withUsableProviders } from './settings-fields'
+import { fieldValue, sameField, withFields } from './settings-fields'
 
 const claude = { provider: 'claude', authentication: 'subscription', model: 'opus' } as const
 
@@ -71,37 +71,5 @@ describe('withFields', () => {
     expect(sent.stage_selections).toEqual({ images: { provider: 'codex', model: 'gpt-6.1-sol' } })
     expect(fieldValue(sent, 'stage_selections.research')).toBeUndefined()
     expect(sameField(sent, draft, 'providers.codex.default_model')).toBe(false)
-  })
-})
-
-describe('withUsableProviders', () => {
-  test('resets steps naming a provider that is off and moves the default to one that is on', () => {
-    const settings = fields('3', {
-      providers: {
-        claude: { enabled: false, authentication: 'subscription', default_model: 'opus' },
-        codex: { enabled: true, authentication: 'api_key', default_model: 'gpt-6.1-sol' },
-      },
-      default_provider: 'claude',
-      stage_selections: {
-        research: { provider: 'claude', model: 'opus' },
-        images: { provider: 'codex', model: 'gpt-6-luna' },
-      },
-    })
-    const usable = withUsableProviders(settings)
-    expect(usable.reset).toEqual(['research'])
-    expect(usable.settings.default_provider).toBe('codex')
-    expect(usable.settings.stage_selections).toEqual({
-      images: { provider: 'codex', model: 'gpt-6-luna' },
-    })
-  })
-
-  test('with no provider on there is no default and no step choice', () => {
-    const { revision: _revision, ...none } = agentSettings('0', null, {
-      stage_selections: { examine: { provider: 'codex', model: 'gpt-6.1-sol' } },
-    })
-    const usable = withUsableProviders(none)
-    expect(usable.settings.default_provider).toBeNull()
-    expect(usable.settings.stage_selections).toEqual({})
-    expect(usable.reset).toEqual(['examine'])
   })
 })

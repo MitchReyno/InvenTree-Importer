@@ -1,5 +1,5 @@
 import { sessionList } from '#/test/agent-sessions'
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending } from './processing/pending-messages'
 import { clearPendingSends } from './processing/pending-sends'
@@ -73,6 +73,13 @@ function settingsServer(sessions = sessionList()) {
   return server
 }
 
+/** Answers the Agents page's leave prompt with Keep editing. */
+async function keepEditing() {
+  const prompt = await screen.findByRole('dialog', { name: 'Discard 1 unsaved change?' })
+  fireEvent.click(within(prompt).getByRole('button', { name: 'Keep editing' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+}
+
 /** Goes back, as the browser's Back does, and waits for its popstate to land. */
 async function goBack() {
   await act(async () => {
@@ -127,11 +134,18 @@ test('Settings opened from Agents goes back to it across sections, and the guard
     },
   )
   fireEvent.click(screen.getByRole('link', { name: 'Back to Agents' }))
-  expect(await screen.findByText(/Your unsaved input is preserved/)).toBeVisible()
+  await keepEditing()
   expect(location.hash).toBe('#settings/agents')
   expect(screen.getByRole('textbox', { name: 'Instructions for every new batch' })).toHaveValue(
     'opus',
   )
+  // The page asked, so the guard adds no banner of its own.
+  expect(screen.queryByText(/Your unsaved input is preserved/)).toBeNull()
+
+  fireEvent.click(screen.getByRole('link', { name: 'Back to Agents' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Discard and leave' }))
+  await waitFor(() => expect(location.hash).toBe('#agents'))
+  expect(await screen.findByRole('link', { name: 'Agent settings' })).toBeVisible()
 })
 
 test('with unsaved agent settings, the Agents sub-nav still moves within the page', async () => {
@@ -158,8 +172,9 @@ test('with unsaved agent settings, the Agents sub-nav still moves within the pag
 
   // Leaving Settings is still guarded.
   fireEvent.click(screen.getByRole('link', { name: 'Back to Agents' }))
-  expect(await screen.findByText(/Your unsaved input is preserved/)).toBeVisible()
+  await keepEditing()
   expect(location.hash).toBe('#settings/agents/models')
+  expect(instructions).toHaveValue('Mine')
 })
 
 test('after scrolling the Agents subsections, Back leaves Settings in one step', async () => {
@@ -210,11 +225,10 @@ test('with an unsaved draft, a refused Back keeps the subsection scrolled to', a
     layout.scrollIntoView.mockClear()
 
     await goBack()
-    expect(await screen.findByText(/Your unsaved input is preserved/)).toBeVisible()
+    await keepEditing()
     expect(location.hash).toBe('#settings/agents/models')
-    // The refused Back leaves the page and focus where they were.
+    // The refused Back leaves the page where it was.
     expect(layout.scrollIntoView).not.toHaveBeenCalled()
-    expect(document.activeElement).toBe(document.body)
     expect(screen.getByRole('textbox', { name: 'Instructions for every new batch' })).toHaveValue(
       'Mine',
     )
@@ -240,7 +254,7 @@ test('a refused browser Back from unsaved settings keeps the return route for a 
 
   await goBack()
   expect(location.hash).toBe('#settings/agents')
-  expect(await screen.findByText(/Your unsaved input is preserved/)).toBeVisible()
+  await keepEditing()
   expect(screen.getByRole('textbox', { name: 'Instructions for every new batch' })).toHaveValue(
     'opus',
   )

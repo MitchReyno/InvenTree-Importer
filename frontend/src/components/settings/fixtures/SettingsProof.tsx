@@ -49,8 +49,13 @@ const agents = {
   saveSettings: async ({
     expected_revision,
     save_id: _saveId,
+    page_save: _page,
+    credentials: _credentials,
     ...fields
   }: AgentSettingsUpdateDto) => {
+    if (expected_revision !== saved.revision) {
+      throw new IntakeRequestError(412, 'revision_conflict')
+    }
     saved = { ...fields, revision: String(Number(expected_revision) + 1) }
     return saved
   },

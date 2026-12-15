@@ -1,4 +1,3 @@
-import { useFormContext } from 'react-hook-form'
 import styled from 'styled-components'
 import {
   AGENT_INSTRUCTION_STAGES,
@@ -7,13 +6,13 @@ import {
   type AgentProviderId,
   type AgentSettingsStage,
 } from '@invimport/contracts'
-import { Small } from '#/components/ui'
+import { useAgentsPageDraft } from '#/context'
 import { effortLabel, modelName, type CatalogViews } from '#/agents/model-catalog'
-import { space } from '#/theme/generated/tokens'
+import { color, space, typeVar } from '#/theme/generated/tokens'
 import { ModelEffortRow } from './ModelEffortRow'
-import { PROVIDER_LABEL, PROVIDERS, STAGE_LABEL, type ProviderFormValues } from './provider-form'
+import { FieldMark, FieldProblem, problemAnchorId } from './FieldMark'
+import { PROVIDER_LABEL, PROVIDERS, STAGE_LABEL } from './provider-form'
 import { StepInstructions } from './StepInstructions'
-import type { SubsectionFormProps } from './useSubsectionForm'
 
 function takesInstructions(stage: AgentSettingsStage): stage is AgentInstructionStage {
   return (AGENT_INSTRUCTION_STAGES as readonly string[]).includes(stage)
@@ -21,26 +20,18 @@ function takesInstructions(stage: AgentSettingsStage): stage is AgentInstruction
 
 /**
  * Each step's provider, model and effort, or Default, in one searchable picker with Effort beside
- * it; only providers that are on can be picked. A pick saves as it changes. Examine, Research and
- * Images also take their own instructions, each a text form of its own with Save and Discard.
+ * it. A provider that is off stays listed, greyed, and a step set to it keeps its choice with a
+ * warning. Examine, Research and Images also take their own instructions.
  */
 export function StepModels({
-  reset,
   catalogs,
   onRetry,
-  onAutoEdit,
-  instructions,
 }: {
-  /** Steps whose choice was reset because their provider was turned off. */
-  reset: readonly AgentSettingsStage[]
   catalogs: CatalogViews
   onRetry: (provider: AgentProviderId) => void
-  onAutoEdit: () => void
-  /** The settings page and read each step's instructions form saves through. */
-  instructions: SubsectionFormProps
 }) {
-  const { watch, setValue } = useFormContext<ProviderFormValues>()
-  const values = watch()
+  const { form, edited } = useAgentsPageDraft()
+  const values = form.watch()
   const selectable = {
     claude: values.providers.claude.enabled,
     codex: values.providers.codex.enabled,
@@ -74,19 +65,30 @@ export function StepModels({
               runs={`New ${STAGE_LABEL[stage]} sessions`}
               onRetry={onRetry}
               onChange={(next) => {
-                setValue(`stages.${stage}`, next ?? { provider: '', model: '' }, {
+                form.setValue(`stages.${stage}`, next ?? { provider: '', model: '' }, {
                   shouldDirty: true,
                 })
-                onAutoEdit()
+                edited()
               }}
               note={
-                reset.includes(stage) &&
-                !choice.provider && (
-                  <Small role="status">Its provider was turned off, so it now uses Default.</Small>
-                )
+                <>
+                  <FieldMark keys={[`stage_selections.${stage}`]} />
+                  {choice.provider && !selectable[choice.provider] ? (
+                    <Off
+                      id={problemAnchorId(`stage_selections.${stage}`)}
+                      tabIndex={-1}
+                      role="status"
+                    >
+                      {PROVIDER_LABEL[choice.provider]} is off. Choose another model or turn{' '}
+                      {PROVIDER_LABEL[choice.provider]} on.
+                    </Off>
+                  ) : (
+                    <FieldProblem keys={[`stage_selections.${stage}`]} />
+                  )}
+                </>
               }
             />
-            {takesInstructions(stage) && <StepInstructions {...instructions} stage={stage} />}
+            {takesInstructions(stage) && <StepInstructions stage={stage} />}
           </Step>
         )
       })}
@@ -107,4 +109,9 @@ const Step = styled.div`
   align-items: flex-start;
   gap: ${space[3]};
   min-width: 0;
+`
+
+const Off = styled.span`
+  font-size: ${typeVar.small.size};
+  color: ${color.warn};
 `

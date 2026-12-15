@@ -1898,3 +1898,29 @@ Independent read-only review of `0d8c6dfb9` confirmed round 13's fix and returne
 - #926, Low: the projection gate's elapsed-time test bound. On main.
 - To file when PR-C merges, each Low: the two items above; the catalogue sequence test's fake reader and zero poll interval (Testing); readiness's missing runner tests for the requeue paths and its API-key organisation-refusal fixture (Testing).
 
+
+### PR-D split into PR-D1 and PR-D2, and PR-D1's build (2026-12-16)
+
+**Departure from the plan.** PR-D (tasks 7 to 9) is delivered as two pull requests. PR-D1 is task 7, the page form and its Save, with task 8's "Off providers stay chosen" requirement, because removing the switch's automatic resets is part of the form. PR-D2 is the cards, the dialogs and task 9. The reason is review size: PR-C took fourteen rounds, and the form's save states can be reviewed alone against the server PR-C merged. `tasks.md`'s delivery table and the three task headers say which PR delivers what; every other "PR-D" in the plan now reads PR-D2, the PR that switches credential authority.
+
+**What PR-D1 leaves for PR-D2.**
+
+- The server still accepts an unmarked save, and `page_save` is still optional in the contract. Making it required touches about forty intake test files that save settings unmarked, and belongs with the server switch in task 9.
+- Today's sign-in dialogs still apply at once, with their own catalogue marking (`afterSignInChange`). Between the two PRs the page holds no credential change: the draft's credential slots and the hold release rules exist in `useAgentsPage` and `page-draft.ts`, covered by unit tests, and nothing sets them yet.
+- The page doesn't read what the agent VM holds, so "On, but no key" comes from the server's refusal, not the page's own check. PR-D2 reads the status with `credentials=true` and passes it to `pageProblems`.
+- The cards keep today's layout and help text (`SignInHelp.tsx`).
+
+**Decisions made while building.**
+
+- The navigation guard's `beforeLeave` may answer `'stay'`: the operator chose Keep editing in the page's own prompt, so the guard shows no banner of its own.
+- A conflict whose rebase leaves no change (the other save made the same edits) shows no conflict message: the page shows the newer settings and there is nothing to check or save.
+- Reload after `save_outcome_unknown` shows what is saved, as the spec says, and keeps only edits made after that save was sent. The frozen save's own edits are not kept as changes, since the operator can't tell whether they applied until the page shows what is saved.
+- The page is `inert` while a save is sent ("Everything locks", S3). An edit that still lands is kept on top of what was saved, which the hook's tests cover.
+- After a confirmed save the bar leaves, so the page announces "Agent settings saved." and takes focus back if the bar held it.
+- `SaveBar.tsx` moved from `settings/agents/` to `settings/`: Batch defaults still uses it, with its `SaveState` type.
+
+**Tests replaced.** `AgentsAutosave.test.tsx`, `save-queue.test.ts` and `provider-form.test.ts` tested the debounce, the serial queue, the automatic resend and the switch's resets, none of which exists now. `AgentsPageSave.test.tsx` and `page-draft.test.ts` cover the acceptance scenarios of task 7. In `AgentsSection.test.tsx` and `AgentsStepInstructions.test.tsx`, the per-subsection Save, Reload and resend-focus tests were removed or rewritten to press the page's Save.
+
+**Open items.**
+
+- #937, #938 (Low, bugs) and #939, #940 (Low, testing) were filed when PR-C merged.
