@@ -1,7 +1,7 @@
 import { clock } from '#/time/clock.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Level } from './catalogue.ts'
-import type { EventLog } from './log.ts'
+import { log, withLogContext, type EventLog } from './log.ts'
 
 /** What a request's ending is decided by: its HTTP response, or, once handed off, its socket. */
 type Mode = 'http' | 'upgrade_candidate' | 'handed_off'
@@ -33,13 +33,15 @@ export function requestRecorder(request: FastifyRequest): RequestRecorder | unde
 
 /**
  * Gives every request that reaches `onRequest` exactly one terminal classification, written subject
- * to its level. Register it before
- * any other `onRequest` hook, so a request a guard refuses is still recorded. A request Fastify
- * answers before `onRequest`, such as the drain-time 503, has no recorder and no record.
+ * to its level, and runs the rest of the request with its ID on every record written below it.
+ * Register it before any other `onRequest` hook, so a request a guard refuses is still recorded.
+ * A request Fastify answers before `onRequest`, such as the drain-time 503, has no recorder and
+ * no record. The recorder gives the ID itself, since a response can end outside the request's
+ * context.
  */
 export function installRequestRecorder(
   app: FastifyInstance,
-  log: EventLog,
+  _log: EventLog,
   options: {
     quietRoutes?: ReadonlySet<string>
     /** A request only a catch-all route answered, recorded as unmatched (null route). */
@@ -52,7 +54,7 @@ export function installRequestRecorder(
   app.addHook('onRequest', (request, reply, done) => {
     const started = clock.now()
     const route = options.unmatched?.(request) ? null : (request.routeOptions.url ?? null)
-    const level: Level | undefined = route !== null && quiet.has(route) ? 'debug' : undefined
+    const level: Level = route !== null && quiet.has(route) ? 'debug' : 'info'
     let mode: Mode = 'http'
     let written = false
     let stopWatching: (() => void) | undefined
@@ -75,18 +77,15 @@ export function installRequestRecorder(
     // recorder cannot see its status, so its record has none.
     const completed = (status: number | null, upgradeRefused = false) =>
       once(() =>
-        log.write(
-          events.completed,
-          {
-            ...base(),
-            ...(status === null ? {} : { status }),
-            ...(upgradeRefused ? { upgrade_refused: true } : {}),
-          },
-          { level },
-        ),
+        log[level]({
+          event: events.completed,
+          ...base(),
+          ...(status === null ? {} : { status }),
+          ...(upgradeRefused ? { upgrade_refused: true } : {}),
+        }),
       )
 
-    const aborted = () => once(() => log.write(events.aborted, base(), { level }))
+    const aborted = () => once(() => log[level]({ event: events.aborted, ...base() }))
 
     const response = reply.raw
     response.on('finish', () => {
@@ -129,7 +128,8 @@ export function installRequestRecorder(
         completed(101)
       },
     })
-    done()
+    // TODO(#946): a timer or socket first started inside this context keeps the request's ID.
+    withLogContext({ request_id: request.id }, done)
   })
 }
 

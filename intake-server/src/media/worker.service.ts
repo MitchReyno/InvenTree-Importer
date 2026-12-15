@@ -22,7 +22,7 @@ import { lockMediaRevision } from './batches.service.ts'
 import { retainBlob } from './blobs/blob-reference.service.ts'
 import { decodeIsolated, type DispatchOptions } from './decoder-runner.ts'
 import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
-import type { EventLog } from '#/events/log.ts'
+import { log, withLogContext, type EventLog } from '#/events/log.ts'
 import { MEDIA_TOOLCHAIN, type DecodedMedia } from '@invimport/media-decoder/protocol'
 import { DECODER_BUILD } from './media.service.ts'
 import { retainedDerivedRecipe } from './projection.ts'
@@ -213,6 +213,20 @@ async function processAdmittedCommand(
   if (!command) {
     return 'idle'
   }
+  // From the claim until the command settles, every record carries its batch.
+  return withLogContext({ batch_id: command.batch_id }, () =>
+    processClaimedCommand(pool, store, binding, image, dispatch, command),
+  )
+}
+
+async function processClaimedCommand(
+  pool: Pool,
+  store: BlobStore,
+  binding: CaptureBinding,
+  image: string,
+  dispatch: DispatchOptions,
+  command: MediaCommand,
+): Promise<MediaCommandOutcome> {
   let decoded: DecodedMedia | { state: 'interrupted'; toolchain: string; pages: [] }
   try {
     const bytes = await store.read(command.blob_digest.toString('hex'))
@@ -232,8 +246,7 @@ async function processAdmittedCommand(
       return 'deferred'
     }
     // Unknown infrastructure/library failures do not claim the source is malformed.
-    const log = dispatch.log.child({ batch_id: command.batch_id })
-    log.write('media_decode_interrupted', { command_id: command.id, error })
+    log.warn({ event: 'media_decode_interrupted', command_id: command.id, error })
     decoded = { state: 'interrupted', toolchain: MEDIA_TOOLCHAIN, pages: [] }
   }
   await publishDecoded(pool, store, binding, command, image, decoded)

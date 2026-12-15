@@ -14,7 +14,7 @@ import type { Pool } from 'pg'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
-import { recordingLog } from '#/events/log.ts'
+import { log, recordingLog } from '#/events/log.ts'
 import { targetHealthReport } from '#/header/binding.service.ts'
 import { registerLive } from '#/live/routes.ts'
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
@@ -60,6 +60,32 @@ describe('web-logging', () => {
         ['request_completed', 500],
       ],
     )
+  })
+
+  test('a record written below a route that read a request body carries the request ID', async (t) => {
+    const server = await loggedServer((app) => {
+      app.post('/api/v1/test/echo', async (request) => {
+        log.info({ event: 'below_route' })
+        return request.body
+      })
+    })
+    testCleanup(t).after(() => server.app.close())
+    // Sent over a real socket: Fastify resumes after the body from the socket's callback.
+    const response = await server.send({
+      path: '/api/v1/test/echo',
+      method: 'POST',
+      headers: server.commandHeaders,
+      body: JSON.stringify({ padding: 'x'.repeat(70_000) }),
+    })
+    assert.equal(response.status, 200)
+    await until(() => server.log.records.some((record) => record.event === 'request_completed'))
+    const below = server.log.records.filter((record) => record.event === 'below_route')
+    assert.equal(below.length, 1)
+    const completed = server.log.records.find(
+      (record) => record.event === 'request_completed' && record.method === 'POST',
+    )
+    assert.equal(typeof below[0]!.request_id, 'string')
+    assert.equal(below[0]!.request_id, completed!.request_id)
   })
 
   test('a 409 refusal writes only its request_completed', async (t) => {
@@ -113,10 +139,11 @@ describe('web-logging', () => {
       app.post('/api/v1/test/echo', async (request) => request.body)
     })
     testCleanup(t).after(() => server.app.close())
-    const listening = server.log.records.filter((record) => record.event === 'framework_info')
+    // Fastify's own lines are plain messages with no event.
+    const listening = server.log.records.filter((record) => record.event === undefined)
     assert.deepEqual(
-      listening.map((record) => record.message),
-      ['listening'],
+      listening.map((record) => [record.level, record.message]),
+      [['info', 'listening']],
     )
     assert.equal(JSON.stringify(listening).includes('127.0.0.1'), false)
 
@@ -129,8 +156,10 @@ describe('web-logging', () => {
     await once(socket, 'close')
     await until(() => server.log.records.length > before)
     assert.deepEqual(
-      server.log.records.slice(before).map((record) => [record.event, record.level]),
-      [['framework_debug', 'debug']],
+      server.log.records
+        .slice(before)
+        .map((record) => [record.event, record.level, typeof record.message]),
+      [[undefined, 'debug', 'string']],
     )
 
     const afterClientError = server.log.records.length

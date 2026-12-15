@@ -5,8 +5,14 @@ import { createServer, LISTEN_TEXT } from '#/api/server.ts'
 import { devConfig, type DevConfig } from '#/config.ts'
 import { recordingLog, type RecordingLog } from '#/events/log.ts'
 import { clientLevel } from './client-level.ts'
+import { startLogCapture } from './logs.ts'
 
-/** A configured web API with a recording logger; `extend` adds routes before it listens. */
+/**
+ * A configured web API whose `log` holds every record it writes, in order: those the server, the
+ * request recorder and Fastify write through the process's logger, and those a route still
+ * writes to the logger it was passed. Capturing stops when the app closes. `extend` adds routes
+ * before it listens.
+ */
 export async function loggedServer(
   extend: (app: FastifyInstance, log: RecordingLog, config: DevConfig) => void | Promise<void>,
 ) {
@@ -15,7 +21,9 @@ export async function loggedServer(
     INTAKE_CREDENTIAL_REF: 'fixture',
   })
   const log = recordingLog()
+  const capture = startLogCapture({ into: log })
   const app = createServer(config, { mediaEnabled: false }, log)
+  app.addHook('onClose', async () => capture.stop())
   await extend(app, log, config)
   await app.listen({ host: '127.0.0.1', port: 0, ...LISTEN_TEXT })
   const port = (app.server.address() as AddressInfo).port

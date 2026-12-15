@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { recordingLog } from '#/events/log.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -54,8 +55,8 @@ describe('log-error-record', () => {
   })
 
   test('a duplicate key in a capture write is logged leading with Capture’s own error', async (t) => {
-    const log = recordingLog()
-    const fixture = await manualFixture({ log })
+    const log = captureLogs(t)
+    const fixture = await manualFixture()
     testCleanup(t).after(() => fixture.dispose())
     const created = await fixture.http('/batches', {
       title: 'Duplicate revision',

@@ -18,10 +18,8 @@ import {
 import { sessionTools, type SessionToolOutput } from './handlers.service.ts'
 import { ASK_GUIDANCE } from './ask-guidance.ts'
 import type { SessionImageOperations } from './image-tools.service.ts'
-import { randomUUID } from 'node:crypto'
-import type { EventLog } from '#/events/log.ts'
-import { fastifyLogger } from '#/events/fastify-logger.ts'
-import { SilentLogController } from '#/events/log-controller.ts'
+import { log, type EventLog } from '#/events/log.ts'
+import { requestLogging } from '#/events/log-controller.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 
@@ -257,15 +255,12 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     imageToolsRunning: { count: 0 },
   })
   const hostGuard = localhostHostValidation()
-  const log = options.log
   const app = Fastify({
-    loggerInstance: fastifyLogger(log),
-    logController: new SilentLogController(),
-    genReqId: () => randomUUID(),
+    ...requestLogging(),
     bodyLimit: 1024 * 1024,
   })
   // First, so a request the host guard refuses is still recorded.
-  installRequestRecorder(app, log, {
+  installRequestRecorder(app, options.log, {
     events: { completed: 'tool_request_completed', aborted: 'tool_request_aborted' },
   })
 
@@ -305,8 +300,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
             return toolResult(await tools[name as keyof typeof TOOLS](token, args))
           } catch (error) {
             // The call's transaction rolled back; answer instead of leaving the agent waiting.
-            // TODO(#845): this record does not carry the request's ID.
-            log.write('session_tool_failed', { tool: name, error })
+            log.warn({ event: 'session_tool_failed', tool: name, error })
             return toolResult({
               result: {
                 ok: false,
@@ -342,7 +336,8 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     try {
       transport = await connectRequest(req, res)
     } catch (error) {
-      log.write('tool_request_failed', {
+      log.error({
+        event: 'tool_request_failed',
         request_id: request.id,
         method: request.method,
         route: request.routeOptions.url ?? null,

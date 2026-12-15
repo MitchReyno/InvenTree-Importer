@@ -79,33 +79,46 @@ describe('web-process-logging', () => {
     },
   )
 
+  /** Starts the web process at `level`, stops it with SIGTERM, and returns what it wrote. */
+  async function drained(t: TestContext, level: string | undefined) {
+    const port = await freePort()
+    const { child, output } = web(t, {
+      ...(level === undefined ? {} : { INTAKE_LOG_LEVEL: level }),
+      // A short key that occurs inside the ready line's fixed text.
+      INTAKE_DEV_API_KEY: 'local',
+      INTAKE_ORIGIN: `http://127.0.0.1:${port}`,
+    })
+    const deadline = Date.now() + 30000
+    while (!output.stdout.includes('"web_ready"')) {
+      assert.equal(child.exitCode, null, `web exited before readiness: ${output.stderr}`)
+      assert(Date.now() < deadline, 'web readiness timeout')
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    // The ready line is fixed text, unchanged even when a credential collides with it.
+    assert.equal(
+      output.stdout,
+      '{"event":"web_ready","mode":"restricted_local","web":"unavailable"}\n',
+    )
+    child.kill('SIGTERM')
+    const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
+    assert.equal(code, 0)
+    return records(output.stderr).map((record) => record.event)
+  }
+
   test(
-    'the web process at level error still writes web_draining on SIGTERM and exits 0',
+    'the web process writes web_draining on SIGTERM at the default level and exits 0',
     { timeout: 60000 },
     async (t) => {
-      const port = await freePort()
-      const { child, output } = web(t, {
-        INTAKE_LOG_LEVEL: 'error',
-        // A short key that occurs inside the ready line's fixed text.
-        INTAKE_DEV_API_KEY: 'local',
-        INTAKE_ORIGIN: `http://127.0.0.1:${port}`,
-      })
-      const deadline = Date.now() + 30000
-      while (!output.stdout.includes('"web_ready"')) {
-        assert.equal(child.exitCode, null, `web exited before readiness: ${output.stderr}`)
-        assert(Date.now() < deadline, 'web readiness timeout')
-        await new Promise((resolve) => setTimeout(resolve, 25))
-      }
-      // The ready line is fixed text, unchanged even when a credential collides with it.
-      assert.equal(
-        output.stdout,
-        '{"event":"web_ready","mode":"restricted_local","web":"unavailable"}\n',
-      )
-      child.kill('SIGTERM')
-      const [code] = await once(child, 'close', { signal: AbortSignal.timeout(30000) })
-      assert.equal(code, 0)
-      const events = records(output.stderr).map((record) => record.event)
-      assert.deepEqual(events, ['web_draining'])
+      const events = await drained(t, undefined)
+      assert.equal(events.filter((event) => event === 'web_draining').length, 1)
+    },
+  )
+
+  test(
+    'the web process at level error writes no info record on SIGTERM and still exits 0',
+    { timeout: 60000 },
+    async (t) => {
+      assert.deepEqual(await drained(t, 'error'), [])
     },
   )
 

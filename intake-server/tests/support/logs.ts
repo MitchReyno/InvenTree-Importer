@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict'
-import { recordingLog, type EventLog } from '#/events/log.ts'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
+import type { Level } from '#/events/catalogue.ts'
+import {
+  configureLog,
+  recordStream,
+  recordingLog,
+  swapLogStream,
+  type EventLog,
+  type LogRecord,
+  type LogSettings,
+} from '#/events/log.ts'
+import type { LogRedactor } from '#/redaction/log-redaction.ts'
+import { processRedactor } from '#/redaction/secrets.ts'
 
 /** A test logger that fails the test on any `warn` or `error` record, naming its event. */
 export function failOnWarnings(): EventLog {
@@ -24,4 +36,69 @@ export function loggedErrorLine(error: unknown): string {
   const log = recordingLog({ role: 'test' })
   log.write('process_stopped', { error })
   return log.lines[0]!
+}
+
+/** What a test's logging wrote: each line as written, and each parsed back. */
+export interface CapturedLogs {
+  readonly lines: string[]
+  readonly records: LogRecord[]
+}
+
+export interface CaptureOptions {
+  /** The minimum level while capturing; `debug` unless the test says. */
+  level?: Level
+  role?: string
+  /** The process's redactor unless the test gives its own. */
+  redactor?: LogRedactor
+  /** Lists to add to, so a recorder's records and the captured ones read as one, in order. */
+  into?: CapturedLogs
+}
+
+/** The settings of each capture still running, oldest first, over those from before the first. */
+const capturing: LogSettings[] = []
+let settingsBefore: LogSettings | undefined
+
+/**
+ * Starts capturing every record written through the process's logger, and returns what is
+ * captured with the function that stops it. For a fixture with no test context; a test calls
+ * `captureLogs`. While several captures run, the most recent receives the records, and stopping
+ * one in any order hands back to the most recent still running.
+ */
+export function startLogCapture(options: CaptureOptions = {}): CapturedLogs & { stop(): void } {
+  const { lines, records } = options.into ?? { lines: [], records: [] }
+  const stream = recordStream(options.redactor ?? processRedactor(), (line) => {
+    lines.push(line)
+    records.push(JSON.parse(line) as LogRecord)
+  })
+  const restoreStream = swapLogStream(stream)
+  const mine: LogSettings = { role: options.role ?? 'test', level: options.level ?? 'debug' }
+  const earlier = configureLog(mine)
+  if (capturing.length === 0) {
+    settingsBefore = earlier
+  }
+  capturing.push(mine)
+  return {
+    lines,
+    records,
+    stop() {
+      const at = capturing.indexOf(mine)
+      if (at === -1) {
+        return
+      }
+      capturing.splice(at, 1)
+      configureLog(capturing.at(-1) ?? settingsBefore!)
+      restoreStream()
+    },
+  }
+}
+
+/**
+ * Captures every record written through the process's logger until the test ends: the server's
+ * own, Fastify's and any child logger's. Nothing captured reaches stderr. A capturing test needs a
+ * clock installed, since each record is stamped from it.
+ */
+export function captureLogs(t: TestHooks, options: CaptureOptions = {}): CapturedLogs {
+  const capture = startLogCapture(options)
+  testCleanup(t).after(capture.stop)
+  return { lines: capture.lines, records: capture.records }
 }

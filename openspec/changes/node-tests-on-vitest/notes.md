@@ -3,7 +3,7 @@
 ## Open items
 
 - [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
-- Deferred limit, in `design.md`'s risks: until task 4.3 compares the shards' case lists with the collection list, a workflow edit that makes the intake shard jobs run the wrong files is not caught. Task 4.3 owns it.
+- [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run; the functional tier is not converted yet.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
 - The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
 
@@ -470,6 +470,29 @@ Impact check of the fixes: `predates_collection_list` and `inventory_files` are 
 
 1. `tier_baseline.py` reads case lists with the same `splitlines()` round 2 removed from the rollup. This is the sibling I should have found then: my search covered the two functions I changed and not the other readers of the format. `grep -rn "splitlines()" .github/scripts` now finds only a docstring split in `tier_reports.py`. The baseline reader splits on the line feed and skips the empty last piece.
 2. A list or `shard.json` that is not UTF-8 raised before the rollup could publish. The three readers treat it as unreadable, so the rollup names the shard and a baseline gets no exemption from it.
+
+#### In CI, and the merge of `main` (PR-D)
+
+2026-12-16T04:34:28+11:00, PR-D, tasks 4.4 and 4.5.
+
+**Case lists.** `pnpm tier:reports 317c21ef2 --workflow-ref test/node-tests-on-vitest-intake-integration` ran a baseline (run 49596759211). Integration, base `3a694927a` against `317c21ef2`: equal with the mapping, 1,051 cases in 121 files, one entry applied, the group file's parent. All four shards passed, each uploaded the collection list, and the rollup reconciled their files: 31, 30, 30 and 30.
+
+**Timing.** Shard jobs, base then converted, in seconds: 423, 376, 198, 454 (1,451 in all) against 165, 381, 403, 432 (1,381). Summed test time in the JUnit files: 3,635 against 3,515. No real change; Vitest splits the files differently, so single shards moved.
+
+**Functional, same run.** Unconverted. One case failed in shard 1/4 with `write EPIPE`: `media.functional.test.ts`, "opaque input handle locks digests…". It passed in the base's run on the same functional code. Filed as #952, Low. Every other functional case has the base's outcome.
+
+**Deep.** Dispatched on the branch at `317c21ef2` (run 49600109858): all ten jobs passed, among them the three integration files it runs at depth under `--timeout=none`: the group continuations (941 s), session continuation (1,075 s) and match (443 s).
+
+**Selections.** `run-media-pg.cjs` on the shared development server, which was running after all: `capacity` in `inputs` ran 2 of the file's 7 cases, so the name filter reaches Vitest; `research` ran 8; `startup`, a functional file, ran 1. None swept. Mixed selections through `test:files` are in the local runs above.
+
+**The merge of `main`.** `main` gained #947 (logging through Pino) after round 3. It conflicted in five files. Resolved by hand:
+
+- `intake-server/package.json`: `test:pg` stays the Vitest run. #947 added `--import ./tests/support/quiet-logs.ts` to the built-in scripts; under Vitest that file is a project setup file.
+- `node-projects.cjs`: `projectConfig` takes both `globalSetup` and #947's `setupFiles`, and the `integration` project gets `INTAKE_SETUP`, as `unit` and `policy` did, so an integration file that captures no logging writes none.
+- Three integration files #947 changed, and two it added (`worker.log-context`, `log-contract`), still on the built-in runner there: taken from `main` and converted again by the codemod. By hand: the same `vi.spyOn` in `server.refusal`, and `TestContext` to `TestHooks` in `log-contract`.
+- The sweep probe's stand-in package gained an empty `quiet-logs.ts`, since the project now loads one.
+
+The tier is 123 files. On the merged tree: typecheck, format, every lint, Python 146, tooling 53 of 53, the collection check (275 intake files on Vitest, 118 on the built-in runner), the fast suite (1,471 intake cases), and those five files with a logging functional file through the launcher: 98 integration cases and 5 functional, all passing. No review round has read the merge.
 
 ## Plan review
 
