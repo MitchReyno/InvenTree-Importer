@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn as spawnReal } from 'node:child_process'
@@ -11,6 +12,8 @@ import type { ChildOutputTap } from '#/agents/raw-output.ts'
 import { AgentChild as ParentAgentChild } from '#test/support/parent-agent-child.ts'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('child-differential', () => {
   /**

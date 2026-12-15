@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 // One kind of credential version in the guest (design decision 3): its versions, each a directory
 // created whole and never changed, and the kind's `store.json`, which names the default with the
@@ -310,20 +311,17 @@ function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
 }
 
 export interface VersionStoreOptions {
-  now?: () => Date
   checkpoint?: Checkpoint
 }
 
 export class VersionStore {
   readonly directory: string
-  private readonly now: () => Date
   private readonly onCheckpoint: Checkpoint
   // Every change runs after the one before it, so two never interleave in this process.
   private queue: Promise<unknown> = Promise.resolve()
 
   constructor(directory: string, options: VersionStoreOptions = {}) {
     this.directory = directory
-    this.now = options.now ?? (() => new Date())
     this.onCheckpoint = options.checkpoint ?? (() => {})
   }
 
@@ -409,7 +407,7 @@ export class VersionStore {
       if (login?.op !== 'complete_login' || !(await this.exists(login.version_id))) {
         throw new Error('no_completed_login')
       }
-      const now = this.now().getTime()
+      const now = clock.wallNow().getTime()
       const kept = state.completed.filter(
         (entry) => entry.expires > now && entry.login_id !== login.login_id,
       )
@@ -450,7 +448,7 @@ export class VersionStore {
   /** The version a login completed into, until the login's deadline. */
   async completedLogin(loginId: string): Promise<string | undefined> {
     return this.serially(async () => {
-      const now = this.now().getTime()
+      const now = clock.wallNow().getTime()
       const login = (await this.readState()).completed.find(
         (entry) => entry.login_id === loginId && entry.expires > now,
       )
@@ -716,7 +714,7 @@ export class VersionStore {
   ) {
     const record: VersionRecord = {
       version_id: versionId,
-      created_at: this.now().toISOString(),
+      created_at: clock.wallNow().toISOString(),
       checked: facts.checked,
       model_count: facts.modelCount,
       content_hash: facts.contentHash,

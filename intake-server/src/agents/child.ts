@@ -1,9 +1,9 @@
+import { clock } from '#/time/clock.ts'
 import { NativeSessionError } from './failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 // `close()` waits on this binding, imported at load, so a test that mocks the global `setTimeout`
 // does not hold up the reap.
 import { setTimeout as delay } from 'node:timers/promises'
-import { performance } from 'node:perf_hooks'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import {
   initialLifecycle,
@@ -89,7 +89,7 @@ class FrameQueue {
  * only a session turn's capture keeps a bounded, redacted copy, for its raw output record.
  *
  * The interpreter of `child-lifecycle.ts`: each process, stream, timer and app event is stamped
- * with `performance.now()` and applied by `transition`, the next state is stored, and only then
+ * with `clock.now()` and applied by `transition`, the next state is stored, and only then
  * are its effects run, in order.
  */
 export class AgentChild {
@@ -168,7 +168,7 @@ export class AgentChild {
   private apply(event: ChildEvent) {
     let next: ChildEvent | undefined = event
     while (next) {
-      const result = transition(this.lifecycle, next, performance.now())
+      const result = transition(this.lifecycle, next, clock.now())
       this.lifecycle = result.state
       next = undefined
       for (const effect of result.effects) {
@@ -274,7 +274,7 @@ export class AgentChild {
 
   async next(): Promise<unknown | undefined> {
     while (true) {
-      const step = readStep(this.lifecycle, this.queue.length > 0, performance.now())
+      const step = readStep(this.lifecycle, this.queue.length > 0, clock.now())
       switch (step.kind) {
         case 'failure':
           throw step.error
@@ -324,12 +324,12 @@ export class AgentChild {
   async close() {
     this.apply({ kind: 'closeRequested' })
     // TODO(#481): the reap's deadline and force point follow the wall clock, which can step.
-    const deadline = Date.now() + REAP_DEADLINE_MS
-    const forceAt = Date.now() + ESCALATION_MS
+    const deadline = clock.epochMs() + REAP_DEADLINE_MS
+    const forceAt = clock.epochMs() + ESCALATION_MS
     while (this.lifecycle.output.kind !== 'closed' || this.groupAlive()) {
-      const force = Date.now() >= forceAt && this.child.pid !== undefined
+      const force = clock.epochMs() >= forceAt && this.child.pid !== undefined
       this.apply({ kind: 'reapTick', force })
-      if (Date.now() >= deadline) {
+      if (clock.epochMs() >= deadline) {
         throw new ResearchReapPendingError()
       }
       await delay(REAP_TICK_MS)

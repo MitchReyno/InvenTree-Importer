@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -15,6 +16,8 @@ import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-v
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import { guestCatalogAnswer } from '#/agents/shared-vm/model-catalog.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('model-catalog-normalise', () => {
   function fixture(name: string) {

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nativeTurnOutcome } from './native-outcome.ts'
@@ -6,6 +7,8 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-native-outcome', () => {
   test('the policy is published before the provider turn starts', async () => {
