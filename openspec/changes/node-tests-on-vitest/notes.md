@@ -214,6 +214,10 @@ CI's last run, on `9229f7df1`, had failed in the packages job: two cases of `too
 
 Impact check and adversarial pass: the launcher's environment change applies only where `step.reads` is `spec`, the legacy path; the other steps inherit the caller's environment as before. Tried the four tooling tests that run a runner for real under `FORCE_COLOR=1 CI=true` and under `CI=true GITHUB_ACTIONS=true`, with and without the fix: `case-list` fails without it and passes with it. The whole tooling suite passes under `FORCE_COLOR=1 CI=true` on the merged tree (52 of 52 files), and `pnpm lint`, `pnpm typecheck`, `pnpm test:formatting`, `pnpm test:unused` and `pnpm test:intake` pass there.
 
+#### Round 8 (commit f0d9620f3, 2026-12-15)
+
+2026-12-15T20:30:04+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol, on the merge's two conflict resolutions and the colour fix. No blocking finding. One non-blocking: no test held the launcher's colour suppression, because the fixture inherited the caller's settings. Added in the commit that adds this entry: the launcher's real-run fixture forces colour, and with the suppression removed its case for a checkout without a launcher fails. That commit changes one test line and these notes, and was not reviewed again.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

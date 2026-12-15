@@ -484,7 +484,8 @@ async function real(t, files, argv, mode = 'local') {
   const swept = join(directory, 'swept')
   const stdout = capture()
   const stderr = capture()
-  const env = { ...process.env, SWEPT: swept }
+  // Forced colour, which the launcher must turn off where it reads the runner's summary.
+  const env = { ...process.env, SWEPT: swept, FORCE_COLOR: '1' }
   delete env.NODE_TEST_CONTEXT
   const code = await launcher.runTestFiles(
     launcher.parseArguments([...argv, ...(mode === 'legacy' ? [`--checkout=${directory}`] : [])]),
