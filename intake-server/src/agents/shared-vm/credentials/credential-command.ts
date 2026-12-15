@@ -26,7 +26,7 @@ import {
 } from './credential-versions.ts'
 import type { TokenCheck } from './claude-token-check.ts'
 import { finishRecordedChange } from './credential-intent.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { log, discardLog, type EventLog } from '#/events/log.ts'
 
 export const COMMAND_PROTOCOL = 'bench-credential-command/3'
 /** Earlier guests' greetings, recognised so this worker can answer them as outdated. */
@@ -842,9 +842,8 @@ async function legacyChange(
   const after = await options.store.replaceDefault(replacement)
   // The change is made: a removal the keeper can't answer stays recorded for the next change or
   // start, and the answer still reports the save.
-  const log = options.log ?? discardLog()
   await resumeChange(options).catch((error: unknown) => {
-    log.write('claude_replaced_removal_unfinished', { error })
+    log.warn({ event: 'claude_replaced_removal_unfinished', error })
   })
   return {
     provider: 'claude',
@@ -1120,13 +1119,13 @@ export async function startCommandService(
   run: CommandRunner,
   pairDirectory: string,
   socketPath: string,
-  log: EventLog = discardLog(),
+  _log: EventLog = discardLog(),
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {
     identity = await pairing(pairDirectory)
   } catch (error) {
-    log.write('credential_commands_unavailable', { error })
+    log.warn({ event: 'credential_commands_unavailable', error })
     return undefined
   }
   return serveCredentialCommands({ provider, pairing: identity, socketPath, run })

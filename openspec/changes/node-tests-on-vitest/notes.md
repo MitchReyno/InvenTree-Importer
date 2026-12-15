@@ -545,6 +545,8 @@ Impact check of the fixes, before round 2:
 
 **Adversarial pass before round 2 (PR-E).** Tried: a step that never returns, under a Vitest-shaped context and a built-in-shaped one, and on the real runner in a case that times out; a step whose cleanup already ran; a context with neither registration (refused); the fix removed (three tests fail; restored from a copy and compared); a cut and an empty mounted JUnit; the speed report fed both reports of real shards. Found: the speed step named each shard's JUnit whether or not it existed, where the old glob skipped a shard without one; it now checks. Nothing else.
 
+**The second merge of `main` (PR-E).** 2026-12-16T06:47:16+11:00. `main` gained `d77690e4b` (log-through-pino PR-D), which changed twelve functional files. Nine conflicted, each in its import lines, and one also in a helper's context type; the resolutions keep `main`'s imports with the Vitest ones. Each of the twelve was compared with the codemod applied to `main`'s copy: the only differences are this PR's hand conversions (the `TestHooks` type, the steps, the two `describe` groups, one mock's parameter types). All twelve pass through the launcher.
+
 **Round 2 (PR-E, commit `42d6a9411`).** 2026-12-16T06:33:16+11:00. gpt-6.2-sol, read-only. One blocking finding, one not.
 
 1. Blocking, fixed. Round 1's fix still lost cleanup in two orders: a step that registers a hook after its test has ended (the hook stayed queued for ever), and a test that ends while the step's own cleanup is part-way through (the end returned at once, before the rest had run).

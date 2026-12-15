@@ -1,7 +1,7 @@
+import { capturedLog } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deferred, testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
-import { recordingLog } from '#/events/log.ts'
 import { test, describe, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer as httpServer, setGlobalProxyFromEnv } from 'node:http'
@@ -194,7 +194,7 @@ describe('shared-vm-credential-process', () => {
         { mode: 0o700 },
       )
     await cliMode('answer')
-    const log = recordingLog()
+    const log = capturedLog(t)
 
     process.env.PATH = root + ':' + path
     testCleanup(t).after(() => {

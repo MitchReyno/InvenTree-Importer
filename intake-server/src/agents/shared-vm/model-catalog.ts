@@ -146,7 +146,7 @@ export interface CatalogServiceOptions {
  */
 export async function serveModelCatalog(options: CatalogServiceOptions): Promise<Server> {
   const { provider, socketPath } = options
-  const reads = failureRun(options.log, {
+  const reads = failureRun(undefined, {
     failed: 'guest_catalog_read_retrying',
     recovered: 'guest_catalog_read_recovered',
   })

@@ -1,3 +1,4 @@
+import { capturedLog } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 // Every multi-step credential change records its intent first (design decision 3). Each change
 // here is stopped after its Nth step, for every N, then the management process "restarts": new
@@ -19,7 +20,6 @@ import { prepareClaude, prepareCodex } from './credential-start.ts'
 import { CodexAccount, type AccountRpc } from './codex-login.ts'
 import { claudeVersionRunner, legacyRevision, type RetireClient } from './credential-command.ts'
 import type { KeeperRetry } from './credential-intent.ts'
-import { recordingLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -617,7 +617,7 @@ describe('shared-vm-credential-intent', () => {
 
     // Back within the retries: the sign-out finishes before the start completes.
     keeper.state.failures = 2
-    const log = recordingLog()
+    const log = capturedLog(t)
     const again = new CodexAccount(restarted, codex.factory, { keeper: keeper.client, log })
     await startCodex(g, restarted, again, keeper)
     assert.equal((await restarted.list()).default, null)
@@ -653,7 +653,7 @@ describe('shared-vm-credential-intent', () => {
 
     codex.state.logoutFails = true
     const restarted = g.store('signin')
-    const log = recordingLog()
+    const log = capturedLog(t)
     await startCodex(
       g,
       restarted,

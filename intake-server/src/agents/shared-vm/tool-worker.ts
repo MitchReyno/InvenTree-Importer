@@ -5,8 +5,8 @@ import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
 
-async function main(log: EventLog) {
-  rawOutputEvents.attach(log)
+async function main(_log: EventLog) {
+  rawOutputEvents.enable()
   await runToolWorker(await openToolWorker())
 }
 

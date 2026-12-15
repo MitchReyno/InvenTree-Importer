@@ -22,7 +22,8 @@ import {
 } from '#/agents/worker.service.ts'
 import type { PoolClient } from 'pg'
 import { randomUUID } from 'node:crypto'
-import { recordingLog, type EventLog } from '#/events/log.ts'
+import { processLog, type EventLog } from '#/events/log.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -81,9 +82,12 @@ describe('held-capacity', () => {
 
   /** Runs `run` with a recording log, and returns its records without their envelope. */
   async function logged<T>(run: (log: EventLog) => Promise<T>) {
-    const log = recordingLog()
-    const result = await run(log).catch((error: unknown) => error)
-    const lines = log.records.map(({ time: _time, level: _level, role: _role, ...fields }) =>
+    const capture = startLogCapture()
+    const log = processLog({ role: 'test', level: 'debug' })
+    const result = await run(log)
+      .catch((error: unknown) => error)
+      .finally(capture.stop)
+    const lines = capture.records.map(({ time: _time, level: _level, role: _role, ...fields }) =>
       JSON.stringify(fields),
     )
     return { result, lines }

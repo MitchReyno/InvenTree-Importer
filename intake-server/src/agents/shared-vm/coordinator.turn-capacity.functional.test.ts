@@ -20,7 +20,8 @@ import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/s
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import type { TurnChild } from '#/agents/session/slots.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { recordingLog, type RecordingLog } from '#/events/log.ts'
+import type { RecordingLog } from '#/events/log.ts'
+import { capturedLog } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -54,7 +55,7 @@ describe('shared-vm-turn-capacity', () => {
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     const port = await freePort()
-    const log = recordingLog()
+    const log = capturedLog(t)
     const bridge = await startSessionBridge(
       join(root, 'bench-coordinator'),
       port,

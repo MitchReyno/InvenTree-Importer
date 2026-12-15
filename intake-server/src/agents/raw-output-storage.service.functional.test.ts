@@ -41,7 +41,7 @@ import {
   startRawOutputWriter,
   sweepRawOutput,
 } from '#/agents/raw-output-storage.service.ts'
-import { recordingLog } from '#/events/log.ts'
+import { capturedLog, startLogCapture } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -169,7 +169,8 @@ describe('raw-output-storage', () => {
       return write(chunk as never, ...(rest as []))
     }) as typeof process.stderr.write
     // Raw output events go through their sink; here it writes them where this helper reads.
-    const restoreLog = rawOutputEvents.attach(recordingLog({ level: 'debug' }))
+    const capture = startLogCapture({ level: 'debug' })
+    const disable = rawOutputEvents.enable()
     const restoreWriter = rawOutputEvents.useWriter((line, done) => {
       process.stderr.write(line)
       done(true)
@@ -178,7 +179,8 @@ describe('raw-output-storage', () => {
       return { result: await action(), written: written.join('') }
     } finally {
       restoreWriter()
-      restoreLog()
+      disable()
+      capture.stop()
       process.stderr.write = write
     }
   }
@@ -334,7 +336,7 @@ describe('raw-output-storage', () => {
     const reapPending = frameDriver(() => {
       throw new ResearchReapPendingError({ cause: new Error('frame_over_limit') })
     })
-    const log = recordingLog()
+    const log = capturedLog(t)
     await assert.rejects(
       runTurn(fixture, reaping, reapPending, { deps: { log } }),
       ResearchReapPendingError,
@@ -455,21 +457,31 @@ describe('raw-output-storage', () => {
       throw new NativeSessionError('agent_turn_failed')
     })
 
-    // The runner's records go to its log, not stderr.
+    // The runner's records go to the process's logger, not the raw-output sink.
     const refusals: string[] = []
-    const log = recordingLog().redirect((line) => {
-      if (line.includes('"event":"settlement_fence_refused"')) {
-        refusals.push(line)
-        refused()
-      }
-    })
+    const watchRefusals = () =>
+      startLogCapture({
+        keep: (record) => {
+          if (record.event === 'settlement_fence_refused') {
+            refusals.push(String(record.event))
+            refused()
+          }
+          return true
+        },
+      })
     let outcome: { result: string; written: string }
     try {
-      outcome = await capturingStderr(() =>
-        runTurn(fixture, attempt, holdsFence, {
-          deps: { fence: lock.fence, settlementFenceRetryMs: 5000, log },
-        }),
-      )
+      outcome = await capturingStderr(async () => {
+        // Started inside, so it is the capture that receives the records.
+        const watching = watchRefusals()
+        try {
+          return await runTurn(fixture, attempt, holdsFence, {
+            deps: { fence: lock.fence, settlementFenceRetryMs: 5000 },
+          })
+        } finally {
+          watching.stop()
+        }
+      })
     } finally {
       // Never refused: the barrier still goes back before the fixture is dropped.
       refused()

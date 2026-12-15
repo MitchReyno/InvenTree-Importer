@@ -230,7 +230,7 @@ export interface StatusServiceOptions {
 export async function serveProviderStatus(options: StatusServiceOptions): Promise<Server> {
   const { provider, socketPath } = options
   const deadlineMs = options.deadlineMs ?? GUEST_STATUS_DEADLINE_MS
-  const reads = failureRun(options.log, {
+  const reads = failureRun(undefined, {
     failed: 'provider_status_read_retrying',
     recovered: 'provider_status_read_recovered',
   })

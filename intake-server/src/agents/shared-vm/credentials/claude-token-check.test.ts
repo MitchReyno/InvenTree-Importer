@@ -1,8 +1,8 @@
+import { capturedLog } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { checkClaudeToken } from './claude-token-check.ts'
-import { recordingLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -71,8 +71,8 @@ describe('claude-token-check', () => {
     assert.equal(seen[1]!.url, 'https://api.anthropic.com/v1/models?limit=1000&after_id=b')
   })
 
-  test('a revoked, malformed or forbidden token is refused', async () => {
-    const log = recordingLog()
+  test('a revoked, malformed or forbidden token is refused', async (t) => {
+    const log = capturedLog(t)
     for (const answer of [
       json(401, refusal('OAuth access token has been revoked.')),
       json(401, refusal('Invalid bearer token')),
@@ -103,7 +103,7 @@ describe('claude-token-check', () => {
     )
   })
 
-  test('a provider that is unreachable, limiting or failing reads as unavailable', async () => {
+  test('a provider that is unreachable, limiting or failing reads as unavailable', async (t) => {
     const answers: Array<() => Response | Promise<Response>> = [
       () => Promise.reject(new TypeError('fetch failed')),
       json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } }),
@@ -111,7 +111,7 @@ describe('claude-token-check', () => {
       json(529, { type: 'error', error: { type: 'overloaded_error', message: 'busy' } }),
       () => new Response('not json', { status: 200 }),
     ]
-    const log = recordingLog()
+    const log = capturedLog(t)
     for (const answer of answers) {
       const { fetcher } = scriptedFetch([answer])
       assert.deepEqual(
