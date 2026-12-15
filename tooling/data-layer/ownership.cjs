@@ -1865,7 +1865,13 @@ async function writeMap(intakeRoot, map) {
   const prettier = require('prettier')
   const file = path.join(intakeRoot, MAP_FILE)
   const options = (await prettier.resolveConfig(file)) ?? {}
-  fs.writeFileSync(file, await prettier.format(JSON.stringify(map), { ...options, filepath: file }))
+  // The import-sorting plugin does nothing for JSON, and its name resolves from the caller's cwd.
+  const formatted = await prettier.format(JSON.stringify(map), {
+    ...options,
+    plugins: [],
+    filepath: file,
+  })
+  fs.writeFileSync(file, formatted)
 }
 
 async function main(argv) {
