@@ -61,7 +61,7 @@ The error rows include an aggregate error holding an entry that throws when read
 Pino options set the envelope the spec requires:
 
 - `base: undefined`, with `role` added by the `mixin`;
-- `timestamp` writing `time` as ISO 8601 from the installed process-wide clock (assumption 1 in the proposal);
+- `timestamp: false`, with `time` added by the output stream (D4) as ISO 8601 from the installed process-wide clock (assumption 1 in the proposal). Pino calls a timestamp function once while it constructs a logger, which would read the clock when the module loads, before any entry point or test has installed one;
 - `formatters.level` writing the label;
 - `messageKey: 'message'`.
 
@@ -69,7 +69,7 @@ Pino options set the envelope the spec requires:
 
 **Event or message (G2).** The same hook gives a call with no string `event` and no message the fixed message `unlabelled record`. Fastify logs bare errors this way.
 
-**Unreadable fields (G4).** Pino reads each field of the call's object while it serializes, so a getter that throws would escape the log call and lose the record. The hook copies the object's own fields with each read guarded, replacing one that throws with a marker. It also catches a failure from Pino itself, such as a nested getter, and then writes the record's `event` and message with a marker in place of its fields.
+**Unreadable fields (G4).** Pino reads each field of the call's object while it serializes, so a getter that throws would escape the log call and lose the record. The hook copies the object's own fields with each read guarded, replacing one that throws with a marker. Pino's own serializer already turns a nested getter that throws into a marker and keeps the sibling fields. As a last resort the hook catches any failure that still escapes Pino, and then writes the record's `event` and message with a marker in place of its fields.
 
 **Level policy.** The method sets a record's level. The process minimum keeps today's rules:
 
@@ -113,7 +113,7 @@ What is and is not in a request's context:
 
 Pino writes each finished line to one stream object the module owns. For each line it:
 
-1. parses the line and walks its values, passing every string through `processRedactor()` and clipping it (4096 characters, 16384 for a stack);
+1. parses the line, puts `time` from the installed clock first, and walks the other values, passing every string through `processRedactor()` and clipping it (4096 characters, 16384 for a stack);
 2. holds the line to 65536 bytes, measured in bytes after each step: first by shortening stacks and causes as `log.ts` does today, then by the final fallback the spec defines. The fallback keeps a fixed set of at most thirteen strings, each clipped to 256 characters (`MAX_IDENTITY_CHARS`, as today), and the `truncated_bytes` number, so its size is bounded whatever the record held. The identifiers are the five names `BINDINGS` lists today, taken from the finished record whether a logger bound them or the caller gave them: the request recorder gives `request_id` explicitly on paths that run outside any context. `route` is kept because `request_failed` must carry it;
 3. writes it with the existing synchronous `writeWhole`, and stops writing after a failed write (a closed stderr) without throwing.
 
@@ -209,7 +209,7 @@ Failure behaviour:
 - A failed stderr write stops further writes and never reaches the caller, as today.
 - An error whose properties throw when read is recorded through `errorRecord`'s guards (D5).
 - A value that cannot be serialized is recorded as its string form.
-- A record written at an enabled level with no clock installed throws `clock_not_installed` (assumption 1). The test preload keeps the logger off unless a test captures.
+- Importing the module never reads the clock. A record written at an enabled level with no clock installed throws `clock_not_installed` (assumption 1). The test preload keeps the logger off unless a test captures.
 
 ## Verification strategy
 
