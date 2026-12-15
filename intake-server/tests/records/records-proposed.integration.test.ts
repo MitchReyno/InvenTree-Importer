@@ -13,7 +13,7 @@ import type {
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { transaction } from '#/db/database.ts'

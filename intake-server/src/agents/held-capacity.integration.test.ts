@@ -10,7 +10,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { interruptRunningSessions, runSessionTurn } from '#/agents/session/session-runner.ts'
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
-import { requireTurnOwned, SlotLockBusy } from '#/agents/session/slots.ts'
+import { requireTurnOwned, SlotLockBusy } from '#/agents/session/slots.service.ts'
 import {
   acquireAgentSupervisor,
   lockAgentSupervisor,

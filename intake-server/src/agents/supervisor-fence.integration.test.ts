@@ -18,7 +18,7 @@ import {
   type SessionDriver,
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.ts'
-import { recordTurnChild } from '#/agents/session/slots.ts'
+import { recordTurnChild } from '#/agents/session/slots.service.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
 import { requireSupervisorFence } from '#/agents/supervisor-fence.ts'
 import {

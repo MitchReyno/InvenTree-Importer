@@ -840,7 +840,7 @@ describe('session-tools', () => {
   })
 
   test('the wake sweep gives a queued session with no live workflow a fresh one', async () => {
-    const { wakePendingSessions } = await import('#/agents/session/session-execution.ts')
+    const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     await withSessions(async ({ fixture, a, b }) => {
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='queued',turn_count=1 WHERE attempt_id=ANY($1)",
@@ -1066,7 +1066,7 @@ describe('session-tools', () => {
   })
 
   test('cancelling an idle session settles it, with or without pending chat', async () => {
-    const { wakePendingSessions } = await import('#/agents/session/session-execution.ts')
+    const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     await withSessions(async ({ fixture, a, b }) => {
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='waiting_input' WHERE attempt_id=$1",
@@ -1103,7 +1103,7 @@ describe('session-tools', () => {
 
   test('a paused batch keeps its sessions queued and their messages, and resuming lets them run', async () => {
     const { runSessionTurn } = await import('#/agents/session/session-runner.ts')
-    const { wakePendingSessions } = await import('#/agents/session/session-execution.ts')
+    const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     const { setBatchPause, setAllPause } = await import('#/agents/pause.ts')
     const { listAgentSessions } = await import('#/agents/session/sessions.ts')
     await withSessions(async ({ fixture, url, a, b, capture }) => {
@@ -1206,7 +1206,7 @@ describe('session-tools', () => {
   })
 
   test('a saved batch instruction reaches the running session and wakes the finished one, once', async () => {
-    const { wakePendingSessions } = await import('#/agents/session/session-execution.ts')
+    const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     const { deliverInstructions } = await import('#/agents/instructions.ts')
     await withSessions(async ({ fixture, a, b, capture }) => {
       const batchId = capture.batch.id

@@ -10,7 +10,7 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { jobsWithSessionHistory } from '#/processing/session-history-job.service.ts'
 import { fail } from '#/processing/model.ts'
-import { latestStatuses } from './outbox.ts'
+import { latestStatuses } from './outbox.service.ts'
 import { resolveHistoryEntries, type HistoryJob } from './history-entries.ts'
 import {
   INBOX_ORDER_ATTEMPT,

@@ -14,7 +14,7 @@ import { readContinuations, viewKey, type ContinuationView } from '#/agents/sess
 import { groupMembers } from '#/agents/session/group-members.ts'
 import { transaction } from '#/db/database.ts'
 import { fail } from '#/processing/model.ts'
-import { latestStatuses } from '#/agents/tools/outbox.ts'
+import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import type { EventLog } from '#/events/log.ts'
 
 const MAX_DIAGNOSTIC_BYTES = 16 * 1024

@@ -102,7 +102,7 @@ import {
   releaseSessionSlot,
   TurnAttemptNotRunning,
   type TurnChild,
-} from './slots.ts'
+} from './slots.service.ts'
 import {
   SessionCapacityUnavailable,
   SessionResumeUnavailable,

@@ -11,7 +11,7 @@ import { legacySessionQuestion, lotSession, nextSessionAttempt } from '#test/sup
 import { type Fixture } from '#test/support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { type SessionDriver } from '#/agents/session/session-runner.ts'
 import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
