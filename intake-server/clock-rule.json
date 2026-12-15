@@ -48,7 +48,6 @@
     "tests/support/workers/executor-worker.ts",
     "tests/support/workers/processing-worker.ts"
   ],
-  "legacy": [],
   "realTime": [
     {
       "file": "src/agents/raw-output.ts",

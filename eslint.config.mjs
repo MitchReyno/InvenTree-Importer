@@ -93,7 +93,7 @@ export default [
     },
   },
   // Time is read through the process-wide clock: intake-server/clock-rule.json lists the entry
-  // points that install it and the files still to convert.
+  // points that install it.
   ...clockConfig(import.meta.dirname, {
     imports: testSupportImports,
     syntax: testSupportSyntax,

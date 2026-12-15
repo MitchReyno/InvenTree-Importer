@@ -1,97 +1,17 @@
 'use strict'
 
-// `node tooling/clock/legacy-shrinks.cjs <base-sha>`: the list of files that still read time
-// directly (`legacy` in intake-server/clock-rule.json) may only shrink against the pull request's
-// base. Also holds the list's other checks, which the tooling test runs on the tree: stale entries,
-// counted disables, and that only the listed entry points install the clock, first. See the
-// inject-the-clock design and intake-server/CODE_GUIDELINES.md.
+// The checks on intake-server/clock-rule.json that lint cannot make, run by the tooling test on
+// the tree: every disable comment for the clock's rules is counted by a `realTime` entry, and only
+// the listed entry points install the clock, first. See intake-server/CODE_GUIDELINES.md.
 
-const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const RULE_FILE = 'intake-server/clock-rule.json'
 const PACKAGE = 'intake-server'
 const SOURCE = 'intake-server/src'
 // The rules the clock's reads and imports are refused by. Matched as part of a name, so a plugin's
 // rule of the same name counts too.
 const CLOCK_RULES = ['no-restricted-properties', 'no-restricted-syntax', 'no-restricted-imports']
-
-/**
- * Every listed path the base does not allow. `baseLegacy` is null when the base has no list; then
- * a path must already be a file there. A path git reports as renamed from a listed file takes that
- * file's place, once.
- */
-function compare({ baseLegacy, headLegacy, renamedFrom, existsAtBase }) {
-  const failures = []
-  if (baseLegacy === null) {
-    for (const file of headLegacy) {
-      if (!existsAtBase(file)) failures.push(`legacy ${file}: not a file at the base commit`)
-    }
-    return failures
-  }
-  const allowed = new Set(baseLegacy)
-  const used = new Set()
-  for (const file of headLegacy) {
-    if (allowed.has(file)) continue
-    const was = renamedFrom.get(file)
-    if (was !== undefined && allowed.has(was) && !used.has(was) && !headLegacy.includes(was)) {
-      used.add(was)
-      continue
-    }
-    failures.push(`legacy ${file}: not listed at the base commit`)
-  }
-  return failures
-}
-
-function git(cwd, args) {
-  return spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-}
-
-function requireCommit(cwd, base) {
-  if (!/^[0-9a-f]{7,64}$/i.test(base ?? '')) throw new Error(`not a commit SHA: ${base}`)
-  if (git(cwd, ['cat-file', '-e', `${base}^{commit}`]).status === 0) return
-  const fetched = git(cwd, ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', base])
-  if (fetched.status !== 0) throw new Error(`cannot fetch ${base}: ${fetched.stderr.trim()}`)
-  if (git(cwd, ['cat-file', '-e', `${base}^{commit}`]).status !== 0)
-    throw new Error(`cannot read ${base}`)
-}
-
-/** The base's list, or null when that commit has no rule file. */
-function baseLegacy(cwd, base) {
-  if (git(cwd, ['cat-file', '-e', `${base}:${RULE_FILE}`]).status !== 0) return null
-  const shown = git(cwd, ['show', `${base}:${RULE_FILE}`])
-  if (shown.status !== 0)
-    throw new Error(`cannot read ${RULE_FILE} at ${base}: ${shown.stderr.trim()}`)
-  return JSON.parse(shown.stdout).legacy ?? []
-}
-
-/**
- * New path to old path, both relative to the package, for files git reports as renamed between the
- * base and the working tree. Git sees only files it tracks, so a moved file must be staged.
- */
-function renames(cwd, base) {
-  const diff = git(cwd, [
-    'diff',
-    '--name-status',
-    '-M',
-    '--diff-filter=R',
-    '-z',
-    base,
-    '--',
-    SOURCE,
-  ])
-  if (diff.status !== 0) throw new Error(`cannot diff against ${base}: ${diff.stderr.trim()}`)
-  const fields = diff.stdout.split('\0')
-  const found = new Map()
-  for (let index = 0; index + 2 < fields.length; index += 3) {
-    found.set(
-      path.posix.relative(PACKAGE, fields[index + 2]),
-      path.posix.relative(PACKAGE, fields[index + 1]),
-    )
-  }
-  return found
-}
 
 function sourceFiles(root, dir = SOURCE) {
   const found = []
@@ -180,44 +100,6 @@ function installFailures(root, entryPoints) {
   return failures
 }
 
-/**
- * Every listed file that should leave the list: one that does not exist, or one the clock's read
- * rules no longer report. `lint` takes repository paths and returns each path's report count.
- */
-async function staleFailures(root, legacy, lint) {
-  const failures = []
-  const present = []
-  for (const file of legacy) {
-    if (fs.existsSync(path.join(root, PACKAGE, file))) present.push(file)
-    else failures.push(`legacy ${file}: no such file`)
-  }
-  const counts = await lint(present.map((file) => `${PACKAGE}/${file}`))
-  for (const file of present) {
-    if ((counts.get(`${PACKAGE}/${file}`) ?? 0) === 0)
-      failures.push(`legacy ${file}: reads no time directly; remove it from the list`)
-  }
-  return failures
-}
-
-function main(argv, cwd = process.cwd()) {
-  const base = argv[0]
-  requireCommit(cwd, base)
-  const rule = JSON.parse(fs.readFileSync(path.join(cwd, RULE_FILE), 'utf8'))
-  const failures = compare({
-    baseLegacy: baseLegacy(cwd, base),
-    headLegacy: rule.legacy ?? [],
-    renamedFrom: renames(cwd, base),
-    existsAtBase: (file) => git(cwd, ['cat-file', '-e', `${base}:${PACKAGE}/${file}`]).status === 0,
-  })
-  failures.forEach((failure) => console.log(failure))
-  console.log(
-    failures.length === 0
-      ? 'The list of files that read time directly did not grow.'
-      : `${failures.length} file(s) added to the list of files that read time directly`,
-  )
-  return failures.length === 0 ? 0 : 1
-}
-
 const INSTALLERS = ['src/time/clock.ts', 'src/time/install.ts', 'src/time/clock.test.ts']
 const TEST_HELPERS = 'tests/support/clocks.ts'
 
@@ -261,20 +143,4 @@ function ownershipFailures(root, entryPoints) {
   return failures
 }
 
-module.exports = {
-  compare,
-  disableFailures,
-  installFailures,
-  main,
-  ownershipFailures,
-  staleFailures,
-}
-
-if (require.main === module) {
-  try {
-    process.exitCode = main(process.argv.slice(2))
-  } catch (error) {
-    console.error(error.message)
-    process.exitCode = 1
-  }
-}
+module.exports = { disableFailures, installFailures, ownershipFailures }
