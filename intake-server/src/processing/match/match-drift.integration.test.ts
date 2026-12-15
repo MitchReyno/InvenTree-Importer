@@ -382,7 +382,7 @@ describe('match drift scan', () => {
       db.pool,
       batch.fixture.config,
       clearSearch(batch.fixture),
-      failOnWarnings(),
+      failOnWarnings(t),
       { clock: fastClock(1, 5_000), driftLimit: 2 },
     )
     own(() => sweep.stop())

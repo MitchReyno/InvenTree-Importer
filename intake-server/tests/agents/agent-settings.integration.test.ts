@@ -37,7 +37,8 @@ import { sealed } from '#/processing/model.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { discardLog, recordingLog } from '#/events/log.ts'
+import { discardLog } from '#/events/log.ts'
+import { capturedLog } from '#test/support/logs.ts'
 import { describe } from 'node:test'
 
 useSystemClock()
@@ -700,12 +701,12 @@ describe('agent-settings', () => {
     }
   })
 
-  test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async () => {
+  test('a retried Examine batch waiting for a provider is not recovered until its lead starts', async (t) => {
     const fixture = await processingFixture({ profileId: 'native-agent/2' })
     try {
       const capture = await fixture.seedCapture()
       await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
-      const log = recordingLog()
+      const log = capturedLog(t)
       // An earlier sweep's failure left the batch to retry.
       const retrying = new Set([capture.batch.id])
       const sweep = () =>

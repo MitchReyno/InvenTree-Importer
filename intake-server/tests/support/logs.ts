@@ -3,24 +3,39 @@ import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import type { Level } from '#/events/catalogue.ts'
 import {
   configureLog,
+  processLog,
   recordStream,
   recordingLog,
   swapLogStream,
   type EventLog,
+  type RecordingLog,
   type LogRecord,
   type LogSettings,
 } from '#/events/log.ts'
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 
-/** A test logger that fails the test on any `warn` or `error` record, naming its event. */
-export function failOnWarnings(): EventLog {
+const isWarning = (record: LogRecord) => record.level === 'warn' || record.level === 'error'
+
+/**
+ * A test logger that fails the test on any `warn` or `error` record, naming its event. A record
+ * written through the passed logger fails where it is written; one written through the process's
+ * logger fails the test when it ends.
+ */
+export function failOnWarnings(t: TestHooks): EventLog {
+  const captured = captureLogs(t)
+  testCleanup(t).after(() => {
+    const warning = captured.records.find(isWarning)
+    if (warning) {
+      assert.fail(String(warning.event ?? warning.message))
+    }
+  })
   const log = recordingLog()
   const checked: EventLog = {
     write(event, fields, options) {
       log.write(event, fields, options)
       const record = log.records.at(-1)
-      if (record && (record.level === 'warn' || record.level === 'error')) {
+      if (record && isWarning(record)) {
         assert.fail(String(record.event))
       }
     },
@@ -52,6 +67,8 @@ export interface CaptureOptions {
   redactor?: LogRedactor
   /** Lists to add to, so a recorder's records and the captured ones read as one, in order. */
   into?: CapturedLogs
+  /** Keeps only the records it accepts, for a test whose other code also writes. */
+  keep?: (record: LogRecord) => boolean
 }
 
 /** The settings of each capture still running, oldest first, over those from before the first. */
@@ -67,8 +84,12 @@ let settingsBefore: LogSettings | undefined
 export function startLogCapture(options: CaptureOptions = {}): CapturedLogs & { stop(): void } {
   const { lines, records } = options.into ?? { lines: [], records: [] }
   const stream = recordStream(options.redactor ?? processRedactor(), (line) => {
+    const record = JSON.parse(line) as LogRecord
+    if (options.keep && !options.keep(record)) {
+      return
+    }
     lines.push(line)
-    records.push(JSON.parse(line) as LogRecord)
+    records.push(record)
   })
   const restoreStream = swapLogStream(stream)
   const mine: LogSettings = { role: options.role ?? 'test', level: options.level ?? 'debug' }
@@ -101,4 +122,14 @@ export function captureLogs(t: TestHooks, options: CaptureOptions = {}): Capture
   const capture = startLogCapture(options)
   testCleanup(t).after(capture.stop)
   return { lines: capture.lines, records: capture.records }
+}
+
+/**
+ * A logger to pass to code that still takes one, with every record of the test: those written
+ * through it and those written through the process's logger, in the order they were written.
+ */
+export function capturedLog(t: TestHooks, options: CaptureOptions = {}): RecordingLog {
+  const captured = captureLogs(t, options)
+  const passed = processLog({ role: options.role ?? 'test', level: options.level ?? 'debug' })
+  return { ...passed, records: captured.records, lines: captured.lines }
 }

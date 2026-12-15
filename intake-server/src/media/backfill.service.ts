@@ -26,7 +26,7 @@ import { retainBlob } from './blobs/blob-reference.service.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { renderIsolated } from './decoder-runner.ts'
 import { processMediaCommand } from './worker.service.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { log, discardLog, type EventLog } from '#/events/log.ts'
 import {
   failureRun,
   keyedFailureRun,
@@ -203,15 +203,15 @@ export interface BackfillRuns {
 
 export function backfillRuns(log: EventLog): BackfillRuns {
   return {
-    pass: failureRun(log, {
+    pass: failureRun(undefined, {
       failed: 'rendition_backfill_failed',
       recovered: 'rendition_backfill_resumed',
     }),
-    admission: failureRun(log, {
+    admission: failureRun(undefined, {
       failed: 'rendition_backfill_admission_failed',
       recovered: 'rendition_backfill_admission_recovered',
     }),
-    previews: keyedFailureRun(log, {
+    previews: keyedFailureRun(undefined, {
       failed: 'rendition_backfill_interrupted',
       recovered: 'rendition_backfill_recovered',
     }),
@@ -257,7 +257,7 @@ async function run(
       return 'interrupted' as const
     }
     if (cause !== undefined) {
-      runs.log.write('rendition_backfill_skipped', { ...preview, error: cause })
+      log.warn({ event: 'rendition_backfill_skipped', ...preview, error: cause })
     }
     runs.previews.gone(held.id)
     return outcome

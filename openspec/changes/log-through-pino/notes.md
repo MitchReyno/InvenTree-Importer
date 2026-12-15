@@ -77,11 +77,23 @@ The codemod converted 16 calls in 11 of the 268 source files in task 3's paths. 
 
 **Tests moved to `captureLogs` (task 3.2).** Found by running every test file that names a converted event: `drain-deadline.test.ts`, `capture/catalogue.test.ts`, `capture/read.test.ts`, `header/binding.service.connection-health.integration.test.ts`, `inventory/inventory-credential.functional.test.ts` (3 tests), `review/manual.functional.test.ts` and `tests/api/web-logging.integration.test.ts`. Each keeps its assertions on the records unchanged, which is the before-and-after comparison the task asks for.
 
+## Task 4: media and processing (PR-C)
+
+The codemod converted 21 calls in 12 of the 185 source files under `src/media` and `src/processing`. One site was converted by hand: `media/drain.ts` chooses between `renditions_backfilled` and `renditions_skipped_mismatch` when the call runs, and both are `info`.
+
+**Search (task 4.3).** Outside tests, `.write(` on a logger no longer matches in these paths, and nothing calls `.child(`, `.enabled(` or `.redirect(`. Five `discardLog()` defaults remain as parameters or option defaults (`media/backfill.service.ts` twice, `media/decoder-dispatcher.ts`, `media/figure-renders/figure-render-consumer.ts`, `media/figure-renders/figure-renders.service.ts`); task 6 deletes them.
+
+**Newly visible records.** One caller outside tests relied on a discarding default: `media/local-dispatcher-main.ts` builds the decoder dispatcher without a logger, so its `decoder_decode_failed` and `decoder_request_escaped` records are now written, under role `unset` because that entry point configures no logger. Its launcher starts it with stderr ignored (`media/local-launcher.ts`), so they reach nothing today.
+
+**The warning-failing test logger.** Six Match-sweep tests pass `failOnWarnings()` to the sweep, which now writes through `log`, so the helper would have stopped seeing the sweep's warnings. It now takes the test context, also captures the process's logger, and fails the test at its end on any `warn` or `error` record written there.
+
+**Tests moved (task 4.2).** Tests that pass their logger on to code another task still owns use the new `capturedLog(t)`: a logger to pass, whose `records` hold everything written through it or through `log`, in order. Moved: `processing/match/sweep-schedule.test.ts` (11 tests and its seeded sequence), `processing/sweep-failures.test.ts` (10), `media/decoder-admission.functional.test.ts`, `tests/agents/agent-settings.integration.test.ts`, `tests/agents/question-figures.integration.test.ts`, `tests/processing/lot-groups.functional.test.ts` (2) and `tests/processing/match.integration.test.ts` (7). Assertions on the records are unchanged. The five settle-run tests of the Match file also make API requests, whose `request_completed` records the capture would include, so they capture with `keep` and read only the sweep's `match_` records.
+
 ## Open items
 
 - A credential that spells part of an event code rewrites that code in the written line, since every string is redacted by value. Low: [#945](https://github.com/MitchReyno/InvenTree-Importer/issues/945).
 - A timer, socket or listener first started inside a request, and kept for the life of the process, writes its later records under that request's ID, because Node keeps the context a resource was made in. Pooled database connections are handled; other such resources are not searched for. Low: [#946](https://github.com/MitchReyno/InvenTree-Importer/issues/946).
-- Only pools made by `database()` open their connections outside the log context. The DBOS system pools in `session-worker-main.ts` and the dev pools do not; no request context exists in those processes today. Task 4 checks this when the session worker gets its contexts.
+- Only pools made by `database()` open their connections outside the log context. The DBOS system pools in `session-worker-main.ts` and the dev pools do not; no request context exists in those processes today. No task opens a context in those processes, so this stays a limit to check if one ever does.
 - `intake-server/ARCHITECTURE.md` and the README still describe the catalogue and the always-written lifecycle records; task 6 rewrites them (design, "Docs").
 
 ## Review rounds
@@ -155,4 +167,11 @@ No blocking findings, for the second round running, so the loop stops. Two non-b
 ### PR-B round 1 (GPT-6.2 Sol, head `1ab24ac65`, 2026-12-16)
 
 No blocking findings. One non-blocking finding, fixed in a commit no round reviewed: the verification lines of tasks 3 to 5 named `npx tsx --test` for unit files, which run on Vitest since #944.
+
+### PR-C: impact check and adversarial pass before round 1 (2026-12-16)
+
+- **Readers.** Signatures are unchanged and callers still pass their logger. `failOnWarnings` gained a parameter; its six call sites, found with `grep -rn "failOnWarnings("`, all pass the test context.
+- **Siblings.** The same search as PR-B for tests that name a converted event, including the failure-run events, found the files listed under task 4.
+- **Bound identifiers, role and level.** As PR-B: no source calls `.child(`, and each worker entry point configures the logger before the converted code runs. The local decoder dispatcher is the exception recorded above.
+- **Tried to break.** `capturedLog` nested inside another capture, as the seeded sweep sequence does once per seed: the newest capture receives the records and each stops in turn at the test's end. A test that expects no warning from the sweep while other code writes a warning through `log` would now fail; the six tests pass, so none does.
 
