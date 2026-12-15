@@ -310,3 +310,8 @@ One non-blocking finding, fixed: the shared guidelines still said the VM smoke t
 - **Fixed: the final open items omitted [#949](https://github.com/MitchReyno/InvenTree-Importer/issues/949).**
 - **Open: the overlap check's two warnings.** The archive guide asks for the user's confirmation of sync order on any warning. The other two changes modify different requirements of `operations-backup-restore`, so order cannot change the result; the PR waits for that confirmation before merging.
 
+### PR-Z review round 2 (on `f31c77484`): two blocking
+
+- **Fixed: `session_tool_failed` in the same requirement is also subject to the minimum level** (it is written at `warn`).
+- **Out of scope, already recorded:** the credential reply listener retries a failed connection or `LISTEN` without a record, against the retry-loop requirement. This change did not touch that path; it is one of the catch handlers listed in [#829](https://github.com/MitchReyno/InvenTree-Importer/issues/829).
+

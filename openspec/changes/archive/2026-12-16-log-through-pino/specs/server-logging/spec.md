@@ -154,7 +154,7 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 ### Requirement: Session tool server requests are recorded
 
-The session tool server SHALL give each request a random UUID and, subject to the minimum level, exactly one record: `tool_request_completed` with its status, or `tool_request_aborted`. When capability lookup or connecting the protocol server fails, it SHALL also write `tool_request_failed` with the error record and answer 500 `{"error":"tool_request_failed"}`, or close the connection if a response has started. A failing tool call SHALL write `session_tool_failed` with its error record.
+The session tool server SHALL give each request a random UUID and, subject to the minimum level, exactly one record: `tool_request_completed` with its status, or `tool_request_aborted`. When capability lookup or connecting the protocol server fails, it SHALL also write `tool_request_failed` with the error record and answer 500 `{"error":"tool_request_failed"}`, or close the connection if a response has started. A failing tool call SHALL write `session_tool_failed` with its error record, subject to the minimum level.
 
 #### Scenario: Capability lookup fails
 
