@@ -33,7 +33,7 @@ Every record written through `log`, `request.log` or `fastify.log`, by any call 
 
 The contract test (task 1) runs every combination of:
 
-- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; an aggregate error holding an entry that throws when read; fields named `time`, `level`, `role` and `request_id`; a registered credential equal to the role and to part of the event code; a record over the size cap;
+- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; an aggregate error holding an entry that throws when read; fields named `time`, `level`, `role` and `request_id`; a registered credential equal to the role; a registered credential passed as `event`; a field whose getter throws, at the top level and nested; a record over the size cap;
 - **logger:** `log`, a request's `request.log`, and `fastify.log`, each built by the real server factory with the real log controller;
 - **context:** outside any request, inside one, and from a callback that runs after the response.
 
@@ -68,6 +68,8 @@ Pino options set the envelope the spec requires:
 **Reserved names (G1, G3).** `hooks.logMethod` runs before Pino touches a call's arguments. It removes a caller's field named `time`, `level` or `role`, and any field whose name the logger already has bound, such as `request_id` on `request.log`. `mixinMergeStrategy` lets the mixin's `role` and context identifiers replace a caller's field of the same name. Pino's default lets the caller win and writes a bound key twice. No value in a record is then both caller-supplied and exempt from redaction.
 
 **Event or message (G2).** The same hook gives a call with no string `event` and no message the fixed message `unlabelled record`. Fastify logs bare errors this way.
+
+**Unreadable fields (G4).** Pino reads each field of the call's object while it serializes, so a getter that throws would escape the log call and lose the record. The hook copies the object's own fields with each read guarded, replacing one that throws with a marker. It also catches a failure from Pino itself, such as a nested getter, and then writes the record's `event` and message with a marker in place of its fields.
 
 **Level policy.** The method sets a record's level. The process minimum keeps today's rules:
 
@@ -115,7 +117,7 @@ Pino writes each finished line to one stream object the module owns. For each li
 2. holds the line to 65536 bytes, measured in bytes after each step: first by shortening stacks and causes as `log.ts` does today, then by the final fallback the spec defines. The fallback keeps a fixed set of at most thirteen strings, each clipped to 256 characters (`MAX_IDENTITY_CHARS`, as today), and the `truncated_bytes` number, so its size is bounded whatever the record held. The identifiers are the five names `BINDINGS` lists today, taken from the finished record whether a logger bound them or the caller gave them: the request recorder gives `request_id` explicitly on paths that run outside any context. `route` is kept because `request_failed` must carry it;
 3. writes it with the existing synchronous `writeWhole`, and stops writing after a failed write (a closed stderr) without throwing.
 
-`time`, `level`, `role` and `event` skip redaction, as they do in today's logger and in the launcher's line redaction. The process produces the first three, and D2 keeps callers from supplying them. `event` skips it only when it is a snake_case code of at most 64 characters; anything else in that field is redacted like any other string. Otherwise a registered credential that happens to spell a role or part of an event code would rewrite them, and the spec requires those codes to stay fixed.
+`time`, `level` and `role` skip redaction. The process produces all three, and D2 keeps callers from supplying them, so a registered credential that happens to spell the role cannot rewrite it. `event` is redacted like every other value a caller gives. Today's logger can exempt it because the catalogue proves each code is fixed; with the catalogue gone, nothing distinguishes a fixed code from a dynamic string of the same shape, and exempting by shape would let a credential through.
 
 **Rationale.** Every record passes this point: application calls, Fastify's own lines and any child logger. Redaction therefore cannot be bypassed by a call shape. Walking parsed values keeps each line valid JSON and reuses the redactor unchanged.
 
@@ -234,6 +236,7 @@ One operator-visible change lands with PR-A: lifecycle records obey the minimum 
 - **Context across DBOS workflows is unproven.** Mitigation: the request-scoped requirement is tested at the web API, and a missing identifier is the only cost.
 - **A resource created during a request keeps that request's context.** A timer, socket or pooled connection first created inside a request can write later records with that request's ID. Mitigation: long-lived resources are created at start-up, outside any request; task 2 tests a pool error raised after its creating request ended, and wraps the creation in an empty context if the ID leaks.
 - **The guest loads Pino from the runner image.** Task 1 confirms the build resolves it, and task 5 confirms the built guest starts in the image.
+- **A credential that spells part of an event code rewrites that code.** A registered credential equal to, say, `web` would turn `web_startup_refused` into a marker followed by `_startup_refused`, and a reader matching on the code would miss the record. Accepted as a redaction edge case under the bar Mitch set for this work: real credentials are long random strings, and the alternative leaks. The delivery PR that builds it files a Low known issue.
 - **A call shape outside the contract test's matrix.** The matrix lists every shape found in the code and in two reviews. A shape met later is added to it.
 - **Free fields can log anything.** Accepted: only tokens and keys must stay out, and redaction is by value.
 - **Three overlapping changes** (`inject-the-clock`, `group-source-folders`, `node-tests-on-vitest`) edit the same files. Delivery waits for the first two and coordinates test wiring with the third.

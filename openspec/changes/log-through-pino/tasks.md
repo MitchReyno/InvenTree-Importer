@@ -54,7 +54,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 
 - [ ] 1.1 Baseline: run the verification files on the branch point and record the result.
 - [ ] 1.2 Proof of fit, recorded in `notes.md` before any other work:
-  - [ ] 1.2.1 Add the dependency and confirm `node scripts/build-guest.cjs` resolves `pino` from the output directory, which is where the built guest loads third-party packages.
+  - [ ] 1.2.1 Add the dependency and confirm `pino` resolves from the guest's output directory, which is where the built guest loads third-party packages. Build a temporary guest entry that imports it, since the normal build checks only the imports it meets and nothing imports Pino yet.
   - [ ] 1.2.2 Write a record inside a DBOS workflow step started from a request wrapped in `AsyncLocalStorage.run`, and record whether the identifier is present.
   - [ ] 1.2.3 Time 10,000 records through the parse, redact and write path, and record the cost per record.
 - [ ] 1.3 RED: write the contract test from the design ("The guarantees, and how they are proven") for the `log` rows of its matrix: every call shape, outside and inside a context. Assert on the raw line: exactly one line per enabled call, each envelope and identifier key once, G1 to G6, and the expected error record on error rows. Task 2 adds the `request.log` and `fastify.log` rows.

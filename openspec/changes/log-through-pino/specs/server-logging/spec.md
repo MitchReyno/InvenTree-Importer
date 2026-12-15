@@ -68,7 +68,7 @@ A process SHALL write only records at or above its minimum level, `info` by defa
 
 ### Requirement: One record envelope
 
-Every log record an intake-server process writes SHALL be one JSON line on stderr holding `time` (ISO 8601 UTC), `level` (`debug`, `info`, `warn` or `error`) and `role` (the process's fixed role name, such as `web`, `session-worker` or `apply`). It SHALL also hold `event` (a fixed snake_case code), `message` (fixed text), or both, and a call that gives neither gets the message `unlabelled record`. It MAY hold any fields the caller gives, each a string, number, boolean, null, error record or JSON value built from them. `time`, `level` and `role` SHALL come only from the process: a caller's field of one of those names is dropped. They and a snake_case `event` are fixed text and SHALL NOT be redacted. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. A record SHALL NOT exceed 65536 bytes. One that would is first shortened in its stacks and causes, and failing that is cut down to a fixed set: `time`, `level`, `role`, `event`, `message`, the identifiers `request_id`, `batch_id`, `lot_id`, `session_id` and `job_id` whether bound or given by the caller, `route`, the leading error's type and code, each clipped to 256 characters, and a `truncated_bytes` count.
+Every log record an intake-server process writes SHALL be one JSON line on stderr holding `time` (ISO 8601 UTC), `level` (`debug`, `info`, `warn` or `error`) and `role` (the process's fixed role name, such as `web`, `session-worker` or `apply`). It SHALL also hold `event` (a fixed snake_case code), `message` (fixed text), or both, and a call that gives neither gets the message `unlabelled record`. It MAY hold any fields the caller gives, each a string, number, boolean, null, error record or JSON value built from them. `time`, `level` and `role` SHALL come only from the process: a caller's field of one of those names is dropped. They are fixed text and SHALL NOT be redacted; `event` and every other value a caller gives SHALL be. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. A record SHALL NOT exceed 65536 bytes. One that would is first shortened in its stacks and causes, and failing that is cut down to a fixed set: `time`, `level`, `role`, `event`, `message`, the identifiers `request_id`, `batch_id`, `lot_id`, `session_id` and `job_id` whether bound or given by the caller, `route`, the leading error's type and code, each clipped to 256 characters, and a `truncated_bytes` count.
 
 #### Scenario: A record from a worker
 
@@ -94,11 +94,23 @@ Every log record an intake-server process writes SHALL be one JSON line on stder
 - **WHEN** the record is written
 - **THEN** the line holds the error record and `message: "unlabelled record"`
 
-#### Scenario: A credential that spells an envelope value
+#### Scenario: A credential that spells the role
 
 - **GIVEN** a process whose role is `web`, holding a registered database password that is also the string `web`
-- **WHEN** it writes `web_startup_refused` with an error whose message contains ` web `
-- **THEN** the line keeps `role: "web"` and `event: "web_startup_refused"` unchanged, and the message has the password replaced by a marker
+- **WHEN** it writes a record whose message contains ` web `
+- **THEN** the line keeps `role: "web"` unchanged, and the message has the password replaced by a marker
+
+#### Scenario: A credential in the event field
+
+- **GIVEN** a registered credential `sample_password`, and code that passes it as a record's `event`
+- **WHEN** the record is written
+- **THEN** the line's `event` holds a redaction marker, not the credential
+
+#### Scenario: A field that cannot be read
+
+- **GIVEN** code that logs an object with a `detail` property whose getter throws
+- **WHEN** the record is written
+- **THEN** the call does not throw, and one line is written with `detail` replaced by a marker and its other fields kept
 
 #### Scenario: A caller field named like the envelope
 
