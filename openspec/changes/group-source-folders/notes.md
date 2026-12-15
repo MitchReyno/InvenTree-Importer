@@ -2,6 +2,7 @@
 
 ## Open items
 
+- #915 (Low, Testing): `codex-login.catalog-read.test.ts` also asserts on the model-catalogue normaliser. It sat beside `codex-login.ts` before PR-B and still does.
 - #910 and #911 (Low, Testing): two CI flakes seen once on PR-A's first run, in the end-to-end fixture's shutdown and the request-targets check's dev-server pass. Neither touched moved code; a rerun passed.
 - The BI-052 session answered on 2026-12-15: it leaves the `agents`, `media` and `processing` folders to task 3, to start after its archive PR merges, and it does not touch `agents/shared-vm`.
 - The `inject-the-clock` session answered on 2026-12-15: its open #903 edits the shared-vm entry points, and its later PR-E converts the shared-vm files. Task 2 runs after #903 merges and before PR-E starts; that session was told.
@@ -162,3 +163,11 @@ Impact check: one test moved back with its one import; three doc lines and one c
 ### Adversarial pass before round 2 (PR-B)
 
 Checked each of the twelve moved tests for a second subject reached outside its imports: support modules (above), spawned fixtures (`claude-token-reader.functional.test.ts` spawns a fixture that imports only `claude-token-reader.ts`), and sockets to a process outside the group (`shared-vm-api-key.functional.test.ts` imports only `credentials` modules). Nothing further found.
+
+### Round 2 (PR-B, commit bc54e853f, 2026-12-15)
+
+The fix was confirmed. One finding marked blocking: `codex-login.catalog-read.test.ts` passes the pages it reads to `agents/model-catalog/normalise.ts` and asserts on the result, so read strictly it has a second subject outside the folder and belongs in `src/agents/`. Not changed here, and recorded as #915: the test sat beside `codex-login.ts` on `main` with the same second subject, PR-B keeps it beside that file, and moving a test out of the folder is outside this change's scope. It is a defect in merged test layout, not one the move adds.
+
+This is the second PR-B round with a placement finding, and the two differ: round 1's was a test the move itself misplaced (fixed, with the sibling check above); this one predates the move.
+
+Non-blocking, fixed: four more bare file names in the agents architecture now carry their folders. One provenance comment inside a test file is left, so the test's diff stays a pure rename.
