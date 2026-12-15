@@ -25,6 +25,7 @@ function suites(junit) {
   if (open?.[0].endsWith('/>')) {
     return ''
   }
+  // TODO(#957): a closing tag inside a comment passes for the root's.
   const close = junit.lastIndexOf(CLOSE)
   if (!open || close < open.index) {
     throw new Error('the mounted JUnit report is not a whole <testsuites> document')

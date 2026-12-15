@@ -229,6 +229,40 @@ describe('a scope whose test ends before its step does', () => {
     assert.deepEqual(order, ['first started', 'first done', 'second'])
   })
 
+  test("a hook that arrives just as a run finishes still holds the test's end", async () => {
+    // Each depth registers the late hook a turn of the microtask queue later than the last.
+    for (let depth = 0; depth < 8; depth++) {
+      const order: string[] = []
+      const { parent, end } = endable()
+      const closing = deferred()
+      const lateHook = async () => {
+        order.push('late started')
+        await closing.promise
+        order.push('late done')
+      }
+
+      void cleanupScope((step) => {
+        step.after(() => {
+          let wait = Promise.resolve()
+          for (let turns = 0; turns < depth; turns++) {
+            wait = wait.then(() => {})
+          }
+          void wait.then(() => step.after(lateHook))
+        })
+        return new Promise(() => {})
+      }, parent)
+      const atEnd = end().then(() => order.push('end answered'))
+      await turn()
+      closing.resolve()
+      await atEnd
+      await turn()
+
+      // Answered before the hook arrived or after it finished, never between.
+      assert.notDeepEqual(order, ['late started', 'end answered', 'late done'], `depth ${depth}`)
+      assert.equal(order.length, 3, `depth ${depth}`)
+    }
+  })
+
   type Event = { kind: 'register'; slow: boolean } | { kind: 'end' | 'return' | 'throw' | 'finish' }
 
   const EVENT: fc.Arbitrary<Event> = fc.oneof(

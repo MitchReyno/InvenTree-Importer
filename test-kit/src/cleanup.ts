@@ -84,12 +84,14 @@ export async function cleanupScope<T>(
     }
   }
 
-  // One run at a time: a second end, or a hook that arrives during a run, joins it.
-  const cleanUp = (): Promise<void> => {
+  // One run at a time: a second end, or a hook that arrives during a run, joins it. A hook can
+  // arrive as a run finishes and start the next, so an end waits until none is left.
+  const cleanUp = async (): Promise<void> => {
     ended = true
-    running ??= Promise.resolve().then(drain)
-
-    return running
+    do {
+      running ??= Promise.resolve().then(drain)
+      await running
+    } while (running !== undefined)
   }
 
   if (parent) {

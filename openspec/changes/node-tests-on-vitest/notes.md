@@ -4,6 +4,7 @@
 
 - [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
 - [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run, before the functional tier was converted.
+- [#957](https://github.com/MitchReyno/InvenTree-Importer/issues/957) (Low, Testing): the report join accepts a cut mounted JUnit report whose closing tag appears inside a comment. Found by PR-E's review round 3.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
 - The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
 
@@ -562,6 +563,13 @@ Impact check of the fixes, before round 3:
 - **The join.** `mergeJunit` reads the mounted report before it looks at the job's own, so both paths refuse a cut one.
 
 **Adversarial pass before round 3 (PR-E).** Tried: 3,000 generated sequences under the deep profile; the two orders from the finding; a hook that registers another during a run; both ends waiting on a run whose hook fails; the round-1 implementation under the new tests (three fail; restored from a copy and compared); a cut mounted JUnit with and without the job's own. Found: an earlier draft cleared the run a turn after the list emptied, which left a gap a late hook could fall into; cleared in the same turn now. The generator registers no failing hooks; the scenario tests cover a failing hook.
+
+**Round 3 (PR-E, commit `77c5de1cd`).** 2026-12-16T06:56:35+11:00. gpt-6.2-sol, read-only. No blocking finding; the loop stops here. Two that do not block:
+
+1. Fixed after the round. An end could be answered while a late hook ran: a hook that arrived in the turn after a run cleared itself started a second run, which the end, already waiting on the first, did not see. No caller reaches it. Each end now waits until no run is left. A regression registers the late hook at each of eight microtask depths; it fails on the round-2 code at depth 1.
+2. Left open as [#957](https://github.com/MitchReyno/InvenTree-Importer/issues/957), Low. The join finds the mounted report's closing tag as text, so a cut report with that text inside a comment passes for whole. The rollup still refuses the result.
+
+The fix to 1 was made after the last round and is not read by one. Checked by the new regression, the sequence test under the deep profile (3,000 sequences) and the suites listed in the PR.
 
 ## Plan review
 
