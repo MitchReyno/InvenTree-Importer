@@ -1258,3 +1258,104 @@ No blocking findings. No undeclared change to bindings, connections, transaction
 4. **Out of scope: concurrent raw-output inserts can pass the row cap.** Inherited from the base and already #685. Its `TODO(#685)` moved from the service's call to the statement in `raw-output.repository.ts`, where the defect now sits.
 
 These are wording and one moved comment, so no further round.
+
+### PR-I: placement decisions (2026-12-15)
+
+- **The legacy list is empty and gone.** The 34 entries left after PR-H moved: 19 statements on `db`'s tables in capture, execution, operations, review, agents and `db/authority.ts`, five in `research`, four in `workers`, and six in `header`, `live` and `records`.
+- **`db`'s repositories** are `command`, `outbox`, `stream` (streams and events), `idempotency` and `targets`. `db/authority.ts` keeps its API and calls them: its advisory lock is `lockIdempotencyScope`, the stream head step is `updateStreamHead` (own-counter step) and the event insert is `insertEvent`, in the same order as before. Any module's service may import `db`'s repositories, as the design allows, so `db` has no pass-through services.
+- **Carry-overs that became `db` functions:**
+  - `selectStreamHead` (capture) and `selectStreamHeadText` (review, which casts the head to text) stay two statements.
+  - `selectTargetContext` serves capture and `header` (identical statements).
+  - `lockTarget` merges execution's plan and run locks (identical after their arguments became `targetId`). `lockTargetRevision` and `lockTargetContext` keep their own selections.
+  - `selectTargetOnContext` serves operations' readiness and the live projection (identical text). `selectCurrentContext` and `updateTargetProfile` come from operations; `operations/targets.repository.ts` is gone.
+  - `insertCommand` merges processing's two identical command inserts with execution's apply command and review's recovery command, whose services now build the row. `insertOutbox` takes their outbox rows.
+  - The delivery worker's four statements are `selectCommandById`, `selectDeliveryConflict`, `updateDeliveryConflict` and `updateDeliveryAcked`.
+- **The three limits earlier PRs left for this one:**
+  - Execution's apply command: `authority.service.ts` passes `APPLY_KIND`, `APPLY_QUEUE` and `applyWorkflowId(runId)`, and its check of a retained command uses the same three.
+  - Review's recovery command: `review/recovery-command.ts` holds `RECOVERY_KIND`, `RECOVERY_QUEUE` and `recoveryWorkflowId`, used by `run-commands.service.ts` to write and `runner.service.ts` to check.
+  - The designation profile: `designate.service.ts` passes `DESIGNATED_PROFILE` to `updateTargetProfile` (`profile = $2`). This is the PR's one raw SQL text change.
+- **The command-scope condition** inside agents' `selectPendingLineages` is `db`'s `commandInScope`, a fragment producer extracted unchanged, which the shrink check counts as a move.
+- **`research`** has `receipts.repository.ts`: the scoped reads, the budget read, the insert and the budget lock. `receipts.service.ts` keeps the transaction and the checks.
+- **Joined reads in modules without tables** sit in their own repositories with reasons: `header/active-sessions.repository.ts` (its `51` became the service's `ACTIVE_SESSION_SCAN`), `live/projection.repository.ts` and `records/fills.repository.ts`.
+- **The live projection's guard.** Every statement of a projection pass goes through a wrapper that refuses to start one after the pass is aborted. The wrapper is the repositories' connection (`db/statements.ts`, a type for anything with `query`), so `selectEventWindow`, `selectTargetOnContext` and `selectBatchHeads` still run behind it. `SET TRANSACTION` stays in the service.
+- **Services.** 13 files became `*.service.ts`, with three colocated tests: `attention/reader`, `header/{active-sessions,binding,imports,processing,work}`, `inbox/projection`, `live/{projection,projection-gate}`, `records/{fills,reader}`, `research/receipts` and `workers/delivery`. Each holds its transaction control (`SET TRANSACTION` snapshots, savepoints, the gate's `BEGIN`/`COMMIT`/`ROLLBACK`).
+- **Left as they are:** `dev/*` and the `grants.ts` files run only role, grant and catalogue commands, which the design exempts, and keep their names as `review/grants.ts` did in PR-C. `dev/local-writer.ts`'s session advisory lock moved to `dev/locks.repository.ts`. `main.ts` and the routes only pass pools on.
+- **The map format.** `legacy` and `migratedModules` are removed from the map, its type and the analyser, which now refuses a map that carries either (`retired-key`). The legacy conditions went with them, which removes the code path of #821. `generateLegacy` became `unlistedEntries`, which `report` and the tests use. ESLint's rules now cover every module instead of the listed ones.
+- **The written-values check** is in the policy test (`written-value`). For every `*.repository.ts` it reads each Drizzle `values`, `set` and `onConflictDoUpdate` and each raw `SET` and `VALUES` list, and fails a value that is not a parameter or one of the storage shapes the guideline names. It passes on the tree with no code change. Its limits, stated in the architecture: it does not look inside a spliced constant, a row object a service builds or a stored function's body, and it knows a counter by its column name (`version`, `revision`, `count`, `attempts`, `seq`, `sequence`, `generation`, `head`).
+- **Policy cases retired** with the legacy rules: "a legacy entry admits its statement exactly", "migratedModules holds a module to its legacy conditions", "a legacy entry stops at its exact statement", "each legacy entry first fails at the owner PR the plan assigns it to", "a carry-over read, write or lock in a repository waits for its table owner's PR" and "a fragment producer's legacy entries wait for the producer's module". Three were converted to cases without a legacy list: the renamed-variables fingerprint, the foreign constant import and the positive count (now on a joined entry).
+
+### PR-I: adversarial pass before round 1 (2026-12-15, by me)
+
+- Raw SQL text: `rawsql2` against `main` differs in one statement, the designation update (`profile = $2`), and by two merges of identical text (the target-on-context read and the target lock).
+- Statement order (`order-i`): 684 functions unchanged, 8 differ, each from where a function now lives: the command-scope condition and the stream-head and target reads are `db` functions the tool now expands or no longer double-counts by name, and the cutover functions reach the same `target` lock through the same service, whose import alone changed.
+- `db/authority.ts`: `idempotent` still takes the scope lock, then reads, then runs the work and retains the record; `appendEvent` still steps the stream head and then inserts the event with the sequence the step returned. The advisory lock binds the same canonical identity.
+- The command rows: execution's and review's services build the rows the repositories used to. Each field matches the base (`kind`, `queueName`, `workflowId`, `handlerVersion`, the payload and its digest), and the check of a retained command uses the same helpers as the write.
+- The live guard: all three statements of a pass run through `db: Statements = { query }`, so an aborted pass still starts no further statement; `SET TRANSACTION` is still the pass's first statement.
+- The delivery worker: read the command, read the conflict, enqueue, then one of the two updates, on the pool as before. `deliveryAttempts + 1` and `ackedAt = now()` are named storage shapes.
+- Research receipts: the budget lock, prior read, budget read and insert keep their order inside the one transaction.
+- Format change: a map with `legacy` or `migratedModules` fails (`retired-key`; seen failing first, then passing). With the keys gone a statement outside its owner's repository has no allowance left: the fixture case fails with `unlisted-statement`.
+- The written-values check: mutation-checked eight ways (the counter rule for raw and Drizzle steps, copy-and-clear, the optional-parameter fallback, the repository-only scope, the retired-key rule, the `CASE` between parameters and `new` values); each mutation fails a case. It passes on the tree without a code change, and the seven statements a first prototype flagged are each a shape the guideline names.
+- ESLint for every module: the real tree is clean, and the fixture now refuses a second module's repository import that the listed-modules rule had let through.
+- Docs: searched Markdown outside archives and other changes' plans for the 13 renamed files and `operations/targets.repository.ts`; the architecture and research docs are updated.
+
+### PR-I: gates before round 1 (2026-12-15)
+
+- intake-server: tsc 0 errors, ESLint clean, fast suite 1266/1266 (three fewer than before: six legacy policy cases retired, two added, one renamed), `test:policy` passes, ownership check 0 failures.
+- 18 PG files covering the moved statements (header, live, records, research, the delivery worker, designation, operations recovery and foundation, the database, execution, Match and agents): 159/159. The full PG and process tiers run in CI.
+- `entries-shrink.cjs` and the clock-list check against `main`: pass. `pnpm test:tooling`: 47 of 47 files.
+- Root: `lint:readability`, `lint:tests`, `lint:markdown`, `lint:unused` and `test:known-issues` pass.
+
+### PR-I: review round 1 (2026-12-15, GPT-6.2 Sol, `1e4260407`)
+
+No blocking behaviour or layer regression in the code moves. Five blocking findings, all in the new written-values check, and three Low.
+
+1. **Blocking: raw `VALUES` checking read only the first row and missed an insert ending in `;`.**
+2. **Blocking: Drizzle array and `.map()` inserts, a signed literal and a row built in the repository hid forbidden values.**
+3. **Blocking: a cast pattern swallowed a following `OR`, and a Drizzle `sql` template hid an interpolated literal.**
+4. **Blocking: the arithmetic exceptions were too loose**: a step on a column other than the one written, a delay with no counter, a watermark with no delete.
+5. **Blocking: allowed writes were refused**: a tuple assignment, and `excluded.<column>` or a `CASE` inside a Drizzle `sql` template.
+   - All five are one class: the check matched text with regular expressions. It now tokenises the SQL (a cast folds into the value before it) and tests each written value's tokens against the named shapes, and the raw and Drizzle paths share those shape tests. It reads every `VALUES` row, pairs a tuple assignment column by column, ends a `SET` list at `;` too, and walks arrays, mapper callbacks and rows built in the repository. A step, a `coalesce` and a `CASE` result must name the column being written; the watermark needs a `DELETE` in its statement; the delay needs a counter stepped by one. In a Drizzle template a schema table's property is a column and any other interpolation is a bound value, which must not be a literal.
+   - One reviewer example is allowed on purpose: `revision = revision + $2`. PR-H's round 2 had the service bind a counter's step, so the guideline's list now says a counter may be stepped by an amount the service binds.
+   - Cases for each reported form were added first and seen failing. Twelve mutations of the rewritten rules each fail a case, after three more cases were added for rules the first run could not isolate (the watermark's delete, the delay's counter and a tuple of unequal length).
+6. **Low: task 9.5's ESLint rule for foreign table imports was missing.** Added: a file may import another module's `schema.ts` values only for the constants a `joined` or `fragments` entry names for it. The real tree is clean; the fixture has an allowed and a refused import, and two imports the old rules let through are now refused.
+7. **Low: the runner checked the dispatch queue against its own literal.** `DISPATCH_QUEUE` in `review/recovery-command.ts` is now used by the recovery write, the runner's check and the runner's queue registration.
+8. **Low: 16 changed files failed the formatting check.** My format pass had listed files with `git add -n` after they were already staged, so it formatted nothing. Formatted from the commit's file list; the moved SQL text is unchanged (the raw comparison still shows the one declared difference).
+
+Impact check of the fixes:
+
+- Readers of the rewritten check: `analyse` only; the real tree still has no `written-value` failure, so no repository changed for it.
+- Siblings: the other map-driven ESLint allowance (fragment consumers) is built the same way and unchanged; the new rule covers `db/schema.ts` too, whose constants the joined entries already name.
+- `DISPATCH_QUEUE`: searched `intake-server/src` for `'bench-apply'`: `review` has only the constant's definition left. Execution's `APPLY_QUEUE` is a separate constant with the same value, for the apply command its own service writes and checks.
+
+### PR-I: review round 2 (2026-12-15, GPT-6.2 Sol, `dd5ce6abc`)
+
+The code moves were confirmed again: SQL, bindings and order preserved, including both command rows, the authority lock and stream step, the live guard, delivery and research. Seven findings in the written-values check, and one Low.
+
+1. An `INSERT` wrapped across lines, or with two spaces before `INTO`, skipped the check. Fixed.
+2. A value computed inside an `sql` interpolation (`${new Date()}`, `${p.revision + 1}`), or a literal interpolated into a tagged statement, passed. Fixed: an interpolation the repository computed is a distinct token that no shape accepts.
+3. A literal behind a local, a shorthand property, a member of a local row or a local upsert options object passed. Fixed.
+4. A counter stepped from another row's alias passed. Not fixed: #908.
+5. Some exception shapes were loose (a function used as arithmetic, a delay with no cap, a `CASE` that does not read the row, a watermark not tied to its delete). Not fixed: #908.
+6. Drizzle's copy-and-clear was refused. Fixed.
+7. Quoted identifiers, `CAST(x AS type)` and grouping parentheses were refused. Fixed.
+8. Low: a scheduler fixture cited `src/workers/delivery.ts`. Fixed; the rename pass had not matched paths with a `src/` prefix, and this was the only one.
+
+**The loop was not converging, and the cause was the bar I gave the reviewer.** Rounds 1 and 2 found twelve gaps of one class: a form of write the new check misreads. The briefs told the reviewer to block on any forbidden shape the check passes. The agreed bar for tooling is narrower: a finding blocks only if a file in the repository today, or a planned task, hits it, and a hypothetical form is a Low known issue. No repository in the tree uses any of the twelve forms, so under the agreed bar neither round had a blocking finding.
+
+Decision: keep the fixes already made, since each was cheap and has a case, stop patching forms one at a time, and record the rest in #908 with a `TODO` at the check. #908 also lists one form I found myself: a literal in a raw statement's bound-value array. A scan of the 114 raw write statements that bind an array found none that passes a repository-decided value. The rule the cases share is that the check recognises forbidden forms instead of failing closed; #908's direction is the design that removes the class (strict shapes in code, every other written expression listed in the map by exact text, and values traced to a function parameter). Round 3's brief states the tooling bar.
+
+Impact check of the fixes:
+
+- Readers: `analyse` only. The real tree still has no `written-value` failure after each fix, so no repository changed.
+- Siblings: the raw and Drizzle paths share `sqlTokens` and `storageShape`, so the tokeniser fixes (quoted identifiers, `CAST`, parentheses, the computed-value token) apply to both. The entry filter was the only place matching `insert into` as text.
+- Order and state: none; the check holds no state between files.
+- Gates on the fixes: tsc and ESLint clean, ownership, shrink and clock checks pass, tooling 47 of 47 files, policy, root lints, and the fast suite 1266/1266 on its second run. Its first run had one failure in `agents/raw-output.test.ts`, a file this change does not touch, which then passed 5 of 5 alone: the existing flake #777, where this occurrence is recorded.
+
+### PR-I: review round 3 (2026-12-15, GPT-6.2 Sol, `6dd75eac7`)
+
+No blocking behaviour or layer regression in the code moves, and no blocking tooling finding under the agreed bar.
+
+1. **Blocking (docs): the guideline said every write outside the allowed shapes fails the check.** It does not: #908 lists forms it passes. The sentence now says the check is best effort, links the limits in the architecture, and says review still reads what a repository writes.
+2. **Low: a parameter that shadows a file-level constant of the same name is traced to the constant and wrongly refused.** No file hits it; added to #908.
+
+The fix is one sentence of documentation, so no further round.

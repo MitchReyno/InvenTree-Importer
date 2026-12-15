@@ -1,7 +1,7 @@
 import type { Pool } from 'pg'
 import { selectCommandRun } from './runs.repository.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
-import { deliverCommand } from '#/workers/delivery.ts'
+import { deliverCommand } from '#/workers/delivery.service.ts'
 import { loadRun } from './authority.service.ts'
 
 /** One bounded outbox delivery through the qualified DBOS PUBLIC client. A successful

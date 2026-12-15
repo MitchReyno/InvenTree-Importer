@@ -1,18 +1,20 @@
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { Pool } from 'pg'
-import { and, eq, isNull, sql } from 'drizzle-orm'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { commands, outbox, type CommandRow } from '#/db/schema.ts'
+import { selectCommandById } from '#/db/command.repository.ts'
+import {
+  selectDeliveryConflict,
+  updateDeliveryAcked,
+  updateDeliveryConflict,
+} from '#/db/outbox.repository.ts'
+import type { CommandRow } from '#/db/schema.ts'
 import { verifyBytes } from '#/db/authority.ts'
 
 type DeliveryConflict = 'payload_conflict' | 'version_conflict'
 type WorkflowStatus = Awaited<ReturnType<DBOSClient['getWorkflow']>>
 
 async function readDeliveryCommand(pool: Pool, commandId: string): Promise<CommandRow> {
-  const matchingCommands = await executeDatabaseQuery(
-    queryDatabase(pool).select().from(commands).where(eq(commands.id, commandId)),
-  )
+  const matchingCommands = await selectCommandById(pool, commandId)
   const command = matchingCommands[0]
   if (!command) {
     throw new Error('command_missing')
@@ -21,12 +23,7 @@ async function readDeliveryCommand(pool: Pool, commandId: string): Promise<Comma
 }
 
 async function readDeliveryConflict(pool: Pool, commandId: string) {
-  const deliveries = await executeDatabaseQuery(
-    queryDatabase(pool)
-      .select({ conflictCode: outbox.conflictCode })
-      .from(outbox)
-      .where(eq(outbox.commandId, commandId)),
-  )
+  const deliveries = await selectDeliveryConflict(pool, commandId)
   const delivery = deliveries[0]
   if (!delivery) {
     throw new Error('outbox_missing')
@@ -94,27 +91,11 @@ async function retainDeliveryConflict(
   commandId: string,
   conflictCode: DeliveryConflict,
 ): Promise<void> {
-  await executeDatabaseQuery(
-    queryDatabase(pool)
-      .update(outbox)
-      .set({
-        deliveryAttempts: sql`${outbox.deliveryAttempts} + 1`,
-        conflictCode,
-      })
-      .where(and(eq(outbox.commandId, commandId), isNull(outbox.ackedAt))),
-  )
+  await updateDeliveryConflict(pool, commandId, conflictCode)
 }
 
 async function acknowledgeDelivery(pool: Pool, commandId: string): Promise<'acked' | 'conflict'> {
-  const acknowledgement = await executeDatabaseQuery(
-    queryDatabase(pool)
-      .update(outbox)
-      .set({
-        deliveryAttempts: sql`${outbox.deliveryAttempts} + 1`,
-        ackedAt: sql`now()`,
-      })
-      .where(and(eq(outbox.commandId, commandId), isNull(outbox.conflictCode))),
-  )
+  const acknowledgement = await updateDeliveryAcked(pool, commandId)
   return acknowledgement.rowCount === 1 ? 'acked' : 'conflict'
 }
 

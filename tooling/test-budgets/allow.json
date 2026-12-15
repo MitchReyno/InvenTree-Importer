@@ -44,7 +44,7 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/live/projection-gate.test.ts",
+    "file": "intake-server/src/live/projection-gate.service.test.ts",
     "issue": 643
   },
   {

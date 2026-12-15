@@ -9,7 +9,7 @@ import {
   requireHeaderContext,
   scopedConnectionStatus,
   targetHealthReport,
-} from '#/header/binding.ts'
+} from '#/header/binding.service.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { describe } from 'node:test'
 

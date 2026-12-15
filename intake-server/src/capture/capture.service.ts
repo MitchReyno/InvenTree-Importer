@@ -1,4 +1,5 @@
 import type { Clock } from '#/time/clock.ts'
+import { selectStreamHead } from '#/db/stream.repository.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -13,7 +14,6 @@ import {
   selectBatches,
   selectNotes,
   selectSource,
-  selectStreamHead,
   setBatchRevision,
   setBatchTitle,
   updateBatchTitle,
@@ -195,7 +195,7 @@ async function snapshot(
   const retiredLots = new Set(retiredResult.map((row) => row.lot_id))
   const notes = await selectNotes(client, id)
   const observations = await batchObservations(client, id)
-  const streamRows = await selectStreamHead(client, b)
+  const streamRows = await selectStreamHead(client, b.stream_id)
   const cursor = streamRows[0].head.toString()
   const context = await readCaptureContexts(client, id)
   const settingsIntent = await readSettingsIntent(client, id)
@@ -478,7 +478,7 @@ async function confirmFill(
       fail('fill_source_mismatch', 409)
     }
     // Loaded on use: records reads Processing, which depends on capture.
-    const { proposalBacksFill } = await import('#/records/fills.ts')
+    const { proposalBacksFill } = await import('#/records/fills.service.ts')
     const backed = await proposalBacksFill(c, b.id, {
       lotId: change.lot_id,
       proposalId: change.source.proposal_id,

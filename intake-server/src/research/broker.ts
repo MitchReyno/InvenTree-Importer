@@ -11,7 +11,7 @@ import {
 import { canonical } from '@invimport/contracts/json'
 import type { ResearchInput } from '#/processing/runner.service.ts'
 import type { ResearchAttemptAccess } from '#/processing/research.service.ts'
-import type { ResearchReceiptRepository } from './receipts.ts'
+import type { ResearchReceiptRepository } from './receipts.service.ts'
 import { stagedEvidenceReader, researchChunk, type EvidenceByteReader } from './evidence.ts'
 import { researchInventoryReader, type ResearchInventoryRead } from './inventory.ts'
 import { sourceFetcher, type SourceTransport } from './source-fetch.ts'

@@ -632,7 +632,7 @@ describe('session-tools', () => {
   })
 
   test('the history, session list and header show the latest status line and the waiting state', async () => {
-    const { activeHeaderSessions } = await import('#/header/active-sessions.ts')
+    const { activeHeaderSessions } = await import('#/header/active-sessions.service.ts')
     await withSessions(async ({ fixture, url, a, capture }) => {
       const session = await connect(url, a.token)
       try {
@@ -820,7 +820,7 @@ describe('session-tools', () => {
   })
 
   test('the header keeps a cancelled attempt that still holds a slot', async () => {
-    const { activeHeaderSessions } = await import('#/header/active-sessions.ts')
+    const { activeHeaderSessions } = await import('#/header/active-sessions.service.ts')
     await withSessions(async ({ fixture, a, capture }) => {
       await fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
         a.attempt,

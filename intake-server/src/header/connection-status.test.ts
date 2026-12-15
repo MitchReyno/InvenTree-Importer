@@ -2,7 +2,7 @@ import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { connectionStatus, observationFreshness } from '#/header/connection.ts'
-import { statusBinding } from '#/header/binding.ts'
+import { statusBinding } from '#/header/binding.service.ts'
 import { describe } from 'node:test'
 
 describe('connection-status', () => {

@@ -24,7 +24,7 @@ export interface ScheduledWorkflow {
  *   name is kept as it is (`initWorkflowStatus`), one under another name refuses.
  * - `getWorkflow` returns the recorded status, or undefined for an ID never enqueued; the sweep's
  *   `liveWorkflow` (`src/agents/session/session-execution.service.ts`) counts `PENDING` and `ENQUEUED`
- *   as live, and the dispatcher's `workflowConflict` (`src/workers/delivery.ts`) reads the name,
+ *   as live, and the dispatcher's `workflowConflict` (`src/workers/delivery.service.ts`) reads the name,
  *   version, queue and input.
  * - Only `run` executes a workflow, as the worker's registered `intakeCommand` and
  *   `sessionResume` do (`src/agents/session/session-worker-main.ts`): `PENDING` while it runs,

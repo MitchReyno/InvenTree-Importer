@@ -5,7 +5,10 @@ import WebSocket from 'ws'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
 import { captureProcess } from '#test/support/capture-process.ts'
-import { LIVE_PROJECTION_APPLICATION, PROJECTION_DEADLINE_MS } from '#/live/projection-gate.ts'
+import {
+  LIVE_PROJECTION_APPLICATION,
+  PROJECTION_DEADLINE_MS,
+} from '#/live/projection-gate.service.ts'
 import { describe } from 'node:test'
 
 describe('live-bounds-process', () => {

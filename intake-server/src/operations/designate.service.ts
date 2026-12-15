@@ -39,7 +39,10 @@ import {
   readDesignationTarget,
   type DesignatableTarget,
 } from './designations.repository.ts'
-import { markTargetDesignated } from './targets.repository.ts'
+import { updateTargetProfile } from '#/db/targets.repository.ts'
+
+/** The profile a designated target carries. */
+const DESIGNATED_PROFILE = 'designated-inventree'
 
 /** The writer's InvenTree rulesets (D2): parts and parameters, stock, locations, companies. */
 const REQUIRED_ROLES: readonly (readonly [string, string])[] = [
@@ -345,7 +348,7 @@ async function insertDesignation(
     writerUserId: facts.writer.userId,
     apiVersion: facts.apiVersion,
   }
-  await markTargetDesignated(client, input)
+  await updateTargetProfile(client, input.targetId, DESIGNATED_PROFILE)
   await insertDesignatedDeployment(client, designation)
   await insertDeploymentDesignation(client, designation)
   await insertDesignatedTargetClaim(client, designation, gateRoot)

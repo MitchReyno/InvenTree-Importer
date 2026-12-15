@@ -193,7 +193,7 @@ describe('inbox', () => {
     const { processingFixture } = await import('#test/support/processing.ts')
     const { claimProcessingCommand, acceptEnvelope } =
       await import('#/processing/runner.service.ts')
-    const { inboxProjection } = await import('#/inbox/projection.ts')
+    const { inboxProjection } = await import('#/inbox/projection.service.ts')
     const { strictJson } = await import('@invimport/contracts/json')
     const fixture = await processingFixture()
     try {

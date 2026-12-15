@@ -58,7 +58,7 @@ export function batchRecords(
     RecordsOptions,
     Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'lotGroups')),
   )
-  // The server reads Processing in the same transaction as Capture (`records/reader.ts`).
+  // The server reads Processing in the same transaction as Capture (`records/reader.service.ts`).
   if (input.processing) {
     checkedProcessing(input.processing, capture)
   }

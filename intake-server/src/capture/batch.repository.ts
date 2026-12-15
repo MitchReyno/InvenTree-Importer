@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { streams, targets } from '#/db/schema.ts'
 import {
   captureBatches,
   captureEditPublications,
@@ -106,25 +105,6 @@ export function insertSource(
   source: { id: string; namespaceKey: string; createdBy: string },
 ) {
   return executeDatabaseQuery(queryDatabase(client).insert(captureSources).values(source))
-}
-
-export function selectStreamHead(client: PoolClient, b: { stream_id: string }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ head: streams.head })
-      .from(streams)
-      .where(eq(streams.id, b.stream_id)),
-  )
-}
-
-/** The target's current context, which fences reads made for an older one. */
-export function selectTargetContext(client: Pool | PoolClient, binding: { targetId: string }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ context: targets.currentContextId })
-      .from(targets)
-      .where(eq(targets.id, binding.targetId)),
-  )
 }
 
 export function insertBatch(client: PoolClient, batch: typeof captureBatches.$inferInsert) {

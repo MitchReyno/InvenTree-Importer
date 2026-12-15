@@ -1,4 +1,5 @@
 import type { ProcessingStateDto, SessionStateDto } from '@invimport/contracts'
+import { commandInScope } from '#/db/command.repository.ts'
 import { and, asc, eq, gt, inArray, notExists, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -366,11 +367,7 @@ export function selectPendingLineages(pool: Pool, config: Scope, limit: number) 
       .from(agentBatchPauses)
       .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
   )
-  const scope = and(
-    eq(commands.actorId, config.actorId),
-    eq(commands.targetId, config.targetId),
-    eq(commands.targetContextId, config.targetContextId),
-  )
+  const scope = commandInScope(config)
   return executeDatabaseQuery(
     db
       .selectDistinct({ lineageId: agentSessions.sessionLineageId })

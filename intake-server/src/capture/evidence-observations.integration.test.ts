@@ -8,7 +8,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { devConfig } from '#/config.ts'
-import { inboxProjection } from '#/inbox/projection.ts'
+import { inboxProjection } from '#/inbox/projection.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import {

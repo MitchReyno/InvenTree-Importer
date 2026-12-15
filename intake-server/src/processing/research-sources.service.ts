@@ -5,7 +5,7 @@ import type {
   ResearchReceiptSourceDto,
 } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { verifyResearchReceiptSources } from '#/research/receipts.ts'
+import { verifyResearchReceiptSources } from '#/research/receipts.service.ts'
 import { fail } from './model.ts'
 
 export async function verifyRetainedResearchSources(

@@ -1,10 +1,8 @@
 import type { Clock } from '#/time/clock.ts'
 import { failureRun } from '#/events/failure-run.ts'
 import type { EventLog } from '#/events/log.ts'
-import { eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { targets } from '#/db/schema.ts'
+import { selectTargetContext } from '#/db/targets.repository.ts'
 import { fail } from '#/capture/model.ts'
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import type { DevConfig } from '#/config.ts'
@@ -17,12 +15,7 @@ type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId'>
 type StatusBinding = Binding & Pick<DevConfig, 'targetKind'> & { applyTarget?: ApplyTargetView }
 
 export async function requireHeaderContext(client: Pool | PoolClient, binding: Binding) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ context: targets.currentContextId })
-      .from(targets)
-      .where(eq(targets.id, binding.targetId)),
-  )
+  const rows = await selectTargetContext(client, binding.targetId)
   if (rows[0]?.context !== binding.targetContextId) {
     fail('target_context_changed', 409)
   }
