@@ -206,7 +206,7 @@ def collection_files(path: Path, kinds: tuple[str, ...]) -> set[str] | None:
     """The package's files of these kinds in a collection list, or None if unreadable."""
     try:
         entries = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
     if not isinstance(entries, list):
         return None
@@ -224,7 +224,7 @@ def inventory_files(path: Path) -> set[str] | None:
     try:
         # The reporters end a row with a line feed; a name may hold any other line break.
         lines = path.read_text(encoding="utf-8").split("\n")
-    except OSError:
+    except (OSError, ValueError):
         return None
     files: set[str] = set()
     for line in lines:
@@ -288,7 +288,7 @@ def shard_metadata(directory: Path) -> dict:
     """What the shard job recorded about itself, or nothing if unreadable."""
     try:
         payload = json.loads((directory / "shard.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
     return payload if isinstance(payload, dict) else {}
 

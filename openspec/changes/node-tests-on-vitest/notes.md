@@ -464,6 +464,13 @@ Mutations of the exemption (applied outside a baseline; one unsupported shard en
 
 Impact check of the fixes: `predates_collection_list` and `inventory_files` are each called from one place, by `grep -n "predates_collection_list\|inventory_files(" .github/scripts`. A last line without a line feed, an empty file and blank lines still read as before: the blank-line skip is unchanged. A Windows line ending cannot occur, since both reporters write `\n`; if one did, `json.loads` accepts the trailing carriage return as whitespace.
 
+#### Round 3 (PR-D)
+
+2026-12-16T03:58:29+11:00, PR-D, task 4. gpt-6.2-sol on `b1980b565`. No blocking finding. The loop stops here, at its cap of three rounds. Two low notes, both fixed in a commit no round has read:
+
+1. `tier_baseline.py` reads case lists with the same `splitlines()` round 2 removed from the rollup. This is the sibling I should have found then: my search covered the two functions I changed and not the other readers of the format. `grep -rn "splitlines()" .github/scripts` now finds only a docstring split in `tier_reports.py`. The baseline reader splits on the line feed and skips the empty last piece.
+2. A list or `shard.json` that is not UTF-8 raised before the rollup could publish. The three readers treat it as unreadable, so the rollup names the shard and a baseline gets no exemption from it.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

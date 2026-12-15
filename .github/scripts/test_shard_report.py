@@ -326,6 +326,39 @@ class TierFilesTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertNotIn("predates the collection list", markdown)
 
+    def test_a_list_that_is_not_text_is_unreadable(self) -> None:
+        for name, message in (
+            ("inventory.jsonl", "no readable case list"),
+            ("collection.json", "no readable collection list"),
+        ):
+            with self.subTest(name=name), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                two_shards(root, TIER[:2], TIER[2:])
+                (root / "pg-1" / name).write_bytes(b"\xff\xfe")
+                markdown, code = self.rollup(root)
+                self.assertEqual(code, 1)
+                self.assertIn(f"Integration (2/2): {message}", markdown)
+
+    def test_metadata_that_is_not_text_earns_no_exemption(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:2], TIER[:2])
+            for directory in ("pg-0", "pg-1"):
+                (root / directory / "collection.json").unlink()
+                mark_collection(root, directory, "unsupported")
+            (root / "pg-1" / "shard.json").write_bytes(b"\xff\xfe")
+            markdown, code = publish(
+                root,
+                "success",
+                "Intake integration",
+                2,
+                ("integration",),
+                baseline=True,
+            )
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("predates the collection list", markdown)
+
     def test_a_case_name_may_hold_a_line_separator(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

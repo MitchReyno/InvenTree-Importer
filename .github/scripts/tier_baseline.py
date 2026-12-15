@@ -49,7 +49,10 @@ def problems(
             if not report.is_file() or not report.stat().st_size:
                 issues.append(f"{name} has no inventory")
             else:
-                for line in report.read_text(encoding="utf-8").splitlines():
+                # A row ends with a line feed; a name may hold any other line break.
+                for line in report.read_text(encoding="utf-8").split("\n"):
+                    if not line:
+                        continue
                     row = json.loads(line)
                     if not (
                         row.get("names")
