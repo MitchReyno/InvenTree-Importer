@@ -14,7 +14,7 @@ import {
   SESSION_RESUME_WORKFLOW,
   wakeCandidates,
   wakePendingSessions,
-} from '#/agents/session/session-execution.ts'
+} from '#/agents/session/session-execution.service.ts'
 import {
   ScriptedScheduler,
   steppedClock,
@@ -32,7 +32,7 @@ import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
-import { queuedAhead } from '#/agents/session/slots.ts'
+import { queuedAhead } from '#/agents/session/slots.service.ts'
 import { parkStrandedAttempts, requireDrainComplete, setDrainFence } from '#/agents/vm-drain.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'

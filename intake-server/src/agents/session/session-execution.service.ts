@@ -1,6 +1,6 @@
 import { DRAINED_PROFILE, drainFenceSet, notParked } from '#/agents/vm-drain.ts'
 import { workerRunsColumn } from './worker-profiles.ts'
-import { claimOrder } from './slots.ts'
+import { claimOrder } from './slots.service.ts'
 import { and, asc, eq, gt, inArray, notExists, notInArray, sql } from 'drizzle-orm'
 import { deliverableInboxItem } from '#/agents/tools/inbox.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'

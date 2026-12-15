@@ -76,7 +76,7 @@ import {
   executeSessionCommand,
   SESSION_RESUME_WORKFLOW,
   wakePendingSessions,
-} from './session-execution.ts'
+} from './session-execution.service.ts'
 import { deliverMissingInstructions } from '#/agents/instructions.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'

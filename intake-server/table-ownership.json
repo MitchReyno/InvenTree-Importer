@@ -444,20 +444,20 @@
     {
       "producer": {
         "owner": "agents",
-        "file": "src/agents/session/slots.ts",
+        "file": "src/agents/session/slots.service.ts",
         "name": "claimOrder",
         "fingerprint": "aa1ce4f15093c2d5"
       },
       "constants": ["processingJobs"],
       "consumers": [
         {
-          "file": "src/agents/session/session-execution.ts",
+          "file": "src/agents/session/session-execution.service.ts",
           "function": "wakeCandidates",
           "fingerprint": "83b115ba020f0708",
           "count": 1
         },
         {
-          "file": "src/agents/session/slots.ts",
+          "file": "src/agents/session/slots.service.ts",
           "function": "queuedAhead",
           "fingerprint": "f7dd21522db1401b",
           "count": 1
@@ -509,7 +509,7 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/session/session-execution.ts",
+          "file": "src/agents/session/session-execution.service.ts",
           "function": "wakePendingSessions",
           "fingerprint": "b0590441e467ae63",
           "count": 1
@@ -567,13 +567,13 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/agents/session/session-execution.ts",
+          "file": "src/agents/session/session-execution.service.ts",
           "function": "wakeCandidates",
           "fingerprint": "83b115ba020f0708",
           "count": 1
         },
         {
-          "file": "src/agents/session/slots.ts",
+          "file": "src/agents/session/slots.service.ts",
           "function": "queuedAhead",
           "fingerprint": "f7dd21522db1401b",
           "count": 1
@@ -1164,13 +1164,13 @@
           "count": 1
         },
         {
-          "file": "src/agents/session/session-execution.ts",
+          "file": "src/agents/session/session-execution.service.ts",
           "function": "wakeCandidates",
           "fingerprint": "83b115ba020f0708",
           "count": 1
         },
         {
-          "file": "src/agents/session/slots.ts",
+          "file": "src/agents/session/slots.service.ts",
           "function": "queuedAhead",
           "fingerprint": "f7dd21522db1401b",
           "count": 1
@@ -2706,7 +2706,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/session/session-execution.ts",
+      "file": "src/agents/session/session-execution.service.ts",
       "fingerprint": "043acf4be59edad2",
       "count": 1,
       "access": "read",
@@ -2724,7 +2724,7 @@
       "joined": true
     },
     {
-      "file": "src/agents/session/session-execution.ts",
+      "file": "src/agents/session/session-execution.service.ts",
       "fingerprint": "5ba28406b446ebc5",
       "count": 1,
       "access": "read",
@@ -2733,7 +2733,7 @@
       "constants": ["commands"]
     },
     {
-      "file": "src/agents/session/session-execution.ts",
+      "file": "src/agents/session/session-execution.service.ts",
       "fingerprint": "837fd830be5edb27",
       "count": 1,
       "access": "read",
@@ -2743,7 +2743,7 @@
       "constants": ["processingAttempts"]
     },
     {
-      "file": "src/agents/session/session-execution.ts",
+      "file": "src/agents/session/session-execution.service.ts",
       "fingerprint": "83b115ba020f0708",
       "count": 1,
       "access": "read",
@@ -2760,7 +2760,7 @@
       "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"]
     },
     {
-      "file": "src/agents/session/session-execution.ts",
+      "file": "src/agents/session/session-execution.service.ts",
       "fingerprint": "a4d039c062aa3729",
       "count": 1,
       "access": "read",
@@ -2770,7 +2770,7 @@
       "constants": ["commands", "processingAttempts"]
     },
     {
-      "file": "src/agents/session/session-execution.ts",
+      "file": "src/agents/session/session-execution.service.ts",
       "fingerprint": "b0590441e467ae63",
       "count": 1,
       "access": "read",
@@ -2788,7 +2788,7 @@
       "constants": ["captureBatches", "commands", "processingAttempts"]
     },
     {
-      "file": "src/agents/session/session-execution.ts",
+      "file": "src/agents/session/session-execution.service.ts",
       "fingerprint": "e5880d81e472a7b9",
       "count": 1,
       "access": "read",
@@ -3109,7 +3109,7 @@
       "writes": ["agent_session"]
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "0143dd1abe3acd69",
       "count": 1,
       "access": "write",
@@ -3117,7 +3117,7 @@
       "writes": ["agent_slot"]
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "1ed25aa04833466f",
       "count": 1,
       "access": "lock",
@@ -3125,7 +3125,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "2990537c008bdc16",
       "count": 1,
       "access": "lock",
@@ -3133,7 +3133,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "2fb2acd932b5b358",
       "count": 1,
       "access": "read",
@@ -3141,7 +3141,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "586bfb9d34410f1b",
       "count": 1,
       "access": "read",
@@ -3151,7 +3151,7 @@
       "constants": ["processingAttempts", "processingJobs"]
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "808e4e17df911759",
       "count": 1,
       "access": "write",
@@ -3159,7 +3159,7 @@
       "writes": ["agent_slot"]
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "a021a60378cab363",
       "count": 1,
       "access": "read",
@@ -3169,7 +3169,7 @@
       "constants": ["processingJobs"]
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "c02587be3ab50c84",
       "count": 1,
       "access": "read",
@@ -3177,7 +3177,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "c598c9f62d550d11",
       "count": 1,
       "access": "write",
@@ -3185,7 +3185,7 @@
       "writes": ["agent_slot"]
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "d12176a9a02c2c4d",
       "count": 1,
       "access": "read",
@@ -3193,7 +3193,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "da130b345f7ab1cf",
       "count": 1,
       "access": "write",
@@ -3201,7 +3201,7 @@
       "writes": ["agent_slot"]
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "eaa9125d4d88dd44",
       "count": 1,
       "access": "write",
@@ -3209,7 +3209,7 @@
       "writes": ["agent_slot"]
     },
     {
-      "file": "src/agents/session/slots.ts",
+      "file": "src/agents/session/slots.service.ts",
       "fingerprint": "f7dd21522db1401b",
       "count": 1,
       "access": "read",
@@ -3688,7 +3688,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/tools/outbox.ts",
+      "file": "src/agents/tools/outbox.service.ts",
       "fingerprint": "133871bb123e4a32",
       "count": 1,
       "access": "write",
@@ -3696,7 +3696,7 @@
       "writes": ["agent_session_outbox"]
     },
     {
-      "file": "src/agents/tools/outbox.ts",
+      "file": "src/agents/tools/outbox.service.ts",
       "fingerprint": "4a6b27a49db963e0",
       "count": 1,
       "access": "read",
@@ -3704,7 +3704,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/tools/outbox.ts",
+      "file": "src/agents/tools/outbox.service.ts",
       "fingerprint": "4bd4b2b1d4b0ba81",
       "count": 1,
       "access": "read",
@@ -3712,7 +3712,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/tools/outbox.ts",
+      "file": "src/agents/tools/outbox.service.ts",
       "fingerprint": "ad22a7f24dc9732f",
       "count": 1,
       "access": "read",
@@ -3720,7 +3720,7 @@
       "writes": []
     },
     {
-      "file": "src/agents/tools/outbox.ts",
+      "file": "src/agents/tools/outbox.service.ts",
       "fingerprint": "ad641d6112272c79",
       "count": 1,
       "access": "lock",

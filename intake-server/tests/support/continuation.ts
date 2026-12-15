@@ -13,7 +13,7 @@ import {
 } from '@invimport/contracts'
 import { type Fixture } from '../support/lot-pipeline.ts'
 import { setBatchPause } from '#/agents/pause.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import {
   runSessionTurn,
   type SessionDriver,
