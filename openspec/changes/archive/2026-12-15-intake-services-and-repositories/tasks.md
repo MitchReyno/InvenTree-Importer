@@ -5,7 +5,7 @@
 - [Proposal](proposal.md), [design assessment](design.md) and the reuse recommendation: the service and repository convention, enforced by a policy test built on the TypeScript compiler API, plus ESLint `no-restricted-imports`. No new dependency.
 - Specs: the change declares `skip_specs: true`. It is a behaviour-preserving refactor; there is no behavioural delta.
 - Change name: `intake-services-and-repositories`. Every delivering branch and every commit and PR subject includes it.
-- Linked item: BI-052 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked item: BI-052 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Prerequisites outside this change: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A; BI-041 PR-F before PR-C to PR-I. All satisfied: BI-041 is Done, and BI-060 (`intake-tests-by-name`) has since moved every intake test next to its code.
 
 ## Completion and commit ordering

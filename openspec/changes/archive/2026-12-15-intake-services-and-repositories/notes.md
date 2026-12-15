@@ -1377,8 +1377,11 @@ Known issues the change leaves open, each with a `TODO` at its site:
 - #823: a same-module copy of a fragment producer passes as the original.
 - #826: an import through a file that re-exports a repository function passes.
 - #908: the written-values check misses some forms of a repository-decided value.
+- #918: the ownership check lists no fragment edge for a producer called inside a helper's standalone condition, as `laneConditions` calls `deliverableInboxItem`. Found in PR-Z's review.
 
 Closed by the change: #821 (PR-I), and #874, #875 and #876 (PR-Z).
+
+Flaky tests seen in the change's local runs and filed, in files it does not change: #777 (a raw-output case, seen in PR-I) and #917 (`turn-keeper-install.test.cjs`'s install-lock case, seen in PR-Z).
 
 Pre-existing issues the moves touched and left as they were: #685 (the raw-output row cap race, whose statement now sits in `agents/raw-output.repository.ts`) and #753 (the wake scan's order across profiles).
 
@@ -1395,3 +1398,14 @@ The design's follow-ups, with the item that owns each:
 - a schema-drift test comparing each `schema.ts` with the migrated database: no item registered;
 - merging near-duplicate queries: no item registered;
 - narrowing database grants by owner on top of BI-033's matrix: no item registered.
+
+### PR-Z: review round 1 (2026-12-15, GPT-6.2 Sol, `dcc0953f2`)
+
+The reviewer captured the statements at the PostgreSQL client and compared 74 executions with `main`: SQL text, values and binding order matched in all. Six findings, none in code.
+
+1. `inject-the-clock`'s active plan still told its PRs to run the removed script. Its verification line and two design sentences are corrected here, since this PR removes the script.
+2. The archive move broke nine relative links in this change's `tasks.md`, `proposal.md` and `design.md`. Fixed.
+3. BI-052's index entry described the old layout as current and claimed every statement moved unchanged. Reworded in the past tense, with the declared exceptions.
+4. BI-055's index status lags #903. Out of scope: that entry belongs to `inject-the-clock`, and `main` already has it.
+5. The guideline said a new fragment consumer fails the check until listed, but a producer called inside a helper's standalone condition gets no edge. The sentence is qualified, and the gap is #918.
+6. The final open items left out #917. Added, with #777.
