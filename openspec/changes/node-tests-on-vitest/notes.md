@@ -65,3 +65,18 @@ Three rounds have each found new blocking points (5, 3, 4). The later ones are n
 ### Adversarial pass before round 4
 
 Tried the one-owner rule on each package's aggregate (`test`, `test:process`, root `test:intake`) and on the kept `test-kit` file; tried the filtered mode with a filter matching nothing (fails), one case that starts nothing (passes) and a whole-file run through the kind script (verdict kept); tried the contention pairing with an older checkout on either side. Nothing new found.
+
+### Round 4 (commit 3412a4c1e, 2026-12-15)
+
+Two blocking findings, both fixed in the plan:
+
+1. `test-kit`'s kept `node:test` file could run with no row in the budget inputs. The budget step now reconciles its inputs against the collection check's file list.
+2. The intake `process.execve` wrapper is installed only on the built-in runner's startup path. The shared guard setup installs it under both runners, with a fixture.
+
+Notes for the delivery PRs, folded in: the ESLint rule covers both runners; the suite-timeout proof uses two short cases that exceed it in sum; deep runs compare executed tuples, not just a green dispatch; the stale sentence about the mounted run's order is gone.
+
+Blocking counts by round: 5, 3, 4, 2.
+
+### Adversarial pass before round 5
+
+Tried the reconciliation against a package with one runner (one report, every file has a row) and with both (the kept file's row required); tried the `execve` wrapper's install on a Vitest fork and on the built-in runner (installed once in each, not twice). Searched `tooling/test-placement/guard.mjs` and `intake-guard.mjs` for other set-up done only on the built-in runner's path: the case counter and the exit verdict (both already in the design) and the `execve` wrapper. Nothing else found.
