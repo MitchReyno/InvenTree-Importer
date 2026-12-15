@@ -1561,7 +1561,7 @@ Design updates folded into `design.md`, `specs/shared-vm-execution/spec.md`, `ta
 - Check (`claude` token, `claude`/`codex` key) and Codex hold (`start_sign_in_hold`, `poll_sign_in_hold`, `cancel_sign_in_hold`) commands carry `owner_id`. The guest persists `owner_id` on `<version_id>.json`, across `complete_login` intent/crash recovery and `completed` login entries, and in `checks/<version_id>/owner` for API-key delete retries. Imported, legacy and pre-ownership versions have `owner_id: null`.
 - `list` reports each version's `owner_id`. `delete` replaces `in_use_row_exists` with `owner_id`. The guest refuses `is_default` and `not_owned` (including `null` and foreign UUIDs), revalidating under the store lock.
 - Server clean-up deletes only its own `agent_credential_hold` rows and listed versions with `owner_id === thisDb` past 1 hour (lost check/sign-in replies), without inserting rows for listed versions. `retireCredential` only retires previously `selected` rows and never synthesises an `imported` retirement row for a shared default.
-- Reconciled `#475`: PR-C closes `#475` (task 4.5) because PR-C already bounds pool, lock and receipt writes on both the new and legacy credential command paths and removes `TODO(#475)`.
+- Reconciled `#475`: PR-C closes `#475` (task 4.5) because PR-C already bounds pool, lock and receipt writes on both the new and legacy credential command paths and removes that issue's TODO marker.
 
 ### PR-C pre-review impact and adversarial pass (2026-12-15)
 
