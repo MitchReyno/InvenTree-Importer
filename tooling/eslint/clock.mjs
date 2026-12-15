@@ -59,6 +59,7 @@ export function readRuleFile(root) {
   const rule = JSON.parse(readFileSync(join(root, RULE_FILE), 'utf8'))
   return {
     entryPoints: rule.entryPoints ?? [],
+    testEntryPoints: rule.testEntryPoints ?? [],
     legacy: rule.legacy ?? [],
     realTime: rule.realTime ?? [],
   }

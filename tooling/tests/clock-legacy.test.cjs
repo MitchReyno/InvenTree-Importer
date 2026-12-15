@@ -241,18 +241,21 @@ test('only entry points and the test helpers name the installer', (t) => {
     "import * as time from '../../src/time/clock.ts'\ntime.installClock\n",
   )
   write('intake-server/tests/support/workers/worker.ts', install)
+  write('intake-server/tests/support/processing.ts', install)
   write(
     'intake-server/tests/support/reexport.ts',
     "export { installClock } from '#/time/clock.ts'\n",
   )
   write('intake-server/tests/app/some.test.ts', install)
 
-  assert.deepEqual(ownershipFailures(cwd, ['src/main.ts']), [
+  const entryPoints = ['src/main.ts', 'tests/support/workers/worker.ts']
+  assert.deepEqual(ownershipFailures(cwd, entryPoints), [
     'src/agents/child.ts: only src/time and tests/support/clocks.ts may name installClock',
     'src/agents/loads.ts: only an entry point may load time/install.ts',
     'src/agents/renamed.ts: only src/time and tests/support/clocks.ts may name installClock',
     'src/time/other.test.ts: only an entry point may load time/install.ts',
     'tests/app/some.test.ts: only an entry point may load time/install.ts',
+    'tests/support/processing.ts: only an entry point may load time/install.ts',
     'tests/support/reexport.ts: only src/time and tests/support/clocks.ts may name installClock',
   ])
 })
@@ -308,8 +311,9 @@ test('the checked-in list is not stale, every disable is counted, and only entry
 
   assert.deepEqual(await staleFailures(ROOT, rule.legacy, (files) => lintReads(ROOT, files)), [])
   assert.deepEqual(disableFailures(ROOT, rule.realTime), [])
-  assert.deepEqual(installFailures(ROOT, rule.entryPoints), [])
-  assert.deepEqual(ownershipFailures(ROOT, rule.entryPoints), [])
+  const entryPoints = [...rule.entryPoints, ...rule.testEntryPoints]
+  assert.deepEqual(installFailures(ROOT, entryPoints), [])
+  assert.deepEqual(ownershipFailures(ROOT, entryPoints), [])
   assert.deepEqual(
     rule.legacy.filter((file, index) => rule.legacy.indexOf(file) !== index),
     [],

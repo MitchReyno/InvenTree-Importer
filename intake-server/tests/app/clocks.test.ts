@@ -254,13 +254,18 @@ describe('installing a clock in a test', () => {
             const next = fresh()
             const stretch = { before: expected }
             stack.push(stretch)
-            await withClock(next.clock, async () => {
+            const fails = random(4) === 0
+            const work = withClock(next.clock, async () => {
               expected = next.id
               check('with')
               await run(owner, depth + 1)
+              if (fails) {
+                throw new Error('work failed')
+              }
             })
+            await (fails ? assert.rejects(work, /work failed/) : work)
             end(stretch)
-            check('endWith')
+            check(fails ? 'failWith' : 'endWith')
           } else {
             let sub: Test | undefined
             await owner.test('sub', async (inner) => {

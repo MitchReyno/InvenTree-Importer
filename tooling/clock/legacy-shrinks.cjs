@@ -242,8 +242,7 @@ function ownershipFailures(root, entryPoints) {
       const file = path.relative(path.join(root, PACKAGE), source).replaceAll('\\', '/')
       const text = fs.readFileSync(source, 'utf8')
       const isTest = /\.test\.[cm]?ts$/.test(file)
-      // A script under tests that runs as its own process is that process's entry point.
-      const mayInstall = allowed.has(file) || (top === 'tests' && !isTest && file !== TEST_HELPERS)
+      const mayInstall = allowed.has(file)
       if (text.includes('installClock') && !INSTALLERS.includes(file) && file !== TEST_HELPERS) {
         failures.push(`${file}: only src/time and ${TEST_HELPERS} may name installClock`)
       }

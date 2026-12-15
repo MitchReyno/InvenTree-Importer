@@ -58,7 +58,7 @@ Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.m
 - **`useClock(t, clock)`** installs `clock` until the test ends, then puts back the clock from before the test. Call it again in the same test to change the clock between steps.
 - **`withClock(clock, work)`** installs `clock` for one awaited call. Use it where one step of a test runs at another time.
 
-The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it. `tests/app/clocks.test.ts` checks that rule over seeded random sequences of the three.
+The helpers nest: each puts back the clock from before it, and ending an outer one ends those started inside it. `tests/app/clocks.test.ts` checks that rule over seeded random sequences of `useClock`, `withClock` (returning and throwing) and subtests.
 
 The clocks to install:
 
