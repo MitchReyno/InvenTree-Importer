@@ -1959,3 +1959,12 @@ Findings and fixes: (1) `access_denied` on Try again cleared a save that may hav
 Non-blocking, fixed: a save known to have applied stays "applied" in the leave prompt while Reload reads; the sequence test now records what a request broke and asserts it outside the client the hook calls, requires a pending edit to be carried (not just the base value), generates late commits, a leave prompt held open across a save's answer, and a sign-in method change with a missing credential, and checks that every problem shown is a problem of the current draft. Reverting either round 3 fix is caught.
 
 Non-blocking, left as they are (test fidelity, Low): the fake settings server compares a resend's payload as text where the server hashes canonical fields, and its `prune()` moves the watermark even when no receipt was deleted. Neither affects a resend of the same request, which is all the page sends. The leave prompt naming a held credential a sent save already carries is PR-D2's, with task 8.0a.
+
+**PR-D1 review round 4 (`5ca7debdd`).** Independent read-only review: BLOCKING, two Important findings, both Rule 2. Fixed.
+
+1. The Save bar and its marks outlived the last edit: after a refused Save, undoing the edit left "Can’t save" and a Save with nothing to send. What an attempt left behind (refused, failed, conflict, ran out) is now over once the draft has no change and no save is out, for the bar and the marks alike. The sequence test asserts it.
+2. A step's effort-only edit was named "Research model". A step's change is now named for the part that changed: model, effort, or model and effort.
+
+Non-blocking, fixed: a step's instructions box opened, filled, saved, cleared and saved in one visit now gives its button back; `changesSince` counts a credential change that was cleared; the sequence test's model no longer drops a value set back to the saved one while a save is out.
+
+Non-blocking, left (Low): between a replayed save's receipt and the read that follows it, the leave prompt still says the save may apply. It lasts for that one read.

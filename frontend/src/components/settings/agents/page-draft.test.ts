@@ -88,9 +88,28 @@ describe('pageChanges', () => {
 
     expect(pageChanges(values, fields()).map((change) => change.label)).toEqual([
       'Claude sign-in',
-      'Research model',
+      'Research model and effort',
       'Claude’s new key',
     ])
+  })
+
+  test('a step’s change is named for the part that changed', () => {
+    const step = { provider: 'claude', model: 'opus', effort: 'high' } as const
+    const saved = { stage_selections: { research: step } }
+
+    const label = (change: (values: PageValues) => void) =>
+      pageChanges(edited(change, saved), fields(saved)).map((made) => made.label)
+
+    expect(
+      label((draft) => {
+        draft.stages.research = { ...step, effort: 'low' }
+      }),
+    ).toEqual(['Research effort'])
+    expect(
+      label((draft) => {
+        draft.stages.research = { ...step, model: 'sonnet' }
+      }),
+    ).toEqual(['Research model'])
   })
 
   test('a field set back to its saved value is no longer a change', () => {

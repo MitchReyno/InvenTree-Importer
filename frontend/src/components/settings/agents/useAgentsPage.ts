@@ -198,15 +198,18 @@ export function useAgentsPage({
   const changed = new Set(changes.map((change) => change.key))
   // A field set to the newer value is no longer in conflict, and a draft with none left is settled.
   const stillBoth = both.filter((key) => changed.has(key))
-  const shown: SaveStatus =
-    status.kind === 'conflict' && changes.length === 0 ? { kind: 'idle' } : status
-  const draftProblems = marking ? pageProblems(values, presence, expired) : []
-  const problems = [
-    ...draftProblems,
-    ...serverProblems.filter(
-      (problem) => !draftProblems.some((shown) => shown.key === problem.key),
-    ),
-  ]
+  // What a save attempt left behind is about a draft: with no change and no save out, it is over.
+  const over = changes.length === 0 && frozen === null && status.kind !== 'saving'
+  const shown: SaveStatus = over ? { kind: 'idle' } : status
+  const draftProblems = marking && !over ? pageProblems(values, presence, expired) : []
+  const problems = over
+    ? []
+    : [
+        ...draftProblems,
+        ...serverProblems.filter(
+          (problem) => !draftProblems.some((shown) => shown.key === problem.key),
+        ),
+      ]
 
   function confirmLeave() {
     return new Promise<boolean | 'stay'>((resolve) => {

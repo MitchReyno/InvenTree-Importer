@@ -84,7 +84,9 @@ async function run(seed: number, steps: number) {
   const learned = new Set<string>()
   const seen: string[] = []
   // The operator's own unsaved value of each field they edited.
-  const mine = new Map<Edited, { value: unknown; at: number }>()
+  // `soft` is a value set back to what was saved while a save was out: whether it is an edit
+  // depends on how that save settles, so the settings' own value is as good.
+  const mine = new Map<Edited, { value: unknown; at: number; soft?: boolean }>()
   let frozenAt = 0
   let clock = 0
   let lastAction = ''
@@ -108,9 +110,10 @@ async function run(seed: number, steps: number) {
       }
       for (const key of base ? FIELD_KEYS : []) {
         const own = mine.get(key as Edited)
-        const ok = own
-          ? JSON.stringify(own.value) === JSON.stringify(fieldValue(request, key))
-          : sameField(request, fieldsOf(base!), key)
+        const carried =
+          own && JSON.stringify(own.value) === JSON.stringify(fieldValue(request, key))
+        const asHeld = sameField(request, fieldsOf(base!), key)
+        const ok = own ? carried || (own.soft === true && asHeld) : asHeld
         if (!ok) {
           broken.push(`save carries a value nobody set for ${key}`)
         }
@@ -215,6 +218,11 @@ async function run(seed: number, steps: number) {
     if (leaving) {
       expect(dirty, `prompt over nothing to lose; ${where}`).toBe(true)
     }
+    if (changes.length === 0 && !unsettled) {
+      // Rule 2: with no change and no save out, nothing is left to report.
+      expect(status.kind, `bar outlives the draft; ${where}`).toBe('idle')
+      expect(problems, `marks outlive the draft; ${where}`).toEqual([])
+    }
     if (leaving?.sent === 'none') {
       expect(unknown, `prompt offers to discard a sent save; ${where}`).toBe(false)
       expect(leaving.count, `prompt discards nothing; ${where}`).toBeGreaterThan(0)
@@ -228,10 +236,11 @@ async function run(seed: number, steps: number) {
     lastAction = 'edit'
     clock += 1
     // Setting a field to what is saved is no edit: the field then follows newer settings.
-    if (JSON.stringify(fieldValue(page().saved, key)) === JSON.stringify(value)) {
+    const asSaved = JSON.stringify(fieldValue(page().saved, key)) === JSON.stringify(value)
+    if (asSaved && !page().unsettled) {
       mine.delete(key)
     } else {
-      mine.set(key, { value, at: clock })
+      mine.set(key, { value, at: clock, soft: asSaved })
     }
     act(() => {
       page().form.setValue(key as never, value as never, { shouldDirty: true })

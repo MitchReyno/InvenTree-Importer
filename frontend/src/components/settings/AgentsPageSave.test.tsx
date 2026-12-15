@@ -314,6 +314,23 @@ describe('a page the server refuses', () => {
     expect(noBar()).toBe(true)
   })
 
+  test('undoing the last edit after a refused Save takes the bar and the marks away', async () => {
+    const { server } = await renderAgents(bothOn)
+    server.credentials({
+      presence: (provider, method) =>
+        provider === 'codex' && method === 'api_key' ? 'missing' : 'present',
+    })
+    moreSessions()
+    press('Save changes')
+    await wait()
+    expect(bar().getByText('Can’t save: 1 problem')).toBeVisible()
+    fewerSessions()
+
+    expect(noBar()).toBe(true)
+    expect(screen.queryByText('On, but no key')).toBeNull()
+    expect(server.sent()).toHaveLength(1)
+  })
+
   test('a refusal of a resent save marks nothing on a draft that was fixed meanwhile', async () => {
     const { server } = await renderAgents(bothOn)
     server.credentials({

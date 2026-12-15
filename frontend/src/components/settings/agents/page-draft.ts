@@ -231,6 +231,24 @@ function fieldLabel(key: FieldKey) {
   return PLAIN_LABEL[key] ?? key
 }
 
+/** A step's change named for the part that changed: its model, its effort, or both. */
+function stepLabel(key: FieldKey, draft: SettingsFields, saved: SettingsFields) {
+  const [group, name] = key.split('.')
+  if (group !== 'stage_selections') {
+    return undefined
+  }
+  const stage = name as AgentSettingsStage
+  const now = draft.stage_selections[stage]
+  const before = saved.stage_selections[stage]
+  const model = now?.provider !== before?.provider || now?.model !== before?.model
+  const effort = now?.effort !== before?.effort
+  if (model && effort) {
+    return `${STAGE_LABEL[stage]} model and effort`
+  }
+
+  return `${STAGE_LABEL[stage]} ${model ? 'model' : 'effort'}`
+}
+
 /** What a sign-in method's credential is called: a token, a key, or a sign-in. */
 export function credentialNoun(provider: AgentProviderId, method: AgentCredentialMethod) {
   if (method === 'api_key') {
@@ -262,7 +280,7 @@ export function pageChanges(values: PageValues, saved: SettingsFields): PageChan
   const changes: PageChange[] = []
   for (const key of FIELD_KEYS) {
     if (!sameField(draft, saved, key)) {
-      changes.push({ key, label: fieldLabel(key) })
+      changes.push({ key, label: stepLabel(key, draft, saved) ?? fieldLabel(key) })
     }
   }
   for (const provider of PROVIDERS) {
@@ -288,7 +306,7 @@ export function changesSince(values: PageValues, sent: PageValues): ChangeKey[] 
   for (const provider of PROVIDERS) {
     for (const method of METHODS) {
       const now = values.credentials[provider][method]
-      if (now && JSON.stringify(now) !== JSON.stringify(sent.credentials[provider][method])) {
+      if (JSON.stringify(now) !== JSON.stringify(sent.credentials[provider][method])) {
         keys.push(credentialKey(provider, method))
       }
     }

@@ -231,6 +231,23 @@ test('Discard drops the edit; clearing and saving removes the instructions', asy
   expect(within(step('Research')).queryByRole('textbox')).toBeNull()
 })
 
+test('instructions added and then cleared in one visit give the button back', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  await renderAgents(api)
+  const box = await openBox(user, 'Research')
+  await user.type(box, 'Mine.')
+  await user.click(bar().getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
+  await user.clear(within(step('Research')).getByRole('textbox'))
+  await user.click(bar().getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
+
+  expect(
+    await within(step('Research')).findByRole('button', { name: 'Instructions for Research' }),
+  ).toBeVisible()
+})
+
 test('a paste counts each line break once, however the clipboard wrote it', async () => {
   const user = userEvent.setup()
   await renderAgents(client(settings({ stage_instructions: { research: 'a'.repeat(997) } })))

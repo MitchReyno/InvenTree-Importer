@@ -33,9 +33,11 @@ function pastedWithin(text: string, start: number, end: number, pasted: string) 
  * from 900; typing stops at 1,000, and a paste past it is cut there with a message.
  */
 export function StepInstructions({ stage }: { stage: AgentInstructionStage }) {
-  const { form, edited, busy, saved: savedSettings } = useAgentsPageDraft()
+  const { form, edited, busy, saved: savedSettings, savedTimes } = useAgentsPageDraft()
   const name = `stage_instructions.${stage}` as const
-  const [open, setOpen] = useState(false)
+  // The save count when the operator opened an empty box: a later save closes it if still empty.
+  const [openedAt, setOpenedAt] = useState<number | null>(null)
+  const open = openedAt === savedTimes
   // Which of two live regions holds the cut message, so a cut repeated in a row is a new
   // announcement rather than the same text again.
   const [cut, setCut] = useState<{ region: 0 | 1; text: string } | null>(null)
@@ -51,7 +53,7 @@ export function StepInstructions({ stage }: { stage: AgentInstructionStage }) {
   const field = form.register(name, { onChange: edited })
 
   function openBox() {
-    flushSync(() => setOpen(true))
+    flushSync(() => setOpenedAt(savedTimes))
     box.current?.focus()
   }
 
