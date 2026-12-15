@@ -284,20 +284,20 @@ The codemod converted all 150 files: 143 unit and 7 policy. By hand afterwards:
 - 17 test callbacks lost a context parameter nothing reads once `t.mock` became `vi`, in `credential-command-channel.test.ts`, `shared-vm-startup.test.ts`, `connection-status.test.ts`, `clock.test.ts`, `clocks.test.ts` and `startup-owner.test.ts`.
 - `claude-transcripts.test.ts` types its helper's context as `TestHooks`, since the Vitest context has no `after`.
 
-Case lists, base against converted, under the `quick` profile. Policy is equal at 62 cases in 7 files. Unit is equal with the mapping at 1,334 cases in 143 files, 466 entries applied; the base has 2,356 rows. The 139 files without subtests are equal with no mapping.
+Case lists, base against converted, under the `quick` profile. Policy is equal at 62 cases in 7 files. Unit is equal with the mapping at 1,329 cases in 143 files, 466 entries applied; the base has 2,356 rows. Before round 1 it was 1,334: the clock file then had five cases that only checked the case before them. The 139 files without subtests are equal with no mapping.
 
 | File | Old rows | New rows | What the mapping says |
 | --- | --- | --- | --- |
 | `src/inventory/transport.test.ts` | 36 | 35 | One parent dropped. It bound a listener, looped over its subtests and closed the listener. The subtests are cases of a `describe` with its name; the listener is bound in `beforeAll` and closed in `afterAll`. |
 | `src/research/research-protocol.test.ts` | 18 | 16 | Two parents dropped. Each only looped over its subtests, which are cases of a `describe` with its name. |
 | `src/agents/shared-vm/credentials/shared-vm-credential-intent.test.ts` | 119 | 26 | One looping parent dropped, as above. 92 `stopped after step N` rows dropped: `everyStop` started one subtest per step until the change finished. Each step now runs in a `cleanupScope` inside its parent case, which keeps the step's own guest directory and its removal, and a failed step throws `the invariants failed after a stop at step N` with the assertion as its cause. The four rollback parents become `stopped at every step of the import`, beside `stopped before the import started`, and keep the parent's check of how many steps ran. |
-| `tests/app/clocks.test.ts` | 1,145 | 219 | Four parents become `after it ends`: each ran one subtest and then asserted what its end put back, so the subtest is the case `inside` and the parent's assertion is the next case. The sequence parent becomes `after the last seed ends`. Each seed is a real case, and the checks the parent made after a seed's subtest ended run at the start of the next case. 926 `sub` rows dropped, in 361 entries: a nested stretch is a `cleanupScope` inside its seed, checked by the same `endSub` step. |
+| `tests/app/clocks.test.ts` | 1,145 | 214 | Four `inside` rows dropped: each parent ran one subtest and then asserted what its end put back. The parent is now one case with the subtest's body, and it makes that assertion in the last cleanup it registers, which runs after the helpers' own. The sequence parent is dropped: it started the seeds and checked each one's end, and each seed is now a case that makes that check in its last cleanup. 926 `sub` rows dropped, in 361 entries: a nested stretch is a `cleanupScope` inside its seed, checked by the same `endSub` step. |
 
 Departures from the plan:
 
 - **`cleanupScope` is new in `test-kit`.** The plan folded every subtest into a case. A subtest started while its parent runs cannot be one, because Vitest collects before it runs. Two files need the same thing, so it is one helper with its own tests. `design.md` now says so.
 - **A mapping entry can drop several rows of one name.** The seeded clock sequence lists `sub` up to nine times under one path. An entry with `"rows": n` drops exactly `n`; any other count is an error, and so is `rows` on an entry that does not drop. The comparator's tests cover each.
-- **The clock helpers' nesting test no longer nests real tests.** Its top level is still a real test, whose end the next case checks. Below that, a stretch ends when its cleanup scope does. `testCleanup` is what turns either into the helper's `after`, and it has its own tests under both runners.
+- **The clock helpers' nesting test no longer nests real tests.** Its top level is still a real test, whose end its own last cleanup checks. Below that, a stretch ends when its cleanup scope does. `testCleanup` is what turns either into the helper's `after`, and it has its own tests under both runners.
 - **`ui-events-channel.test.ts` needed no change.** Its suite's 5-second timeout is each case's deadline under Vitest, which is what the suite relied on.
 - **The collection check needed no change.** PR-A already follows intake's scripts by owner. Three mutations show it: the unit project taking policy files (`runs a file more than once`), the policy project without `tests/` (`none of ... runs`), and `test:unit` naming the policy project (`more than one of ... runs`).
 - **The fast baseline sets two pairs of report names**, as `design.md` now says. `reporting()` reads `TEST_VITEST_JUNIT` for Vitest's JUnit reporter. Run locally with all four set, the aggregate `test` wrote a JUnit file of 150 suites and 1,411 cases and a case list of 150 files, 7 of them policy, with no invalid row.
@@ -331,6 +331,24 @@ Deep profile, locally: 1,508 of 1,511 unit cases pass in 539 s. The three that f
 - **An old commit measured by the new fast job.** A commit whose fast suite is on the built-in runner reads only its own two names.
 
 Found and fixed during the pass: nothing beyond the items above.
+
+#### Round 1 (PR-C)
+
+2026-12-16T01:33:21+11:00, PR-C, task 3. gpt-6.2-sol, read-only, on `903b2727e`. One blocking finding and three others. All four are fixed.
+
+1. **Blocking: a seed of the clock test selected alone passed without its end check.** Each seed left its `endTest` check for the next case, so `--name-pattern='seed 1$'` ran the seed and skipped the check, and the last case alone passed on nothing. Fixed: a seed registers the check as its last cleanup. The clock helpers register through `testCleanup`, which runs cleanup in registration order, so the check runs after theirs, in the same case. The four `inside` and `after it ends` pairs became single cases the same way, which also removes the pair that failed when its second half was selected alone. With `useClock` registering nothing, one seed selected by name fails, and the whole file fails 203 of 214: every seed and three of the four single cases. The fourth passes, rightly, as before.
+2. **The codemod faked a timer's setter and left its clear function real.** The built-in runner fakes `clearTimeout` with `setTimeout`; Vitest fakes only what `toFake` lists. A cleared fake timer therefore still fired. No assertion depended on it today. Fixed in the codemod, which adds each faked setter's clear function, with a test, and in the eight calls it had converted, in four files.
+3. **`cleanupScope` lost the work's error when its cleanup also failed.** It now throws an `AggregateError` of both, with the work's error as its cause, and has a test.
+4. **The codemod renamed a file's own `after` helper to `afterAll`**, in `synthetic-lead-state.test.ts`. It now renames `before` and `after` only when the file imports them from the runner, with a test, and the helper has its name back. A search of every converted file in the four packages for `beforeAll(` or `afterAll(` without the import found only that file.
+
+Found by my own rerun, not the review: `903b2727e` fails one tooling test. The assertion I added to `test_shard_rollups.py` spelled a runner command in a string, which `direct-runner-calls.test.mjs` reads as a call outside the launcher. I had run the tooling suite before that edit and not after. The assertion now checks the script's first word. Every check was rerun on the final tree before the fix commit.
+
+Impact check of the fixes, before round 2:
+
+- **Readers.** `cleanupScope` is used by the credential-intent file's `everyStop`, which wraps a failed step's error as a cause, and by the clock file's nested stretches. Both still get the work's error alone when cleanup succeeds. The codemod's readers are its tests and PR-D and PR-E, which run it next.
+- **Siblings, by search.** `git grep -n -i "after it ends\|the next case\|second asserts\|consecutive cases"` over tests and guides: the clock file (fixed), and `test-kit/tests/unit/local/owned-cleanup.test.ts`, whose pairs come from PR-A. There the second case of a pair asserts on what the first left, so alone it fails; no check can be skipped silently, and it stays. `git grep -n toFake` outside the frontend: eleven calls, the eight with a setter fixed and three that fake only `Date`.
+- **Order.** The end check must be registered after every `useClock` call of its case; each case registers it as its last statement. Registered earlier, it would run before a later helper's cleanup and fail, not pass.
+- **Case list.** Rebuilt: the mapping drops the four `inside` rows and the sequence parent in place of renaming five parents. Equal at 1,329 cases, 466 entries.
 
 ## Plan review
 

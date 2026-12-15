@@ -53,7 +53,7 @@ describe('startup-owner', () => {
   })
 
   test('an acquisition unsettled at the deadline is a problem, and the rest is still released', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const owner = startupOwner()
     const { released, release } = recorder()
     void owner.acquire(async () => {
@@ -71,7 +71,7 @@ describe('startup-owner', () => {
   })
 
   test('a registration after the deadline and drain is released at once', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const owner = startupOwner()
     const { released, release } = recorder()
     let finish!: () => void

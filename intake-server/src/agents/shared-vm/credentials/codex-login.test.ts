@@ -129,7 +129,7 @@ describe('shared-vm-codex-login', () => {
   test('expiry cancels the native login and discards even a late successful completion', async (t) => {
     const store = await signins(t)
     const when = Date.now()
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval'], now: when })
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: when })
     const codex = fakeCodex({ completion: { loginId: id, success: true } })
     const account = new CodexAccount(store, codex.factory)
     await account.action('start')

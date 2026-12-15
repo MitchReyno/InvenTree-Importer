@@ -98,7 +98,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, both with the sweep as `globalSetup`, and move the scripts; `test:process:serial` sets `INTAKE_TEST_NO_SWEEP`, which the script parser shared by the collection check and the static placement check learns to read, with a fixture in each check for a converted serial file. Show through the launcher that a serial-only selection is swept once. Make the runner give the functional rule's verdict, with its three fixtures.
 - [ ] 5.3 Add `test:process:mounted`, called only from `test:process:serial`, with the merge and its test, and list the nine files in the collection check. Teach the static placement check (`check.cjs`) the new owner: add the script to its owner list, expect it for the nine files in place of the suffix's script, and take the kept files out of the Vitest globs it reads, with an exactly-once fixture.
 - [ ] 5.5 Dispatch the deep workflow on the PR's head, run the contention check with one checkout on each runner, and replay a pre-conversion commit and the head through the baseline workflow.
-- [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing.
+- [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing. `tier_baseline.py` decides whether a measured commit writes a case list by finding `INTAKE_TEST_INVENTORY` in `intake-server/package.json`. Once no script carries that name, make it recognise a commit whose tiers run on Vitest, with its test.
 
 ## 6. Clean up and guides
 

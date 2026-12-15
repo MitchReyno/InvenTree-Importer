@@ -66,7 +66,7 @@ describe('connection-status', () => {
   })
 
   test('probe deadline resolves an unavailable observation without disclosing transport errors', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const read = connectionStatus(
       binding,
       'https://inventory.example.invalid/',
@@ -253,7 +253,7 @@ describe('connection-status', () => {
     assert.equal(failed.target.state, 'unavailable')
     assert.equal(failed.target.version, null)
 
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const pending = connectionStatus(
       binding,
       'https://inventory.example.invalid/',
@@ -397,7 +397,7 @@ describe('connection-status', () => {
   })
 
   test('a valid protected health response after nine seconds establishes reachability', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const read = connectionStatus(
       binding,
       'https://inventory.example.invalid/',

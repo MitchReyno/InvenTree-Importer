@@ -47,6 +47,25 @@ describe('cleanupScope', () => {
     assert.deepEqual(order, [])
   })
 
+  test('keeps both errors when the work and then its cleanup fail', async () => {
+    const workFailure = new Error('work failed')
+    const cleanupFailure = new Error('cleanup failed')
+
+    const work = cleanupScope(async (t) => {
+      t.after(() => {
+        throw cleanupFailure
+      })
+      throw workFailure
+    })
+
+    await assert.rejects(work, (error: unknown) => {
+      assert.ok(error instanceof AggregateError)
+      assert.deepEqual(error.errors, [workFailure, cleanupFailure])
+      assert.equal(error.cause, workFailure)
+      return true
+    })
+  })
+
   test('each scope runs only its own cleanup, an inner one first', async () => {
     const order: string[] = []
 

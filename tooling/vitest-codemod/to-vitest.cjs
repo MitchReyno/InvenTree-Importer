@@ -193,6 +193,26 @@ function cleanupHooks(source) {
   )
 }
 
+const CLEARERS = {
+  setTimeout: 'clearTimeout',
+  setInterval: 'clearInterval',
+  setImmediate: 'clearImmediate',
+}
+
+/** The built-in runner fakes a timer's clear function with its setter. Vitest fakes only what is listed. */
+function withClearers(source) {
+  return source.replace(/vi\.useFakeTimers\(\{ toFake:\s*\[([^\]]*)\]/g, (whole, list) => {
+    const paired = list.replace(
+      /(['"])(setTimeout|setInterval|setImmediate)\1/g,
+      (name, quote, setter) => {
+        const clearer = `${quote}${CLEARERS[setter]}${quote}`
+        return list.includes(clearer) ? name : `${name}, ${clearer}`
+      },
+    )
+    return whole.replace(list, paired)
+  })
+}
+
 /** Converts one file's source. `notes` lists what is left for a person. */
 function convert(source) {
   const found = [...source.matchAll(IMPORT)]
@@ -215,9 +235,13 @@ function convert(source) {
     .replace(/\.mock\.restore\(\)/g, '.mockRestore()')
     .replace(/\.mock\.calls\[([^\]]+)\]\.arguments\b/g, '.mock.calls[$1]')
     .replace(/\.mock\.callCount\(\)/g, '.mock.calls.length')
-    .replace(/(?<![.\w])before\(/g, 'beforeAll(')
-    .replace(/(?<![.\w])after\(/g, 'afterAll(')
-  result = runnerOptions(result)
+  // A file's own helper may be called `before` or `after`; only the runner's hooks are renamed.
+  for (const [hook, renamed] of Object.entries(RENAMED_IMPORTS)) {
+    if (imported.includes(hook)) {
+      result = result.replace(new RegExp(String.raw`(?<![.\w])${hook}\(`, 'g'), `${renamed}(`)
+    }
+  }
+  result = withClearers(runnerOptions(result))
 
   if (/\bvi\./.test(result) && !names.includes('vi')) {
     names.push('vi')

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cleanupScope, type TestHooks } from '@invimport/test-kit'
+import { cleanupScope, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { beforeAll, describe, it, vi } from 'vitest'
 
 import {
@@ -136,29 +136,25 @@ describe('installing a clock in a test', () => {
     assert.equal(clock.epochMs(), 7_000)
   })
 
-  // Vitest cannot start a test from a running one, so a check of what a test's end puts back is a
-  // pair: the first case installs and ends, and the second reads the clock after that end.
-  describe('puts the earlier clock back when the test ends', () => {
-    it('inside', (t) => {
-      useSystemClock()
-      useClock(t, manualClock(0, 5_000).clock)
-      assert.equal(clock.epochMs(), 5_000)
-    })
+  // What a test's end puts back is read by the last cleanup the case registers. Cleanup runs in
+  // the order it was registered, so that one runs after the helpers' own.
+  it('puts the earlier clock back when the test ends', (t) => {
+    useSystemClock()
+    useClock(t, manualClock(0, 5_000).clock)
+    assert.equal(clock.epochMs(), 5_000)
 
-    it('after it ends', () => {
+    testCleanup(t).after(() => {
       assert.notEqual(clock.epochMs(), 5_000)
     })
   })
 
-  describe('swaps the clock again within one test and unwinds to the first', () => {
-    it('inside', (t) => {
-      useSystemClock()
-      useClock(t, manualClock(0, 1_000).clock)
-      useClock(t, manualClock(0, 2_000).clock)
-      assert.equal(clock.epochMs(), 2_000)
-    })
+  it('swaps the clock again within one test and unwinds to the first', (t) => {
+    useSystemClock()
+    useClock(t, manualClock(0, 1_000).clock)
+    useClock(t, manualClock(0, 2_000).clock)
+    assert.equal(clock.epochMs(), 2_000)
 
-    it('after it ends', () => {
+    testCleanup(t).after(() => {
       assert.ok(clock.epochMs() > 2_000)
     })
   })
@@ -172,40 +168,36 @@ describe('installing a clock in a test', () => {
     assert.ok(clock.epochMs() > 3_000)
   })
 
-  describe('does not bring back a clock from a call that has ended', () => {
-    it('inside', async (t) => {
-      useSystemClock()
-      await withClock(manualClock(0, 4_000).clock, async () => {
-        useClock(t, manualClock(0, 5_000).clock)
-        assert.equal(clock.epochMs(), 5_000)
-      })
-      assert.ok(clock.epochMs() > 5_000)
+  it('does not bring back a clock from a call that has ended', async (t) => {
+    useSystemClock()
+    await withClock(manualClock(0, 4_000).clock, async () => {
+      useClock(t, manualClock(0, 5_000).clock)
+      assert.equal(clock.epochMs(), 5_000)
     })
+    assert.ok(clock.epochMs() > 5_000)
 
-    it('after it ends', () => {
+    testCleanup(t).after(() => {
       assert.ok(clock.epochMs() > 5_000)
     })
   })
 
-  describe('restores after a second swap that follows an ended call', () => {
-    it('inside', async (t) => {
-      useSystemClock()
-      await withClock(manualClock(0, 4_000).clock, async () => {
-        useClock(t, manualClock(0, 5_000).clock)
-      })
-      useClock(t, manualClock(0, 6_000).clock)
-      assert.equal(clock.epochMs(), 6_000)
+  it('restores after a second swap that follows an ended call', async (t) => {
+    useSystemClock()
+    await withClock(manualClock(0, 4_000).clock, async () => {
+      useClock(t, manualClock(0, 5_000).clock)
     })
+    useClock(t, manualClock(0, 6_000).clock)
+    assert.equal(clock.epochMs(), 6_000)
 
-    it('after it ends', () => {
+    testCleanup(t).after(() => {
       assert.ok(clock.epochMs() > 6_000)
     })
   })
 
   // The rule every nesting of the helpers follows: when a stretch ends, the clock from before it is
   // back, and the stretches started inside it have ended with it. Each seed is a real test, whose
-  // end the next case checks; a stretch nested inside it is a cleanup scope, which ends as a test
-  // does.
+  // end its own last cleanup checks; a stretch nested inside it is a cleanup scope, which ends as
+  // a test does.
   describe('keeps to the nesting rule over random sequences of the helpers', () => {
     const BASE = 0
     // Each fake clock reads its own number; the real clock reads far above them all.
@@ -215,21 +207,12 @@ describe('installing a clock in a test', () => {
       before: number
     }
 
-    // What the seed that just ran left to check once its test has ended.
-    let afterItEnds: (() => void) | undefined
-    const checkTheLastEnd = () => {
-      const check = afterItEnds
-      afterItEnds = undefined
-      check?.()
-    }
-
     beforeAll(() => {
       useSystemClock()
     })
 
     for (let seed = 1; seed <= 200; seed += 1) {
       it(`seed ${seed}`, async (t) => {
-        checkTheLastEnd()
         let state = seed
         const random = (below: number) => {
           state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
@@ -299,16 +282,12 @@ describe('installing a clock in a test', () => {
         }
 
         await run(t, 0)
-        afterItEnds = () => {
+        testCleanup(t).after(() => {
           end(ofOwner.get(t))
           check('endTest')
           assert.equal(expected, BASE)
-        }
+        })
       })
     }
-
-    it('after the last seed ends', () => {
-      checkTheLastEnd()
-    })
   })
 })

@@ -138,7 +138,8 @@ class ShardRollupTests(unittest.TestCase):
         self.assertIn("env.TEST_VITEST_JUNIT", reporting)
         for script in ("test", "test:unit", "test:policy"):
             with self.subTest(script=script):
-                self.assertTrue(scripts[script].startswith("vitest run "))
+                self.assertEqual(scripts[script].split()[0], "vitest")
+                self.assertNotIn("--test-reporter", scripts[script])
 
     def test_intake_tests_are_their_own_actions_group(self) -> None:
         # The Actions list collapses only a workflow ci.yml calls. A call inside

@@ -7,7 +7,7 @@ import { scheduleCleanup } from './credential-cleanup.service.ts'
 
 describe('credential-cleanup', () => {
   test('a reconnect during a long pass queues one follow-up without overlap', async (t) => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'], now: 0 })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 })
     useClock(t, { ...systemClock, now: Date.now })
     let finish!: () => void
     const first = new Promise<void>((resolve) => {
@@ -36,7 +36,10 @@ describe('credential-cleanup', () => {
   })
 
   test('startup, reconnect and periodic requests share one rate limit and stop on close', async (t) => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'Date'], now: 0 })
+    vi.useFakeTimers({
+      toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+      now: 0,
+    })
     useClock(t, { ...systemClock, now: Date.now })
     const times: number[] = []
     const scheduler = scheduleCleanup(
