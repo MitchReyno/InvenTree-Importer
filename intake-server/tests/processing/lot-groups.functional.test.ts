@@ -40,7 +40,8 @@ import {
   queueLotWork,
   settleFailedGroup,
 } from '#/processing/lot-work.service.ts'
-import { discardLog, recordingLog } from '#/events/log.ts'
+import { discardLog } from '#/events/log.ts'
+import { capturedLog } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -1581,7 +1582,7 @@ describe('lot-groups', () => {
         [first.job_id],
       )
     })
-    const log = recordingLog()
+    const log = capturedLog(t)
     const runs = lotClaimRuns(log)
     const refusing = refusingClaims(fixture.writer.pool)
     await claimLotGroups(refusing, fixture.config, runs)
@@ -1620,7 +1621,7 @@ describe('lot-groups', () => {
       expected_revision: current.rows[0].revision,
       attempt_id: attempt,
     })
-    const log = recordingLog()
+    const log = capturedLog(t)
     const runs = lotClaimRuns(log)
     await claimLotGroups(refusingClaims(fixture.writer.pool), fixture.config, runs)
     // The old slot still holds the lot: the pair's work waits, so its failure stays open.

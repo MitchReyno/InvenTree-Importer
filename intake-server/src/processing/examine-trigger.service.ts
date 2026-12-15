@@ -22,6 +22,7 @@ import {
   selectExamineCandidates,
   selectUncoveredVersions,
 } from './attempts/attempt-state.repository.ts'
+import { log } from '#/events/log.ts'
 
 /** Batches considered per sweep, oldest update first. */
 const CANDIDATES_PER_SWEEP = 50
@@ -79,7 +80,7 @@ export async function triggerExamine(
   pool: Pool,
   config: ProcessingConfig,
   {
-    log,
+    log: _log,
     quietMs = EXAMINE_QUIET_PERIOD_MS,
     skipped = new Map<string, string>(),
     retrying = new Set<string>(),
@@ -187,16 +188,16 @@ export async function triggerExamine(
         if (code && PERMANENT_CODES.has(code)) {
           skipped.set(candidate.batch_id, candidate.signature)
           retrying.delete(candidate.batch_id)
-          log.write('examine_trigger_skipped', { batch_id: candidate.batch_id, error })
+          log.warn({ event: 'examine_trigger_skipped', batch_id: candidate.batch_id, error })
         } else if (!retrying.has(candidate.batch_id)) {
           retrying.add(candidate.batch_id)
-          log.write('examine_trigger_retrying', { batch_id: candidate.batch_id, error })
+          log.warn({ event: 'examine_trigger_retrying', batch_id: candidate.batch_id, error })
         }
         return false
       },
     )
     if (swept && retrying.delete(candidate.batch_id)) {
-      log.write('examine_trigger_recovered', { batch_id: candidate.batch_id })
+      log.info({ event: 'examine_trigger_recovered', batch_id: candidate.batch_id })
     }
   }
   return { created, notified, failed }

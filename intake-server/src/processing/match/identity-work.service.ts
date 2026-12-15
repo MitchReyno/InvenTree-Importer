@@ -719,8 +719,8 @@ const PENDING_READ = 'pending'
 /** Each pending proposal's failure, and the pending read's, kept until that work goes through. */
 export type IdentityWorkRuns = KeyedFailureRun<'identity_work_retrying', 'identity_work_recovered'>
 
-export function identityWorkRuns(log: EventLog): IdentityWorkRuns {
-  return keyedFailureRun(log, {
+export function identityWorkRuns(_log: EventLog): IdentityWorkRuns {
+  return keyedFailureRun(undefined, {
     failed: 'identity_work_retrying',
     recovered: 'identity_work_recovered',
   })

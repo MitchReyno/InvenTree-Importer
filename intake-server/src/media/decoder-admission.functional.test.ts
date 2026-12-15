@@ -17,7 +17,7 @@ import { test, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type { AddressInfo } from 'node:net'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
-import { recordingLog } from '#/events/log.ts'
+import { capturedLog } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -273,7 +273,7 @@ describe('decoder-admission', () => {
   })
 
   test('a decode whose launch fails answers 502 and records the error', async (t) => {
-    const log = recordingLog({ role: 'decoder-dispatcher' })
+    const log = capturedLog(t, { role: 'decoder-dispatcher' })
     const server = createDecoderDispatcher(
       image,
       1,

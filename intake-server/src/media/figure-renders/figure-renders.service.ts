@@ -414,8 +414,8 @@ export type FigureRenderRuns = KeyedFailureRun<
   'figure_render_recovered'
 >
 
-export function figureRenderRuns(log: EventLog): FigureRenderRuns {
-  return keyedFailureRun(log, {
+export function figureRenderRuns(_log: EventLog): FigureRenderRuns {
+  return keyedFailureRun(undefined, {
     failed: 'figure_render_attempt_failed',
     recovered: 'figure_render_recovered',
   })

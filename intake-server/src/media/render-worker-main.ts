@@ -13,9 +13,10 @@ import {
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
+import { log } from '#/events/log.ts'
 
 /** Supervised figure render consumer. No inventory/provider credentials or .env discovery. */
-async function main(log: EventLog) {
+async function main(_log: EventLog) {
   const { databaseUrl, blobRoot } = mediaRuntimeConfig(process.env)
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
   const actorId = process.env.INTAKE_ACTOR_ID
@@ -47,7 +48,7 @@ async function main(log: EventLog) {
         image,
         slots,
         stop.signal,
-        log,
+        _log,
       )
       return
     }
@@ -61,10 +62,10 @@ async function main(log: EventLog) {
       image,
       render: isolatedViewRenderer(image),
       signal: stop.signal,
-      log,
+      log: _log,
       onOutcome: (outcome) => {
         if (outcome !== 'idle') {
-          log.write('figure_render', { outcome })
+          log.info({ event: 'figure_render', outcome })
         }
       },
     })

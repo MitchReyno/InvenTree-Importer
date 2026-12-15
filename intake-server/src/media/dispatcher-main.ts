@@ -7,8 +7,9 @@ import { launchDecoder } from './docker-decoder.ts'
 import { createDecoderDispatcher } from './decoder-dispatcher.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 
-async function main(log: EventLog) {
+async function main(_log: EventLog) {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
   if (!image || !/^sha256:[a-f0-9]{64}$/.test(image)) {
     throw new Error('immutable_decoder_image_required')
@@ -19,7 +20,7 @@ async function main(log: EventLog) {
     image,
     decoderSlots(process.env.INTAKE_MEDIA_DECODER_SLOTS),
     (pinned, packet) => launchDecoder(pinned, packet, undefined, owner),
-    log,
+    _log,
   )
   // The entrypoint holds flock while inspecting a stale socket and electing its replacement.
   const old = await lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -49,7 +50,7 @@ async function main(log: EventLog) {
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {
       server.drain().catch((error: unknown) => {
-        log.write('process_stopped', { error })
+        log.error({ event: 'process_stopped', error })
         process.exitCode = 1
       })
     })

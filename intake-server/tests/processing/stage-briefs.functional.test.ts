@@ -181,7 +181,7 @@ describe('stage-briefs', () => {
       fixture.config.syntheticRoute = 'local'
       await fixture.stop()
       await fixture.start({
-        matchSweep: { reader: undefined, log: failOnWarnings() },
+        matchSweep: { reader: undefined, log: failOnWarnings(t) },
       })
       const capture = await fixture.seedCapture()
       const batchId = capture.batch.id

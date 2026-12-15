@@ -20,6 +20,7 @@ import type { Clock } from '#/time/clock.ts'
 import { database } from '#/db/database.ts'
 import { subscribeToCommits } from './ui-events-channel.ts'
 import { scheduleSweep, type SweepPassResult } from './sweep-schedule.ts'
+import { log } from '#/events/log.ts'
 
 export type SweepOptions = {
   /** Paces the schedule only. A parameter, so a test can speed the schedule and leave the rest of its process on real time. */
@@ -66,7 +67,10 @@ export function matchSweepRuns(
   log: EventLog,
   { clock, driftLimit }: SweepOptions,
 ) {
-  const scan = failureRun(log, { failed: 'match_scan_failed', recovered: 'match_scan_recovered' })
+  const scan = failureRun(undefined, {
+    failed: 'match_scan_failed',
+    recovered: 'match_scan_recovered',
+  })
   const settle = settleFailures(log)
   const looked = driftMemory(clock)
 
@@ -112,7 +116,7 @@ export function matchSweepRuns(
 }
 
 /** The settle run: the requests whose settlement failed, and how each has since left. */
-function settleFailures(log: EventLog) {
+function settleFailures(_log: EventLog) {
   const failed = new Map<string, MatchRequestKey>()
   let settled = 0
   let superseded = 0
@@ -143,7 +147,8 @@ function settleFailures(log: EventLog) {
         return
       }
       if (!failing) {
-        log.write('match_settle_failed', {
+        log.warn({
+          event: 'match_settle_failed',
           lot_id: outcome.lotId,
           generation: outcome.generation,
           error: outcome.error,
@@ -154,7 +159,7 @@ function settleFailures(log: EventLog) {
     },
     endOfPass() {
       if (failing && failed.size === 0) {
-        log.write('match_settle_recovered', { settled, superseded })
+        log.info({ event: 'match_settle_recovered', settled, superseded })
         failing = false
         settled = 0
         superseded = 0
