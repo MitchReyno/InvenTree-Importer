@@ -2,9 +2,6 @@ import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
 import {
@@ -14,18 +11,12 @@ import {
   type MediaLitViewRecipeDto,
   type MediaSnapshotDto,
 } from '@invimport/contracts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureService } from '#/capture/capture.service.ts'
-import { mediaService } from '#/media/media.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { imageSelections } from '#/media/image-selections.service.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { database, transaction } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { dropMediaRoles, mediaWorld, openMediaRole } from '#test/support/media-world.ts'
 import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
@@ -92,16 +83,9 @@ describe('media-image-selection', () => {
 
   /** A batch with three lots, an editor and the owner pool for direct reads. */
   async function selectionFixture() {
-    const db = await isolatedDatabase()
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-image-selection-')))
-    const identity = await seedAuthority(db.pool)
-    const binding = {
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
-    }
-    const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const capture = captureService(db.pool, binding, undefined, systemClock)
+    const world = await mediaWorld({ directoryPrefix: 'intake-image-selection-' })
+    const { db, store, identity, binding } = world
+    const capture = world.capture
     let batch = captureValue(await capture.create(randomUUID(), { title: 'Images', note: '' }))
     for (const label of ['Packet A', 'Packet B', 'Packet C']) {
       batch = captureValue(
@@ -149,16 +133,15 @@ describe('media-image-selection', () => {
     }
 
     async function dispose() {
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      await world.close()
     }
 
     return {
       db,
-      root,
       identity,
       binding,
       store,
+      repository: world.media,
       batch,
       lots,
       media,
@@ -495,25 +478,19 @@ describe('media-image-selection', () => {
       // A shared owner may already be serving another file. Launch this case's real decoder here.
       t.after(await installPrivateDispatcher())
       const fixture = await selectionFixture()
-      const name = `intake_images_${randomUUID().replaceAll('-', '')}`
-      const password = randomUUID()
-      await fixture.db.pool.query(
-        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
-      )
-      await grantProjection(fixture.db.pool, name)
-      await grantCaptureRead(fixture.db.pool, name)
-      await grantMedia(fixture.db.pool, name, 'decoder')
-      const url = new URL(fixture.db.url)
-      url.username = name
-      url.password = password
-      const decoder = database(url.toString())
+      const decoderRole = await openMediaRole(fixture.db.pool, fixture.db.url, {
+        purpose: 'decoder',
+        connectionLimit: 4,
+        before: ['projection', 'capture-read'],
+      })
+      const decoder = database(decoderRole.url)
       try {
         const bytes = await sharp({
           create: { width: 120, height: 80, channels: 3, background: { r: 150, g: 110, b: 70 } },
         })
           .jpeg()
           .toBuffer()
-        const repository = mediaService(fixture.db.pool, fixture.binding, fixture.store)
+        const repository = fixture.repository
         const revision = (await fixture.media.snapshot()).revision
         const receipt = await repository.upload(
           fixture.batch.id,
@@ -606,10 +583,12 @@ describe('media-image-selection', () => {
           'invalid_recipe_source',
         ])
       } finally {
-        await decoder.pool.end()
-        await fixture.db.pool.query(`DROP OWNED BY ${name}`)
-        await fixture.db.pool.query(`DROP ROLE ${name}`)
-        await fixture.dispose()
+        try {
+          await decoder.pool.end()
+          await dropMediaRoles(fixture.db.pool, [decoderRole])
+        } finally {
+          await fixture.dispose()
+        }
       }
     },
   )

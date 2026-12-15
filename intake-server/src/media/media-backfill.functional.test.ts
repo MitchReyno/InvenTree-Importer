@@ -2,26 +2,19 @@ import { systemClock } from '#/time/clock.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureService } from '#/capture/capture.service.ts'
-import { mediaService } from '#/media/media.service.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
 import { backfillRenditions, backfillRuns, mediaWorkerStep } from '#/media/backfill.service.ts'
 import { recordingLog } from '#/events/log.ts'
 import { database } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { mediaWorld } from '#test/support/media-world.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
 import { describe } from 'node:test'
@@ -48,33 +41,31 @@ describe('media-backfill', () => {
 
   /** Decoded media with its renditions removed, as if it were decoded before renditions existed. */
   async function retainedFixture() {
-    const db = await isolatedDatabase()
-    const identity = await seedAuthority(db.pool)
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-backfill-')))
-    const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const binding = {
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
+    const world = await mediaWorld({
+      directoryPrefix: 'intake-backfill-',
+      roles: [
+        {
+          purpose: 'decoder',
+          connectionLimit: 4,
+          before: ['projection', 'capture-read'],
+        },
+      ],
+    })
+    const { db, root, store, binding, identity } = world
+    const decoder = database(world.role(0).url)
+    const repository = world.media
+    const capture = world.capture
+    let batch: CaptureSnapshotDto
+    try {
+      batch = (await capture.create(randomUUID(), {
+        title: 'Retained',
+        note: '',
+      })) as CaptureSnapshotDto
+    } catch (error) {
+      await decoder.pool.end()
+      await world.close()
+      throw error
     }
-    const name = `intake_backfill_${randomUUID().replaceAll('-', '')}`
-    const password = randomUUID()
-    await db.pool.query(
-      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4`,
-    )
-    await grantProjection(db.pool, name)
-    await grantCaptureRead(db.pool, name)
-    await grantMedia(db.pool, name, 'decoder')
-    const url = new URL(db.url)
-    url.username = name
-    url.password = password
-    const decoder = database(url.toString())
-    const repository = mediaService(db.pool, binding, store)
-    const capture = captureService(db.pool, binding, undefined, systemClock)
-    const batch = (await capture.create(randomUUID(), {
-      title: 'Retained',
-      note: '',
-    })) as CaptureSnapshotDto
     let revision = 1
     async function upload(label: string, bytes: Buffer) {
       await repository.upload(batch.id, randomUUID(), String(revision++), label, bytes)
@@ -115,10 +106,7 @@ describe('media-backfill', () => {
     }
     async function dispose() {
       await decoder.pool.end()
-      await db.pool.query(`DROP OWNED BY ${name}`)
-      await db.pool.query(`DROP ROLE ${name}`)
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      await world.close()
     }
     return {
       db,

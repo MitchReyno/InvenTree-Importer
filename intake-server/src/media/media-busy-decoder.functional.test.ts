@@ -3,21 +3,11 @@ import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureService } from '#/capture/capture.service.ts'
-import { mediaService } from '#/media/media.service.ts'
 import { processMediaCommand } from '#/media/worker.service.ts'
 import { database } from '#/db/database.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { mediaWorld } from '#test/support/media-world.ts'
 import { standInDispatcher } from '#test/support/stand-in-dispatcher.ts'
 import { describe } from 'node:test'
 
@@ -32,39 +22,28 @@ describe('media-busy-decoder', () => {
    * connections as workers, so a worker that needs a second connection fails.
    */
   async function busyFixture(workers: number, run: (fixture: BusyFixture) => Promise<void>) {
-    const db = await isolatedDatabase()
-    const identity = await seedAuthority(db.pool)
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-busy-decoder-')))
-    const store = await BlobStore.initialize(root, await readMediaStoreIdentity(db.pool))
-    const binding = {
-      actorId: identity.actor,
-      targetId: identity.target,
-      targetContextId: identity.context,
-    }
-    const name = `intake_busy_${randomUUID().replaceAll('-', '')}`
-    const password = randomUUID()
-    await db.pool.query(
-      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${workers}`,
-    )
-    await grantProjection(db.pool, name)
-    await grantCaptureRead(db.pool, name)
-    await grantMedia(db.pool, name, 'decoder')
-    const url = new URL(db.url)
-    url.username = name
-    url.password = password
-    const pools = Array.from({ length: workers }, () => database(url.toString()))
-    const dispatcher = await standInDispatcher()
-    const previousSocket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
-    process.env.INTAKE_MEDIA_DISPATCH_SOCKET = dispatcher.socket
-    const repository = mediaService(db.pool, binding, store)
-    try {
-      const batch = (await captureService(db.pool, binding, undefined, systemClock).create(
-        randomUUID(),
+    const world = await mediaWorld({
+      directoryPrefix: 'intake-busy-decoder-',
+      roles: [
         {
-          title: 'Busy decoder',
-          note: '',
+          purpose: 'decoder',
+          connectionLimit: workers,
+          before: ['projection', 'capture-read'],
         },
-      )) as CaptureSnapshotDto
+      ],
+    })
+    const { db, store, binding } = world
+    const pools = Array.from({ length: workers }, () => database(world.role(0).url))
+    const previousSocket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
+    let dispatcher: Awaited<ReturnType<typeof standInDispatcher>> | undefined
+    try {
+      dispatcher = await standInDispatcher()
+      process.env.INTAKE_MEDIA_DISPATCH_SOCKET = dispatcher.socket
+      const repository = world.media
+      const batch = (await world.capture.create(randomUUID(), {
+        title: 'Busy decoder',
+        note: '',
+      })) as CaptureSnapshotDto
       let revision = 1
       await run({
         dispatcher,
@@ -99,14 +78,11 @@ describe('media-busy-decoder', () => {
       } else {
         process.env.INTAKE_MEDIA_DISPATCH_SOCKET = previousSocket
       }
-      await dispatcher.close()
+      await dispatcher?.close()
       for (const worker of pools) {
         await worker.pool.end()
       }
-      await db.pool.query(`DROP OWNED BY ${name}`)
-      await db.pool.query(`DROP ROLE ${name}`)
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      await world.close()
     }
   }
 
