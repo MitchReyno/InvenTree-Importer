@@ -206,9 +206,12 @@ describe('log contract through the web API', () => {
 
   test('an error on a pooled connection is not recorded under the request that opened it', async (t) => {
     const owned = await isolatedDatabase()
-    t.after(() => owned.close())
     const db = database(owned.url, 1)
-    t.after(() => db.close())
+    // The pool closes before the database it connects to is dropped.
+    t.after(async () => {
+      await db.close()
+      await owned.close()
+    })
     const captured = captureLogs(t)
     db.pool.on('error', () => log.warn({ event: 'pool_client_lost' }))
     let backend = 0

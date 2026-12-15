@@ -117,10 +117,37 @@ function levelAccess(source, options, cataloguedLevel) {
   if (ts.isStringLiteral(property.initializer)) {
     return `.${property.initializer.text}`
   }
+  // The level is now read before the fields are built, so it may do nothing of its own.
+  if (hasEffects(property.initializer)) {
+    return undefined
+  }
   const given = property.initializer.getText(source)
   const simple =
     ts.isIdentifier(property.initializer) || ts.isPropertyAccessExpression(property.initializer)
   return `[${simple ? given : `(${given})`} ?? '${cataloguedLevel}']`
+}
+
+/** Whether evaluating the expression can do more than read: a call, an await or an assignment. */
+function hasEffects(expression) {
+  let found = false
+  const visit = (node) => {
+    const assigns =
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    found ||=
+      assigns ||
+      ts.isCallExpression(node) ||
+      ts.isNewExpression(node) ||
+      ts.isAwaitExpression(node) ||
+      ts.isYieldExpression(node) ||
+      ts.isTaggedTemplateExpression(node) ||
+      ts.isPrefixUnaryExpression(node) ||
+      ts.isPostfixUnaryExpression(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(expression)
+  return found
 }
 
 function isLocalBinding(symbol) {
@@ -294,6 +321,12 @@ function convert(fileName, text, levels) {
       manual.push(`${lineOf(source, call)}: a child logger; give its fields through a context`)
       return
     }
+    if (ts.isOptionalChain(call)) {
+      manual.push(
+        `${lineOf(source, call)}: a logger that may be absent; decide what its absence meant`,
+      )
+      return
+    }
     if (!isPlainReference(receiver)) {
       manual.push(
         `${lineOf(source, call)}: a logger built where it is used; keep what building it does`,
@@ -390,7 +423,10 @@ function convert(fileName, text, levels) {
     }
     renames.push({ name: renamed, scope })
     const name = declaration.name
-    const shorthandBinding = ts.isBindingElement(declaration) && !declaration.propertyName
+    const shorthandBinding =
+      ts.isBindingElement(declaration) &&
+      ts.isObjectBindingPattern(declaration.parent) &&
+      !declaration.propertyName
     edits.push({
       start: name.getStart(source),
       end: name.getEnd(),

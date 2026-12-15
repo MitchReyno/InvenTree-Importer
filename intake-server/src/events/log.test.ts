@@ -302,7 +302,17 @@ describe('log', () => {
     const captured = captureLogs(t)
     log.error({ event: 'request_failed', request_id: 'r-1', req: null, res: null }, 'kept')
     log.error({ event: 'read_failed', error: null })
-    const [first, second] = captured.records
+    const unreadable = {
+      get method(): string {
+        throw new Error('no method')
+      },
+    }
+    log.error({ event: 'request_failed', request_id: 'r-2', req: unreadable }, 'kept too')
+    const [first, second, third] = captured.records
+    assert.deepEqual(
+      [third!.request_id, third!.message, third!.req],
+      ['r-2', 'kept too', { method: '[unreadable]' }],
+    )
     assert.deepEqual(
       [first!.event, first!.request_id, first!.message],
       ['request_failed', 'r-1', 'kept'],

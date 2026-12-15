@@ -84,6 +84,26 @@ test('a per-call level: fixed, a shorthand and an expression', () => {
   )
 })
 
+test('a level that does work of its own, and a logger that may be absent, are left and named', () => {
+  const text = [
+    "deps.log.write('request_completed', base(), { level: chooseLevel() })",
+    "deps.log?.write('request_completed', base())",
+  ].join('\n')
+  const result = converted(text)
+  assert.equal(result.text, text)
+  assert.deepEqual(result.manual, [
+    '1: options the rewrite does not know',
+    '2: a logger that may be absent; decide what its absence meant',
+  ])
+})
+
+test('a logger bound from an array is renamed in place', () => {
+  const result = converted(
+    "export function run([log]: [EventLog]) {\n  log.write('scan_failed')\n}",
+  )
+  assert.match(result.text, /run\(\[_log\]: \[EventLog\]\)/)
+})
+
 test('a logger parameter the rewrite leaves unused keeps its place under an underscore', () => {
   const result = converted(
     [
@@ -343,7 +363,11 @@ test('the server\u2019s converted source type-checks, apart from locals it names
       result.manual.flatMap((note) => /`(\w+)` is no longer used/.exec(note)?.[1] ?? []),
     )
     const source = program.getSourceFile(file)
-    for (const diagnostic of program.getSemanticDiagnostics(source)) {
+    const diagnostics = [
+      ...program.getSyntacticDiagnostics(source),
+      ...program.getSemanticDiagnostics(source),
+    ]
+    for (const diagnostic of diagnostics) {
       const text = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')
       const unusedRename = /^'_(\w+?)\d*' is declared but its value is never read/.exec(text)
       if (diagnostic.code === 6133 && unusedRename && named.has(unusedRename[1])) {

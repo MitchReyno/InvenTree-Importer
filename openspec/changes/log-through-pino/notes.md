@@ -95,11 +95,24 @@ Impact check of these fixes: the hook's two deletions touch only fields JSON can
 One blocking finding, six non-blocking.
 
 - **Blocking, fixed: the codemod's output did not build on real inputs.** A helper-only file got an unused `log` import; a logger built where it is used (`processLog({ … }).write(…)` in `main.ts` and `execution/worker-main.ts`) lost the call that configures it; nested bindings named `log`, or an existing `_log`, gave output that still resolved to an outer `log` or declared `_log` twice.
-- **The loop was not converging on the codemod:** rounds 1 and 2 each found output that did not resolve or build. The rule the cases share is that the server's source, converted, type-checks as it did before and loses no effect. It is now tested directly: `log-codemod.test.cjs` converts every source file in memory and type-checks the whole program, allowing only an unused local the codemod itself named for removal. That test found one more case (a helper given `options.log ?? discardLog()`), also fixed. The codemod now adds the import only when it writes a `log` call, leaves a logger that is not a plain name or property for a person, renames every enclosing `log` binding, and picks a name not taken in an overlapping scope. A dry run converts 63 calls in 36 files and names 13 for conversion by hand.
+- **The loop was not converging on the codemod:** rounds 1 and 2 each found output that did not resolve or build. The rule the cases share is that the server's source, converted, type-checks as it did before and loses no effect. It is now tested directly: `log-codemod.test.cjs` converts every source file in memory and type-checks the whole program, allowing only an unused local the codemod itself named for removal. That test found one more case (a helper given `options.log ?? discardLog()`), also fixed. The codemod now adds the import only when it writes a `log` call, leaves a logger that is not a plain name or property for a person, renames every enclosing `log` binding, and picks a name not taken in an overlapping scope. A dry run then converted 63 calls in 36 files and named 13 for conversion by hand.
 - **Fixed: logged request headers could carry the command (CSRF) token.** The web API registers the token with the redactor when it makes it.
 - **Fixed: an oversized record whose `error` only resembles an error record wrote no line.** The shortening step is guarded and falls through to the cut-down record (mutation-checked).
 - **Fixed: task 1.8 named the wrong runner.**
 - **Left as a known issue (#949, Low):** a child logger made with its own options, `setBindings()`, or a custom stream that throws after storing a line can get past the guarantees. No code uses these.
 
 Impact check of these fixes: `registerSecret` on the token affects only written log lines; the bootstrap response and the header comparison use the same string. Search `git grep -n "csrfToken" -- intake-server/src`: `api/server.ts` compares it and hands it to `bootstrap` in `config.ts` for the response; neither is a log line. `shortenedOrUndefined` is called only by `fittedLine`; a valid error record takes the same path as before. The codemod's changes are covered by its sixteen tests and the whole-source check.
+
+### PR-A round 3 (GPT-6.2 Sol, head `f7108f65d`, 2026-12-16)
+
+No blocking findings. Four non-blocking, all fixed in one batch:
+
+- **The codemod could change when a call's arguments run.** A level override that does work of its own (a call, an await, an assignment) is left for a person, since the converted call reads the level before it builds the fields. A `?.write` on a logger that may be absent is left too.
+- **The whole-source check read only semantic errors.** It reads syntax errors as well, and a logger bound from an array is renamed in place (`[log]` became `[log: _log]`).
+- **A request or reply whose `method` or `statusCode` throws when read** sent the whole call to the last-resort path. Each serializer reads its one field guarded and writes the unreadable marker.
+- **The pooled-connection test closed its database before its pool** on an early failure; one cleanup now closes the pool first.
+
+After the batch a dry run converts 61 calls in 35 files and names 15 for conversion by hand.
+
+Impact check: the serializers are called only by Pino, and a readable request or reply gives the same `{ method }` or `{ status }` as before (the header-leak case in `log-contract.integration.test.ts` still passes). The codemod's two new refusals only move calls from converted to named; the whole-source check passes with syntax errors included.
 

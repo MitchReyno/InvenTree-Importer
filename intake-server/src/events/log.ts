@@ -158,6 +158,15 @@ function boundTo(logger: Logger): ReadonlySet<string> {
   return names
 }
 
+/** One property of a value that may be absent or may throw when read. */
+function readOr(source: unknown, name: string): unknown {
+  try {
+    return source === null || source === undefined ? undefined : Reflect.get(Object(source), name)
+  } catch {
+    return UNREADABLE
+  }
+}
+
 function safeString(value: unknown) {
   try {
     return String(value)
@@ -303,8 +312,8 @@ class Channel {
           level: (label) => ({ level: PINO_LEVELS[label] ?? 'error' }),
         },
         serializers: {
-          req: (request?: { method?: unknown } | null) => ({ method: request?.method }),
-          res: (reply?: { statusCode?: unknown } | null) => ({ status: reply?.statusCode }),
+          req: (request: unknown) => ({ method: readOr(request, 'method') }),
+          res: (reply: unknown) => ({ status: readOr(reply, 'statusCode') }),
         },
         mixin(_fields, _level, logger) {
           const bound = boundTo(logger)
