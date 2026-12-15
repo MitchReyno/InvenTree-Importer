@@ -25,6 +25,11 @@ None.
 - **2026-12-15T16:38+11:00, task 1:** Readers are the seven test files and the sentence in `intake-server/TESTING.md`. Grant order and connection limits match `main`: foundation and capture before `grantMedia` for the media HTTP role, after it for the rendition HTTP role, projection and capture-read before it for a decoder, and `grantMedia` alone for GC. The GC login is still a `pg.Pool` with `max: 1`. `edit.groups.integration.test.ts` and `figure-renders.functional.test.ts` still use their own setup. `session-photo-view-crops.integration.test.ts` opens its store on `processingFixture`, and the blob-store unit tests exercise `BlobStore` itself, so neither uses `mediaWorld`.
 - Adversarial: a `processing-reader` name fits the role regex and PostgreSQL's 63-byte limit. An invalid blob directory and a non-integer connection limit throw before any role exists. A bad database URL throws before `CREATE ROLE`. A grant failure after `CREATE ROLE` drops that role. One failed `DROP` does not skip the other roles, the database or the directory. `role(index)` throws `missing_media_role` when the index is absent. A pool left open on a role still makes `DROP ROLE` fail and can leak that cluster role; each moved `finally` ends those pools first. The empty-handle case now creates a store it does not read. No assertion change turned up.
 
+## Review
+
+- **2026-12-15T16:52+11:00, round 1, Cursor Grok 4.7, head `44adba7a1`:** No blocking finding. Checked `mediaWorld` against the bar in the pull request: grant order and connection limits match `main`, the GC pool is still `max: 1`, each `finally` ends role pools before `close()`, and a grant failure after `CREATE ROLE` drops that role. Assertions in the cases that ran were unchanged.
+- Left outside the bar, not fixed: `mediaWorld` opens the database before its `try`. If `mkdtemp` throws, that database is not disposed. The seven callers pass a single temp-dir prefix, so this is a disk or prefix failure, not a role leak on the path those tests run.
+
 ## Open items
 
 None.
