@@ -7,7 +7,7 @@ import {
   selectCurrentRemovals,
   selectRemovedVersions,
 } from './removals.repository.ts'
-import { selectNoteIds, selectVersionEvidence } from './evidence.repository.ts'
+import { selectNoteIds, selectVersionEvidence } from '#/media/evidence.repository.ts'
 
 export interface RemovalState {
   evidenceId: string

@@ -23,9 +23,9 @@ import {
   FOURTH_EFFECTS_BUILD,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { realpath } from 'node:fs/promises'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'

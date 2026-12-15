@@ -36,8 +36,8 @@ import {
   admitSwitchedChild,
 } from '#/agents/vm-drain.service.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import { processingApplication } from '#/processing/queue.ts'

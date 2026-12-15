@@ -18,8 +18,8 @@ import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { database, transaction } from '#/db/database.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
+import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { processMediaCommand } from '#/media/worker.service.ts'
 import { scopedConnectionStatus } from '#/header/binding.service.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
@@ -30,8 +30,8 @@ import {
   enqueueFigureRenders,
   renderFigureStep,
   sweepFigureRenders,
-} from '#/media/figure-renders.service.ts'
-import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
+} from '#/media/figure-renders/figure-renders.service.ts'
+import { isolatedViewRenderer } from '#/media/figure-renders/figure-render-consumer.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantFoundation, grantProjection } from '#/operations/grants.ts'
 import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'

@@ -5,7 +5,7 @@ import {
   type ProcessingImageSelectionDto,
   type ProcessingImageSelectionItemDto,
 } from '@invimport/contracts'
-import { retainedDerivedRecipe } from './projection.ts'
+import { retainedDerivedRecipe } from '#/media/projection.ts'
 import {
   selectCurrentImageSelections,
   type CurrentImageRow,

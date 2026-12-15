@@ -1,4 +1,4 @@
-import { prepareMediaTransaction } from './transaction.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { insertBlob, selectBlobByteSize, selectBlobReferenced } from './blobs.repository.ts'
 import type { PoolClient } from 'pg'
 import type { RetainedBlob } from './blob-store.service.ts'

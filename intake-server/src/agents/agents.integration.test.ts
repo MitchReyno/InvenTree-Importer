@@ -19,7 +19,7 @@ import { startProcessing } from '#/processing/jobs.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
 import { stageNativePrompt } from '#/agents/prompt.service.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

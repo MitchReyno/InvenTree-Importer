@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, chmod, readFile, writeFile, symlink, rm, realpath } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakePool } from '@invimport/test-kit/fake-pool'
-import { BlobStore, MAX_BLOB_BYTES } from '#/media/blob-store.service.ts'
+import { BlobStore, MAX_BLOB_BYTES } from './blob-store.service.ts'
 
 useSystemClock()
 

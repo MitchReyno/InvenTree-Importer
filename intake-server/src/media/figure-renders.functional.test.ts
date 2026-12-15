@@ -25,8 +25,8 @@ import {
   seedPages,
 } from '#test/support/question-figures.ts'
 import { database, transaction } from '#/db/database.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { BlobStore } from './blobs/blob-store.service.ts'
+import { readMediaStoreIdentity } from './blobs/store-identity.service.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'

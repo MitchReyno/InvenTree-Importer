@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { eq, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { mediaBlobs } from './schema.ts'
+import { mediaBlobs } from '#/media/schema.ts'
 
 /** Takes a blob's transaction advisory lock by its key. */
 export async function lockBlobKey(client: PoolClient, key: string) {

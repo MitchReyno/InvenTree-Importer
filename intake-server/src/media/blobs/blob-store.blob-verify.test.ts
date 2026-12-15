@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BlobCorruptError, BlobStore } from '#/media/blob-store.service.ts'
+import { BlobCorruptError, BlobStore } from './blob-store.service.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

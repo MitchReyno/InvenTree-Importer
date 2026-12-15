@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { mediaImageSelectionItems, mediaImageSelections } from './schema.ts'
+import { mediaImageSelectionItems, mediaImageSelections } from '#/media/schema.ts'
 import type { DecodeState, ImageRole } from './image-selection-model.ts'
 
 export interface CurrentImageRow {

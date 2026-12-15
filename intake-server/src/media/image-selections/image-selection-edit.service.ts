@@ -10,18 +10,18 @@ import type {
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
-import { canonicalMedia } from './encoding.service.ts'
-import { reservedVersionCount, requireActiveLot } from './edit-checks.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
+import { reservedVersionCount, requireActiveLot } from '#/media/edit-checks.ts'
 import { currentImageSelections } from './image-selections.service.ts'
 import type { ImageRole } from './image-selection-model.ts'
-import { mediaSnapshot } from './read.service.ts'
-import { removedVersionIds } from './removal.service.ts'
-import { DECODER_BUILD } from './media.service.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
+import { removedVersionIds } from '#/media/removal/removal.service.ts'
+import { DECODER_BUILD } from '#/media/media.service.ts'
 import {
   insertDecodeCommand,
   insertDerivation,
   selectReusableDerivations,
-} from './decode.repository.ts'
+} from '#/media/decode.repository.ts'
 import { insertImageSelection, insertImageSelectionItems } from './image-selections.repository.ts'
 
 type SelectImagesChange = Extract<MediaEditDto['change'], { kind: 'select_images' }>

@@ -3,19 +3,19 @@ import type { PoolClient } from 'pg'
 import type { MediaSnapshotDto } from '@invimport/contracts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { evidenceRemoved, evidenceRestored } from '#/processing/currentness.service.ts'
-import { activeMediaGroups } from './context.service.ts'
+import { activeMediaGroups } from '#/media/context.service.ts'
 import {
   selectApprovalPinOfEvidence,
   selectBatchEvidenceIds,
   selectOriginalVersions,
-} from './evidence.repository.ts'
+} from '#/media/evidence.repository.ts'
 import {
   insertAttachmentSelection,
   insertMembership,
   selectLatestMemberships,
-} from './groups.repository.ts'
-import { mediaSnapshot } from './read.service.ts'
-import { clearRemovedImages } from './image-selection-edit.service.ts'
+} from '#/media/groups.repository.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
+import { clearRemovedImages } from '#/media/image-selections/image-selection-edit.service.ts'
 import { currentRemovals, retainRemoval, selectionsOfVersions } from './removal.service.ts'
 
 interface RemovalChange {

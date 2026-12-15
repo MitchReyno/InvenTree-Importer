@@ -9,7 +9,7 @@ import {
 } from '@modelcontextprotocol/node'
 import { schemas } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import {
   isCapabilityShaped,
   resolveSessionCapability,

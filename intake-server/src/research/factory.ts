@@ -1,6 +1,6 @@
 import type { EventLog } from '#/events/log.ts'
 import type { Pool } from 'pg'
-import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { researchAttemptAccess } from '#/processing/research.service.ts'

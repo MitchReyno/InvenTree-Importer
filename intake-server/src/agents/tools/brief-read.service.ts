@@ -9,7 +9,7 @@ import type {
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { MediaInputContextDto } from '@invimport/contracts/media'
 import { readBatchMediaInputResult, readMediaInputScopeResults } from '#/media/inputs.service.ts'
-import { removedVersionIds } from '#/media/removal.service.ts'
+import { removedVersionIds } from '#/media/removal/removal.service.ts'
 import { activeMediaGroups } from '#/media/context.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { assembleBrief, type BriefVersion } from '#/processing/brief.service.ts'

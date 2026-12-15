@@ -17,11 +17,11 @@ import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { sealed } from '#/processing/model.ts'
-import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
-import { lockBlob, tryLockBlob } from './blob-locks.service.ts'
-import { blobReferenced, retainBlob } from './blob-reference.service.ts'
-import { prepareMediaTransaction } from './transaction.ts'
-import { tryLockMediaRevision } from './batches.service.ts'
+import { BlobStore, MIN_GC_AGE_MS } from '#/media/blobs/blob-store.service.ts'
+import { lockBlob, tryLockBlob } from '#/media/blobs/blob-locks.service.ts'
+import { blobReferenced, retainBlob } from '#/media/blobs/blob-reference.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { tryLockMediaRevision } from '#/media/batches.service.ts'
 import {
   countQueuedPreviews,
   deferFigureRenderLease,
@@ -51,9 +51,9 @@ import {
   type PreviewRow,
   type ReleasedBlob,
 } from './figure-renders.repository.ts'
-import { selectPagePreview } from './previews.repository.ts'
+import { selectPagePreview } from '#/media/previews.repository.ts'
 export type { PreviewRow, ReleasedBlob } from './figure-renders.repository.ts'
-import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
+import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
 /** A render that fails this many times settles as failed. */

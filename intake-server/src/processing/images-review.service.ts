@@ -8,7 +8,7 @@ import {
   type RetainedSessionProposalDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { imageSelections } from '#/media/image-selections.service.ts'
+import { imageSelections } from '#/media/image-selections/image-selections.service.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
 import { fail, unseal } from './model.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'

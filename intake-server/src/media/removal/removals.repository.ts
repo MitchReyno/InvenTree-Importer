@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { asc, desc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { mediaEvidenceRemovals } from './schema.ts'
+import { mediaEvidenceRemovals } from '#/media/schema.ts'
 
 /**
  * SQL that is true while the evidence item owning the `media_version` row aliased `alias` is

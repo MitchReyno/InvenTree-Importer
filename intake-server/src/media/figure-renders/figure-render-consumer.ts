@@ -1,11 +1,11 @@
 import { clock } from '#/time/clock.ts'
-import { withDecoderAdmission } from './decoder-admission.ts'
+import { withDecoderAdmission } from '#/media/decoder-admission.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
-import type { BlobStore } from './blob-store.service.ts'
-import { renderViewIsolated } from './decoder-runner.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import { renderViewIsolated } from '#/media/decoder-runner.ts'
 import { FIGURE_RENDER_CHANNEL } from './figure-renders.repository.ts'
 import {
   figureRenderRuns,

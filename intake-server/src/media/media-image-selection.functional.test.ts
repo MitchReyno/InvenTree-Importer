@@ -13,7 +13,7 @@ import {
 } from '@invimport/contracts'
 import { captureService } from '#/capture/capture.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { imageSelections } from '#/media/image-selections.service.ts'
+import { imageSelections } from './image-selections/image-selections.service.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { database, transaction } from '#/db/database.ts'
 import { dropMediaRoles, mediaWorld, openMediaRole } from '#test/support/media-world.ts'

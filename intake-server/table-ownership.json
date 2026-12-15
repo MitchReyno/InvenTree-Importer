@@ -158,7 +158,7 @@
       ],
       "decisions": {
         "processing_figure_blob_release": "Moved from processing: the figure-render sweep alone records and collects released blobs.",
-        "processing_figure_render": "Moved from processing: media/figure-renders.service.ts owns the render queue (dedupe, leases, settlement, requeue, sweep); processing reads its state."
+        "processing_figure_render": "Moved from processing: media/figure-renders/figure-renders.service.ts owns the render queue (dedupe, leases, settlement, requeue, sweep); processing reads its state."
       }
     },
     "operations": {
@@ -786,14 +786,14 @@
     {
       "producer": {
         "owner": "media",
-        "file": "src/media/figure-renders.repository.ts",
+        "file": "src/media/figure-renders/figure-renders.repository.ts",
         "name": "CLAIMABLE",
         "fingerprint": "6c1678a3cb448eb0"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "lockNextClaimableRender",
           "fingerprint": "4db0489706012fa9",
           "count": 1
@@ -803,20 +803,20 @@
     {
       "producer": {
         "owner": "media",
-        "file": "src/media/figure-renders.repository.ts",
+        "file": "src/media/figure-renders/figure-renders.repository.ts",
         "name": "REQUEUE_CANDIDATES",
         "fingerprint": "dd8c49cbdcf71a2a"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "selectRequeueBatches",
           "fingerprint": "92b18c8d68e9ae07",
           "count": 1
         },
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "lockRequeueCandidates",
           "fingerprint": "a5c12127de35b5fc",
           "count": 1
@@ -826,20 +826,20 @@
     {
       "producer": {
         "owner": "media",
-        "file": "src/media/figure-renders.repository.ts",
+        "file": "src/media/figure-renders/figure-renders.repository.ts",
         "name": "VIEW_REFERENCED",
         "fingerprint": "b16dbfc3546b1ce4"
       },
       "constants": [],
       "consumers": [
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "REQUEUE_CANDIDATES",
           "fingerprint": "51b86956719ac5a2",
           "count": 1
         },
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "deleteSweptFigureRenders",
           "fingerprint": "adde575cc66c3cdb",
           "count": 1
@@ -849,7 +849,7 @@
     {
       "producer": {
         "owner": "media",
-        "file": "src/media/removals.repository.ts",
+        "file": "src/media/removal/removals.repository.ts",
         "name": "versionRemovedSql",
         "fingerprint": "58c7148a9e08d06d"
       },
@@ -910,37 +910,37 @@
           "count": 1
         },
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "REQUEUE_CANDIDATES",
           "fingerprint": "51b86956719ac5a2",
           "count": 1
         },
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "CLAIMABLE",
           "fingerprint": "63dd9a69f7f53d3b",
           "count": 1
         },
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "deleteSweptFigureRenders",
           "fingerprint": "adde575cc66c3cdb",
           "count": 1
         },
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "selectRenderPhotoRemoved",
           "fingerprint": "c6f41f66bd2eaaff",
           "count": 1
         },
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "selectProposalImageRender",
           "fingerprint": "e9286192581ef696",
           "count": 1
         },
         {
-          "file": "src/media/figure-renders.repository.ts",
+          "file": "src/media/figure-renders/figure-renders.repository.ts",
           "function": "selectQuestionFigureRender",
           "fingerprint": "fe920fced15ffe09",
           "count": 1
@@ -952,7 +952,7 @@
           "count": 1
         },
         {
-          "file": "src/media/removals.repository.ts",
+          "file": "src/media/removal/removals.repository.ts",
           "function": "selectRemovedVersions",
           "fingerprint": "2ce9ffa0c65cd0c0",
           "count": 1
@@ -2157,7 +2157,7 @@
       "reason": "Reads the batch's observations of each version with their lots, so the media snapshot links versions to observations at one snapshot."
     },
     {
-      "file": "src/media/figure-renders.repository.ts",
+      "file": "src/media/figure-renders/figure-renders.repository.ts",
       "fingerprint": "adde575cc66c3cdb",
       "count": 1,
       "access": "write",
@@ -2169,7 +2169,7 @@
       "reason": "Deletes the scope's expired, unreferenced and removed-photo renders in one statement, so a preview asked again meanwhile keeps its row."
     },
     {
-      "file": "src/media/figure-renders.repository.ts",
+      "file": "src/media/figure-renders/figure-renders.repository.ts",
       "fingerprint": "e9286192581ef696",
       "count": 1,
       "access": "read",
@@ -2181,7 +2181,7 @@
       "reason": "Reads an Images proposal's render with its version, so the image is served only while a proposal shows it and its photo is present."
     },
     {
-      "file": "src/media/figure-renders.repository.ts",
+      "file": "src/media/figure-renders/figure-renders.repository.ts",
       "fingerprint": "fe920fced15ffe09",
       "count": 1,
       "access": "read",
