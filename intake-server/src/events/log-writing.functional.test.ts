@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe } from 'node:test'
-import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
+import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turns/turn-claimed.ts'
 
 describe('log-writing', () => {
   const CHILD = fileURLToPath(new URL('../../tests/fixtures/log-child.ts', import.meta.url))

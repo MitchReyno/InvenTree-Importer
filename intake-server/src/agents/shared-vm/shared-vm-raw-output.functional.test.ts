@@ -25,12 +25,12 @@ import {
   type TrailerDrop,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
-import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
+import { serveGuestTurn } from './turns/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
-import { serveWorkerTurn } from '#/agents/shared-vm/worker-turn.ts'
+import { serveWorkerTurn } from './turns/worker-turn.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import type { nativeTurn } from './turns/native-turn.ts'
 import {
   bridgeFixture,
   closes,

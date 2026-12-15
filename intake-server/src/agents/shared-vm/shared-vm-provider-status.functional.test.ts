@@ -17,17 +17,17 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge, type BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { CodexAccount, type AccountRpc } from './credentials/codex-login.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.service.ts'
 import {
   credentialStore,
   readClaudeStatus,
   readClaudeToken,
-} from '#/agents/shared-vm/claude-credential.ts'
-import { claudeStatusReader, codexStatusReader } from '#/agents/shared-vm/credential-status.ts'
-import { legacyRevision } from '#/agents/shared-vm/credential-command.ts'
+} from './credentials/claude-credential.ts'
+import { claudeStatusReader, codexStatusReader } from './credentials/credential-status.ts'
+import { legacyRevision } from './credentials/credential-command.ts'
 import {
   LEGACY_STATUS_PROTOCOL,
   STATUS_PROTOCOL,

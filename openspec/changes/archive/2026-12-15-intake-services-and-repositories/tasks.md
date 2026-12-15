@@ -5,7 +5,7 @@
 - [Proposal](proposal.md), [design assessment](design.md) and the reuse recommendation: the service and repository convention, enforced by a policy test built on the TypeScript compiler API, plus ESLint `no-restricted-imports`. No new dependency.
 - Specs: the change declares `skip_specs: true`. It is a behaviour-preserving refactor; there is no behavioural delta.
 - Change name: `intake-services-and-repositories`. Every delivering branch and every commit and PR subject includes it.
-- Linked item: BI-052 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked item: BI-052 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Prerequisites outside this change: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A; BI-041 PR-F before PR-C to PR-I. All satisfied: BI-041 is Done, and BI-060 (`intake-tests-by-name`) has since moved every intake test next to its code.
 
 ## Completion and commit ordering
@@ -300,10 +300,10 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
   - no unchecked box left in `tasks.md`;
   - after this pull request merges into `main`, the change's worktrees and local branches are removed and the change is fully archived.
 
-- [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. With it gone, share the SQL that PR-H had to repeat because a shared helper counted as a new fragment producer: the lane conditions in `agents/session/group-lanes.repository.ts` (including the not-withdrawn predicate, `deliverableInboxItem`) and the `match`-item filter in `agents/tools/inbox.repository.ts`, and remove their `TODO(task 10.2)` comments. Run `pnpm test:tooling` and the lint workflow's checks. Removing it fixes the extraction-allowance known issues #874, #875 and #876, so PR-Z's body closes them and removes their TODOs with the file.
-- [ ] 10.3 Run `pnpm openspec:overlap --change intake-services-and-repositories`. The change declares `skip_specs: true`, so there is nothing to sync.
-- [ ] 10.4 Record the final open items in `notes.md`, including the design's follow-ups with the item that owns each. Archive the change and update BI-052's link and status.
+- [x] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
+- [x] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. With it gone, share the SQL that PR-H had to repeat because a shared helper counted as a new fragment producer: the lane conditions in `agents/session/group-lanes.repository.ts` (including the not-withdrawn predicate, `deliverableInboxItem`) and the `match`-item filter in `agents/tools/inbox.repository.ts`, and remove their `TODO(task 10.2)` comments. Run `pnpm test:tooling` and the lint workflow's checks. Removing it fixes the extraction-allowance known issues #874, #875 and #876, so PR-Z's body closes them and removes their TODOs with the file.
+- [x] 10.3 Run `pnpm openspec:overlap --change intake-services-and-repositories`. The change declares `skip_specs: true`, so there is nothing to sync.
+- [x] 10.4 Record the final open items in `notes.md`, including the design's follow-ups with the item that owns each. Archive the change and update BI-052's link and status.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

@@ -6,7 +6,7 @@ import { requireCodexSessionVersion } from '#/agents/session/session-admission.t
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { codexVersion, listCodexModels } from '#/agents/model-catalog/cli-readers.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
-import type { GuestCatalogRead } from './model-catalog.ts'
+import type { GuestCatalogRead } from '#/agents/shared-vm/model-catalog.ts'
 import {
   LOGIN_ID_PATTERN,
   VERSION_ID_PATTERN,

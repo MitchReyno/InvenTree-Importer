@@ -13,8 +13,8 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startRawOutputWriter } from '#/agents/raw-output-storage.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { serveGuestTurn } from '#/agents/shared-vm/turns/guest-turn.ts'
+import { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
 import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 
 /**

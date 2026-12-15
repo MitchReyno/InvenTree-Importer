@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
+import { TURN_CLAIMED_MARKER } from './turns/turn-claimed.ts'
 
 describe('guest-main', () => {
   test('a guest that cannot start writes one refusal record that keeps its cause', async (t) => {

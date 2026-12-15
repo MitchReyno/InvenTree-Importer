@@ -3,8 +3,8 @@
 // image reads from the guest defaults, and changes nothing else.
 import '#/time/install.ts'
 import { join } from 'node:path'
-import { VersionStore } from './credential-versions.ts'
-import { convertForRollback } from './credential-rollback.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
+import { convertForRollback } from './credentials/credential-rollback.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 

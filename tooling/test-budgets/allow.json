@@ -40,7 +40,7 @@
     "issue": 643
   },
   {
-    "file": "intake-server/src/agents/shared-vm/shared-vm-credential-intent.test.ts",
+    "file": "intake-server/src/agents/shared-vm/credentials/shared-vm-credential-intent.test.ts",
     "issue": 643
   },
   {

@@ -3,15 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import {
-  importLegacyClaude,
-  importLegacyCodex,
-  moveFile,
-} from '#/agents/shared-vm/credential-import.ts'
-import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
-import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
+import { credentialStore, readClaudeToken } from './claude-credential.ts'
+import { VersionStore } from './credential-versions.ts'
+import { importLegacyClaude, importLegacyCodex, moveFile } from './credential-import.ts'
+import { convertForRollback } from './credential-rollback.ts'
+import type { RetireClient } from './credential-command.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-credential-import', () => {

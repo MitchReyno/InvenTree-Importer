@@ -37,7 +37,7 @@ SOCKET = Path("/run/egress/codex.sock" if ROUTE.startswith("codex") else "/run/e
 POLICY_PATH = Path("/run/policy/policy.json")
 POLICY_VERSION = 2
 POLICY_KEYS = {"version", "route", "public_pages", "protected_hosts"}
-# Both limits match intake-server/src/agents/shared-vm/turn-policy.ts, which refuses larger.
+# Both limits match intake-server/src/agents/shared-vm/turns/turn-policy.ts, which refuses larger.
 MAX_PROTECTED_HOSTS = 32
 MAX_POLICY_BYTES = 16384
 HEADER_TIMEOUT_S = 5

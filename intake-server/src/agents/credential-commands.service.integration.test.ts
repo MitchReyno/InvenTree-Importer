@@ -23,7 +23,7 @@ import {
   readClaudeCredential,
   type CredentialCommandContext,
 } from '#/agents/credential-commands.service.ts'
-import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
 

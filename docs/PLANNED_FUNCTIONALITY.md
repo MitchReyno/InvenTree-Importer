@@ -631,13 +631,13 @@ BI-060 left 202 of the intake server's 363 test files under `tests/`, because it
 
 #### BI-052 — Intake services and repositories
 
-The intake server's SQL sits inside its logic files, and modules read and write each other's tables directly, although the architecture says they should not; `agents` alone writes eleven `processing` tables. Each module moves the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules reach its data only through its services. A policy test, with a legacy list that can only shrink, fails when SQL for a table appears outside its owner's repositories, and ESLint flags the import rules. Statements, locks and transactions are moved unchanged; each PR shows every test still runs with the same outcome, and review reads the diff as a move.
+The intake server's SQL sat inside its logic files, and modules read and wrote each other's tables directly, although the architecture said they should not; `agents` alone wrote eleven `processing` tables. Each module moved the SQL for its own tables into `*.repository.ts` files and its use cases into `*.service.ts` files, and other modules now reach its data only through its services. A policy test fails when SQL for a table appears outside its owner's repositories or a listed exception, and ESLint flags the import rules. Statements, locks and transactions were moved unchanged apart from the changes each PR declared, such as literals that became parameters. Each PR compared every PostgreSQL and process test's outcome with its base, and review read the diff as a move.
 
 - Change: `intake-services-and-repositories`
-- Status: In progress
+- Status: Done — delivered in PR-A to PR-I (#813, #842, #868, #871, #872, #873, #877, #894 with #897, and #905); the ownership map has no statements left to move.
 - Size: L — about 186 source files across every module that touches a table, in nine delivery PRs (rules and check, then one per table owner) and a final sync-and-archive PR; no product change.
 - Prerequisites: BI-041 (`test-kinds-and-test-kit`) PR-B and PR-D before PR-A, and its PR-F before PR-C, so tests move once into the new layout (satisfied: BI-041 is Done). Coordinates with BI-033 (`provision-grants-once`), whose privilege and ownership commands the check exempts command by command. BI-060 (`intake-tests-by-name`) is Done. Its move PR updated this plan’s test paths, so each owner move carries its colocated tests.
-- OpenSpec: [intake-services-and-repositories](../openspec/changes/intake-services-and-repositories/)
+- OpenSpec: [intake-services-and-repositories](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/)
 
 #### BI-011 — Remove unused legacy code
 
@@ -656,7 +656,7 @@ Several source folders hold 50 to 125 files directly, which makes one feature's 
 - Change: `group-source-folders`
 - Status: In progress — the frontend move (PR-A) merged on 2026-12-15; the shared-vm and intake module moves wait on their prerequisites.
 - Size: M — three move PRs, each a mapping, an import rewrite and a before-and-after test comparison.
-- Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/intake-services-and-repositories/).
+- Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/).
 - OpenSpec: [group-source-folders](../openspec/changes/group-source-folders/)
 
 #### BI-064 — Node packages' tests on Vitest
@@ -666,19 +666,19 @@ The intake server, contracts, media decoder and test kit run their tests on Node
 - Change: `node-tests-on-vitest`
 - Status: Planned
 - Size: L — about 450 test files by codemod, 11 by hand, and the CI shard, report, budget and coverage tooling.
-- Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/group-source-folders/) and the test changes of [BI-055](../openspec/changes/inject-the-clock/).
+- Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/group-source-folders/) and the test changes of [BI-055](../openspec/changes/inject-the-clock/).
 - OpenSpec: [node-tests-on-vitest](../openspec/changes/node-tests-on-vitest/)
 
 ### Unassessed
 
 #### BI-053 — Module public surfaces
 
-On 2026-12-11, intake-server code imported 175 distinct files from other modules, counting static and dynamic imports. `agents` alone imported `processing` internals in 150 places, and no module declares which of its files others may use. After BI-052 puts each module's data behind its services, this extends the same rule to all code: a module's public surface is its `*.service.ts` files and named type and contract files, other modules import nothing else, and the plan decides where BI-052's channel adapters and shared SQL fragments fit. ESLint `no-restricted-imports`, with a legacy list that can only shrink, enforces it, reusing BI-052's per-module setup. BI-052's design lists it as a follow-up under [Risks and open decisions](../openspec/changes/intake-services-and-repositories/design.md#risks-and-open-decisions).
+On 2026-12-11, intake-server code imported 175 distinct files from other modules, counting static and dynamic imports. `agents` alone imported `processing` internals in 150 places, and no module declares which of its files others may use. After BI-052 puts each module's data behind its services, this extends the same rule to all code: a module's public surface is its `*.service.ts` files and named type and contract files, other modules import nothing else, and the plan decides where BI-052's channel adapters and shared SQL fragments fit. ESLint `no-restricted-imports`, with a legacy list that can only shrink, enforces it, reusing BI-052's per-module setup. BI-052's design lists it as a follow-up under [Risks and open decisions](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/design.md#risks-and-open-decisions).
 
 - Change: `module-public-surfaces`
 - Status: Proposed
 - Size: Unknown — 175 cross-module import targets on 2026-12-11; many clear as BI-052's owner PRs move code behind services.
-- Prerequisites: [BI-052](../openspec/changes/intake-services-and-repositories/) PR-I, not yet satisfied. It finishes moving every module that reaches the database behind services and extends BI-052's per-module ESLint setup to every module, which this item builds on.
+- Prerequisites: [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/) PR-I (satisfied: merged in #905). It finished moving every module that reaches the database behind services and extended BI-052's per-module ESLint setup to every module, which this item builds on.
 - OpenSpec: [module-public-surfaces](../openspec/changes/module-public-surfaces/)
 
 #### BI-054 — Read configuration only at the edges
@@ -688,7 +688,7 @@ Fifteen intake-server files read `process.env` although they are neither `config
 - Change: `read-config-at-the-edges`
 - Status: Proposed
 - Size: Unknown — 15 files on 2026-12-11, four of them development tooling under `src/dev/`.
-- Prerequisites: None. Coordinates with [BI-052](../openspec/changes/intake-services-and-repositories/), whose owner PRs move some of the same files: whichever touches a file second adapts.
+- Prerequisites: None. Coordinates with [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), whose owner PRs move some of the same files: whichever touches a file second adapts.
 - OpenSpec: [read-config-at-the-edges](../openspec/changes/read-config-at-the-edges/)
 
 #### BI-055 — Inject the clock
@@ -698,7 +698,7 @@ Fifty-three intake-server files, 27 of them in `agents`, read the time directly 
 - Change: `inject-the-clock`
 - Status: In progress — PR-A (the clock's wall readings, the lint rule and its list, the guidelines, the Match sweep) and PR-B (logging, request timing, and the capture, records, header, live, review and Match modules) are merged, with the clock passed as an argument. On 2026-12-15 Mitch replaced the argument with a process-wide clock that throws when none is installed; PR-G1 (that clock, and media) is merged, PR-G2 (removing the arguments from logging and the server modules) is in progress, and sessions, the VM and the list's removal remain. Mitch narrowed the change to the reads on 2026-12-14.
 - Size: L — 54 source files, their callers and 25 entry points on 2026-12-14, in six delivery PRs (rule and list, four conversions by area, list removal) and a final archive PR; no product change.
-- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, with [BI-052](../openspec/changes/intake-services-and-repositories/), whose owner PRs move some of the same files and whose services take the clock, and with BI-054 (`read-config-at-the-edges`), which names the same entry points.
+- Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, with [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), whose owner PRs move some of the same files and whose services take the clock, and with BI-054 (`read-config-at-the-edges`), which names the same entry points.
 - OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)
 
 #### BI-062 — Monotonic deadlines and timers on the clock

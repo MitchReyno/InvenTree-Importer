@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { CodexAccount, type AccountRpc } from './codex-login.ts'
+import { VersionStore } from './credential-versions.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import { codexModels } from '#/agents/model-catalog/normalise.ts'
 
@@ -22,7 +22,7 @@ describe('shared-vm-codex-catalog', async () => {
   const page = JSON.parse(
     await readFile(
       new URL(
-        '../../../tests/fixtures/model-catalog/codex-model-list-0.166.0.json',
+        '../../../../tests/fixtures/model-catalog/codex-model-list-0.166.0.json',
         import.meta.url,
       ),
       'utf8',

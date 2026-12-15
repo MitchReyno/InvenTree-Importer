@@ -58,9 +58,9 @@ import {
   type SweepOutcome,
 } from '#/media/figure-renders.service.ts'
 import { runFigureRenderConsumer } from '#/media/figure-render-consumer.ts'
-import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence-release.ts'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
-import { stageEvidence } from '#/agents/shared-vm/stage-evidence.ts'
+import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence/evidence-release.ts'
+import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
+import { stageEvidence } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { recordingLog } from '#/events/log.ts'

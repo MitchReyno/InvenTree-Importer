@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import type { KeyCommand, GuestCommandAnswer } from './credential-command.ts'
+import type { KeyCommand, GuestCommandAnswer } from './credentials/credential-command.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -15,8 +15,8 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { CodexAccount } from './credentials/codex-login.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
 import {
   CLAUDE_TOKEN_PATTERN,
   COMMAND_FRAME_LIMIT,
@@ -27,7 +27,7 @@ import {
   legacyRevision,
   serveCredentialCommands,
   type CommandRunner,
-} from '#/agents/shared-vm/credential-command.ts'
+} from './credentials/credential-command.ts'
 import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 

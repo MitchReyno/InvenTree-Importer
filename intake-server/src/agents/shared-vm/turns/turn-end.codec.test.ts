@@ -20,7 +20,7 @@ import {
   workerFrame,
   type FieldDrop,
   type TurnEnd,
-} from '#/agents/shared-vm/turn-end.ts'
+} from './turn-end.ts'
 import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 

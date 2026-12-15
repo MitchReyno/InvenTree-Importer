@@ -16,7 +16,7 @@ import {
   credentialCommand,
   guestCommandAnswer,
   type CredentialCommand,
-} from './shared-vm/credential-command.ts'
+} from './shared-vm/credentials/credential-command.ts'
 import type { StatusProvider } from './shared-vm/provider-status.ts'
 import { notifyBefore, REPLY_MARGIN_MS } from './provider-status-channel.ts'
 

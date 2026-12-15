@@ -13,8 +13,8 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
-import { claudeCatalogReader } from '#/agents/shared-vm/credential-catalog.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { claudeCatalogReader } from './credentials/credential-catalog.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
 import {
   CATALOG_FRAME_BYTES,
   CATALOG_PROTOCOL,

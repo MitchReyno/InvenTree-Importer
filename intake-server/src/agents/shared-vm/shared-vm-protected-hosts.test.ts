@@ -9,11 +9,7 @@ import {
   MAX_PROTECTED_HOSTS,
   protectedHosts,
 } from '#/agents/shared-vm/protected-hosts.ts'
-import {
-  MAX_TURN_POLICY_BYTES,
-  turnPolicy,
-  writeTurnPolicy,
-} from '#/agents/shared-vm/turn-policy.ts'
+import { MAX_TURN_POLICY_BYTES, turnPolicy, writeTurnPolicy } from './turns/turn-policy.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-protected-hosts', () => {

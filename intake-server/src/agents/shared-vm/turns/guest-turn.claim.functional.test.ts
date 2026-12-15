@@ -11,7 +11,7 @@ import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { GUEST_LANE } from '#test/support/vm-hops.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
-import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
+import { serveGuestTurn } from './guest-turn.ts'
 import { describe } from 'node:test'
 
 useSystemClock()

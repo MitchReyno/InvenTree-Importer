@@ -19,15 +19,18 @@ import { declaredString } from '#test/support/declared-constant.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
+import { CodexAccount } from './shared-vm/credentials/codex-login.ts'
 import {
   claudeStatusReader,
   codexStatusReader,
   startStatusService,
-} from '#/agents/shared-vm/credential-status.ts'
+} from './shared-vm/credentials/credential-status.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
-import { claudeVersionRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import {
+  claudeVersionRunner,
+  startCommandService,
+} from './shared-vm/credentials/credential-command.ts'
+import { VersionStore } from './shared-vm/credentials/credential-versions.ts'
 import { lastSignInFailures } from '#/agents/sign-in-failures.service.ts'
 import { describe } from 'node:test'
 

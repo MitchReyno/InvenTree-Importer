@@ -7,11 +7,11 @@ import { dirname } from 'node:path'
 import { once } from 'node:events'
 import { createServer, type Server, type Socket } from 'node:net'
 import { connect, type ConnectionOptions } from 'node:tls'
-import { Frames } from './frames.ts'
-import { pairing } from './pair.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
 import { settled } from '#/events/settled.ts'
 import { ENDED_EXPIRED, type CodexAccount, type CodexActionResult } from './codex-login.ts'
-import type { StatusProvider } from './provider-status.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import {
   decodeDefaultFact,
   defaultOf,

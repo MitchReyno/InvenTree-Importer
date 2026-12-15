@@ -42,7 +42,7 @@ Tasks 7, 9 and 10 each convert a set of files (tasks 4 and 5 followed the same s
 Each conversion PR runs, and records in its body with the commit they ran on:
 
 - `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm format:check`.
-- `node tooling/data-layer/ownership.cjs check` and `node tooling/data-layer/entries-shrink.cjs <base-sha>`, after regenerating the map if a statement moved.
+- `node tooling/data-layer/ownership.cjs check`, after regenerating the map if a statement moved.
 - `pnpm test:intake` (unit and policy) and `pnpm test:tooling`.
 - `pnpm db:intake test:files <file>...` for each integration and functional file that covers a converted file. The full PostgreSQL and process tiers run in CI only.
 - A start of each entry point the PR touches that can be started locally, or the process test that starts it, to show nothing reads time before the install.

@@ -10,7 +10,7 @@ import {
 } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import type { EventLog } from '#/events/log.ts'
-import { refusalOutcome, TURN_OUTCOMES, type TurnOutcome } from './journal.ts'
+import { refusalOutcome, TURN_OUTCOMES, type TurnOutcome } from '#/agents/shared-vm/journal.ts'
 
 /** One turn's end, as a fact independent of any envelope. */
 export interface TurnEnd {
