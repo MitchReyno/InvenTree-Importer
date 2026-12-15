@@ -189,6 +189,29 @@ Found by searching every file outside archives for an intake test path (`tests/<
 
 A search can miss a reader. The gate behind the table is the rehearsal in task 2: the move runs on a scratch copy of the tree and the selected checks run on the result.
 
+### CI checks named by kind
+
+Added with PR-A2. Before it, the intake server's tests reported under two groups and three naming schemes: `Test / Intake unit`, `Test / Intake policy`, a summary named `Test / Intake contracts and HTTP`, and `Intake database / Intake integration 1/4` with rollups named for PostgreSQL and process. The kinds are now the tiers and the file suffixes, so the checks use the same words:
+
+| Check | What runs |
+| --- | --- |
+| `Intake Tests / Unit` | `test:unit`, one job |
+| `Intake Tests / Policy` | `test:policy`, one job |
+| `Intake Tests / Integration (1/4)` to `(4/4)` | `test:pg` in four shards |
+| `Intake Tests / Integration` | Rollup: the combined report; fails unless every shard passed |
+| `Intake Tests / Functional (1/4)` to `(4/4)`, `Functional (serial)` | `test:process:parallel` in four shards and `test:process:serial` |
+| `Intake Tests / Functional` | Rollup, as above |
+| `Test / Packages and tooling` | Contracts, tooling, test kit and media decoder |
+
+- **One reusable workflow, always called.** `ci.yml` calls `intake-tests.yml` on every run and each job skips itself. A required check inside a workflow that was not called would never report, and would block the merge.
+- **A selected rollup always gives its verdict.** A skipped required check passes, so a rollup skips only on the condition that skips its shards: intake not selected, or a draft. Otherwise it runs whatever happened to them, and its report step runs whatever happened before it. A cancelled or half-run group then fails the required check instead of skipping it.
+- **A rollup counts its shards.** It is told how many rows its matrix has and fails unless that many reports arrived. GitHub can give the shard jobs a combined result of success when one leg never ran, so the combined result alone is not enough.
+- **A rollup only where there are shards.** A shard's name changes with the shard count, so the required name is the rollup's. Unit and Policy are required directly; the summary job that stood in for them is removed. A skipped job counts as passed for a required check, as before.
+- **Shard count follows the time.** A shard that passes ten minutes is split. The two parallel functional shards took about 15 minutes each, so there are four. Integration's slowest shard takes about nine, and stays at four.
+- **Packages stay under Test.** They are not intake-server tests. The job is renamed because it is now required by name.
+- **Alternative: require every shard by name.** Rejected. Changing a shard count would then need a ruleset change.
+- **Deep and the tier baseline keep their own names.** They are separate workflows, and neither is required. The baseline runs the shards only.
+
 ## State, authority and failure behavior
 
 No runtime state, stored data, authority or external effect changes. Failure behaviour is the tooling's:
@@ -202,7 +225,7 @@ No runtime state, stored data, authority or external effect changes. Failure beh
 
 | Claim                                             | Check                                                                                                                                                                                                                                                                                                                                                                       | Boundary it establishes                               |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Every case still runs once, with the same outcome | `tier-baseline.yml` is dispatched with `fast` set, at the move PR's exact base and head, with the inventory reporter. All eight report manifests must name the expected SHA. The rows of type `case` from the four owning scripts, with each file mapped through the table, are equal as a multiset over all scripts together, so a file that changes script is still matched. For the split PR the split map gives each part's original file, and only the outer suite name is left out of the key | Node's test events on Ubuntu at two exact SHAs |
+| Every case still runs once, with the same outcome | `tier-baseline.yml` is dispatched with `fast` set, at the move PR's exact base and head, with the inventory reporter. Every report manifest, the nine shards and the fast suite, must name the expected SHA. The rows of type `case` from the four owning scripts, with each file mapped through the table, are equal as a multiset over all scripts together, so a file that changes script is still matched. For the split PR the split map gives each part's original file, and only the outer suite name is left out of the key | Node's test events on Ubuntu at two exact SHAs |
 | The comparison is stable                          | Two runs at the base are compared first. A name that differs between them is listed and left out by exact name                                                                                                                                                                                                                                                              | The named exclusions                                  |
 | Each file runs in the script its name selects     | The existing `uncollected-test` and `wrong-tier-script` findings on the moved tree                                                                                                                                                                                                                                                                                          | Static rules on the real tree                         |
 | Each moved file passes under its kind             | The guard runs in every script; CI's unit, policy, integration and functional jobs pass on the head                                                                                                                                                                                                                                                                         | The guard's limits                                    |
@@ -233,4 +256,5 @@ Each PR can be reverted on its own until the next merges. A revert of PR-B resto
 - **Open branches.** #576, #813, #822 and #828 touch files under `tests/`. Each takes a merge of `main` after PR-B; the move PR's body lists the mapping.
 - **BI-052.** An owner PR open when PR-B merges takes a merge of `main`. If an owner PR merges first, PR-B regenerates the table.
 - **The register can go stale in meaning.** A test's cases can change until its listed reason no longer holds. Nothing detects that. It is a review matter, and the cost is a misplaced test.
+- **Required check names change in PR-A2.** The ruleset changes at that merge. A pull request opened before it reports the old names, and merges only after it takes `main`.
 - No decision needs Mitch.

@@ -105,86 +105,13 @@ jobs:
       - name: Request targets in the browser
         run: pnpm --filter @invimport/frontend check:request-targets
 
-  intake-unit:
-    name: Intake unit
-    if: ${{ inputs.intake && !inputs.draft }}
-    runs-on: ubuntu-latest
-    # Sequence and property tests run the pinned ci counts.
-    env:
-      TEST_PROFILE: ci
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-      - uses: pnpm/action-setup@v5
-      - name: Frozen workspace install
-        run: pnpm install --frozen-lockfile
-      - name: Test report directory
-        run: mkdir -p "$RUNNER_TEMP/test-reports"
-      - name: Run intake unit tests
-        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"
-        env:
-          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-unit.xml
-      - name: Test speed report
-        if: ${{ !cancelled() }}
-        run: >-
-          node tooling/test-budgets/report.cjs
-          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-unit.xml"
-          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
-          --json "$RUNNER_TEMP/test-reports/speed.json"
-          >> "$GITHUB_STEP_SUMMARY"
-      - name: Keep the test speed data
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: test-speed-intake-unit
-          path: ${{ runner.temp }}/test-reports/
-          if-no-files-found: warn
-          retention-days: 14
-
-  intake-policy:
-    name: Intake policy
-    if: ${{ inputs.intake && !inputs.draft }}
-    runs-on: ubuntu-latest
-    # Sequence and property tests run the pinned ci counts.
-    env:
-      TEST_PROFILE: ci
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-      - uses: pnpm/action-setup@v5
-      - name: Frozen workspace install
-        run: pnpm install --frozen-lockfile
-      - name: Test report directory
-        run: mkdir -p "$RUNNER_TEMP/test-reports"
-      - name: Run intake policy tests
-        run: pnpm --filter @invimport/intake-server test:policy
-        env:
-          INTAKE_TEST_JUNIT: ${{ runner.temp }}/test-reports/intake-policy.xml
-      - name: Test speed report
-        if: ${{ !cancelled() }}
-        run: >-
-          node tooling/test-budgets/report.cjs
-          --junit "intake-server=$RUNNER_TEMP/test-reports/intake-policy.xml"
-          --json "$RUNNER_TEMP/test-reports/speed.json"
-          >> "$GITHUB_STEP_SUMMARY"
-      - name: Keep the test speed data
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: test-speed-intake-policy
-          path: ${{ runner.temp }}/test-reports/
-          if-no-files-found: warn
-          retention-days: 14
-
   intake-packages:
-    name: Contracts, tooling and supporting packages
+    name: Packages and tooling
     # A draft skips this suite, including its deep contract run. Marking ready runs it.
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
+    # A test that leaves a child process behind would otherwise hold the job for hours.
+    timeout-minutes: 20
     # Sequence and property tests run the pinned ci counts.
     env:
       TEST_PROFILE: ci
@@ -258,18 +185,6 @@ jobs:
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           retention-days: 14
-
-  # Preserve the required check name. A selected dependency that fails or skips must block it.
-  intake:
-    name: Intake contracts and HTTP
-    needs: [intake-unit, intake-policy, intake-packages]
-    if: ${{ !cancelled() && inputs.intake && !inputs.draft }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require each selected job to pass
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: test "$RESULTS" = "success success success"
 
   # Not a required check yet; see e2e/README.md.
   e2e:

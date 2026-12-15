@@ -2,7 +2,13 @@
 
 ## Open items
 
-None. This change fixes no known issue. Related: #634, #635 and #643.
+Final, at archive. This change fixes no known issue and leaves none: no finding about merged behaviour is open. Related: #634, #635 and #643.
+
+- **Delivered.** The plan in #831, the rules and table in #848, the move in #864, the splits in #865 and the CI checks named by kind in #863. 285 intake test files sit beside the code and 92 are under `tests/`, each listed in the register. Before, it was 168 and 204.
+- **The ruleset.** Mitch approved the change on 2026-12-15. "Require CI checks to pass" now requires `Test / Packages and tooling`, `Intake Tests / Unit`, `Intake Tests / Policy`, `Intake Tests / Integration` and `Intake Tests / Functional` in place of the three old names. Nothing else in it changed. A pull request opened before #863 merged reports the old names and merges only after it takes `main`.
+- **Not shown by any run** (limits, not defects): GitHub's conclusions for the rollups on a really cancelled run, and a rerun of only the failed shards. If a partial rerun did not find the earlier attempts' reports, the rollup would fail and a full rerun would clear it.
+- **The register can go stale in meaning.** Nothing detects a listed reason that no longer holds; review does, as the design says.
+- **Seen during delivery, already tracked:** the intermittent provider-status case (#659) failed once in #863's CI and once in a base baseline run, and the tooling job hung once on #673.
 
 ## PR-C: the splits
 
@@ -109,6 +115,68 @@ No blocking finding. Three minor ones, all fixed:
 - The refusal case for a directory failed on its name before the regular-file check. It now uses a directory in the package whose name matches. Removing the check makes the case fail.
 - The root guide's command table called the integration command PostgreSQL tests. It now says PostgreSQL or the assembled app.
 - These notes said `deep.yml` was unchanged. It gains no entry; its one edit is a path.
+## PR-A2: intake checks named by kind
+
+Mitch asked for this on 2026-12-14, while PR-A was in CI: one group, `Intake Tests`, with a check per kind, and the bigger ones sharded. It is task 6.
+
+### Scope and bar
+
+- Scope: the names and grouping of the intake server's CI jobs, the functional shard count, time limits on three jobs, and every reader of the old names. Non-goals: what any job runs, path selection, the Deep and tier-baseline workflows' own names, artifact names.
+- Bar for a blocking finding: a selected job that no longer runs, a required check that cannot report or cannot fail, a baseline that no longer measures every shard, or a reader left on an old name that fails a check. Wording and speed findings do not block.
+
+### Decisions
+
+- **Its own PR, before the move.** A rename of required checks merges alone, so the ruleset changes with one merge and the move's CI already runs under the new names.
+- **The summary job is removed.** It existed to keep one required name over three jobs. Each of the three is now required by name.
+- **Functional goes from two parallel shards to four.** On PR-A's last run the two took 921 s and 922 s of a 1,200 s limit, 863 s of it in tests. Integration's shards took 281 s to 527 s and stay at four. Unit took 150 s and is not sharded.
+- **Time limits on Unit, Policy and Packages and tooling.** PR-A's first CI run sat for 25 minutes in the tooling step on known issue #673, in a job with no limit. The limit does not fix #673; it bounds it.
+- **Artifact names are unchanged** (`intake-shard-pg-*`, `intake-shard-process-*`, `test-speed-intake-*`). Nothing shows them in the checks list.
+
+### Impact check and adversarial pass before round 1
+
+- Readers, by search for the old job ids, check names and the workflow file name outside archives: `ci.yml`, `tier-baseline.yml`, `tier_baseline.py`, `test_ci_paths.py`, `test_shard_rollups.py`, `test_tier_baseline.py`, `test_changes_code.py`, `tooling/tests/test-placement.test.mjs`, `tooling/tests/test-budgets.test.mjs` (a report title), `README.md`, `TESTING.md`, `intake-server/TESTING.md`, `contracts/TESTING.md`, `docs/tech-debt.md`, `AGENTS.md`. Each is updated. `test_shard_report.py` uses the old rollup titles as arbitrary strings and is left. The other match, in `explicit-agent-turn-state/notes.md`, is a record of a past run and is left. `ci_paths.py` names no workflow file.
+- Siblings: `deep.yml` has jobs named Intake unit and Intake policy in its own group; left, as the scope says.
+- Tried: a run where intake is not selected (the caller is still called, every job skips, and a skipped required check passes); a draft (the same); a tier baseline (unit and policy skip on `baseline`, and the verify step expects the nine shard reports the matrix now has, which a test ties together); a shard name colliding with a rollup name (`Integration (1/4)` is not `Integration`, and a required name matches exactly); artifact names with five functional rows (the job index keeps them distinct).
+- Found: nothing to fix. One thing to do at merge and not before: the ruleset. Until it changes, this PR cannot merge; once it changes, pull requests opened earlier need `main`.
+
+### Round 1 (2026-12-14, GPT-6.2 Sol, reviewed `bc51e1feb`)
+
+- **Blocking, fixed: a rollup could pass with a shard missing.** When a runner never picks up one matrix leg, GitHub can still give the shard jobs a combined result of success, and the report script accepted any non-empty set of clean reports. The rollups on `main` have the same gap; it matters more now that they are the only required check for their kind, so it is fixed here. Each rollup passes its matrix's row count as `EXPECTED_SHARDS`, the script fails on any other number of reports, and a test ties the count to the matrix.
+- **Minor, fixed: the move plan said eight baseline manifests.** There are ten with `fast` set. Task 3.6 and the design now say every manifest the Baseline reports job lists.
+- **Minor, fixed: Unit and Policy inherited the caller's `actions: write`.** They now ask for `contents: read` only.
+
+- **Found on the draft's first CI run, fixed: a skipped shard group showed as `Intake Tests / matrix.tier.name`.** GitHub shows a skipped matrix job's name unexpanded. The job names now spell the kind out and take only the shard label from the matrix, so a skipped group reads as Integration or Functional. That run also showed the five required names report as written.
+
+### Impact check before round 2 (on the round 1 fixes)
+
+- Readers of `shard_report.py`: the two rollup jobs, both updated, and its tests. `publish` keeps its three-argument form for the existing tests; `main` refuses a missing or invalid count, so a rollup cannot run without one.
+- Readers of a shard's recorded name (`shard.json`): `shard_report.py` and `tier_baseline.py`, both for display only. The name is built from the group and the label and reads as before.
+- Siblings: `tier_baseline.py` already counts its shards exactly. No other script reads a group of shard reports.
+- Tried: three of four reports with a combined result of success (fails, and says 3 of 4); four of four (passes); five where four are expected (fails); a count of nothing, zero or a word (exit 2). Whether a job-level `permissions` block is allowed in a called workflow when it does not exceed the caller's: it is, and `contents: read` is within the caller's grant. Uploading an artifact needs no `actions` permission.
+- Not shown locally: a rerun of only the failed shards. A run keeps the artifacts of its earlier attempts, so the count should still hold. If it does not, the rollup fails where it should have passed, and rerunning every job clears it. CI on the PR shows the ordinary case.
+
+### Round 2 (2026-12-14, GPT-6.2 Sol, reviewed `9f0b783f8`)
+
+- **Blocking, fixed by rule: a cancelled run could skip a selected rollup.** The rollups excluded a cancelled run and a skipped shard result, and a skipped required check passes. This is the class round 1 found: selected shard work must be accounted for before the required check can pass. Two rounds, one class, so the rule is now stated and tested instead of patching the case. **Rule: a rollup skips only on the condition that skips its shards; otherwise it always runs, and its report step always runs and decides the result.** The job condition is now `always()` with the two selection inputs and nothing about the shards' result; the checkout, download and report steps each run `always()`; the script already fails on any shard result but success and on a wrong report count.
+- **Minor, fixed: the workflow test read the whole file,** so one rollup's report step could be removed while the other's text satisfied the assertion. The test now reads each rollup job on its own and compares its report step whole.
+
+### Impact check before round 3 (on the round 2 fixes)
+
+- Readers of the rollups' condition: `test_shard_rollups.py` and the draft count in `test_changes_code.py`, both updated; the guides that said a rollup is skipped with its shards, updated.
+- What now runs that did not: on a cancelled run, and on a run a newer push replaced, each selected rollup runs for a few seconds and fails. A replaced run's checks belong to an old commit, so nothing reads them.
+- A tier baseline passes `intake` and no draft, so its rollups run as before.
+- Tried: the two selection inputs each false (skipped, as the shards are); shards cancelled, skipped or failed (the script exits 1 on any result but success); a checkout that fails (the report step still runs, finds no script and fails); the download failing (it may, by design; the count then fails).
+- Unit, Policy and Packages and tooling have no dependency, so a cancelled run leaves them cancelled, not skipped, and a cancelled required check does not pass.
+- Not shown locally: GitHub's conclusions on a real cancelled run. The rule does not depend on which of cancelled or failed GitHub reports, only on it not being skipped.
+
+### Round 3 (2026-12-14, GPT-6.2 Sol, reviewed `22605545f`)
+
+No blocking finding: no path found, in a normal push, a rerun or a manual cancel, where a selected Integration or Functional check ends skipped or successful without every shard having passed. Two minor, both fixed, and not reviewed again:
+
+- The routing test supplied the `baseline` value itself. It now reads the default the workflow declares, and a test pins that `ci.yml` leaves the input out.
+- `intake-services-and-repositories` told its reviewers to verify seven baseline manifests. Its design and tasks now say every manifest the Baseline reports job lists.
+
+Left for CI on the ready PR, as the round notes: the selected jobs running under the new names, and the four functional shards' times. GitHub's conclusions on a real cancelled run and on a rerun of only failed shards are not shown by any run here; the rule needs only that a selected rollup is never skipped.
 
 ## PR-A: rules, table and move tooling
 
