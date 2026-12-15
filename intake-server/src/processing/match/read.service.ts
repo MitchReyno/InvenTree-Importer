@@ -1,4 +1,3 @@
-import { and, desc, eq, inArray, ne } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 
 import {
@@ -14,19 +13,21 @@ import { strictJson } from '@invimport/contracts/json'
 
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { sha256 } from '#/db/authority.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 
-import { identityProposals, mergeIdentity } from './identity.ts'
+import { selectLabelSuggestion } from './identity-work.repository.ts'
+import { identityProposals, mergeIdentity } from './identity.service.ts'
 import { searchable } from './keys.ts'
+import { selectBatchMatchIn, selectMatchLots } from './match.repository.ts'
 import type { MatchResult } from './outcome.ts'
 import {
-  processingMatchAnswers,
-  processingMatches,
-  processingMatchQuestions,
-  processingMatchSearches,
-} from './schema.ts'
+  selectAnsweredQuestions,
+  selectAnswers,
+  selectOpenQuestions,
+} from './questions.repository.ts'
+import { selectSearch } from './searches.repository.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -37,9 +38,9 @@ import {
   sameBinding,
   searchPending,
   type MatchRow,
-} from './state.ts'
+} from './state.service.ts'
 import { decodeQuestionContent } from './stored-question.ts'
-import { matchIdentityCurrent } from './validation.ts'
+import { matchIdentityCurrent } from './validation.service.ts'
 
 /** The read lists every open question (at most one per lot) and fills the rest with history. */
 const MAX_READ_QUESTIONS = 200
@@ -52,17 +53,7 @@ function decodeResult(bytes: Buffer, digest: Buffer): MatchResult {
 }
 
 async function searchRow(client: PoolClient, lotId: string, generation: bigint) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchSearches)
-      .where(
-        and(
-          eq(processingMatchSearches.lotId, lotId),
-          eq(processingMatchSearches.generation, generation),
-        ),
-      ),
-  )
+  const rows = await selectSearch(client, lotId, generation)
   return rows[0]
 }
 
@@ -76,16 +67,7 @@ async function labelSuggestion(client: PoolClient, row: MatchRow, identity: Matc
   if (!applied.length) {
     return undefined
   }
-  const found = await client.query<{ proposal_id: string; label_suggestion: string }>(
-    `SELECT s.proposal_id, s.label_suggestion
-     FROM public.processing_identity_work_settlement s
-     JOIN public.processing_identity_work w ON w.proposal_id=s.proposal_id
-     WHERE w.lot_id=$1 AND s.outcome='merged' AND s.label_suggestion IS NOT NULL
-       AND s.proposal_id = ANY($2::uuid[])
-     ORDER BY s.settled_at DESC, s.proposal_id
-     LIMIT 1`,
-    [row.lotId, [...applied]],
-  )
+  const found = await selectLabelSuggestion(client, row.lotId, applied)
   const latest = found.rows[0]
   return latest ? { label: latest.label_suggestion, proposal_id: latest.proposal_id } : undefined
 }
@@ -174,45 +156,19 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
 
 async function questionsOf(client: PoolClient, batchId: string): Promise<MatchQuestionDto[]> {
   // Every open question first, since each holds its lot, then the newest of the rest.
-  const open = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchQuestions)
-      .where(
-        and(
-          eq(processingMatchQuestions.batchId, batchId),
-          eq(processingMatchQuestions.state, 'open'),
-        ),
-      )
-      .orderBy(desc(processingMatchQuestions.askedAt), processingMatchQuestions.id),
-  )
-  const closed = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchQuestions)
-      .where(
-        and(
-          eq(processingMatchQuestions.batchId, batchId),
-          ne(processingMatchQuestions.state, 'open'),
-        ),
-      )
-      .orderBy(desc(processingMatchQuestions.askedAt), processingMatchQuestions.id)
-      .limit(Math.max(0, MAX_READ_QUESTIONS - open.length)),
+  const open = await selectOpenQuestions(client, batchId)
+  const closed = await selectAnsweredQuestions(
+    client,
+    batchId,
+    Math.max(0, MAX_READ_QUESTIONS - open.length),
   )
   const rows = [...open, ...closed].sort(
     (a, b) => b.askedAt.getTime() - a.askedAt.getTime() || a.id.localeCompare(b.id),
   )
   const answers = rows.length
-    ? await executeDatabaseQuery(
-        queryDatabase(client)
-          .select()
-          .from(processingMatchAnswers)
-          .where(
-            inArray(
-              processingMatchAnswers.questionId,
-              rows.map((row) => row.id),
-            ),
-          ),
+    ? await selectAnswers(
+        client,
+        rows.map((row) => row.id),
       )
     : []
   return rows.reverse().map((row) => {
@@ -268,13 +224,7 @@ export async function batchMatchIn(
 ): Promise<BatchMatchDto> {
   const batchId = snapshot.id
   const version = await batchInputVersion(client, config, batchId)
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatches)
-      .where(eq(processingMatches.batchId, batchId))
-      .orderBy(processingMatches.lotId),
-  )
+  const rows = await selectBatchMatchIn(client, batchId)
   // A lot Review retired is gone: its Match state isn't listed and its questions read superseded.
   const retired = new Set(snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id))
   const lots: MatchLotDto[] = []
@@ -298,17 +248,7 @@ export async function batchMatchIn(
 
 /** The Match state of one lot, or of every lot of the batch when none is named, for a brief. */
 export async function readMatchLots(client: PoolClient, batchId: string, lotId: string | null) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatches)
-      .where(
-        lotId === null
-          ? eq(processingMatches.batchId, batchId)
-          : and(eq(processingMatches.batchId, batchId), eq(processingMatches.lotId, lotId)),
-      )
-      .orderBy(processingMatches.lotId),
-  )
+  const rows = await selectMatchLots(client, batchId, lotId)
   const lots: MatchLotDto[] = []
   for (const row of rows) {
     lots.push(await lotOf(client, row))

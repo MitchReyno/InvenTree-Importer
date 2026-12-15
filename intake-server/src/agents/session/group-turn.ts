@@ -4,7 +4,7 @@ import type { ProcessingInputV7Dto } from '@invimport/contracts'
 
 import { attemptMembers, type LotGroup } from '#/processing/lot-groups.service.ts'
 import { finishedIn, leaveGroup } from '#/processing/lot-work.service.ts'
-import { matchGate } from '#/processing/match/gate.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
 import { LotMember } from '#/processing/model.ts'
 import {
   anyCurrentMember,

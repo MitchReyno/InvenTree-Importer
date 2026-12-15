@@ -5,7 +5,7 @@ import type { MatchBindingDto } from '@invimport/contracts'
 
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 
-import { matchHolds } from './match/held.ts'
+import { matchHolds } from './match/held.repository.ts'
 import type { MembershipEnd } from './model.ts'
 import { processingAttemptLots, processingJobs } from './schema.ts'
 

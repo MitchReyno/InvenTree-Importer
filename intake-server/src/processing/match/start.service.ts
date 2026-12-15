@@ -8,9 +8,9 @@ import { lotStageOf, sealedMatchFor } from '#/processing/match-outcome.ts'
 import { reservedMediaFor, type reserveProcessingMedia } from '#/processing/media.service.ts'
 import { fail, type Stage } from '#/processing/model.ts'
 
-import { matchGate } from './gate.ts'
-import { pinsOf } from './queue.ts'
-import { decodeIdentity, lockMatch } from './state.ts'
+import { matchGate } from './gate.service.ts'
+import { pinsOf } from './queue.service.ts'
+import { decodeIdentity, lockMatch } from './state.service.ts'
 
 /**
  * Start for a `/7` batch: each requested stage of each lot is queued only when Match allows it,

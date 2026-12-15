@@ -21,8 +21,9 @@ import { ownProposalsCount } from '#/processing/reads.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 
-import { bindingContinues, effectiveMatch, stageModeOf } from './modes.ts'
-import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.ts'
+import { bindingContinues, effectiveMatch, stageModeOf } from './modes.service.ts'
+import { lockStageJob } from './stage-work.repository.ts'
+import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.service.ts'
 
 const STAGES: readonly MatchStage[] = ['research', 'images']
 /** Attempt states that end a stage's work; anything else is still the stage's current work. */
@@ -57,30 +58,7 @@ interface StageJob {
 }
 
 async function stageJob(client: PoolClient, batchId: string, lotId: string, stage: MatchStage) {
-  const rows = await client.query<{
-    grouped: boolean
-    job_id: string
-    attempt_id: string | null
-    job_state: string
-    attempt_state: string
-    manifest_bytes: Buffer | null
-    manifest_digest: Buffer | null
-    turn_count: string | null
-  }>(
-    // A lot that left its group has no live work there: an attempt holds it only while its
-    // membership is active, so a lot that left is queued afresh rather than sent a mode.
-    `SELECT j.id AS job_id, w.job_state, w.attempt_id, w.group_lineage_id IS NOT NULL AS grouped,
-       CASE WHEN w.membership_state='active' THEN w.attempt_state ELSE 'superseded' END AS attempt_state,
-       i.manifest_bytes, i.manifest_digest,
-       s.turn_count::text AS turn_count
-     FROM public.processing_job j
-     JOIN public.processing_lot_work w ON w.job_id=j.id
-     LEFT JOIN public.processing_input i ON i.id=w.input_id
-     LEFT JOIN public.agent_session s ON s.attempt_id=w.attempt_id
-     WHERE j.batch_id=$1 AND j.subject_id=$2 AND j.stage=$3
-     FOR UPDATE OF j`,
-    [batchId, lotId, stage],
-  )
+  const rows = await lockStageJob(client, batchId, lotId, stage)
   const row = rows.rows[0]
   if (!row) {
     return undefined

@@ -13,9 +13,9 @@ import { commandKey } from '#/api/request.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 
-import { answerMatchBatch, answerMatchQuestion } from './answers.ts'
-import { checkMatches, reopenMatch } from './commands.ts'
-import { readBatchMatch } from './read.ts'
+import { answerMatchBatch, answerMatchQuestion } from './answers.service.ts'
+import { checkMatches, reopenMatch } from './match.service.ts'
+import { readBatchMatch } from './read.service.ts'
 
 function id(request: FastifyRequest, field: string) {
   const value = (request.params as Record<string, string>)[field]

@@ -1,4 +1,13 @@
+import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
+import type { MatchBindingDto } from '@invimport/contracts'
+
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
+import { processingMatches, type MatchRowState } from './schema.ts'
+
+type MatchRow = typeof processingMatches.$inferSelect
 
 type Scope = { actorId: string; targetId: string; targetContextId: string }
 
@@ -46,4 +55,200 @@ export async function earliestRetryInMs(db: Pool | PoolClient, batchIds: readonl
     [batchIds],
   )
   return result.rows[0]?.due_in_ms ?? null
+}
+
+export function lockMatchRows(client: PoolClient, lotIds: string[]) {
+  return client.query(
+    'SELECT 1 FROM public.processing_match WHERE lot_id = ANY($1::uuid[]) ORDER BY lot_id FOR SHARE NOWAIT',
+    [lotIds],
+  )
+}
+
+export function updateMatchHeld(
+  client: PoolClient,
+  lotId: string,
+  state: MatchRowState,
+  waits: MatchRow['waits'],
+) {
+  return client.query(
+    `UPDATE public.processing_match SET state=$2, waits=$3::text[],
+         question_id=NULL, updated_at=now() WHERE lot_id=$1`,
+    [lotId, state, waits],
+  )
+}
+
+export function updateMatchDecided(
+  client: PoolClient,
+  lotId: string,
+  outcomeRevision: string,
+  state: MatchRowState,
+  waits: MatchRow['waits'],
+) {
+  return client.query(
+    `UPDATE public.processing_match SET state=$3, waits=$4::text[], outcome_revision=$2,
+       question_id=NULL, updated_at=now() WHERE lot_id=$1`,
+    [lotId, outcomeRevision, state, waits],
+  )
+}
+
+export function updateMatchReopened(
+  client: PoolClient,
+  lotId: string,
+  outcomeRevision: string,
+  questionId: string,
+  state: MatchRowState,
+  waits: MatchRow['waits'],
+) {
+  return client.query(
+    `UPDATE public.processing_match SET state=$4, waits=$5::text[],
+           outcome_revision=$2, question_id=$3, updated_at=now() WHERE lot_id=$1`,
+    [lotId, outcomeRevision, questionId, state, waits],
+  )
+}
+
+export function updateMatchAsked(
+  client: PoolClient,
+  lotId: string,
+  settledGeneration: string,
+  outcomeRevision: string,
+  questionId: string,
+  state: MatchRowState,
+  waits: MatchRow['waits'],
+) {
+  return client.query(
+    `UPDATE public.processing_match SET settled_generation=$2, outcome_revision=$3, state=$5,
+       waits=$6::text[], question_id=$4, updated_at=now()
+     WHERE lot_id=$1`,
+    [lotId, settledGeneration, outcomeRevision, questionId, state, waits],
+  )
+}
+
+export function selectReliesOnMovedOutcome(client: PoolClient, proposalIds: readonly string[]) {
+  return client.query<{ moved: boolean }>(
+    `WITH RECURSIVE relied(id) AS (
+       SELECT unnest($1::uuid[])
+       UNION
+       SELECT (src->>'proposal_id')::uuid FROM relied r
+       JOIN public.processing_proposal p ON p.id=r.id
+       CROSS JOIN LATERAL jsonb_array_elements(p.relies_on->'sources') AS src
+       WHERE src->>'kind'='proposal'
+     )
+     SELECT EXISTS (
+       SELECT 1 FROM relied r
+       JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
+       JOIN public.processing_match m ON m.lot_id=pm.lot_id
+       WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
+         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding
+     ) AS moved`,
+    [[...proposalIds]],
+  )
+}
+
+export function selectBatchMatchIn(client: PoolClient, batchId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(processingMatches)
+      .where(eq(processingMatches.batchId, batchId))
+      .orderBy(processingMatches.lotId),
+  )
+}
+
+export function selectMatchLots(client: PoolClient, batchId: string, lotId: string | null) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(processingMatches)
+      .where(
+        lotId === null
+          ? eq(processingMatches.batchId, batchId)
+          : and(eq(processingMatches.batchId, batchId), eq(processingMatches.lotId, lotId)),
+      )
+      .orderBy(processingMatches.lotId),
+  )
+}
+
+export function selectIdentityRevision(client: PoolClient, lotId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ identityRevision: processingMatches.identityRevision })
+      .from(processingMatches)
+      .where(eq(processingMatches.lotId, lotId)),
+  )
+}
+
+export function updateMatch(
+  client: PoolClient,
+  values: Partial<
+    Pick<MatchRow, 'settledGeneration' | 'outcomeRevision' | 'state' | 'waits' | 'questionId'>
+  >,
+  lotId: string,
+  updatedAt: Date,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .update(processingMatches)
+      .set({ ...values, updatedAt })
+      .where(eq(processingMatches.lotId, lotId)),
+  )
+}
+
+export function lockMatchRow(client: PoolClient, lotId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(processingMatches)
+      .where(eq(processingMatches.lotId, lotId))
+      .for('update'),
+  )
+}
+
+export function selectMatch(client: PoolClient, lotId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(processingMatches)
+      .where(eq(processingMatches.lotId, lotId)),
+  )
+}
+
+export function upsertMatchSearching(
+  client: PoolClient,
+  lotId: string,
+  batchId: string,
+  identityBytes: Buffer,
+  identityRevision: string,
+  searchGeneration: number,
+  state: MatchRowState,
+  waits: MatchRow['waits'],
+) {
+  return client.query<{ generation: string }>(
+    `INSERT INTO public.processing_match
+       (lot_id,batch_id,search_generation,state,waits,identity_bytes,binding,identity_revision)
+     VALUES ($1,$2,$5,$6,$7::text[],$3,
+       public.processing_match_binding($1),$4)
+     ON CONFLICT (lot_id) DO UPDATE
+       SET search_generation=processing_match.search_generation+1,
+           identity_bytes=EXCLUDED.identity_bytes,
+           binding=EXCLUDED.binding,
+           identity_revision=EXCLUDED.identity_revision,
+           updated_at=now()
+     RETURNING search_generation::text AS generation`,
+    [lotId, batchId, identityBytes, identityRevision, searchGeneration, state, waits],
+  )
+}
+
+export function selectBinding(client: PoolClient, lotId: string) {
+  return client.query<{ binding: MatchBindingDto | null }>(
+    'SELECT public.processing_match_binding($1) AS binding',
+    [lotId],
+  )
+}
+
+export function updateMatchBinding(client: PoolClient, lotId: string) {
+  return client.query(
+    `UPDATE public.processing_match SET binding=public.processing_match_binding($1), updated_at=now()
+     WHERE lot_id=$1`,
+    [lotId],
+  )
 }

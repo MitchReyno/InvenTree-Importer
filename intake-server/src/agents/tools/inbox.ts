@@ -18,7 +18,7 @@ import { lockBatchShared } from '#/capture/reads.service.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { versionRemovedSql } from '#/media/removals.repository.ts'
-import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
+import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
 import { fail } from '#/processing/model.ts'
 import {
   groupLineageForUpdate,

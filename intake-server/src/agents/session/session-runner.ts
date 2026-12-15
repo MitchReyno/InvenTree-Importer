@@ -67,8 +67,9 @@ import {
   sessionLineageFor,
   type LotGroup,
 } from '#/processing/lot-groups.service.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { markModesContinued, owedModes } from '#/processing/match/modes.service.ts'
+import { lockMatchRowsForShare } from '#/processing/match/reads.service.ts'
 import { fail } from '#/processing/model.ts'
 import {
   attemptJobId,
@@ -1894,10 +1895,7 @@ async function lockMatchRows(
       : []
   await client.query('SAVEPOINT match_rows')
   try {
-    await client.query(
-      'SELECT 1 FROM public.processing_match WHERE lot_id = ANY($1::uuid[]) ORDER BY lot_id FOR SHARE NOWAIT',
-      [lots],
-    )
+    await lockMatchRowsForShare(client, lots)
     // The inbox lanes the opening counts, which appends lock for update: a group's lineage row
     // and its lots' jobs. A single lot's job is already held by the ownership check.
     if (current.group) {

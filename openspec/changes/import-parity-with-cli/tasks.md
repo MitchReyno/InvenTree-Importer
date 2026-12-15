@@ -48,7 +48,7 @@
 | PR-F | Datasheet extracts, Fetch PDF and placement | Task 6 | Adds a dependency and a fetch path, reviewed apart | PR-E | `main`; `feat/import-parity-with-cli-datasheets`; `feat(import-parity-with-cli): attach datasheets like the CLI` | Decoder tests; fetch policy tests; PG tests; frontend tests; review; CI |
 | PR-G | Provenance and archive | Task 7 | Generated-bytes steps with their own recovery rules | PR-E | `main`; `feat/import-parity-with-cli-provenance`; `feat(import-parity-with-cli): attach provenance and the import archive` | Golden-bytes tests; recovery PG tests; review; CI |
 | PR-H | Cutover, designation for `inventree-effects/2`, local qualification and docs | Task 8 | Turns `/5` on and proves it on the real local server | PR-F, PR-G; BI-042 PR-E, PR-F, PR-G | `main`; `feat/import-parity-with-cli-cutover`; `feat(import-parity-with-cli): cut targets over to effects plan 5` | Cutover tests; qualification evidence on the PR; review; CI |
-| PR-Z | Sync the delta specs and archive the change | Task 9 | Closes the change | Every other bundle merged; BI-022 and BI-042 archived | `main`; `docs/import-parity-with-cli-archive`; `docs(import-parity-with-cli): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green |
+| PR-Z | Sync the delta specs and archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | Task 9 | Closes the change | Every other bundle merged; BI-022 and BI-042 archived | `main`; `docs/import-parity-with-cli-archive`; `docs(import-parity-with-cli): sync specs and archive` | Overlap check, strict validation, no unchecked box, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
 
 PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parallel after PR-E.
 
@@ -264,13 +264,27 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 ## 9. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
-- Outcome: The delta specs are merged into the main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`.
+- Outcome: The delta specs are merged into the main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
 - Prerequisites: Every other task is complete and every other PR bundle has merged. BI-022 and BI-042 have synced and archived, because this change's MODIFIED blocks start from their text ("Unsupported record changes are honest", "Apply supported capability scope", "Target effect capability gating", "Target semantic read allowlist").
-- Verification: `pnpm openspec:overlap --change import-parity-with-cli`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
+- Verification: `pnpm openspec:overlap --change import-parity-with-cli`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
 - [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 - [ ] 9.2 Rebase the MODIFIED blocks onto the current main specs, run the overlap check, then sync the delta specs.
 - [ ] 9.3 Record the final open items in `notes.md`, archive the change and update the functionality index links to the archived path.
+
+Keep the following removal rules in every change. Do not drop them when rewriting the plan. Do not make this removal a checkbox. An unchecked box blocks the archive, and the removal happens only after the archive pull request has merged.
+
+Do this only after the sync-and-archive pull request has merged into `main`. Do not remove these checkouts before that merge. Leave remote branches in place; the archive pull request keeps its remote branch. The change is fully archived only once these removals are done.
+
+A local branch belongs to this change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. The other names are the active directories under `openspec/changes/` and the archived directory names with the leading `YYYY-MM-DD-` removed. Do not judge the rest of the path.
+
+A worktree is safe to remove when it is unlocked and `git status --porcelain` is empty. A local branch is safe to remove when every commit reachable from its tip and absent from an up-to-date `origin/<base>` is in the commit list of a merged pull request for that branch, and `<base>` is that pull request's base branch. A tip already contained in `origin/<base>` has nothing ahead of its base. Fetch that base before judging. This covers a squash, a rebase, and a merge commit, because that commit list is the set that landed and it stays fixed after the merge.
+
+Remove a safe worktree with `git worktree remove` and no `--force`, then delete its safe local branch with `git branch -d`. Use `git branch -D` only after that proof, and only when `-d` refuses because a squash did not put those commits on the base. Leave remote branches, the repository's integration branch, and another change's checkout.
+
+Leave a checkout that has uncommitted or untracked files, commits outside that merged pull request, no merged pull request, a locked worktree, or a base that cannot be fetched. Report its path, its branch, and which of those it is. Remove it only after the user says to. The change is not fully archived while such a checkout remains, until the user says to leave it. If `gh` or the base cannot be checked, remove nothing.
+
+Run the removals from a checkout that is not being removed. After the pull request has merged, remove every safe belonging worktree and local branch from the main checkout. If you are in one of those checkouts and it is safe, remove the others first, then from the main checkout remove that last worktree and its local branch. A belonging checkout that remains, or one left because its name is ambiguous, means the change is not fully archived until the user says to leave it.
 
 ## Delivery evidence and lifecycle follow-up
 

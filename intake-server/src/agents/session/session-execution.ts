@@ -19,7 +19,7 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { commands } from '#/db/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { lotGroupOf } from '#/processing/lot-groups.service.ts'
-import { attemptNotHeld } from '#/processing/match/held.ts'
+import { attemptNotHeld } from '#/processing/match/held.repository.ts'
 import { fail } from '#/processing/model.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'

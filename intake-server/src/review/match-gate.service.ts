@@ -29,7 +29,7 @@ import {
   type ValidationFinding,
   type ValidationSearch,
   type ValidationStanding,
-} from '#/processing/match/validation.ts'
+} from '#/processing/match/validation.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 
 import type { ManualConfig } from './authority.service.ts'

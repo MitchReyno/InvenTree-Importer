@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, eq, isNull } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchOutcomeDto } from '@invimport/contracts'
@@ -10,7 +9,7 @@ import { contextBatchIds } from '#/capture/batch.service.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
@@ -21,8 +20,8 @@ import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
 
-import { earliestRetryInMs } from './match.repository.ts'
-import { questionAmendmentCurrent } from './modes.ts'
+import { earliestRetryInMs, selectIdentityRevision, updateMatch } from './match.repository.ts'
+import { questionAmendmentCurrent } from './modes.service.ts'
 import {
   coveredOf,
   IDENTIFY_MODES,
@@ -32,14 +31,22 @@ import {
   type MatchResult,
   type MatchStanding,
 } from './outcome.ts'
-import { matchQuestion } from './questions.ts'
-import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.ts'
+import { insertOutcome } from './outcomes.repository.ts'
 import {
-  processingMatches,
-  processingMatchOutcomes,
-  processingMatchQuestions,
-  processingMatchSearches,
-} from './schema.ts'
+  insertMatchQuestion,
+  selectOpenQuestion,
+  updateQuestionClosed,
+} from './questions.repository.ts'
+import { matchQuestion } from './questions.ts'
+import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
+import {
+  selectDepartedRequests,
+  selectPendingRequests,
+  selectRequestBytes,
+  updateRequestDeferred,
+  updateSearchSettled,
+} from './searches.repository.ts'
+import { selectOutcomeSessions } from './stage-work.repository.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -52,7 +59,7 @@ import {
   sameBinding,
   type MatchRequest,
   type MatchRow,
-} from './state.ts'
+} from './state.service.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
 
 /** Runs a request's reads, outside any transaction. */
@@ -65,17 +72,7 @@ async function openQuestion(client: PoolClient, row: MatchRow) {
   if (!row.questionId) {
     return undefined
   }
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchQuestions)
-      .where(
-        and(
-          eq(processingMatchQuestions.id, row.questionId),
-          eq(processingMatchQuestions.state, 'open'),
-        ),
-      ),
-  )
+  const rows = await selectOpenQuestion(client, row.questionId)
   return rows[0]
 }
 
@@ -142,10 +139,7 @@ export async function standingOf(
 
 /** The identity a request of the lot searched for. */
 async function requestIdentity(client: PoolClient, lotId: string, generation: bigint) {
-  const rows = await client.query<{ request_bytes: Buffer }>(
-    'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
-    [lotId, generation.toString()],
-  )
+  const rows = await selectRequestBytes(client, lotId, generation.toString())
   return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).identity : undefined
 }
 
@@ -184,10 +178,7 @@ export async function questionPinned(
 
 /** Why a request of the lot was made. */
 export async function requestReason(client: PoolClient, lotId: string, generation: bigint) {
-  const rows = await client.query<{ request_bytes: Buffer }>(
-    'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
-    [lotId, generation.toString()],
-  )
+  const rows = await selectRequestBytes(client, lotId, generation.toString())
   return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).reason : undefined
 }
 
@@ -200,11 +191,7 @@ export async function closeQuestion(
   if (!row.questionId) {
     return
   }
-  await client.query(
-    `UPDATE public.processing_match_question SET state=$2, closed_at=now()
-     WHERE id=$1 AND state='open'`,
-    [row.questionId, state],
-  )
+  await updateQuestionClosed(client, row.questionId, state)
 }
 
 /** Opens a question on the lot, advancing its outcome revision. Returns the new revision. */
@@ -218,21 +205,17 @@ export async function openMatchQuestion(
   const revision = row.outcomeRevision + 1n
   const id = randomUUID()
   const bytes = Buffer.from(canonicalRecord(question))
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(processingMatchQuestions)
-      .values({
-        id,
-        lotId: row.lotId,
-        batchId: row.batchId,
-        generation,
-        outcomeRevision: revision,
-        kind: question.kind,
-        questionBytes: bytes,
-        questionDigest: sha256(bytes),
-        state: 'open',
-      }),
-  )
+  await insertMatchQuestion(client, {
+    id,
+    lotId: row.lotId,
+    batchId: row.batchId,
+    generation,
+    outcomeRevision: revision,
+    kind: question.kind,
+    questionBytes: bytes,
+    questionDigest: sha256(bytes),
+    state: 'open',
+  })
   // A lot group working on the lot is told on its own path: the lot is held, its peers go on.
   await holdInGroups(client, row.lotId, id)
   return { id, revision }
@@ -255,28 +238,19 @@ export async function recordOutcome(
   const outcome = outcomeRecord(row.lotId, revision, input.basis, input.modes)
   const bytes = Buffer.from(canonicalRecord(outcome))
   // Pinned to the identity and key set it was decided for: the lot's now, and its request's.
-  const pin = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ identityRevision: processingMatches.identityRevision })
-      .from(processingMatches)
-      .where(eq(processingMatches.lotId, row.lotId)),
-  )
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(processingMatchOutcomes)
-      .values({
-        lotId: row.lotId,
-        revision,
-        generation: input.generation,
-        outcomeBytes: bytes,
-        outcomeDigest: sha256(bytes),
-        targetPartPk: input.targetPartPk ?? null,
-        coveredBytes: Buffer.from(input.covered),
-        questionId: input.questionId ?? null,
-        identityRevision: pin[0]?.identityRevision ?? row.identityRevision,
-        keysDigest: (await requestKeysDigest(client, row.lotId, input.generation)) ?? null,
-      }),
-  )
+  const pin = await selectIdentityRevision(client, row.lotId)
+  await insertOutcome(client, {
+    lotId: row.lotId,
+    revision,
+    generation: input.generation,
+    outcomeBytes: bytes,
+    outcomeDigest: sha256(bytes),
+    targetPartPk: input.targetPartPk ?? null,
+    coveredBytes: Buffer.from(input.covered),
+    questionId: input.questionId ?? null,
+    identityRevision: pin[0]?.identityRevision ?? row.identityRevision,
+    keysDigest: (await requestKeysDigest(client, row.lotId, input.generation)) ?? null,
+  })
   return outcome
 }
 
@@ -302,26 +276,7 @@ export async function tellOutcome(
   const briefRevision = snapshot.revision
   // Work already sealed under the new outcome reads it from its own input, and a session given
   // the outcome's mode as a `match` item reads it there.
-  const lineages = await client.query<{ id: string }>(
-    `SELECT j.id FROM public.processing_job j
-     JOIN public.processing_lot_work w ON w.job_id=j.id
-     JOIN public.processing_input i ON i.id=w.input_id
-     WHERE j.batch_id=$1 AND j.subject_id=$2 AND j.stage IN ('research','images')
-       AND (w.group_lineage_id IS NULL OR w.membership_state='active')
-       AND NOT (j.stage = ANY($3::text[]))
-       AND (convert_from(i.manifest_bytes,'UTF8')::jsonb #>> '{match,outcome,revision}')
-           IS DISTINCT FROM $4
-       AND NOT EXISTS (
-         SELECT 1 FROM public.agent_session_inbox x
-         CROSS JOIN LATERAL jsonb_array_elements(
-           CASE WHEN jsonb_typeof(x.payload->'changes')='array' THEN x.payload->'changes' ELSE '[]'::jsonb END
-         ) AS c(change)
-         WHERE x.session_lineage_id=j.id AND x.kind='revision'
-           AND c.change->>'kind'='match' AND c.change ? 'mode'
-           AND c.change->>'lot_id'=$2::text AND c.change->>'to'=$4)
-     ORDER BY j.id`,
-    [batchId, lotId, [...skipped], to.toString()],
-  )
+  const lineages = await selectOutcomeSessions(client, batchId, lotId, skipped, to.toString())
   for (const lineage of lineages.rows) {
     await notifyRevision(
       client,
@@ -499,23 +454,14 @@ async function recordSettlement(
   result?: MatchResult,
 ) {
   const bytes = result ? Buffer.from(canonicalRecord(result)) : null
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(processingMatchSearches)
-      .set({
-        settlement,
-        resultBytes: bytes,
-        resultDigest: bytes ? sha256(bytes) : null,
-        settledAt: new Date(),
-      })
-      .where(
-        and(
-          eq(processingMatchSearches.lotId, request.lot_id),
-          eq(processingMatchSearches.generation, BigInt(request.generation)),
-          // A generation settles once; a duplicate sweep's later result never replaces it.
-          isNull(processingMatchSearches.settlement),
-        ),
-      ),
+  await updateSearchSettled(
+    client,
+    settlement,
+    bytes,
+    bytes ? sha256(bytes) : null,
+    request.lot_id,
+    BigInt(request.generation),
+    new Date(),
   )
 }
 
@@ -526,12 +472,7 @@ async function updateRow(
     Pick<MatchRow, 'settledGeneration' | 'outcomeRevision' | 'state' | 'waits' | 'questionId'>
   >,
 ) {
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(processingMatches)
-      .set({ ...values, updatedAt: new Date() })
-      .where(eq(processingMatches.lotId, lotId)),
-  )
+  await updateMatch(client, values, lotId, new Date())
 }
 
 /**
@@ -721,20 +662,12 @@ export async function settleInTransaction(
  * whose search failed only once its backoff has passed.
  */
 async function pendingRequests(pool: Pool, config: ProcessingConfig, limit: number) {
-  const rows = await pool.query<{
-    lot_id: string
-    generation: string
-    request_bytes: Buffer
-    request_digest: Buffer
-  }>(
-    `SELECT s.lot_id, s.generation::text AS generation, s.request_bytes, s.request_digest
-     FROM public.processing_match_search s
-     JOIN public.capture_batch b ON b.id=s.batch_id
-     WHERE s.settlement IS NULL AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
-       AND (s.retry_after IS NULL OR s.retry_after <= now())
-     ORDER BY s.requested_at, s.lot_id, s.generation
-     LIMIT $4`,
-    [config.actorId, config.targetId, config.targetContextId, limit],
+  const rows = await selectPendingRequests(
+    pool,
+    config.actorId,
+    config.targetId,
+    config.targetContextId,
+    limit,
   )
   return rows.rows
 }
@@ -752,15 +685,12 @@ export async function nextRetryInMs(pool: Pool, config: ProcessingConfig) {
 /** The longest a failed request waits before it is tried again. */
 const MATCH_RETRY_MAX_SECONDS = 300
 
+/** Each failed attempt multiplies a request's backoff by this, up to the cap. */
+const MATCH_RETRY_GROWTH = 2
+
 /** Puts a request whose search or settlement failed back, after a backoff that doubles. */
 async function deferRequest(pool: Pool, lotId: string, generation: string) {
-  await pool.query(
-    `UPDATE public.processing_match_search
-     SET attempts=attempts+1,
-         retry_after=now() + make_interval(secs => least(power(2, attempts+1), $3))
-     WHERE lot_id=$1 AND generation=$2 AND settlement IS NULL`,
-    [lotId, generation, MATCH_RETRY_MAX_SECONDS],
-  )
+  await updateRequestDeferred(pool, lotId, generation, MATCH_RETRY_MAX_SECONDS, MATCH_RETRY_GROWTH)
 }
 
 /** Discards a request a newer one has replaced, without reading anything for it. */
@@ -860,11 +790,9 @@ export async function departedRequests(pool: Pool, keys: readonly MatchRequestKe
   if (keys.length === 0) {
     return []
   }
-  const rows = await pool.query<{ lot_id: string; generation: string; settlement: string | null }>(
-    `SELECT lot_id::text AS lot_id, generation::text AS generation, settlement
-     FROM public.processing_match_search
-     WHERE lot_id::text = ANY($1::text[])`,
-    [keys.map((key) => key.lotId)],
+  const rows = await selectDepartedRequests(
+    pool,
+    keys.map((key) => key.lotId),
   )
   const stored = new Map(
     rows.rows.map((row) => [`${row.lot_id}:${row.generation}`, row.settlement]),

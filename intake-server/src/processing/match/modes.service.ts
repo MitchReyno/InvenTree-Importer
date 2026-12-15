@@ -1,4 +1,3 @@
-import { and, desc, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 
 import {
@@ -9,7 +8,6 @@ import {
   type StageModeDto,
 } from '@invimport/contracts'
 
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
 import {
   jobCurrentAttempt,
@@ -18,7 +16,18 @@ import {
 } from '#/processing/reads.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 
-import { processingAttemptModes } from './schema.ts'
+import {
+  insertAttemptMode,
+  selectAcknowledgedMatchItems,
+  selectAppliedMode,
+  selectContinuationOwed,
+  selectOwedModes,
+  selectPendingMatchItems,
+  updateModesContinued,
+} from './attempt-modes.repository.ts'
+import { selectIdentityWorkPending, selectQuestionProposals } from './identity-work.repository.ts'
+import { selectReliesOnMovedOutcome } from './match.repository.ts'
+import { selectOutcomeBasis } from './outcomes.repository.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -27,7 +36,7 @@ import {
   sameBinding,
   searchPending,
   type MatchRow,
-} from './state.ts'
+} from './state.service.ts'
 
 /** The mode an outcome sets for a stage, or none when it skips the stage or holds it. */
 export function stageModeOf(outcome: MatchOutcomeDto, stage: MatchStage): StageModeDto | undefined {
@@ -40,24 +49,7 @@ export function stageModeOf(outcome: MatchOutcomeDto, stage: MatchStage): StageM
 
 /** The latest mode an attempt applied from an acknowledged `match` item, if any. */
 export async function appliedMode(client: PoolClient, attemptId: string, lotId?: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingAttemptModes)
-      .where(
-        and(
-          eq(processingAttemptModes.attemptId, attemptId),
-          eq(processingAttemptModes.applied, true),
-          // A lot group's modes are each lot's own.
-          lotId === undefined ? undefined : eq(processingAttemptModes.lotId, lotId),
-        ),
-      )
-      .orderBy(
-        desc(processingAttemptModes.acknowledgedAt),
-        desc(processingAttemptModes.inboxItemId),
-      )
-      .limit(1),
-  )
+  const rows = await selectAppliedMode(client, attemptId, lotId)
   return rows[0]
 }
 
@@ -115,11 +107,7 @@ export async function effectiveMatch(
 }
 
 async function outcomeBasis(client: PoolClient, lotId: string, revision: bigint) {
-  const rows = await client.query<{ basis: MatchOutcomeDto['basis'] }>(
-    `SELECT convert_from(outcome_bytes,'UTF8')::jsonb->'basis' AS basis
-     FROM public.processing_match_outcome WHERE lot_id=$1 AND revision=$2`,
-    [lotId, revision.toString()],
-  )
+  const rows = await selectOutcomeBasis(client, lotId, revision.toString())
   return rows.rows[0]?.basis
 }
 
@@ -133,14 +121,6 @@ interface MatchItem {
   identityRevision: bigint
   mode: StageModeDto
 }
-
-const MATCH_ITEMS = `SELECT i.id, i.seq::text AS seq, c.change
-  FROM public.agent_session_inbox i
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE WHEN jsonb_typeof(i.payload->'changes')='array' THEN i.payload->'changes' ELSE '[]'::jsonb END
-  ) AS c(change)
-  WHERE i.session_lineage_id=$1 AND i.kind='revision'
-    AND c.change->>'kind'='match' AND c.change ? 'mode'`
 
 function matchItemOf(row: { id: string; seq: string; change: Record<string, unknown> }): MatchItem {
   const change = row.change as {
@@ -163,14 +143,7 @@ function matchItemOf(row: { id: string; seq: string; change: Record<string, unkn
 
 /** The lineage's `match` items for a lot that it hasn't acknowledged yet, oldest first. */
 export async function pendingMatchItems(client: PoolClient, lineageId: string, lotId: string) {
-  const rows = await client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
-    `${MATCH_ITEMS} AND c.change->>'lot_id'=$2
-       AND i.seq > COALESCE((SELECT acked_seq FROM public.agent_session_cursor
-                             WHERE session_lineage_id=$1), 0)
-       AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)
-     ORDER BY i.seq`,
-    [lineageId, lotId],
-  )
+  const rows = await selectPendingMatchItems(client, lineageId, lotId)
   return rows.rows.map(matchItemOf)
 }
 
@@ -191,13 +164,7 @@ async function itemCurrent(client: PoolClient, row: MatchRow | undefined, item: 
 
 /** Whether Research's identity work for the lot is recorded and not yet applied. */
 export async function identityWorkPending(client: PoolClient, lotId: string) {
-  const rows = await client.query<{ pending: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM public.processing_identity_work w
-       WHERE w.lot_id=$1 AND NOT EXISTS (
-         SELECT 1 FROM public.processing_identity_work_settlement s WHERE s.proposal_id=w.proposal_id)
-     ) AS pending`,
-    [lotId],
-  )
+  const rows = await selectIdentityWorkPending(client, lotId)
   return rows.rows[0]?.pending === true
 }
 
@@ -229,9 +196,11 @@ export async function applyAcknowledgedModes(
   fromSeq: bigint,
   toSeq: bigint,
 ): Promise<boolean> {
-  const rows = await client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
-    `${MATCH_ITEMS} AND i.seq > $2 AND i.seq <= $3 ORDER BY i.seq`,
-    [lineageId, fromSeq.toString(), toSeq.toString()],
+  const rows = await selectAcknowledgedMatchItems(
+    client,
+    lineageId,
+    fromSeq.toString(),
+    toSeq.toString(),
   )
   if (!rows.rows.length) {
     return false
@@ -253,22 +222,17 @@ export async function applyAcknowledgedModes(
       (await itemCurrent(client, row, item)) &&
       sameBinding(row?.binding, binding) &&
       bindingContinues(sealed, binding, outcome?.outcome.basis)
-    await executeDatabaseQuery(
-      queryDatabase(client)
-        .insert(processingAttemptModes)
-        .values({
-          inboxItemId: item.id,
-          attemptId,
-          lotId: item.lotId,
-          outcomeRevision: item.outcomeRevision,
-          generation: item.generation,
-          identityRevision: item.identityRevision,
-          mode: item.mode,
-          binding: applied ? binding : null,
-          applied,
-        })
-        .onConflictDoNothing(),
-    )
+    await insertAttemptMode(client, {
+      inboxItemId: item.id,
+      attemptId,
+      lotId: item.lotId,
+      outcomeRevision: item.outcomeRevision,
+      generation: item.generation,
+      identityRevision: item.identityRevision,
+      mode: item.mode,
+      binding: applied ? binding : null,
+      applied,
+    })
   }
   return true
 }
@@ -285,17 +249,7 @@ async function sealedBinding(client: PoolClient, attemptId: string, jobId: strin
  * session again, and the claim that starts that turn marks it continued.
  */
 export async function continuationOwed(client: PoolClient, attemptId: string) {
-  const rows = await client.query<{ owed: boolean }>(
-    // A lot that has left a lot group took its debt with it: only lots the attempt still holds
-    // are owed a turn here.
-    `SELECT EXISTS (SELECT 1 FROM public.processing_attempt_mode pm
-       WHERE pm.attempt_id=$1 AND pm.applied AND NOT pm.continued
-         AND (NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=$1)
-           OR EXISTS (SELECT 1 FROM public.processing_attempt_lot m
-                      JOIN public.processing_job j ON j.id=m.job_id
-                      WHERE m.attempt_id=$1 AND m.state='active' AND j.subject_id=pm.lot_id))) AS owed`,
-    [attemptId],
-  )
+  const rows = await selectContinuationOwed(client, attemptId)
   return rows.rows[0]?.owed === true
 }
 
@@ -306,12 +260,7 @@ export async function owedModes(
   /** For a lot group, only the lots this turn can work on; a held lot keeps its debt. */
   lotIds?: readonly string[],
 ) {
-  const rows = await client.query<{ inbox_item_id: string }>(
-    `SELECT inbox_item_id FROM public.processing_attempt_mode
-     WHERE attempt_id=$1 AND applied AND NOT continued
-       AND ($2::uuid[] IS NULL OR lot_id = ANY($2::uuid[]))`,
-    [attemptId, lotIds ? [...lotIds] : null],
-  )
+  const rows = await selectOwedModes(client, attemptId, lotIds ? [...lotIds] : null)
   return rows.rows.map((row) => row.inbox_item_id)
 }
 
@@ -329,12 +278,12 @@ export async function markModesContinued(
   if (inboxItemIds?.length === 0) {
     return
   }
-  await client.query(
-    `UPDATE public.processing_attempt_mode SET continued=true
-     WHERE attempt_id=$1 AND applied AND NOT continued
-       AND ($2::uuid[] IS NULL OR inbox_item_id = ANY($2::uuid[]))
-       AND ($3::uuid IS NULL OR lot_id=$3)`,
-    [attemptId, inboxItemIds ? [...inboxItemIds] : null, lotId ?? null],
+  await updateModesContinued(
+    client,
+    attemptId,
+    inboxItemIds ? [...inboxItemIds] : null,
+    lotId ?? null,
+    true,
   )
 }
 
@@ -370,10 +319,7 @@ export async function restartIdentity(
  * search may replace it.
  */
 export async function questionAmendmentCurrent(client: PoolClient, questionId: string) {
-  const rows = await client.query<{ proposal_id: string }>(
-    'SELECT proposal_id FROM public.processing_identity_work_settlement WHERE question_id=$1',
-    [questionId],
-  )
+  const rows = await selectQuestionProposals(client, questionId)
   const opening = rows.rows.map((row) => row.proposal_id)
   return !opening.length || pinnedIdentityCurrent(client, opening)
 }
@@ -387,24 +333,7 @@ export async function reliesOnMovedOutcome(client: PoolClient, proposalIds: read
   if (!proposalIds.length) {
     return false
   }
-  const rows = await client.query<{ moved: boolean }>(
-    `WITH RECURSIVE relied(id) AS (
-       SELECT unnest($1::uuid[])
-       UNION
-       SELECT (src->>'proposal_id')::uuid FROM relied r
-       JOIN public.processing_proposal p ON p.id=r.id
-       CROSS JOIN LATERAL jsonb_array_elements(p.relies_on->'sources') AS src
-       WHERE src->>'kind'='proposal'
-     )
-     SELECT EXISTS (
-       SELECT 1 FROM relied r
-       JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
-       JOIN public.processing_match m ON m.lot_id=pm.lot_id
-       WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
-         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding
-     ) AS moved`,
-    [[...proposalIds]],
-  )
+  const rows = await selectReliesOnMovedOutcome(client, proposalIds)
   return rows.rows[0]?.moved === true
 }
 

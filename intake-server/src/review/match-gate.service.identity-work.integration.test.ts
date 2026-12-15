@@ -10,7 +10,7 @@ import { sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import {
   matchStandings,

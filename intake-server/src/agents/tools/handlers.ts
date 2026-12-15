@@ -109,14 +109,14 @@ import { notCurrent, recordIdentityBasis } from '#/processing/identity-basis.ser
 import { replacedNoteSql } from '#/processing/inputs.repository.ts'
 import { MAX_JOB_RESULTS, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { recordIdentityWork } from '#/processing/match/identity-work.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { recordIdentityWork } from '#/processing/match/identity-work.service.ts'
 import {
   effectiveMatch,
   markModesContinued,
   reliesOnMovedOutcome,
-} from '#/processing/match/modes.ts'
-import { readMatch } from '#/processing/match/state.ts'
+} from '#/processing/match/modes.service.ts'
+import { readMatch } from '#/processing/match/state.service.ts'
 import {
   FIGURE_PROJECTION_BYTES,
   ProcessingError,

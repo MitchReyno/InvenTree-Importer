@@ -32,9 +32,9 @@ import {
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
 import { checkJobCapacity, queueJob, supersedeJobAttempts } from './job-queue.service.ts'
 import { selectFreshSuccessorStages } from './jobs.repository.ts'
-import { correctedIdentity, correctionStands } from './match/correction.ts'
-import { searchKeysOf } from './match/identity.ts'
-import { lockMatch, requestSearch } from './match/state.ts'
+import { correctedIdentity, correctionStands } from './match/correction.service.ts'
+import { searchKeysOf } from './match/identity.service.ts'
+import { lockMatch, requestSearch } from './match/state.service.ts'
 import { reservedMediaFor, reserveProcessingMedia } from './media.service.ts'
 import {
   insertBrokenPinsStale,

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 
 import {
@@ -20,18 +19,20 @@ import {
 } from '#/capture/capture.service.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 
-import { identitySources } from './identity.ts'
-import { notesCurrent, questionAmendmentCurrent } from './modes.ts'
+import { identitySources } from './identity.service.ts'
+import { updateMatchDecided, updateMatchHeld } from './match.repository.ts'
+import { notesCurrent, questionAmendmentCurrent } from './modes.service.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
+import { insertMatchAnswer, selectBatchQuestion } from './questions.repository.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
-import { processingMatchAnswers, processingMatchQuestions } from './schema.ts'
+import type { processingMatchQuestions } from './schema.ts'
 import {
   closeQuestion,
   lotsMedia,
@@ -40,7 +41,7 @@ import {
   settleOutcomeStages,
   skippedStages,
   tellOutcome,
-} from './settle.ts'
+} from './settle.service.ts'
 import {
   adoptBinding,
   currentBinding,
@@ -50,7 +51,7 @@ import {
   sameBinding,
   searchPending,
   type MatchRow,
-} from './state.ts'
+} from './state.service.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
 
 export type QuestionRow = typeof processingMatchQuestions.$inferSelect
@@ -74,17 +75,7 @@ interface Planned {
 }
 
 async function questionRow(client: PoolClient, batchId: string, questionId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingMatchQuestions)
-      .where(
-        and(
-          eq(processingMatchQuestions.id, questionId),
-          eq(processingMatchQuestions.batchId, batchId),
-        ),
-      ),
-  )
+  const rows = await selectBatchQuestion(client, questionId, batchId)
   return rows[0] ?? fail('not_found', 404)
 }
 
@@ -334,17 +325,13 @@ async function recordAnswer(
     ...(batch ? { batch: true as const } : {}),
   }
   const bytes = Buffer.from(canonicalRecord(record))
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(processingMatchAnswers)
-      .values({
-        questionId: planned.question.id,
-        batchId: planned.question.batchId,
-        actorId: config.actorId,
-        answerBytes: bytes,
-        answerDigest: sha256(bytes),
-      }),
-  )
+  await insertMatchAnswer(client, {
+    questionId: planned.question.id,
+    batchId: planned.question.batchId,
+    actorId: config.actorId,
+    answerBytes: bytes,
+    answerDigest: sha256(bytes),
+  })
 }
 
 /**
@@ -452,11 +439,7 @@ async function settleAnswer(
   await closeQuestion(client, row, 'answered')
   if (planned.effect.kind !== 'decision') {
     // Something else, or kept held: no decision; the lot stays held until Check again asks again.
-    await client.query(
-      `UPDATE public.processing_match SET state='held', waits=ARRAY['research','images']::text[],
-         question_id=NULL, updated_at=now() WHERE lot_id=$1`,
-      [row.lotId],
-    )
+    await updateMatchHeld(client, row.lotId, 'held', ['research', 'images'])
     return
   }
   const candidate = candidateFor(planned.content, planned.effect.partPk)
@@ -470,11 +453,7 @@ async function settleAnswer(
     questionId: planned.question.id,
   })
   const revision = BigInt(outcome.revision)
-  await client.query(
-    `UPDATE public.processing_match SET state='decided', waits='{}'::text[], outcome_revision=$2,
-       question_id=NULL, updated_at=now() WHERE lot_id=$1`,
-    [row.lotId, revision.toString()],
-  )
+  await updateMatchDecided(client, row.lotId, revision.toString(), 'decided', [])
   // Queued first: a session already working on the lot is sent its mode as a `match` item,
   // which the plain notice below then leaves out.
   await settleOutcomeStages(

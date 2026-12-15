@@ -1,0 +1,120 @@
+import { and, eq, isNull } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
+import { processingIdentityWork, processingIdentityWorkSettlements } from './schema.ts'
+
+export function selectPendingWork(client: PoolClient, lotId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ proposalId: processingIdentityWork.proposalId })
+      .from(processingIdentityWork)
+      .leftJoin(
+        processingIdentityWorkSettlements,
+        eq(processingIdentityWorkSettlements.proposalId, processingIdentityWork.proposalId),
+      )
+      .where(
+        and(
+          eq(processingIdentityWork.lotId, lotId),
+          isNull(processingIdentityWorkSettlements.proposalId),
+        ),
+      )
+      .limit(1),
+  )
+}
+
+export function insertIdentityWork(
+  client: PoolClient,
+  row: typeof processingIdentityWork.$inferInsert,
+) {
+  return executeDatabaseQuery(queryDatabase(client).insert(processingIdentityWork).values(row))
+}
+
+export function insertWorkSettlement(
+  client: PoolClient,
+  row: typeof processingIdentityWorkSettlements.$inferInsert,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .insert(processingIdentityWorkSettlements)
+      .values(row)
+      .onConflictDoNothing(),
+  )
+}
+
+export function selectIdentityWork(client: PoolClient, proposalId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(processingIdentityWork)
+      .where(eq(processingIdentityWork.proposalId, proposalId)),
+  )
+}
+
+export function selectWorkSettlement(client: PoolClient, proposalId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ id: processingIdentityWorkSettlements.proposalId })
+      .from(processingIdentityWorkSettlements)
+      .where(eq(processingIdentityWorkSettlements.proposalId, proposalId)),
+  )
+}
+
+export function selectMergedRevisions(client: PoolClient, lotId: string, lineageId: string) {
+  return client.query<{ revision: string }>(
+    `SELECT s.identity_revision::text AS revision FROM public.processing_identity_work w
+     JOIN public.processing_identity_work_settlement s ON s.proposal_id=w.proposal_id
+     WHERE w.lot_id=$1 AND w.lineage_id=$2 AND s.outcome='merged'`,
+    [lotId, lineageId],
+  )
+}
+
+export function selectPendingProposals(
+  pool: Pool,
+  configActorId: string,
+  configTargetId: string,
+  configTargetContextId: string,
+  limit: number,
+) {
+  return pool.query<{ proposal_id: string }>(
+    `SELECT w.proposal_id FROM public.processing_identity_work w
+     JOIN public.capture_batch b ON b.id=w.batch_id
+     WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
+       AND NOT EXISTS (SELECT 1 FROM public.processing_identity_work_settlement s
+                       WHERE s.proposal_id=w.proposal_id)
+     ORDER BY w.recorded_at, w.proposal_id
+     LIMIT $4`,
+    [configActorId, configTargetId, configTargetContextId, limit],
+  )
+}
+
+export function selectIdentityWorkPending(client: PoolClient, lotId: string) {
+  return client.query<{ pending: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM public.processing_identity_work w
+       WHERE w.lot_id=$1 AND NOT EXISTS (
+         SELECT 1 FROM public.processing_identity_work_settlement s WHERE s.proposal_id=w.proposal_id)
+     ) AS pending`,
+    [lotId],
+  )
+}
+
+export function selectQuestionProposals(client: PoolClient, questionId: string) {
+  return client.query<{ proposal_id: string }>(
+    'SELECT proposal_id FROM public.processing_identity_work_settlement WHERE question_id=$1',
+    [questionId],
+  )
+}
+
+export function selectLabelSuggestion(client: PoolClient, lotId: string, applied: string[]) {
+  return client.query<{ proposal_id: string; label_suggestion: string }>(
+    `SELECT s.proposal_id, s.label_suggestion
+     FROM public.processing_identity_work_settlement s
+     JOIN public.processing_identity_work w ON w.proposal_id=s.proposal_id
+     WHERE w.lot_id=$1 AND s.outcome='merged' AND s.label_suggestion IS NOT NULL
+       AND s.proposal_id = ANY($2::uuid[])
+     ORDER BY s.settled_at DESC, s.proposal_id
+     LIMIT 1`,
+    [lotId, [...applied]],
+  )
+}

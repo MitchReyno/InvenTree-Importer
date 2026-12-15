@@ -5,7 +5,7 @@ import type { SessionGroupLotDto } from '@invimport/contracts'
 
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { matchHolds } from '#/processing/match/held.ts'
+import { matchHolds } from '#/processing/match/held.repository.ts'
 import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
 
 import { readContinuations, viewKey } from './continuation.ts'

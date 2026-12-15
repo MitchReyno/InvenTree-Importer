@@ -1,12 +1,11 @@
-import { and, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 
 import type { MatchLotDto, MatchQuestionDto, MatchWorkDto } from '@invimport/contracts'
 
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-
-import { answerRefusal } from './answers.ts'
-import { processingMatches, processingMatchQuestions } from './schema.ts'
+import { answerRefusal } from './answers.service.ts'
+import { selectMatch } from './match.repository.ts'
+import { selectBatchQuestion } from './questions.repository.ts'
+import { selectResearchOwnedLots } from './stage-work.repository.ts'
 
 /** The stages a lot's Match work can belong to. */
 export type MatchOwningStage = 'examine' | 'research'
@@ -33,18 +32,7 @@ export function matchSettled(state: MatchLotDto['state'] | undefined) {
  * membership survives a requeue; outcomes are never rewritten), so a lot never goes back to Examine.
  */
 export async function researchOwnedLots(client: PoolClient, batchId: string) {
-  const rows = await client.query<{ lot_id: string }>(
-    `SELECT DISTINCT j.subject_id AS lot_id FROM public.processing_job j
-     WHERE j.batch_id=$1 AND j.stage='research' AND j.subject_id IS NOT NULL
-       AND (EXISTS (SELECT 1 FROM public.processing_attempt_lot m WHERE m.job_id=j.id)
-         OR EXISTS (SELECT 1 FROM public.processing_attempt a
-                    WHERE a.job_id=j.id AND a.state NOT IN ('queued','waiting_for_capacity')))
-     UNION
-     SELECT DISTINCT o.lot_id FROM public.processing_match_outcome o
-     JOIN public.processing_match m ON m.lot_id=o.lot_id
-     WHERE m.batch_id=$1 AND convert_from(o.outcome_bytes,'UTF8')::jsonb #>> '{basis,kind}' = 'identify'`,
-    [batchId],
-  )
+  const rows = await selectResearchOwnedLots(client, batchId)
 
   return new Set(rows.rows.map((row) => row.lot_id))
 }
@@ -202,23 +190,8 @@ async function answerableLots(
     if (lot.state !== 'question' || !lot.question_id) {
       continue
     }
-    const [question] = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select()
-        .from(processingMatchQuestions)
-        .where(
-          and(
-            eq(processingMatchQuestions.id, lot.question_id),
-            eq(processingMatchQuestions.batchId, batchId),
-          ),
-        ),
-    )
-    const [row] = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select()
-        .from(processingMatches)
-        .where(eq(processingMatches.lotId, lot.lot_id)),
-    )
+    const [question] = await selectBatchQuestion(client, lot.question_id, batchId)
+    const [row] = await selectMatch(client, lot.lot_id)
     if (
       question &&
       !(await answerRefusal(client, row, question, question.generation.toString(), false))

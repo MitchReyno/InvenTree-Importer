@@ -21,10 +21,14 @@ import { discardLog } from '#/events/log.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
-import { validationStanding } from '#/processing/match/validation.ts'
-import { matchOwningStage, readMatchWork, researchOwnedLots } from '#/processing/match/work.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { validationStanding } from '#/processing/match/validation.service.ts'
+import {
+  matchOwningStage,
+  readMatchWork,
+  researchOwnedLots,
+} from '#/processing/match/work.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'

@@ -10,7 +10,7 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { commands } from '#/db/schema.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { attemptNotHeld } from '#/processing/match/held.ts'
+import { attemptNotHeld } from '#/processing/match/held.repository.ts'
 import {
   attemptJob,
   attemptsNotSealedFor,

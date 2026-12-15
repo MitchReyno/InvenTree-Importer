@@ -32,9 +32,9 @@ import {
 } from './lot-jobs.repository.ts'
 import { endUnclaimedLot, settleFailedGroup } from './lot-work.service.ts'
 import { sealedMatchFor } from './match-outcome.ts'
-import { matchGate } from './match/gate.ts'
-import { pinsOf } from './match/queue.ts'
-import { decodeIdentity, lockMatch, sameBinding } from './match/state.ts'
+import { matchGate } from './match/gate.service.ts'
+import { pinsOf } from './match/queue.service.ts'
+import { decodeIdentity, lockMatch, sameBinding } from './match/state.service.ts'
 import { reservedMediaFor, reserveProcessingMedia } from './media.service.ts'
 import { ProcessingError, processingSubjectScope, QueuedLot, type LotGroupStage } from './model.ts'
 import {

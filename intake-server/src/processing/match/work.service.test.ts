@@ -8,7 +8,7 @@ import {
   matchSettled,
   matchWork,
   type MatchWorkJob,
-} from '#/processing/match/work.ts'
+} from '#/processing/match/work.service.ts'
 
 describe('work', () => {
   const lotA = '00000000-0000-4000-8000-0000000000a1'

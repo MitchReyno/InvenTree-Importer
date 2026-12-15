@@ -10,7 +10,7 @@ import { discardLog } from '#/events/log.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { queueJob } from '#/processing/job-queue.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { currentBinding, currentOutcome, readMatch } from '#/processing/match/state.ts'
+import { currentBinding, currentOutcome, readMatch } from '#/processing/match/state.service.ts'
 import { reservedMediaFor, reserveProcessingMedia } from '#/processing/media.service.ts'
 
 import type { Fixture } from './lot-pipeline.ts'

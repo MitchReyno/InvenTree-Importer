@@ -37,7 +37,7 @@ import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
-import type { ValidationStanding } from '#/processing/match/validation.ts'
+import type { ValidationStanding } from '#/processing/match/validation.service.ts'
 
 import {
   currentReviews,

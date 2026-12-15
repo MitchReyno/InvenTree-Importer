@@ -21,7 +21,7 @@ import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
-import { continuationOwed, owedModes } from '#/processing/match/modes.ts'
+import { continuationOwed, owedModes } from '#/processing/match/modes.service.ts'
 import { anyFreshProposal, jobSubject } from '#/processing/reads.service.ts'
 
 import { memberRunnable, memberWork } from './group-turn.ts'

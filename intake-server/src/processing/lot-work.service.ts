@@ -25,7 +25,7 @@ import {
   updateLeavingJobState,
   updateUnclaimedJobEnded,
 } from './lot-jobs.repository.ts'
-import { effectiveMatch } from './match/modes.ts'
+import { effectiveMatch } from './match/modes.service.ts'
 import { fail, MembershipEnd, UnclaimedEnd, type Stage } from './model.ts'
 import { selectInForceLotProposal } from './proposals.repository.ts'
 import { decodeSessionInput } from './session-input.ts'

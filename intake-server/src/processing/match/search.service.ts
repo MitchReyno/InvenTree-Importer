@@ -32,11 +32,15 @@ import type {
 } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 
-import { identityProposals } from './identity.ts'
+import { identityProposals } from './identity.service.ts'
 import { companiesAgree, mpnKey, searchable, searchedKeys } from './keys.ts'
-import { competingLots, contributionApprovals, type ContributionApproval } from './local-reads.ts'
+import {
+  competingLots,
+  contributionApprovals,
+  type ContributionApproval,
+} from './local-reads.service.ts'
 import { verdictOf, type MatchResult } from './outcome.ts'
-import type { MatchRequest } from './state.ts'
+import type { MatchRequest } from './state.service.ts'
 
 /**
  * Rows one read returns, the transport's largest page. A key matching more can't be proved

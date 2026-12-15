@@ -9,7 +9,7 @@ import { appendEvent } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { processingFixture } from '#test/support/processing.ts'
 
-import { UI_EVENT_CHANNEL } from './sweep.ts'
+import { UI_EVENT_CHANNEL } from './ui-events-channel.ts'
 
 describe('Match sweep wake-ups', () => {
   test('one notification per committed transaction that appends events, none for a rollback', async (t) => {

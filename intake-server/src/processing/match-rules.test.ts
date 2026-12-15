@@ -8,13 +8,13 @@ import type {
 } from '@invimport/contracts'
 
 import { jobsAfter } from '#/processing/job-queue.service.ts'
-import { confirmedSearched } from '#/processing/match/correction.ts'
+import { confirmedSearched } from '#/processing/match/correction.service.ts'
 import {
   amendmentKind,
   identifiedLabel,
   identityKeys,
   mergeIdentity,
-} from '#/processing/match/identity.ts'
+} from '#/processing/match/identity.service.ts'
 import {
   amendmentKeys,
   companiesAgree,

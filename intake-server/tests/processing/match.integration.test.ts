@@ -30,25 +30,25 @@ import { inventoryTransport } from '#/inventory/transport.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { cancelProcessing } from '#/processing/jobs.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { matchSearch } from '#/processing/match/search.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { matchSearch } from '#/processing/match/search.service.ts'
 import {
   MatchDeferFailed,
   settleInTransaction,
   settlePendingSearches,
   type MatchOutcome,
   type MatchSearch,
-} from '#/processing/match/settle.ts'
-import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
+} from '#/processing/match/settle.service.ts'
+import { currentBinding, decodeRequest } from '#/processing/match/state.service.ts'
 import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
 import {
   MATCH_SWEEP_APPLICATION,
   MATCH_SWEEP_CONNECTIONS,
   matchSweepRuns,
   startMatchSweep,
-  UI_EVENT_CHANNEL,
   type SweepOptions,
-} from '#/processing/match/sweep.ts'
+} from '#/processing/match/sweep.service.ts'
+import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'

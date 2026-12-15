@@ -33,10 +33,10 @@ import {
   queueLotWork,
   settleFailedGroup,
 } from '#/processing/lot-work.service.ts'
-import { stageModeOf } from '#/processing/match/modes.ts'
-import { sendMatchItem } from '#/processing/match/queue.ts'
-import { settlePendingSearches, tellOutcome } from '#/processing/match/settle.ts'
-import { currentOutcome, readMatch } from '#/processing/match/state.ts'
+import { stageModeOf } from '#/processing/match/modes.service.ts'
+import { sendMatchItem } from '#/processing/match/queue.service.ts'
+import { settlePendingSearches, tellOutcome } from '#/processing/match/settle.service.ts'
+import { currentOutcome, readMatch } from '#/processing/match/state.service.ts'
 import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'

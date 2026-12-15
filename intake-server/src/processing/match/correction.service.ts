@@ -10,8 +10,14 @@ import { canonicalRecord } from '@invimport/contracts/json'
 
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 
-import { identityProposals, keysOfIdentity, mergeIdentity, searchKeysOf } from './identity.ts'
+import {
+  identityProposals,
+  keysOfIdentity,
+  mergeIdentity,
+  searchKeysOf,
+} from './identity.service.ts'
 import { companiesAgree, mpnKey, operatorKeys, operatorLot } from './keys.ts'
+import { selectRequestBytes } from './searches.repository.ts'
 import {
   decodeIdentity,
   decodeRequest,
@@ -21,7 +27,7 @@ import {
   requestKeysDigest,
   requestSearch,
   type MatchRow,
-} from './state.ts'
+} from './state.service.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
@@ -194,10 +200,7 @@ function sortedKeys(keys: readonly MatchKeyDto[]) {
 
 /** The keys the lot's latest request searched with. */
 async function requestedKeys(client: PoolClient, row: MatchRow): Promise<MatchKeyDto[]> {
-  const latest = await client.query<{ request_bytes: Buffer }>(
-    'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
-    [row.lotId, row.searchGeneration.toString()],
-  )
+  const latest = await selectRequestBytes(client, row.lotId, row.searchGeneration.toString())
   return latest.rows[0] ? decodeRequest(latest.rows[0].request_bytes).keys : []
 }
 

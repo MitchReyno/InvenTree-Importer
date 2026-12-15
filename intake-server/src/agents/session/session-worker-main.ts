@@ -71,7 +71,10 @@ import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/identity-work.ts'
+import {
+  applyPendingIdentityWork,
+  identityWorkRuns,
+} from '#/processing/match/identity-work.service.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import {
   isSessionProfile,

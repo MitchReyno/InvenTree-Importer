@@ -7,7 +7,10 @@ import { recordingLog, type LogRecord } from '#/events/log.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/identity-work.ts'
+import {
+  applyPendingIdentityWork,
+  identityWorkRuns,
+} from '#/processing/match/identity-work.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 
 describe('sweep-failures', () => {

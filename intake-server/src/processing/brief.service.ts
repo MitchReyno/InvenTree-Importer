@@ -41,7 +41,7 @@ import { selectBatchQuestions } from './attempts.repository.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
 import { notCurrent } from './identity-basis.service.ts'
 import { effectiveJobStates, staleOpenQuestion } from './job-state.service.ts'
-import { readMatchLots } from './match/read.ts'
+import { readMatchLots } from './match/read.service.ts'
 import { fail, sealed, unseal } from './model.ts'
 import { selectProposalsWithStale } from './proposals.repository.ts'
 import {
