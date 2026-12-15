@@ -388,6 +388,14 @@ Neither is fixed. The five timer lists and every `before` and `after` in the int
 
 Adversarial pass on it, before round 3: the deadline followed by `--project policy` or `-t name`, written with a space or with a word for its value, and passed to a script that ends in the kept file's built-in-runner command are each refused by the check, with tests. With the check reading the deadline for any script, the last of those tests fails; the file was restored from a copy. The intake `test` script is also a single Vitest run, so the check would read a deadline there too, which pnpm would hand to Vitest. Nothing found.
 
+#### Round 3 (PR-C)
+
+2026-12-16T02:36:27+11:00, PR-C, task 3. gpt-6.2-sol, read-only, on `79873095f`, covering the three commits since round 2. No blocking finding. It confirmed that the only workflow call read differently is the deep intake unit one, whose script is a direct Vitest run.
+
+One low note, fixed: a quoted word after a script call passed the check, which took its opening quote for the end of a quoted command around the call. A file filter written as `"x.test.ts"` after the call, or after the deadline, was therefore read as no argument. That is older than this PR: the check has accepted a quote there since PR-A. A quote now ends the call only when the text before the call, on its line, leaves that quote open, as `time-runs.cjs "…" "name=pnpm … test:unit"` does. Tests cover a double- and a single-quoted filter, one after the deadline, and a line with a closed quote earlier on it. The real workflows still pass the check.
+
+This fix landed after round 3 and was not reviewed again; the loop is capped here, at three rounds, with nothing blocking in the last two.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

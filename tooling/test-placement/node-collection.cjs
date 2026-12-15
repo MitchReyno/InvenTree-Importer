@@ -329,6 +329,12 @@ const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
 const CASE_DEADLINE = /^\s+--testTimeout=\d+(?=\s|$)/
 const ONE_VITEST_RUN = /^vitest run\b(?!.*(?:&&|\|\||;))/
 
+/** Whether the text after a call closes a quote that the text before it, on its line, left open. */
+function closesQuote(after, before) {
+  const quote = /^\s*(["'])/.exec(after)?.[1]
+  return quote !== undefined && before.split(quote).length % 2 === 0
+}
+
 /**
  * Problems in how one workflow calls the packages' test scripts. A script named through a
  * variable is one of the file's matrix `script:` values, and a script's shards must be every
@@ -337,7 +343,9 @@ const ONE_VITEST_RUN = /^vitest run\b(?!.*(?:&&|\|\||;))/
 function workflowProblems(context, { name, text }) {
   const problems = []
   const matrix = [...text.matchAll(MATRIX_ENTRY)].map(([, script, shard]) => ({ script, shard }))
-  for (const [, packageName, called, rest] of text.matchAll(WORKFLOW_CALL)) {
+  for (const call of text.matchAll(WORKFLOW_CALL)) {
+    const [, packageName, called, rest] = call
+    const before = text.slice(text.lastIndexOf('\n', call.index) + 1, call.index)
     const pkg = context.packages.get(packageName)
     if (!pkg) {
       continue
@@ -354,8 +362,8 @@ function workflowProblems(context, { name, text }) {
       const read = ONE_VITEST_RUN.test(pkg.scripts[script] ?? '')
         ? rest.replace(CASE_DEADLINE, '')
         : rest
-      // The line may go on with the shell's own words, or close a quoted command.
-      if (!/^\s*(?:$|["']|\d?>|[|;&])/.test(read)) {
+      // The line may go on with the shell's own words, or close the quoted command the call is in.
+      if (!/^\s*(?:$|\d?>|[|;&])/.test(read) && !closesQuote(read, before)) {
         problems.push(
           `${name} passes ${packageName} ${script} an argument this check cannot read:${rest}`,
         )

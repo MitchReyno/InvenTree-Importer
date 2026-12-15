@@ -283,6 +283,15 @@ test("a workflow call may be followed by the shell's words, not by arguments", (
   assert.deepEqual(problems(`run: ${call} -- tests/unit/local/a.test.ts\n`), [
     'ci.yml passes test-kit test an argument this check cannot read: -- tests/unit/local/a.test.ts',
   ])
+  // A quoted word after the call is an argument unless the call sits inside that quote.
+  for (const filter of ['"owned.test.ts"', "'owned.test.ts' 2>&1"]) {
+    assert.deepEqual(problems(`run: ${call} ${filter}\n`), [
+      `ci.yml passes test-kit test an argument this check cannot read: ${filter}`,
+    ])
+  }
+  assert.deepEqual(problems(`run: echo "$OUT" && ${call} "owned.test.ts"\n`), [
+    'ci.yml passes test-kit test an argument this check cannot read: "owned.test.ts"',
+  ])
 })
 
 test('a workflow may give one Vitest run a case deadline, and nothing else', () => {
@@ -299,6 +308,9 @@ test('a workflow may give one Vitest run a case deadline, and nothing else', () 
       `deep.yml passes test-kit test:unit an argument this check cannot read: ${unread}`,
     ])
   }
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000 "cleanup.test.ts" 2>&1\n`), [
+    'deep.yml passes test-kit test:unit an argument this check cannot read: --testTimeout=300000 "cleanup.test.ts" 2>&1',
+  ])
   // pnpm would hand the deadline to the kept file's run, which is not Vitest.
   assert.deepEqual(problems('run: pnpm --filter @invimport/test-kit test --testTimeout=300000\n'), [
     'deep.yml passes test-kit test an argument this check cannot read: --testTimeout=300000',
