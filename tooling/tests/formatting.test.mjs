@@ -118,7 +118,6 @@ test('imports are sorted into groups, and a side-effect import keeps its place',
       "import { z } from 'zod'",
       "import type { Dto } from '@invimport/contracts'",
       "import { join } from 'node:path'",
-      // Older Node versions do not list this built-in; the `^node:` pattern still groups it.
       "import { DatabaseSync } from 'node:sqlite'",
       'export const value: Dto = [a, b, thing, z, join, DatabaseSync]',
       '',
@@ -178,6 +177,23 @@ test('imports are sorted into groups, and a side-effect import keeps its place',
   )
   assert.equal(read('probe.cjs'), commonJs)
   run('pnpm', ['format:check'])
+  // An editor may run Prettier on a Node whose built-in list lacks a newer module.
+  write(
+    'older-node.cjs',
+    [
+      "const nodeModule = require('node:module')",
+      "nodeModule.builtinModules = nodeModule.builtinModules.filter((name) => !name.includes('sqlite'))",
+      'nodeModule.syncBuiltinESMExports()',
+      '',
+    ].join('\n'),
+  )
+  run('node', [
+    '--require',
+    './older-node.cjs',
+    'node_modules/prettier/bin/prettier.cjs',
+    '--check',
+    'groups.ts',
+  ])
 })
 
 test('code CLI formats supported languages, is idempotent, and preserves excluded bytes', (t) => {
