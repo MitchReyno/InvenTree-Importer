@@ -151,6 +151,11 @@ The codemod converted 25 calls in 12 of the 173 source files under `src/agents`.
 - A credential that spells part of an event code rewrites that code in the written line, since every string is redacted by value. Low: [#945](https://github.com/MitchReyno/InvenTree-Importer/issues/945).
 - A timer, socket or listener first started inside a request, and kept for the life of the process, writes its later records under that request's ID, because Node keeps the context a resource was made in. Pooled database connections are handled; other such resources are not searched for. Low: [#946](https://github.com/MitchReyno/InvenTree-Importer/issues/946).
 - Only pools made by `database()` open their connections outside the log context. The DBOS system pools in `session-worker-main.ts` and the dev pools do not; no request context exists in those processes today. No task opens a context in those processes, so this stays a limit to check if one ever does.
+- A credential used as a property name is not redacted. Low: [#948](https://github.com/MitchReyno/InvenTree-Importer/issues/948).
+- Related issues this change left as they were: [#706](https://github.com/MitchReyno/InvenTree-Importer/issues/706) (launcher level check), [#725](https://github.com/MitchReyno/InvenTree-Importer/issues/725) (an explicit `error: undefined`), [#829](https://github.com/MitchReyno/InvenTree-Importer/issues/829) (catch handlers that bind no error) and [#839](https://github.com/MitchReyno/InvenTree-Importer/issues/839) (a full raw-output queue counting events below the minimum level).
+- The VM smoke tests were not run during this change. Their mounted test files need an app image built from the same checkout.
+
+**Final state (2026-12-16).** The plan ([#923](https://github.com/MitchReyno/InvenTree-Importer/pull/923)) and PR-A to PR-E ([#947](https://github.com/MitchReyno/InvenTree-Importer/pull/947), [#951](https://github.com/MitchReyno/InvenTree-Importer/pull/951), [#953](https://github.com/MitchReyno/InvenTree-Importer/pull/953), [#954](https://github.com/MitchReyno/InvenTree-Importer/pull/954), [#958](https://github.com/MitchReyno/InvenTree-Importer/pull/958)) are merged. Every open item above about merged behaviour has an issue, except the two stated limits (pools outside `database()`, and the smoke image).
 
 ## Review rounds
 

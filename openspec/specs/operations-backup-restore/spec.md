@@ -166,7 +166,7 @@ A restored archive SHALL remain bound to the external witnesses preserved outsid
 
 ### Requirement: Operations web drain
 
-On SIGTERM or SIGINT the web process SHALL log `web_draining`, terminate its live-update sockets, close its database pool and exit normally. Startup, drain and refusal records SHALL be structured records with fixed event codes. A startup refusal record MAY also carry the refusing error's full record, with auth tokens, keys and connection-string passwords redacted, as the `server-logging` capability defines.
+On SIGTERM or SIGINT the web process SHALL log `web_draining`, subject to its minimum log level, terminate its live-update sockets, close its database pool and exit normally. Startup, drain and refusal records SHALL be structured records with fixed event codes. A startup refusal record MAY also carry the refusing error's full record, with auth tokens, keys and connection-string passwords redacted, as the `server-logging` capability defines.
 
 #### Scenario: Shutdown with an open socket
 
