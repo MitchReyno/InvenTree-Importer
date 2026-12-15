@@ -30,7 +30,7 @@ const OTHER_SERIAL = 'src/a/five.functional.serial.test.ts'
 const tools = { tsxCli: () => 'TSX', vitestCli: () => 'VITEST' }
 const builtIn = { runnerOf: () => 'node:test', projectOf: () => null }
 
-/** Ownership as a later conversion leaves it: the named kinds on Vitest, the rest built-in. */
+/** Ownership with the named kinds on Vitest and the rest on the built-in runner. */
 function converted(...kinds) {
   const project = (file) => {
     const name = [

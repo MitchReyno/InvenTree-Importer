@@ -1,7 +1,7 @@
 const suites = new Set(['describe', 'suite'])
 const cases = new Set(['test', 'it'])
 const modifiers = new Set(['skip', 'only', 'todo'])
-/** A file is on one runner; while packages move to Vitest, either may be the one. */
+/** A file is on one runner: Vitest, or the built-in one for a file kept on it. */
 function isRunner(source) {
   return source === 'node:test' || source === 'vitest'
 }

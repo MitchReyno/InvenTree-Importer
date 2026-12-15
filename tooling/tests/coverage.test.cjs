@@ -80,7 +80,7 @@ test('a suite’s totals are read from its report; a missing or empty report is 
   assert.equal(readTotals(directory, 'contracts').lines.hit, 3)
   assert.equal(readTotals(directory, 'frontend'), null)
 
-  // What Node's lcov reporter leaves when a run collected nothing.
+  // What a run that collected nothing can leave.
   mkdirSync(join(directory, 'test-kit'))
   writeFileSync(join(directory, 'test-kit/lcov.info'), 'TN:\n')
   assert.equal(readTotals(directory, 'test-kit'), null)
@@ -215,13 +215,8 @@ test('each suite’s script exists in its package and writes to the suite’s re
     const script = manifest.scripts[suite.script]
     assert.ok(script, `${name} has no ${suite.script} script`)
     if (name !== 'frontend') {
-      // The built-in runner's lcov reporter, or Vitest's report directory.
-      const destinations = [
-        `--test-reporter-destination=$COVERAGE_DIR/${name}/lcov.info`,
-        `--coverage.reportsDirectory=$COVERAGE_DIR/${name}`,
-      ]
       assert.ok(
-        destinations.some((destination) => script.includes(destination)),
+        script.includes(`--coverage.reportsDirectory=$COVERAGE_DIR/${name}`),
         `${name} ${suite.script} does not write coverage/${name}/lcov.info`,
       )
     }

@@ -106,8 +106,8 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: The built-in runner's reporters and flags remain only where the nine mounted files and `tooling` need them; the codemod is gone; the guides describe one runner.
 - Verification: `pnpm test:tooling`, `pnpm lint:markdown`, a search for `node:test` in the four packages.
 
-- [ ] 6.1 Remove what nothing uses, and the codemod.
-- [ ] 6.2 Update `TESTING.md`, the packages' testing guides and the code guidelines.
+- [x] 6.1 Remove what nothing uses, and the codemod.
+- [x] 6.2 Update `TESTING.md`, the packages' testing guides and the code guidelines.
 
 ## 7. Sync and archive
 

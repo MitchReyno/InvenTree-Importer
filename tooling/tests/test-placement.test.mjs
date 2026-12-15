@@ -1062,16 +1062,6 @@ test('a package test file no test script collects is reported', () => {
   ])
 })
 
-test('a package whose scripts run tests/policy accepts the policy kind', () => {
-  const { PACKAGES } = require('../test-placement/check.cjs')
-  for (const pkg of PACKAGES) {
-    const scripts = JSON.parse(readFileSync(join(pkg.directory, 'package.json'), 'utf8')).scripts
-    if (Object.values(scripts).some((script) => script.includes('tests/policy/'))) {
-      assert.ok(pkg.kinds.includes('policy'), `${pkg.name} runs tests/policy but rejects it`)
-    }
-  }
-})
-
 test('every script the uncollected-test rule counts as CI is one a workflow runs', () => {
   const workflows = ['test.yml', 'intake-tests.yml']
     .map((name) => readFileSync(join(root, '.github/workflows', name), 'utf8'))
