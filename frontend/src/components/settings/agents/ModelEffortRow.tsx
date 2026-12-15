@@ -64,8 +64,15 @@ export function ModelEffortRow({
   note,
 }: Props) {
   const notesId = useId()
-  // The last pick's reset, said under the row until the next change.
-  const [reset, setReset] = useState<string | null>(null)
+  // The last pick's reset, said under the row while that pick is still the row's value.
+  const [dropped, setDropped] = useState<{ choice: ModelChoice; text: string } | null>(null)
+  const reset =
+    dropped &&
+    value?.provider === dropped.choice.provider &&
+    value.model === dropped.choice.model &&
+    value.effort === undefined
+      ? dropped.text
+      : null
   const view = value ? catalogs[value.provider] : undefined
   const name = value && view ? modelName(view, value.model) : ''
   const gone = value && view ? notOffered(view, value.model) : false
@@ -73,7 +80,7 @@ export function ModelEffortRow({
 
   function pickModel(choice: ModelChoice | null) {
     if (!choice) {
-      setReset(null)
+      setDropped(null)
       onChange(null)
       return
     }
@@ -84,13 +91,14 @@ export function ModelEffortRow({
     const effort = value?.effort
     const target = catalogs[choice.provider]
     if (effort !== undefined && effortDropped(target, choice.model, effort)) {
-      setReset(
-        `Effort set to Default: ${modelName(target, choice.model)} has no ${effortLabel(effort)}.`,
-      )
+      setDropped({
+        choice,
+        text: `Effort set to Default: ${modelName(target, choice.model)} has no ${effortLabel(effort)}.`,
+      })
       onChange(choice)
       return
     }
-    setReset(null)
+    setDropped(null)
     onChange(effort === undefined ? choice : { ...choice, effort })
   }
 
@@ -98,7 +106,7 @@ export function ModelEffortRow({
     if (!value) {
       return
     }
-    setReset(null)
+    setDropped(null)
     const { effort: _previous, ...choice } = value
     onChange(effort === undefined ? choice : { ...choice, effort })
   }

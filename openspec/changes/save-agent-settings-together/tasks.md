@@ -396,6 +396,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - Risks and decisions: Fixes #402 (host steps on VM profiles), #496 (polls no longer promote a login) and #502 (Use is offered only for the checked text).
 
 - [ ] 8.0 Resolve deferred limits PM-4 (the dialogs' release) and PM-7 (PR-D2's part) in design.md "Risks and open decisions".
+- [ ] 8.0a Derive the Save bar's "wasn't saved in time" state and its Save the rest from the credentials the draft holds now, so replacing a hold that ran out returns the bar to Save (found in PR-D1's review, where no dialog could add a hold yet). Add holds to the `frontend/agents-page` sequence test.
 - [ ] 8.1 Confirm the card, dialogs and status words against the S1–S3 boards.
 - [ ] 8.2 RED: add the failing card and dialog tests, including Check again sending the method and version the card shows, and re-reading on `credential_changed`, a newer token typed during a check, sign out then sign in as another account, closing after a check releasing the hold, and the default provider greyed but kept.
 - [ ] 8.3 GREEN: implement the cards, help buttons, dialogs and API key dialogs.

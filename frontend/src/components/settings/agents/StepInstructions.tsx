@@ -38,11 +38,13 @@ export function StepInstructions({ stage }: { stage: AgentInstructionStage }) {
   const [open, setOpen] = useState(false)
   // Which of two live regions holds the cut message, so a cut repeated in a row is a new
   // announcement rather than the same text again.
-  const [cutIn, setCutIn] = useState<0 | 1 | null>(null)
+  const [cut, setCut] = useState<{ region: 0 | 1; text: string } | null>(null)
   const box = useRef<HTMLTextAreaElement | null>(null)
   const id = useId()
   const label = `Instructions for ${STAGE_LABEL[stage]}`
   const value = form.watch(name)
+  // The cut is said only while the box still holds the pasted text it was about.
+  const cutIn = cut && cut.text === value ? cut.region : null
   const count = characters(value)
   // The box stays while the step has instructions, saved or typed, or the operator opened it.
   const shown = open || value !== '' || savedSettings.stage_instructions[stage] !== undefined
@@ -56,7 +58,7 @@ export function StepInstructions({ stage }: { stage: AgentInstructionStage }) {
   /** Typing stops at the limit: an input that would pass it is undone where it was made. */
   function handleChange(event: ChangeEvent<HTMLTextAreaElement>) {
     const target = event.target
-    setCutIn(null)
+    setCut(null)
     if (characters(target.value) > STEP_INSTRUCTIONS_MAX_CHARACTERS) {
       const added = target.value.length - value.length
       const caret = Math.max((target.selectionStart ?? target.value.length) - added, 0)
@@ -83,7 +85,7 @@ export function StepInstructions({ stage }: { stage: AgentInstructionStage }) {
     form.setValue(name, next.text, { shouldDirty: true })
     target.setSelectionRange(next.caret, next.caret)
     edited()
-    setCutIn((region) => (region === 0 ? 1 : 0))
+    setCut((last) => ({ region: last?.region === 0 ? 1 : 0, text: next.text }))
   }
 
   if (!shown) {

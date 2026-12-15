@@ -174,6 +174,16 @@ test('Effort lists Default naming Codex’s own level, then the model’s levels
   )
 })
 
+test('Discard takes back the model pick and what was said about its effort', async () => {
+  await renderAgents(client())
+  pick(screen.getByRole('combobox', { name: 'Images' }), 'Haiku 5.5 claude-haiku-5-5', 'haiku 5')
+  expect(screen.getByText('Effort set to Default: Haiku 5.5 has no Max.')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+
+  expect(screen.getByRole('combobox', { name: 'Images effort' })).toHaveValue('max')
+  expect(screen.queryByText(/Effort set to Default/)).not.toBeInTheDocument()
+})
+
 test('Claude’s Default reads plain Default, since Claude doesn’t name its level', async () => {
   await renderAgents(client())
   const effort = screen.getByRole('combobox', { name: 'Images effort' })

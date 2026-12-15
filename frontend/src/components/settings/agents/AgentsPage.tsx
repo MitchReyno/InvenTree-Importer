@@ -49,13 +49,12 @@ export function AgentsPage({ children, ...options }: Props) {
       <Body ref={body} tabIndex={-1} inert={page.busy}>
         {children(page)}
       </Body>
-      <VisuallyHidden role="status">
-        {savedTimes > 0 && page.changes.length === 0 ? 'Agent settings saved.' : ''}
-      </VisuallyHidden>
+      <VisuallyHidden role="status">{page.announced ? 'Agent settings saved.' : ''}</VisuallyHidden>
       <PageSaveBar />
       {page.leaving && (
         <LeaveDialog
-          count={page.changes.length}
+          sent={page.leaving.sent}
+          count={page.leaving.count}
           held={held}
           onKeep={() => page.leaving?.answer(false)}
           onLeave={() => page.leaving?.answer(true)}

@@ -4,7 +4,7 @@ import type { AgentCredentialMethod, AgentProviderId } from '@invimport/contract
 import { Button, EventTime, StickyFooter } from '#/components/ui'
 import { useAgentsPageDraft } from '#/context'
 import { color, space } from '#/theme/generated/tokens'
-import { changeAnchorId, problemAnchorId } from './FieldMark'
+import { changeMark, problemAnchorId } from './FieldMark'
 import { credentialNoun, type CredentialKey } from './page-draft'
 import { PROVIDER_LABEL } from './provider-form'
 
@@ -12,8 +12,7 @@ function counted(count: number, one: string, many: string) {
   return count === 1 ? `1 ${one}` : `${count} ${many}`
 }
 
-function show(id: string) {
-  const target = document.getElementById(id)
+function show(target: HTMLElement | null) {
   target?.scrollIntoView?.({ block: 'center' })
   target?.focus()
 }
@@ -141,7 +140,7 @@ export function PageSaveBar() {
       )
       actions = (
         <>
-          {firstBoth && <Button onClick={() => show(changeAnchorId(firstBoth))}>Show it</Button>}
+          {firstBoth && <Button onClick={() => show(changeMark(firstBoth))}>Show it</Button>}
           {discard}
           {save}
         </>
@@ -184,7 +183,9 @@ export function PageSaveBar() {
         actions = (
           <>
             {firstProblem && firstProblem.key !== 'providers' && (
-              <Button onClick={() => show(problemAnchorId(firstProblem.key))}>
+              <Button
+                onClick={() => show(document.getElementById(problemAnchorId(firstProblem.key)))}
+              >
                 Show first problem
               </Button>
             )}

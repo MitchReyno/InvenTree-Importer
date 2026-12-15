@@ -495,6 +495,34 @@ describe('a save with no answer', () => {
     expect(screen.queryByText('Agent settings saved.')).toBeNull()
   })
 
+  test('an earlier save on the same visit is not announced again by Reload or Discard', async () => {
+    const { server } = await renderAgents()
+    toggleTags()
+    press('Save changes')
+    await wait()
+    expect(screen.getByText('Agent settings saved.')).toBeInTheDocument()
+
+    moreSessions()
+    expect(screen.queryByText('Agent settings saved.')).toBeNull()
+    press('Discard')
+    expect(screen.queryByText('Agent settings saved.')).toBeNull()
+
+    moreSessions()
+    server.deliver('lost-before-commit')
+    press('Save changes')
+    await wait()
+    server.otherTab({ new_batch_instructions: 'Elsewhere' })
+    server.prune()
+    press('Try again')
+    await wait()
+    press('Reload')
+    await wait()
+
+    expect(noBar()).toBe(true)
+    expect(stepper().getByRole('status')).toHaveTextContent('3')
+    expect(screen.queryByText('Agent settings saved.')).toBeNull()
+  })
+
   test('a confirmed replay whose read fails says saved and offers Reload', async () => {
     const { server } = await renderAgents()
     moreSessions()
@@ -564,27 +592,33 @@ describe('a save with no answer', () => {
     await wait()
 
     expect(bar().getByText('Couldn’t save. Nothing was changed.')).toBeVisible()
+    expect(bar().getByText('Your edits are still here.')).toBeVisible()
     press('Try again')
     await wait()
     expect(server.sent()[1]!.save_id).not.toBe(server.sent()[0]!.save_id)
     expect(server.saved.session_concurrency).toBe(4)
   })
 
-  test('a refusal that proves nothing was saved offers Try again as a new save', async () => {
+  test('the same refusal of a resend settles nothing: the save that may have applied stays as sent', async () => {
     const { server } = await renderAgents()
     moreSessions()
-    server.client.saveSettings.mockRejectedValueOnce(
-      new IntakeRequestError(409, 'credential_changed'),
-    )
+    server.deliver('lost-after-commit')
     press('Save changes')
     await wait()
-
-    expect(bar().getByText('Couldn’t save. Nothing was changed.')).toBeVisible()
-    expect(bar().getByText('Your edits are still here.')).toBeVisible()
+    // The access check runs before the receipt is looked up, so it says nothing of the first send.
+    server.client.saveSettings.mockRejectedValueOnce(new IntakeRequestError(403, 'access_denied'))
     press('Try again')
     await wait()
-    expect(server.sent()[1].save_id).not.toBe(server.sent()[0].save_id)
+
+    expect(bar().getByText('Couldn’t confirm the save.')).toBeVisible()
+    expect(bar().queryByRole('button', { name: 'Save changes' })).toBeNull()
+    press('Try again')
+    await wait()
+    expect(server.sent().map((request) => request.save_id)).toEqual(
+      Array(3).fill(server.sent()[0]!.save_id),
+    )
     expect(server.saved.revision).toBe('8')
+    expect(noBar()).toBe(true)
   })
 })
 
@@ -627,11 +661,59 @@ describe('leaving with unsaved changes', () => {
     expect(dirty()).toBe(true)
     const answer = leave()
     await wait()
-    fireEvent.click(screen.getByRole('button', { name: 'Discard and leave' }))
+    // Nothing here can be discarded: the save was sent.
+    const prompt = within(
+      screen.getByRole('dialog', { name: 'Leave before this save is confirmed?' }),
+    )
+    expect(prompt.getByText(/The save you sent may still be applied\./)).toBeVisible()
+    expect(prompt.queryByText(/discard/i)).toBeNull()
+    fireEvent.click(prompt.getByRole('button', { name: 'Leave' }))
 
     await expect(answer).resolves.toBe(true)
     expect(dirty()).toBe(false)
     expect(server.sent()).toHaveLength(1)
+  })
+
+  test('leaving while a save is in flight says it may still apply, and counts only later edits', async () => {
+    const { server, leave } = await renderAgents()
+    moreSessions()
+    const answerSave = server.hold()
+    press('Save changes')
+    await wait()
+    toggleTags()
+    const answer = leave()
+    await wait()
+
+    const prompt = within(
+      screen.getByRole('dialog', { name: 'Leave before this save is confirmed?' }),
+    )
+    expect(
+      prompt.getByText(/1 change made since hasn’t been sent and will be discarded\./),
+    ).toBeVisible()
+    fireEvent.click(prompt.getByRole('button', { name: 'Keep editing' }))
+    await expect(answer).resolves.toBe('stay')
+    answerSave()
+    await wait()
+    expect(server.saved.session_concurrency).toBe(4)
+    expect(bar().getByText('1 unsaved change')).toBeVisible()
+  })
+
+  test('leaving after a save that applied but couldn’t be read back says it was applied', async () => {
+    const { server, leave } = await renderAgents()
+    moreSessions()
+    server.deliver('lost-after-commit')
+    press('Save changes')
+    await wait()
+    server.client.settings.mockRejectedValueOnce(new TypeError('network_failed'))
+    press('Try again')
+    await wait()
+    const answer = leave()
+    await wait()
+
+    const prompt = within(screen.getByRole('dialog', { name: 'Leave Agent settings?' }))
+    expect(prompt.getByText(/Your save was applied/)).toBeVisible()
+    fireEvent.click(prompt.getByRole('button', { name: 'Leave' }))
+    await expect(answer).resolves.toBe(true)
   })
 
   test('leaving the page releases the guard', async () => {

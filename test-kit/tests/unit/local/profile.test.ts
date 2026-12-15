@@ -62,6 +62,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'frontend/chatgpt-sign-in': 11,
     'frontend/media-upload': 160,
     'frontend/retained-command': 8,
+    'frontend/agents-page': 300,
   })
   assert.equal(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.equal(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)

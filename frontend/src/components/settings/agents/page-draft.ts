@@ -280,6 +280,23 @@ export function pageChanges(values: PageValues, saved: SettingsFields): PageChan
   return changes
 }
 
+/** What the draft changes against a draft that was sent: the edits that save doesn't carry. */
+export function changesSince(values: PageValues, sent: PageValues): ChangeKey[] {
+  const draft = draftFields(values)
+  const carried = draftFields(sent)
+  const keys: ChangeKey[] = FIELD_KEYS.filter((key) => !sameField(draft, carried, key))
+  for (const provider of PROVIDERS) {
+    for (const method of METHODS) {
+      const now = values.credentials[provider][method]
+      if (now && JSON.stringify(now) !== JSON.stringify(sent.credentials[provider][method])) {
+        keys.push(credentialKey(provider, method))
+      }
+    }
+  }
+
+  return keys
+}
+
 /** The credentials the draft holds, which a discard or an abandoned page must release. */
 export function heldCredentials(values: PageValues) {
   const held: { provider: AgentProviderId; method: AgentCredentialMethod; hold: HeldCredential }[] =

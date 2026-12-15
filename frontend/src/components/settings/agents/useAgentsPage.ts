@@ -13,6 +13,7 @@ import { HistoryChanged } from '#/lifecycle/write-gate'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 import { newestRevision } from '#/components/settings/newest-revision'
 import {
+  changesSince,
   credentialKey,
   describeProblems,
   draftFields,
@@ -70,14 +71,20 @@ type Sent =
   | { kind: 'unprovable' }
   | { kind: 'unconfirmed' }
 
-/** The server's refusals that prove a save never applied. Anything else may have. */
-const NEVER_APPLIED: ReadonlySet<string> = new Set([
-  // Refused before the settings handler ran.
-  'access_denied',
-  'credential_changed',
-  'invalid_contract',
-  'save_receipt_mismatch',
-])
+/**
+ * Refusals made before the save's receipt is looked up. They prove only that this attempt wrote
+ * nothing: an earlier attempt of the same save may still have applied.
+ */
+const ATTEMPT_REFUSED: ReadonlySet<string> = new Set(['access_denied', 'invalid_contract'])
+
+/** What the operator is told before leaving: whether a save was sent, and what leaving drops. */
+export type LeavePrompt = {
+  /** `unknown`: a sent save may still apply. `applied`: it did, and only its read failed. */
+  sent: 'none' | 'unknown' | 'applied'
+  /** The unsaved changes no sent save carries, which leaving throws away. */
+  count: number
+  answer: (leave: boolean) => void
+}
 
 function fieldsOf(settings: AgentSettingsDto): SettingsFields {
   const { revision: _revision, ...fields } = settings
@@ -85,7 +92,11 @@ function fieldsOf(settings: AgentSettingsDto): SettingsFields {
   return fields
 }
 
-function refusal(caught: unknown): Sent {
+/**
+ * What a refused or failed send proves about the save. `resend` is a send of a save whose earlier
+ * attempt had no answer, so only an answer that looked up its receipt settles it.
+ */
+function refusal(caught: unknown, resend: boolean): Sent {
   // Sent before a restore: its outcome on the earlier history can't be read from the new one.
   if (caught instanceof HistoryChanged) {
     return { kind: 'unprovable' }
@@ -103,7 +114,16 @@ function refusal(caught: unknown): Sent {
     return { kind: 'unprovable' }
   }
 
-  return NEVER_APPLIED.has(caught.code) ? { kind: 'refused' } : { kind: 'unconfirmed' }
+  if (caught.code === 'credential_changed') {
+    // Raised by the write itself, after the receipt was looked up and not found.
+    return { kind: 'refused' }
+  }
+  if (caught.code === 'save_receipt_mismatch') {
+    // A resend is the request as first sent, so a receipt that differs can't be explained.
+    return resend ? { kind: 'unprovable' } : { kind: 'refused' }
+  }
+
+  return !resend && ATTEMPT_REFUSED.has(caught.code) ? { kind: 'refused' } : { kind: 'unconfirmed' }
 }
 
 type Options = {
@@ -153,6 +173,8 @@ export function useAgentsPage({
   const [frozen, setFrozen] = useState<FrozenSave | null>(null)
   const [leaving, setLeaving] = useState<{ answer: (leave: boolean) => void } | null>(null)
   const [savedTimes, setSavedTimes] = useState(0)
+  // Whether the last thing that happened on the page was a confirmed save.
+  const [announced, setAnnounced] = useState(false)
   // Holds a later edit dropped while an unsettled save still names them.
   const deferredReleases = useRef(new Set<string>())
   // The save in flight or unsettled, from the press that sends it until its outcome is known:
@@ -196,6 +218,19 @@ export function useAgentsPage({
     })
   }
 
+  /** What leaving now would do, said in the prompt as it stands when it is shown. */
+  function leavePrompt(answer: LeavePrompt['answer']): LeavePrompt {
+    if (!frozen) {
+      return { sent: 'none', count: changes.length, answer }
+    }
+
+    return {
+      sent: status.kind === 'savedUnread' ? 'applied' : 'unknown',
+      count: changesSince(values, frozen.values).length,
+      answer,
+    }
+  }
+
   /** Tells the guard whether the page holds unsaved work, from the handler that changed it. */
   function report(next: PageValues, against: AgentSettingsDto, unsettled: boolean) {
     const dirty = unsettled || pageChanges(next, fieldsOf(against)).length > 0
@@ -212,6 +247,7 @@ export function useAgentsPage({
     }
     // The server's refusal was of the draft as sent; the page's own check follows the edit.
     setServerProblems([])
+    setAnnounced(false)
     report(form.getValues(), against, frozen !== null)
   }
 
@@ -271,6 +307,7 @@ export function useAgentsPage({
       deferredReleases.current.clear()
     }
     setStatus({ kind: 'idle' })
+    setAnnounced(false)
     setBoth([])
     setMarking(false)
     setServerProblems([])
@@ -279,12 +316,12 @@ export function useAgentsPage({
     restart(current, pageValues(fieldsOf(current)), !abandon && frozen !== null)
   }
 
-  async function send(request: AgentSettingsUpdateDto): Promise<Sent> {
+  async function send(request: AgentSettingsUpdateDto, resend: boolean): Promise<Sent> {
     let answer: Awaited<ReturnType<AgentsClient['saveSettings']>>
     try {
       answer = await client.saveSettings(request)
     } catch (caught) {
-      return refusal(caught)
+      return refusal(caught, resend)
     }
     if (!('replayed' in answer)) {
       return { kind: 'saved', settings: answer }
@@ -332,6 +369,7 @@ export function useAgentsPage({
     }
     publish(settings)
     onSaved(sent.changes)
+    setAnnounced(confirmed)
     if (confirmed) {
       setSavedTimes((times) => times + 1)
     }
@@ -348,7 +386,10 @@ export function useAgentsPage({
       newer = await client.settings()
     } catch {
       // Nothing was saved; the next Save meets the same conflict and reads again.
-      setStatus({ kind: 'failed' })
+      if (mounted.current) {
+        setStatus({ kind: 'failed' })
+        report(form.getValues(), latest.current.base, false)
+      }
 
       return
     }
@@ -398,21 +439,22 @@ export function useAgentsPage({
     setStatus({ kind: 'invalid' })
   }
 
-  async function settle(sent: FrozenSave) {
+  async function settle(sent: FrozenSave, resend = false) {
     if (sending.current) {
       return
     }
     sending.current = true
     pending.current = sent
+    setFrozen(sent)
+    setAnnounced(false)
     setStatus({ kind: 'saving' })
-    const outcome = await send(sent.request)
+    const outcome = await send(sent.request, resend)
     sending.current = false
     // Leaving abandoned the save while it was in flight.
     if (!mounted.current || pending.current !== sent) {
       return
     }
     if (outcome.kind === 'unconfirmed') {
-      setFrozen(sent)
       setStatus({ kind: 'unconfirmed' })
       report(form.getValues(), latest.current.base, true)
 
@@ -420,7 +462,6 @@ export function useAgentsPage({
     }
     if (outcome.kind === 'unprovable' || outcome.kind === 'savedUnread') {
       // Still unsettled for the guard until Reload reads what is saved.
-      setFrozen(sent)
       setStatus({ kind: outcome.kind })
 
       return
@@ -494,7 +535,7 @@ export function useAgentsPage({
   /** Settles the same save after no answer; after a refusal, sends the page as it is now. */
   function tryAgain() {
     if (frozen && status.kind === 'unconfirmed') {
-      void settle(frozen)
+      void settle(frozen, true)
 
       return
     }
@@ -556,8 +597,10 @@ export function useAgentsPage({
     tryAgain,
     reload: () => void reload(),
     discard: () => discardDraft(),
+    /** Whether to say the settings were saved: only straight after a confirmed save. */
+    announced: announced && changes.length === 0,
     /** The leave prompt, while a navigation waits for its answer. */
-    leaving,
+    leaving: leaving && leavePrompt(leaving.answer),
   }
 }
 
