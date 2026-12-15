@@ -53,7 +53,7 @@ The frontend has three barrels: `#/components/ui` for display components, `#/for
 
 Prettier sorts `import` declarations through `@ianvs/prettier-plugin-sort-imports`, so `pnpm format`, format-on-save and the commit hook all apply the order and `pnpm format:check` reports drift. Do not order imports by hand. The groups, each separated by a blank line, are:
 
-1. Node built-ins, such as `node:path`.
+1. Node built-ins, such as `node:path`. Write the `node:` prefix: it puts a built-in in this group whichever Node version runs the formatter.
 2. Third-party packages.
 3. Workspace packages, `@invimport/*`.
 4. The package's own `#/` and `#test/` paths.
