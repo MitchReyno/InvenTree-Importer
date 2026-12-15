@@ -69,7 +69,7 @@ export async function checkProvider(
   const answer = await context.worker.send(
     recheckCommand(key),
     null,
-    budgetLeft(deadline, RECEIPT_RESERVE_MS),
+    budgetLeft(deadline, context.clock, RECEIPT_RESERVE_MS),
   )
   if (
     !answer ||

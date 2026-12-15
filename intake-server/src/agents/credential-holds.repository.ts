@@ -76,13 +76,14 @@ export interface CredentialKind {
 export interface CredentialResolution extends CredentialKind {
   version_id: string | null
   selected: boolean
+  at?: Date
 }
 
 export async function credentialResolutions(client: PoolClient) {
   const result = await client.query<CredentialResolution>(
-    `SELECT provider,authentication,version_id,true AS selected FROM agent_credential_in_use
+    `SELECT provider,authentication,version_id,true AS selected,changed_at AS at FROM agent_credential_in_use
      UNION ALL
-     SELECT provider,authentication,version_id,false AS selected FROM agent_credential_observed_default d
+     SELECT provider,authentication,version_id,false AS selected,observed_at AS at FROM agent_credential_observed_default d
      WHERE NOT EXISTS (
        SELECT 1 FROM agent_credential_in_use u
        WHERE u.provider=d.provider AND u.authentication=d.authentication

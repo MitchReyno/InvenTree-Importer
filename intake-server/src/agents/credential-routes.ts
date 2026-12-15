@@ -69,9 +69,12 @@ export function registerCredentialRoutes(
     (request, reply) => {
       const { provider } = request.params
       holdConnection(request, reply, provider)
-      return checkProvider(context, provider, request.body, commandDeadline(provider)).finally(() =>
-        invalidateStatus?.(),
-      )
+      return checkProvider(
+        context,
+        provider,
+        request.body,
+        commandDeadline(provider, context.clock),
+      ).finally(() => invalidateStatus?.())
     },
   )
   scope.get(
@@ -81,7 +84,7 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'claude')
-      return listHolds(context, commandDeadline('claude'))
+      return listHolds(context, commandDeadline('claude', context.clock))
     },
   )
   scope.post<{ Body: CredentialCheckDto }>(
@@ -91,7 +94,11 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, request.body.provider)
-      return checkCredential(context, request.body, commandDeadline(request.body.provider))
+      return checkCredential(
+        context,
+        request.body,
+        commandDeadline(request.body.provider, context.clock),
+      )
     },
   )
   scope.post<{ Body: CredentialReleaseDto }>(
@@ -101,7 +108,11 @@ export function registerCredentialRoutes(
     },
     async (request, reply) => {
       holdConnection(request, reply, 'claude')
-      const released = await releaseCredential(context, request.body, commandDeadline('claude'))
+      const released = await releaseCredential(
+        context,
+        request.body,
+        commandDeadline('claude', context.clock),
+      )
       requestCleanup(context.pool, context.config.profileId, context.clock)
       return released
     },
@@ -116,7 +127,7 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'codex')
-      return codexHoldCommand(context, request.body, commandDeadline('codex'))
+      return codexHoldCommand(context, request.body, commandDeadline('codex', context.clock))
     },
   )
   scope.post<{ Body: CodexHoldPollDto }>(
@@ -126,7 +137,7 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'codex')
-      return pollCodexHold(context, request.body, commandDeadline('codex'))
+      return pollCodexHold(context, request.body, commandDeadline('codex', context.clock))
     },
   )
   // A read that changes nothing: whether a token is saved, and the revision to save with.
@@ -135,7 +146,7 @@ export function registerCredentialRoutes(
     { schema: { response: { 200: schemas.ClaudeCredential } } },
     (request, reply) => {
       holdConnection(request, reply, 'claude')
-      return readClaudeCredential(context, commandDeadline('claude'))
+      return readClaudeCredential(context, commandDeadline('claude', context.clock))
     },
   )
   scope.post<{ Body: ClaudeCredentialChangeDto }>(
@@ -148,9 +159,11 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'claude')
-      return changeClaudeCredential(context, request.body, commandDeadline('claude')).finally(() =>
-        invalidateStatus?.(),
-      )
+      return changeClaudeCredential(
+        context,
+        request.body,
+        commandDeadline('claude', context.clock),
+      ).finally(() => invalidateStatus?.())
     },
   )
   scope.post<{ Body: CodexSignInCommandDto }>(
@@ -163,9 +176,11 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'codex')
-      return changeCodexSignIn(context, request.body, commandDeadline('codex')).finally(() =>
-        invalidateStatus?.(),
-      )
+      return changeCodexSignIn(
+        context,
+        request.body,
+        commandDeadline('codex', context.clock),
+      ).finally(() => invalidateStatus?.())
     },
   )
   // A POST, not a GET: a poll can complete or end a sign-in.
@@ -179,9 +194,11 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'codex')
-      return pollCodexSignIn(context, request.body, commandDeadline('codex')).finally(() =>
-        invalidateStatus?.(),
-      )
+      return pollCodexSignIn(
+        context,
+        request.body,
+        commandDeadline('codex', context.clock),
+      ).finally(() => invalidateStatus?.())
     },
   )
 }

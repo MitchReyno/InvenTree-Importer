@@ -28,7 +28,7 @@ import { isSessionProfile } from '#/processing/session-policy.ts'
 import type { CredentialCommand } from './shared-vm/credential-command.ts'
 import type { StatusProvider } from './shared-vm/provider-status.ts'
 import type { CredentialCommandClient, WorkerCommandAnswer } from './credential-command-channel.ts'
-import { systemClock, type Clock } from '#/time/clock.ts'
+import type { Clock } from '#/time/clock.ts'
 
 /** The receipt action shared by every credential command, so one key serves one change. */
 const RECEIPT_ACTION = 'agent_credential'
@@ -48,7 +48,7 @@ export interface CredentialCommandContext {
  * for another API process. Both are held from before the receipt is read until it is inserted or
  * the command ends without one.
  */
-export function commandLocks(lockPool: Pool) {
+export function commandLocks(lockPool: Pool, clock: Pick<Clock, 'now'>) {
   const inFlight = new Set<string>()
   let session: Promise<PoolClient> | undefined
   const released = new WeakSet<PoolClient>()
@@ -82,7 +82,7 @@ export function commandLocks(lockPool: Pool) {
 
   const tryLock = async (identity: string, deadline: number) => {
     const opening = lockSession()
-    const client = await beforeCredentialDeadline(deadline, () => opening, systemClock)
+    const client = await beforeCredentialDeadline(deadline, () => opening, clock)
     try {
       const result = await beforeCredentialDeadline(
         deadline,
@@ -91,7 +91,7 @@ export function commandLocks(lockPool: Pool) {
             'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
             [identity],
           ),
-        systemClock,
+        clock,
       )
       return result.rows[0]?.locked === true ? { opening } : undefined
     } catch (error) {
@@ -108,7 +108,7 @@ export function commandLocks(lockPool: Pool) {
     await beforeCredentialDeadline(
       deadline,
       () => client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [identity]),
-      systemClock,
+      clock,
     ).catch(() => drop(opening, client))
   }
 
@@ -120,7 +120,7 @@ export function commandLocks(lockPool: Pool) {
     async hold<T>(
       scope: CommandScope,
       work: (held: () => boolean) => Promise<T>,
-      deadline = commandDeadline('claude'),
+      deadline = commandDeadline('claude', clock),
     ): Promise<T> {
       const identity = canonical([
         'credential-command-in-flight',
@@ -211,13 +211,13 @@ export const RECEIPT_RESERVE_MS = 3000
  * A request's deadline on the monotonic clock, set when its route is entered: the lock, the
  * receipt read, the guest call and the receipt write all fit inside it and the socket's margin.
  */
-export function commandDeadline(provider: StatusProvider) {
-  return performance.now() + CREDENTIAL_COMMAND_BUDGET_MS[provider]
+export function commandDeadline(provider: StatusProvider, clock: Pick<Clock, 'now'>) {
+  return clock.now() + CREDENTIAL_COMMAND_BUDGET_MS[provider]
 }
 
 /** What is left of `deadline` for the guest call, keeping `reserveMs`; none refuses unsent. */
-export function budgetLeft(deadline: number, reserveMs = 0) {
-  const left = Math.floor(deadline - performance.now() - reserveMs)
+export function budgetLeft(deadline: number, clock: Pick<Clock, 'now'>, reserveMs = 0) {
+  const left = Math.floor(deadline - clock.now() - reserveMs)
   if (left <= 0) {
     throw new ProcessingError('credential_unavailable', 503)
   }
@@ -270,7 +270,7 @@ export async function mutateCredential<T>(
       if (!held()) {
         throw new ProcessingError('credential_unavailable', 503)
       }
-      const budgetMs = budgetLeft(deadline, RECEIPT_RESERVE_MS)
+      const budgetMs = budgetLeft(deadline, context.clock, RECEIPT_RESERVE_MS)
       const answer = await context.worker.send(input.command, input.key, budgetMs, held)
       const result = input.acknowledge(answer)
       // The first receipt for the key is the answer, should another process have stored one.
@@ -294,13 +294,13 @@ function tokenDigest(token: string) {
 /** Whether a Claude token is saved, and the revision Save and Remove must name. Changes nothing. */
 export async function readClaudeCredential(
   context: CredentialCommandContext,
-  deadline = commandDeadline('claude'),
+  deadline = commandDeadline('claude', context.clock),
 ): Promise<ClaudeCredentialDto> {
   requireSessions(context.config)
   const answer = await context.worker.send(
     { provider: 'claude', action: 'read' },
     null,
-    budgetLeft(deadline),
+    budgetLeft(deadline, context.clock),
   )
   if (answer?.provider === 'claude' && answer.outcome === 'read') {
     return { saved: answer.saved, revision: answer.revision }
@@ -330,7 +330,7 @@ function refuse(error: ProcessingError): never {
 export function changeClaudeCredential(
   context: CredentialCommandContext,
   body: ClaudeCredentialChangeDto,
-  deadline = commandDeadline('claude'),
+  deadline = commandDeadline('claude', context.clock),
 ): Promise<ClaudeCredentialChangeResultDto> {
   const command: CredentialCommand =
     body.action === 'save'
@@ -404,7 +404,7 @@ export function codexAcknowledgement(
 export function changeCodexSignIn(
   context: CredentialCommandContext,
   body: CodexSignInCommandDto,
-  deadline = commandDeadline('codex'),
+  deadline = commandDeadline('codex', context.clock),
 ): Promise<CodexSignInCommandResultDto> {
   const loginId = body.action === 'cancel' ? body.login_id : undefined
   const command: CredentialCommand =
@@ -435,14 +435,18 @@ export function changeCodexSignIn(
 export async function pollCodexSignIn(
   context: CredentialCommandContext,
   body: CodexSignInPollDto,
-  deadline = commandDeadline('codex'),
+  deadline = commandDeadline('codex', context.clock),
 ): Promise<CodexSignInStatusDto> {
   requireSessions(context.config)
   const command: CredentialCommand =
     body.login_id === undefined
       ? { provider: 'codex', action: 'status' }
       : { provider: 'codex', action: 'status', login_id: body.login_id }
-  const answer = await context.worker.send(command, body.idempotency_key, budgetLeft(deadline))
+  const answer = await context.worker.send(
+    command,
+    body.idempotency_key,
+    budgetLeft(deadline, context.clock),
+  )
   if (answer?.provider !== 'codex') {
     throw refusedAnswer(answer, false)
   }

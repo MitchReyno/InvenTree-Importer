@@ -5,6 +5,7 @@ import {
   settleVersionRead,
   pruneVersionRows,
   type VersionKey,
+  type VersionReadResult,
 } from './vm-catalog.repository.ts'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
@@ -22,6 +23,7 @@ export function projectVersion(choice: CredentialResolution, rows: VersionRow[])
     .filter((row) => row.models && row.version_id !== version_id)
     .sort((a, b) => b.read_at!.getTime() - a.read_at!.getTime())[0]
   const list = current?.models || current?.failure === 'not_listed' ? current : earlier
+  const signedOut = version_id === null
   return {
     provider,
     authentication,
@@ -29,10 +31,10 @@ export function projectVersion(choice: CredentialResolution, rows: VersionRow[])
     source: list?.source ?? null,
     cliVersion: list?.cli_version ?? null,
     readAt: list?.read_at ?? null,
-    attemptedAt: current?.attempted_at ?? null,
-    readingSince: current?.reading_since ?? null,
-    failure: current?.failure ?? null,
-    refreshRequestedAt: current?.refresh_requested_at ?? null,
+    attemptedAt: signedOut ? (choice.at ?? null) : (current?.attempted_at ?? null),
+    readingSince: signedOut ? null : (current?.reading_since ?? null),
+    failure: signedOut ? 'signed_out' : (current?.failure ?? null),
+    refreshRequestedAt: signedOut ? null : (current?.refresh_requested_at ?? null),
     readIn: list?.models ? 'vm' : null,
     attemptIn: 'vm',
     readingIn: 'vm',
@@ -60,7 +62,7 @@ export async function readVersion(
   now: () => Date,
 ) {
   const started = await beginVersionRead(pool, key, now())
-  let result: Parameters<typeof settleVersionRead>[2]
+  let result: VersionReadResult
   try {
     const read = await reader.read(signal, key.version_id)
     signal.throwIfAborted()

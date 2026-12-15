@@ -166,7 +166,7 @@ export async function checkCredential(
       const answer = await context.worker.send(
         command,
         scope.key,
-        budgetLeft(deadline, RECEIPT_RESERVE_MS),
+        budgetLeft(deadline, context.clock, RECEIPT_RESERVE_MS),
         held,
       )
       const hold = checkedHold(input, answer, context.clock)
@@ -314,7 +314,7 @@ export async function pollCodexHold(
   const answer = await context.worker.send(
     { provider: 'codex', action: 'poll_sign_in_hold', login_id: body.login_id, owner_id: ownerId },
     body.idempotency_key,
-    budgetLeft(deadline, RECEIPT_RESERVE_MS),
+    budgetLeft(deadline, context.clock, RECEIPT_RESERVE_MS),
   )
   if (answer?.provider !== 'codex' || 'kind' in answer) {
     throw refusedAnswer(answer, false)

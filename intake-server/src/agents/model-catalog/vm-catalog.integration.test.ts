@@ -103,4 +103,66 @@ describe('vm-catalog', () => {
     assert.equal((await current()).models[0]?.id, 'claude-sonnet-5-5')
     assert.equal((await current()).state, 'failed')
   })
+
+  test('worker startup clears stale version reading_since and null selection projects signed_out', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    t.after(() => fixture.dispose())
+    const pool = fixture.runner.pool
+    const kind = { provider: 'claude', authentication: 'subscription' } as const
+    const a = 'a'.repeat(32)
+    const model = {
+      id: 'claude-opus-5-5',
+      name: 'Opus 5.5',
+      older: false,
+      default: true,
+      efforts: [],
+      default_effort: null,
+      usable: null,
+    }
+    const read = async () => (await readModelCatalog(fixture.api.pool, fixture.config)).claude
+
+    // Observed default of null with no earlier list reads as signed_out.
+    await observeDefault(pool, kind, { epoch: a, generation: 0, version_id: null }, 1n)
+    const emptySignedOut = await read()
+    assert.equal(emptySignedOut.failure, 'signed_out')
+    assert.equal(emptySignedOut.builtin, true)
+
+    // Store a fresh list for version a, then simulate a worker crash mid-re-read (reading_since set).
+    await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 2n)
+    const first = await beginVersionRead(pool, { ...kind, version_id: a }, new Date())
+    await settleVersionRead(
+      pool,
+      first,
+      { failure: null, source: 'api', cliVersion: null, models: [model] },
+      new Date(),
+    )
+    await beginVersionRead(pool, { ...kind, version_id: a }, new Date())
+    assert.equal((await read()).state, 'reading')
+
+    // A restarted worker clears stale reading_since before its first version pass.
+    const worker = modelCatalogWorker({
+      versioned: true,
+      pool,
+      scope: fixture.config,
+      providers: async () => [],
+      reader: () => ({
+        readIn: 'vm',
+        source: 'api',
+        fenced: true,
+        generation: async () => assert.fail('should not re-read fresh version'),
+        read: async () => assert.fail('should not re-read fresh version'),
+      }),
+    })
+    t.after(() => worker.close())
+    await worker.pass()
+    await worker.idle()
+    assert.equal((await read()).state, 'current')
+
+    // Moving observed default to null preserves the earlier list while reporting signed_out.
+    await observeDefault(pool, kind, { epoch: a, generation: 2, version_id: null }, 3n)
+    const staleSignedOut = await read()
+    assert.equal(staleSignedOut.failure, 'signed_out')
+    assert.equal(staleSignedOut.state, 'stale_sign_in')
+    assert.deepEqual(staleSignedOut.models, [model])
+  })
 })

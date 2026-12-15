@@ -76,7 +76,7 @@ describe('credential-routes', () => {
         return answer(request)
       },
     }
-    const locks = commandLocks(pool)
+    const locks = commandLocks(pool, systemClock)
     registerAgents(
       app,
       pool,
@@ -628,7 +628,7 @@ describe('credential-routes', () => {
           return undefined
         },
       },
-      locks: commandLocks(noDatabase),
+      locks: commandLocks(noDatabase, systemClock),
       clock: systemClock,
     }
     await assert.rejects(readClaudeCredential(context, performance.now() - 1), {

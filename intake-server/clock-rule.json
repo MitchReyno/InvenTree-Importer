@@ -29,7 +29,6 @@
   "legacy": [
     "src/agents/child.ts",
     "src/agents/credential-command-channel.ts",
-    "src/agents/credential-commands.ts",
     "src/agents/failure-model.ts",
     "src/agents/model-catalog/worker.ts",
     "src/agents/provider-status-channel.ts",

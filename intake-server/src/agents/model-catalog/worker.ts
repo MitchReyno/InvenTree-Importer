@@ -1,5 +1,5 @@
 import { vmCatalogRows, readVersion } from './vm-catalog.service.ts'
-import { requestVersionRead } from './vm-catalog.repository.ts'
+import { clearStaleVersionReads, requestVersionRead } from './vm-catalog.repository.ts'
 // The session worker's model catalogue schedule: when each provider's list is read, and how a
 // read is published under the sign-in it belongs to.
 import type { Pool } from 'pg'
@@ -239,6 +239,11 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       return
     }
     if (options.versioned) {
+      cleared ??= clearStaleVersionReads(pool).catch((error: unknown) => {
+        cleared = undefined
+        throw error
+      })
+      await cleared
       return versionPass()
     }
     cleared ??= clearStaleReads(pool, scope).catch((error: unknown) => {

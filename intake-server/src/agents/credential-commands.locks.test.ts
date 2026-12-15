@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { commandLocks } from '#/agents/credential-commands.ts'
 import type { CommandScope } from '#/db/authority.ts'
+import { systemClock } from '#/time/clock.ts'
 import { describe } from 'node:test'
 
 describe('credential-command-locks', () => {
@@ -35,7 +36,7 @@ describe('credential-command-locks', () => {
 
   test('a lock session lost during the work is reported to it, and replaced for the next', async () => {
     const { pool, sessions, releasesOf } = lockPool()
-    const locks = commandLocks(pool)
+    const locks = commandLocks(pool, systemClock)
     const seen = await locks.hold(scope(), async (held) => {
       const before = held()
       sessions[0].emit('error', new Error('terminated'))
@@ -51,7 +52,7 @@ describe('credential-command-locks', () => {
 
   test('a failed unlock drops its session once, and the next command opens another', async () => {
     const { pool, sessions, releasesOf } = lockPool(true)
-    const locks = commandLocks(pool)
+    const locks = commandLocks(pool, systemClock)
     assert.equal(await locks.hold(scope(), async () => 'done'), 'done')
     // The connection also reports its failure after the unlock was refused.
     sessions[0].emit('error', new Error('terminated'))

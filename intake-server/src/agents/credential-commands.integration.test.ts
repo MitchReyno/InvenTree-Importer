@@ -132,7 +132,7 @@ describe('credential-commands', () => {
       pool: http.pool,
       config: fixture.config,
       worker: client,
-      locks: commandLocks(locks.pool),
+      locks: commandLocks(locks.pool, systemClock),
       clock: systemClock,
     }
     fixture.defer(async () => {
@@ -492,7 +492,7 @@ describe('credential-commands', () => {
       )
       // Another API process: its own lock connection meets the advisory lock.
       const otherLocks = database(fixture.api.url, 1)
-      const other = { ...context, locks: commandLocks(otherLocks.pool) }
+      const other = { ...context, locks: commandLocks(otherLocks.pool, systemClock) }
       fixture.defer(async () => {
         await other.locks.close()
         await otherLocks.close()

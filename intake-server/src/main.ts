@@ -285,7 +285,7 @@ async function main(log: EventLog) {
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {
         worker: credentialCommandClient(commandReplyDb.pool, db.pool, processing),
-        locks: commandLocks(commandLockDb.pool),
+        locks: commandLocks(commandLockDb.pool, systemClock),
       }
       registerAgents(server, db.pool, processing, undefined, credentials, systemClock)
       healthDb = database(process.env.INTAKE_DATABASE_URL!, 1)

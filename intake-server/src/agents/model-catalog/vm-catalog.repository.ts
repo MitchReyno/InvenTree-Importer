@@ -37,7 +37,7 @@ export async function beginVersionRead(pool: Pool, key: VersionKey, at: Date) {
   return { ...key, sequence: result.rows[0]!.read_seq }
 }
 
-type Result =
+export type VersionReadResult =
   | { failure: AgentCatalogFailure }
   | {
       failure: null
@@ -46,10 +46,16 @@ type Result =
       cliVersion: string | null
     }
 
+export async function clearStaleVersionReads(pool: Pool) {
+  await pool.query(
+    `UPDATE agent_vm_model_catalog SET reading_since=NULL WHERE reading_since IS NOT NULL`,
+  )
+}
+
 export async function settleVersionRead(
   pool: Pool | PoolClient,
   start: VersionKey & { sequence: string },
-  result: Result,
+  result: VersionReadResult,
   at: Date,
 ) {
   const list = result.failure === null ? result : undefined
