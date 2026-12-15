@@ -1842,3 +1842,7 @@ Independent read-only review of `397410efc` confirmed that the stored outcome cl
 - Testing, Low, to file when PR-C merges: the catalogue sequence test uses a fake reader and a zero poll interval.
 - Testing, Low, to file when PR-C merges: readiness has no runner test for the admission-timeout requeue with a mounted credential, or for a successful turn that settles to `queued` or is requeued by a reply.
 
+### Sixth merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `c0f9b307d`: sessions, tools, raw output and the channels read the process clock (#930), and the small packages' tests moved to Vitest (#921). Five files conflicted: the clock rule's list (now empty of legacy files, as on main) and import lines in `credentials/credential-commands.service.ts`, `providers/provider-status-channel.ts`, `providers/provider-status.service.ts` and `session/slots.service.ts`. No behaviour changed. In the fast suite after the merge one `raw-output.test.ts` case failed under load and the file passed three times alone, the flake already recorded as #777.
+

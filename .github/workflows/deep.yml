@@ -160,7 +160,7 @@ jobs:
           FILE: ${{ matrix.file }}
           CASE_TIMEOUT: ${{ matrix.timeout }}
         run: >-
-          npx tsx --test ${CASE_TIMEOUT:+--test-timeout=$CASE_TIMEOUT} --test-global-setup=tests/support/global-setup.ts "$FILE"
+          node scripts/run-test-files.cjs --timeout=${CASE_TIMEOUT:-none} "$FILE"
           2>&1 | tee -a "$RUNNER_TEMP/deep.log"
       - name: Executed tuples
         if: ${{ !cancelled() }}

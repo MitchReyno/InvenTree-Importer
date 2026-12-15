@@ -51,7 +51,6 @@ export interface CatalogWorkerOptions {
   reader: (key: CatalogKey) => CatalogReader | undefined
   /** Each provider's current authentication, from the saved settings. */
   providers: () => Promise<CatalogProviderSetting[]>
-  now?: () => Date
   generationPollMs?: number
 }
 
@@ -74,7 +73,6 @@ function failureCode(error: unknown) {
  */
 export function modelCatalogWorker(options: CatalogWorkerOptions) {
   const { pool, scope } = options
-  const now = options.now ?? (() => new Date())
   const pollMs = options.generationPollMs ?? CATALOG_GENERATION_POLL_MS
   const stopping = new AbortController()
   const readRuns = keyedFailureRun(options.log ?? discardLog(), {
@@ -97,7 +95,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
 
   async function readKey(key: CatalogKey, reader: CatalogReader) {
     for (let discarded = 0; ; discarded++) {
-      const started = await beginCatalogRead(pool, scope, key, reader.readIn, now())
+      const started = await beginCatalogRead(pool, scope, key, reader.readIn, clock.wallNow())
       const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(HOST_READ_MS)])
       try {
         const read = await reader.read(signal)
@@ -111,7 +109,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           { ...read, source: read.source ?? reader.source, readIn: reader.readIn },
           started,
           current,
-          now(),
+          clock.wallNow(),
         )
         if (outcome === 'published') {
           // Only a published read is evidence this key's reads work again.
@@ -119,7 +117,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
           return
         }
         if (discarded + 1 >= MAX_DISCARDED_READS) {
-          await recordCatalogFailure(pool, scope, key, 'unavailable', started, now())
+          await recordCatalogFailure(pool, scope, key, 'unavailable', started, clock.wallNow())
           return
         }
       } catch (error) {
@@ -133,7 +131,14 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         }
         const code = error instanceof ResearchReapPendingError ? 'unavailable' : failureCode(error)
         const timedOut = signal.aborted && !(error instanceof CatalogReadError)
-        await recordCatalogFailure(pool, scope, key, timedOut ? 'timeout' : code, started, now())
+        await recordCatalogFailure(
+          pool,
+          scope,
+          key,
+          timedOut ? 'timeout' : code,
+          started,
+          clock.wallNow(),
+        )
         return
       }
     }
@@ -149,7 +154,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
    */
   async function poll(key: CatalogKey, reader: CatalogReader) {
     const name = keyName(key)
-    const time = now().getTime()
+    const time = clock.wallNow().getTime()
     const last = lastPoll.get(name)
     if (!reader.fenced || (last !== undefined && time - last < pollMs)) {
       return false
@@ -160,7 +165,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       if (generation === null) {
         return false
       }
-      return await observeCatalogGeneration(pool, scope, key, generation, now())
+      return await observeCatalogGeneration(pool, scope, key, generation, clock.wallNow())
     } catch {
       // An unreachable guest is seen by the next read; the poll changes nothing.
       return false
@@ -185,7 +190,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     // A sign-in change this round's poll found requested a read, which isn't in `rows` yet.
     const signInChanged = (await polled) === true
     const requested = row?.refreshRequestedAt != null
-    const due = setting.enabled ? catalogReadDue(row, now(), reader.readIn) : requested
+    const due = setting.enabled ? catalogReadDue(row, clock.wallNow(), reader.readIn) : requested
     if (firstRead || signInChanged || due) {
       await readKey(key, reader)
     }
@@ -439,7 +444,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
       scope.targetContextId,
       provider,
       authentication,
-      now(),
+      clock.wallNow(),
     )
     // Only once the request is saved, so a failed one is asked again by the next admission.
     versionRequested.set(name, version)

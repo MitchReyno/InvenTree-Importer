@@ -1,5 +1,6 @@
 import { recordCredentialTurn } from '../agent-readiness.repository.ts'
 import type { CredentialKind } from '../credentials/credential-holds.repository.ts'
+import { clock } from '#/time/clock.ts'
 import { drainFenced } from '#/agents/vm-drain.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import { transaction } from '#/db/database.ts'
@@ -86,7 +87,7 @@ export async function claimSessionSlot(
   if (!slots.length) {
     return false
   }
-  await updateSlotClaimed(client, attemptId, new Date(), config.actorId, slots[0].slotIndex)
+  await updateSlotClaimed(client, attemptId, clock.wallNow(), config.actorId, slots[0].slotIndex)
   return true
 }
 

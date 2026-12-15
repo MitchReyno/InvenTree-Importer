@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
-import test from 'node:test'
+import { test } from 'vitest'
 
 import { freePort, until } from '../../../src/io.ts'
 
@@ -8,7 +8,7 @@ test('freePort gives a loopback port a server can then listen on', async (t) => 
   const port = await freePort()
   assert.ok(Number.isInteger(port) && port > 0 && port < 65536)
   const server = createServer()
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+  t.onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())))
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen(port, '127.0.0.1', () => resolve())

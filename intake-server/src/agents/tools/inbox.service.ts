@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -146,7 +147,7 @@ export async function appendSessionInbox(
   validate('SessionInboxItem', {
     id,
     seq: seq.toString(),
-    created_at: new Date().toISOString(),
+    created_at: clock.wallNow().toISOString(),
     kind: submission.kind,
     payload: submission.payload,
   })
@@ -282,7 +283,7 @@ export async function acknowledgeSessionInbox(
   if (acknowledge <= previous) {
     return 'unchanged'
   }
-  const ackedAt = new Date()
+  const ackedAt = clock.wallNow()
   await upsertCursor(
     client,
     { sessionLineageId: lineageId, ackedSeq: acknowledge, ackedAt },

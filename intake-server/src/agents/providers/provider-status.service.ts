@@ -1,6 +1,7 @@
 import { credentialStatus } from '#/agents/credentials/credential-status.service.ts'
 import type { CredentialCommandContext } from '#/agents/credentials/credential-commands.service.ts'
 import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
+import { clock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import type {
   ClaudeProviderStatusDto,
@@ -62,18 +63,15 @@ export function workerStatusSource(
   pool: Pool,
   config: ProcessingConfig,
   cacheMs = PROVIDER_STATUS_CACHE_MS,
-  now = () => new Date(),
-  // Times the reuse window, so a wall-clock step back never keeps a read past it.
-  monotonicNow = () => performance.now(),
 ): GuestStatusSource {
   let cached: { read: Promise<GuestStatusRead>; until: number } | undefined
 
   const read = async (refresh: boolean): Promise<GuestStatusRead> => {
     if (!config.profileId || !isSessionProfile(config.profileId)) {
-      return { statuses: NOT_CONFIGURED, readAt: now() }
+      return { statuses: NOT_CONFIGURED, readAt: clock.wallNow() }
     }
     const statuses = await requestProviderStatus(pool, config, undefined, refresh)
-    return { statuses, readAt: now() }
+    return { statuses, readAt: clock.wallNow() }
   }
 
   /** Makes `pending` the reused read once it settles; a failed read is never reused. */
@@ -85,7 +83,8 @@ export function workerStatusSource(
           return
         }
         if (codexSettled(answer.statuses)) {
-          cached = { read: pending, until: monotonicNow() + cacheMs }
+          // Monotonic, so a wall-clock step back never keeps a read past its window.
+          cached = { read: pending, until: clock.now() + cacheMs }
         } else {
           cached = undefined
         }
@@ -106,7 +105,7 @@ export function workerStatusSource(
       remember(pending)
       return pending
     }
-    const time = monotonicNow()
+    const time = clock.now()
     if (!cached || time >= cached.until) {
       remember(read(false))
     }

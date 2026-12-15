@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { DRAINED_PROFILE, drainFenceSet } from '#/agents/vm-drain.service.ts'
 import { workerRunsProfiles } from './worker-profiles.ts'
 import { attemptsNotSealedFor, attemptsSealedFor } from '#/processing/reads.service.ts'
@@ -109,7 +110,7 @@ export async function wakePendingSessions(
     }
     // One wake per minute at most: a queued workflow waits at most 30 seconds for a slot, so a
     // live one is always in this bucket or the previous one.
-    const bucket = Math.floor(Date.now() / WAKE_BUCKET_MS)
+    const bucket = Math.floor(clock.epochMs() / WAKE_BUCKET_MS)
 
     const id = (at: number) => `resume:${session.attemptId}:${session.turnCount}:${at}`
 

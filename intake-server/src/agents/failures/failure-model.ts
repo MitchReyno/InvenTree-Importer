@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import {
   CLAUDE_ERROR_KINDS,
@@ -267,7 +268,7 @@ export function sessionFailure(error: unknown, context: Context): SessionFailure
     attempt_id: context.attemptId,
     lineage_id: context.lineageId,
     turn: context.turn,
-    timestamp: new Date().toISOString(),
+    timestamp: clock.wallNow().toISOString(),
     correlation_id: randomUUID(),
     code: failure.code,
     category: failure.category,

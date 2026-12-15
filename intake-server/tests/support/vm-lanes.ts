@@ -15,7 +15,7 @@
 // - once the guest's connection has ended, the keeper removes the run and writes
 //   `runs/<run_id>.removed` (`keeper.mjs`, `finishRemoval`; `journal.mjs`, `settle`), unless the
 //   test holds the removal back.
-import type { TestContext } from 'node:test'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -207,7 +207,7 @@ export interface OfferedLane {
  * writes their start lines; `started()` gives them in that order.
  */
 export function laneRelay(
-  t: TestContext,
+  t: TestHooks,
   { port, root, keeper }: { port: number; root: string; keeper: FakeKeeper },
   options: LaneRelayOptions = {},
 ) {
@@ -216,7 +216,7 @@ export function laneRelay(
   const sockets = new Set<Socket>()
   // The run each started lane launched.
   const laneRuns = new WeakMap<Socket, string>()
-  t.after(() => {
+  testCleanup(t).after(() => {
     for (const socket of sockets) {
       socket.destroy()
     }
@@ -339,13 +339,13 @@ export function laneRelay(
 
 /** The bridge, a fake keeper and a relay's lanes, which the test offers. */
 export async function laneWorld(
-  t: TestContext,
+  t: TestHooks,
   options: LaneRelayOptions = {},
   timing: Partial<TurnTiming> = {},
   selectVersion?: SessionBridgeOptions['selectVersion'],
 ) {
   const root = await mkdtemp(join(tmpdir(), 'vm-lanes-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   const sessionsRoot = join(root, 'sessions')
   const recordsDir = join(root, 'runs')
@@ -361,7 +361,7 @@ export async function laneWorld(
     undefined,
     { ...TIMING, ...timing },
   )
-  t.after(() => bridge.close())
+  testCleanup(t).after(() => bridge.close())
   const relay = laneRelay(t, { port, root, keeper }, options)
 
   /** One lane of `route`, offered; resolves once the offer is written. */
@@ -435,7 +435,7 @@ export function realGuest(
  * greeted, so await it only after starting what asks for it.
  */
 export async function offerGuest(
-  t: TestContext,
+  t: TestHooks,
   where: { port: number; root: string },
   route: LaneRoute,
   kind: LaneKind,
@@ -453,7 +453,7 @@ export async function offerGuest(
 
 /** One lane of `route` offered to the bridge, with a keeper whose default is `DEFAULT_VERSION`. */
 export async function laneOffer(
-  t: TestContext,
+  t: TestHooks,
   { port, root }: { port: number; root: string },
   route: LaneRoute,
   kind: LaneKind,
@@ -478,7 +478,7 @@ export const DEFAULT_VERSION = 'f'.repeat(32)
  * while the turn runs.
  */
 export async function laneGuest(
-  t: TestContext,
+  t: TestHooks,
   where: { port: number; root: string },
   route: LaneRoute,
   kind: LaneKind,

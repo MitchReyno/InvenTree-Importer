@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import {
   failureCauseCode,
   NativeSessionError,
@@ -326,13 +327,13 @@ async function retryFenceRefusal<T>(
   boundMs: number,
   log: EventLog,
 ): Promise<T> {
-  const until = performance.now() + boundMs
+  const until = clock.now() + boundMs
   let reported = false
   for (;;) {
     try {
       return await write()
     } catch (error) {
-      const retryable = error instanceof SupervisorLockLostError && performance.now() < until
+      const retryable = error instanceof SupervisorLockLostError && clock.now() < until
       if (!retryable) {
         throw error
       }
@@ -341,11 +342,11 @@ async function retryFenceRefusal<T>(
         log.write('settlement_fence_refused', { attempt_id: attemptId, error })
       }
     }
-    const remaining = until - performance.now()
+    const remaining = until - clock.now()
     await new Promise((resolve) =>
       setTimeout(resolve, Math.max(0, Math.min(SETTLEMENT_FENCE_RETRY_INTERVAL_MS, remaining))),
     )
-    if (performance.now() >= until) {
+    if (clock.now() >= until) {
       throw new SupervisorLockLostError()
     }
   }
@@ -1158,11 +1159,11 @@ export async function runSessionTurn(
     })
 
   // A bounded wait: the workflow gives its worker back and the wake sweep starts another.
-  const waitUntil = Date.now() + SLOT_WAIT_LIMIT_MS
+  const waitUntil = clock.epochMs() + SLOT_WAIT_LIMIT_MS
   let claimed = await claim()
   while (!claimed) {
     await new Promise((resolve) => setTimeout(resolve, SLOT_WAIT_MS))
-    if (signal.aborted || Date.now() > waitUntil) {
+    if (signal.aborted || clock.epochMs() > waitUntil) {
       return 'queued' as const
     }
     claimed = await claim()
@@ -1311,7 +1312,7 @@ export async function runSessionTurn(
   // asks no VM peer for a record.
   const capturesRawOutput = Boolean(deps.onRawOutput || rawOutputWriter?.running())
   const rawOutput = capturesRawOutput
-    ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
+    ? new RawOutputSink(clock.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
     : undefined
 
   // A shutdown drops the capture; it never waits on it. Registered only with a capture, and
@@ -1635,7 +1636,7 @@ export async function runSessionTurn(
       await revokeSessionCapability(client, attemptId)
       await releaseSessionSlot(client, attemptId)
       // A turn that settled any other way ends a run of startup timeouts.
-      await updateSessionSettled(client, 'settled', new Date(), 0, attemptId)
+      await updateSessionSettled(client, 'settled', clock.wallNow(), 0, attemptId)
       await publish(client, current.batchId, 'processing_changed')
       return { state: settled, stores: true }
     })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import test, { type TestContext } from 'node:test'
+import { test, type TestContext } from 'vitest'
 
 import { killedGroup } from '../../../src/owned.ts'
 
@@ -13,7 +13,7 @@ function sleeper(t: TestContext) {
   })
   // TODO(#732): this rejects on a failed spawn too, so teardown reports that error a second time.
   const exited = once(child, 'exit')
-  t.after(async () => {
+  t.onTestFinished(async () => {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill('SIGKILL')
       await exited

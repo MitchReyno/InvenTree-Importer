@@ -37,6 +37,7 @@ const TEST_ACTIONS = { test: 'test:pg', 'test:process': 'test:process' }
 /** Named files against the test server: what a change runs locally, since CI runs the tiers. */
 const TEST_FILES = 'test:files'
 const TEST_FILE = /\.(integration|functional|functional\.serial)\.test\.ts$/
+const TEST_FILES_LAUNCHER = 'scripts/run-test-files.cjs'
 
 const ACTIONS = [
   'start',
@@ -105,22 +106,11 @@ function testFiles(argv) {
 async function runTestFiles(files, env, docker, run) {
   const adminUrl = await ensureTestPg(env, docker, run)
   process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
-  // The tiers' runner flags, without their globs: the setup sweeps databases a stopped run left.
-  // Functional files start children with real deadlines, so two files at a time, as that tier
-  // runs them, and one at a time when any is serial.
-  const serial = files.some((file) => file.endsWith('.functional.serial.test.ts'))
-  const runner = [
-    'tsx',
-    '--test',
-    '--test-timeout=60000',
-    '--import',
-    '../tooling/test-placement/guard.mjs',
-    '--test-global-setup=tests/support/global-setup.ts',
-    `--test-concurrency=${serial ? 1 : 2}`,
-  ]
+  // The launcher runs each file under the runner that owns it, after the sweep of databases a
+  // stopped run left: two files at a time, then any serial files one at a time.
   const result = spawnSync(
     'pnpm',
-    ['--filter', '@invimport/intake-server', 'exec', ...runner, ...files],
+    ['--filter', '@invimport/intake-server', 'exec', 'node', TEST_FILES_LAUNCHER, '--', ...files],
     { stdio: 'inherit', env: testPgEnvironment(env, adminUrl) },
   )
   process.exitCode = result.status ?? 1

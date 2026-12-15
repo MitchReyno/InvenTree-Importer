@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -16,6 +17,8 @@ import {
 import { NativeSessionError } from './failures/failure-model.ts'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('child-lifecycle', () => {
   /**

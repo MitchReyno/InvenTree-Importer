@@ -1,0 +1,328 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const {
+  PACKAGES,
+  checkCollection,
+  compareWithVitest,
+  workflows,
+} = require('../test-placement/node-collection.cjs')
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+
+const VITEST_UNIT = 'tests/unit/local/a.test.ts'
+const VITEST_INTEGRATION = 'tests/integration/local/b.test.ts'
+const KEPT = 'tests/unit/local/owned.test.ts'
+const KEPT_RUN = `tsx --test '${KEPT}'`
+
+/** A stand-in checkout holding a `test-kit` package with the given scripts and files. */
+function checkout(scripts, files = [VITEST_UNIT, VITEST_INTEGRATION, KEPT], rootScripts = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'node-collection-'))
+  mkdirSync(join(directory, 'test-kit'))
+  writeFileSync(join(directory, 'package.json'), JSON.stringify({ scripts: rootScripts }))
+  writeFileSync(join(directory, 'test-kit/package.json'), JSON.stringify({ scripts }))
+  for (const file of files) {
+    mkdirSync(dirname(join(directory, 'test-kit', file)), { recursive: true })
+    writeFileSync(join(directory, 'test-kit', file), '')
+  }
+  return directory
+}
+
+function problemsOf(scripts, { files, rootScripts, workflows } = {}) {
+  const directory = checkout(scripts, files, rootScripts)
+  try {
+    return checkCollection({
+      root: directory,
+      packages: [{ name: 'test-kit', complete: ['test'] }],
+      workflows,
+    }).problems
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+test('each file run once by its owner passes, and the list names every owner', () => {
+  const directory = checkout({ test: `vitest run \${COVERAGE_DIR:+--coverage} && ${KEPT_RUN}` })
+  try {
+    const { problems, collection } = checkCollection({
+      root: directory,
+      packages: [{ name: 'test-kit', complete: ['test'] }],
+    })
+    assert.deepEqual(problems, [])
+    assert.deepEqual(collection, [
+      { package: 'test-kit', file: VITEST_INTEGRATION, runner: 'vitest', project: 'integration' },
+      { package: 'test-kit', file: VITEST_UNIT, runner: 'vitest', project: 'unit' },
+      { package: 'test-kit', file: KEPT, runner: 'node:test', project: null },
+    ])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a file no complete script runs is named', () => {
+  assert.deepEqual(problemsOf({ test: 'vitest run' }), [`test-kit: none of test runs ${KEPT}`])
+  assert.deepEqual(
+    problemsOf(
+      { test: `vitest run && ${KEPT_RUN}` },
+      { files: [VITEST_UNIT, KEPT, 'tests/x.test.ts'] },
+    ),
+    ['test-kit: none of test runs tests/x.test.ts'],
+  )
+})
+
+test('an aggregate that calls a script twice runs its files twice', () => {
+  const problems = problemsOf({
+    test: `pnpm run test:vitest && pnpm run test:vitest && ${KEPT_RUN}`,
+    'test:vitest': 'vitest run',
+  })
+  assert.deepEqual(problems.sort(), [
+    `test-kit test runs a file more than once: test-kit/${VITEST_INTEGRATION}`,
+    `test-kit test runs a file more than once: test-kit/${VITEST_UNIT}`,
+    `test-kit: more than one of test runs test-kit/${VITEST_INTEGRATION}`,
+    `test-kit: more than one of test runs test-kit/${VITEST_UNIT}`,
+  ])
+})
+
+test('a file run by the runner that does not own it is named', () => {
+  const problems = problemsOf({
+    test: `vitest run --project integration && tsx --test 'tests/unit/local/**/*.test.ts'`,
+  })
+  assert.deepEqual(problems, [
+    `test-kit test runs test-kit/${VITEST_UNIT} under node:test; vitest owns it`,
+  ])
+})
+
+test('every other test script is held to once and to the owner, not to every file', () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}`, 'test:unit': 'vitest run --project unit' }
+  assert.deepEqual(problemsOf(scripts), [])
+  scripts['test:extra'] = 'vitest run --project unit && vitest run --project unit'
+  assert.deepEqual(problemsOf(scripts), [
+    `test-kit test:extra runs a file more than once: test-kit/${VITEST_UNIT}`,
+  ])
+})
+
+test('an argument that could narrow a run is refused, not read as the whole run', () => {
+  const refused = (script, argument) =>
+    assert.deepEqual(
+      problemsOf({ test: `vitest run && ${KEPT_RUN}`, 'test:unit': script }),
+      [`test-kit test:unit has an argument this check cannot read: ${argument}`],
+      script,
+    )
+  refused(`vitest run --project unit ${VITEST_UNIT}`, VITEST_UNIT)
+  refused('vitest run --project unit --shard=1/2', '--shard=1/2')
+  refused('vitest run --project=unit', '--project=unit')
+  refused('vitest run --project gone', '--project gone')
+  refused('vitest run ${ONLY:+--testNamePattern=x}', '--testNamePattern=x')
+  refused(`tsx --test --test-shard=1/2 '${KEPT}'`, '--test-shard=1/2')
+  refused('pnpm run test ${ONLY:+--bail}', '--bail')
+  refused(`tsx --test --test-name-pattern=one '${KEPT}'`, '--test-name-pattern=one')
+  refused(`tsx --test '${KEPT}' scripts/other.ts`, 'scripts/other.ts')
+})
+
+test('reporting, coverage and a shard set from the environment are read', () => {
+  const builtIn =
+    "tsx --test --test-timeout=60000 --import ../guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${JUNIT:+--test-reporter=junit --test-reporter-destination=$JUNIT} ${COVERAGE_DIR:+--experimental-test-coverage '--test-coverage-include=src/**'} --test-concurrency=${N:-4} ${SHARD:+--test-shard=$SHARD}"
+  const coverage = '${COVERAGE_DIR:+--coverage --coverage.reportsDirectory=$COVERAGE_DIR/x}'
+  assert.deepEqual(problemsOf({ test: `vitest run ${coverage} && ${builtIn} '${KEPT}'` }), [])
+})
+
+test('a command the check cannot follow, a missing script and a loop are named', () => {
+  assert.match(
+    problemsOf({ test: `node scripts/run.cjs && vitest run && ${KEPT_RUN}` })[0],
+    /cannot follow: node scripts\/run\.cjs/,
+  )
+  assert.deepEqual(problemsOf({ test: `pnpm run gone && vitest run && ${KEPT_RUN}` }), [
+    'test-kit has no script gone',
+  ])
+  assert.match(problemsOf({ test: 'pnpm run test' })[0], /test-kit test calls itself/)
+})
+
+test('every root script is followed into the package scripts it calls', () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}`, 'test:unit': 'vitest run --project unit' }
+  const call = 'pnpm --filter @invimport/test-kit'
+  assert.deepEqual(
+    problemsOf(scripts, {
+      rootScripts: {
+        check: `eslint . && ${call} typecheck && pnpm --filter @invimport/frontend test`,
+        'test:all': `pnpm run test:kit && uv run pytest`,
+        'test:kit': `${call} test`,
+      },
+    }),
+    [],
+  )
+  const twice = problemsOf(scripts, {
+    rootScripts: { 'test:policy': `${call} test:unit && ${call} run test:unit` },
+  })
+  assert.deepEqual(twice, [`root test:policy runs a file more than once: test-kit/${VITEST_UNIT}`])
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { narrowed: `${call} run test --project unit` } }),
+    [
+      'root narrowed passes test-kit test an argument this check cannot read: --project',
+      'root narrowed passes test-kit test an argument this check cannot read: unit',
+    ],
+  )
+  // An argument reaches the package script through an alias, or only when a variable is set.
+  assert.deepEqual(
+    problemsOf(scripts, {
+      rootScripts: { kit: `${call} test`, narrowed: 'pnpm run kit --project unit' },
+    }),
+    [
+      'root narrowed passes kit an argument this check cannot read: --project',
+      'root narrowed passes kit an argument this check cannot read: unit',
+    ],
+  )
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { narrowed: `${call} test \${ONLY:+--project unit}` } }),
+    [
+      'root narrowed passes test-kit test an argument this check cannot read: --project',
+      'root narrowed passes test-kit test an argument this check cannot read: unit',
+    ],
+  )
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { other: 'pnpm run lint --fix', lint: 'eslint .' } }),
+    [],
+  )
+  assert.deepEqual(problemsOf(scripts, { rootScripts: { any: `${call} test:gone` } }), [
+    'test-kit has no script test:gone',
+  ])
+  assert.deepEqual(problemsOf(scripts, { rootScripts: { quick: `tsx --test test-kit/${KEPT}` } }), [
+    `root quick starts a runner on a package's files: tsx --test test-kit/${KEPT}`,
+  ])
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { quick: `${call} exec vitest run ${VITEST_UNIT}` } }),
+    [`root quick starts a runner in test-kit: ${call} exec vitest run ${VITEST_UNIT}`],
+  )
+  assert.deepEqual(
+    problemsOf(scripts, {
+      rootScripts: { quoted: `pnpm --filter '@invimport/test-kit' test:gone` },
+    }),
+    ['test-kit has no script test:gone'],
+  )
+})
+
+test('a root aggregate reaches every package', () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}` }
+  const call = 'pnpm --filter @invimport/test-kit test'
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { test: 'pnpm run test:intake', 'test:intake': call } }),
+    [],
+  )
+  assert.deepEqual(
+    problemsOf(scripts, {
+      rootScripts: {
+        test: 'pnpm run test:intake',
+        'test:intake': 'pnpm run lint',
+        lint: 'eslint .',
+      },
+    }),
+    ['root test runs no test of test-kit', 'root test:intake runs no test of test-kit'],
+  )
+})
+
+test('a workflow may call only test scripts the package has, by name or through its matrix', () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}`, 'test:unit': 'vitest run --project unit' }
+  const call = 'run: pnpm --filter @invimport/test-kit'
+  const workflow = (text) => [{ name: 'ci.yml', text }]
+  assert.deepEqual(
+    problemsOf(scripts, {
+      workflows: workflow(
+        `${call} test\n${call} typecheck\n- { script: 'test:unit' }\n${call} run "$TIER_SCRIPT"\n`,
+      ),
+    }),
+    [],
+  )
+  assert.deepEqual(problemsOf(scripts, { workflows: workflow(`${call} run test:extra\n`) }), [
+    'ci.yml calls test-kit test:extra, which the package does not have',
+  ])
+  assert.deepEqual(
+    problemsOf(scripts, {
+      workflows: workflow("run: pnpm --filter '@invimport/test-kit' test:extra\n"),
+    }),
+    ['ci.yml calls test-kit test:extra, which the package does not have'],
+  )
+  assert.deepEqual(
+    problemsOf(scripts, {
+      workflows: workflow(`- { script: 'test:gone' }\n${call} run "$TIER_SCRIPT"\n`),
+    }),
+    ['ci.yml calls test-kit test:gone, which the package does not have'],
+  )
+  assert.deepEqual(problemsOf(scripts, { workflows: workflow(`${call} run "$TIER_SCRIPT"\n`) }), [
+    'ci.yml calls a test-kit script through "$TIER_SCRIPT" with no matrix script',
+  ])
+})
+
+test("a workflow call may be followed by the shell's words, not by arguments", () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}` }
+  const call = 'pnpm --filter @invimport/test-kit test'
+  const problems = (line) => problemsOf(scripts, { workflows: [{ name: 'ci.yml', text: line }] })
+  for (const line of [
+    `run: ${call}\n`,
+    `run: ${call} 2>&1 | tee -a "$LOG"\n`,
+    `run: node time-runs.cjs "$OUT" "test-kit test=${call}"\n`,
+    `run: ${call} && echo done\n`,
+  ]) {
+    assert.deepEqual(problems(line), [], line)
+  }
+  assert.deepEqual(problems(`run: ${call} --project unit\n`), [
+    'ci.yml passes test-kit test an argument this check cannot read: --project unit',
+  ])
+  assert.deepEqual(problems(`run: ${call} -- tests/unit/local/a.test.ts\n`), [
+    'ci.yml passes test-kit test an argument this check cannot read: -- tests/unit/local/a.test.ts',
+  ])
+})
+
+test('a workflow that shards a script runs every shard', () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}` }
+  const entry = (shard) => `- { label: 'x', script: 'test', shard: '${shard}', group: 'g' }\n`
+  const workflow = (shards) => [{ name: 'ci.yml', text: shards.map(entry).join('') }]
+  assert.deepEqual(problemsOf(scripts, { workflows: workflow(['1/3', '2/3', '3/3', '']) }), [])
+  assert.deepEqual(problemsOf(scripts, { workflows: workflow(['1/3', '3/3']) }), [
+    'ci.yml runs test in shards 1/3, 3/3, not every shard of 3',
+  ])
+  assert.deepEqual(problemsOf(scripts, { workflows: workflow(['1/2', '2/2', '2/2']) }), [
+    'ci.yml runs test in shards 1/2, 2/2, 2/2, not every shard of 2',
+  ])
+})
+
+test('Vitest must collect what the list gives it, once', () => {
+  const collection = [
+    { package: 'test-kit', file: 'a.test.ts', runner: 'vitest', project: 'unit' },
+    { package: 'test-kit', file: 'kept.test.ts', runner: 'node:test', project: null },
+  ]
+  assert.deepEqual(
+    compareWithVitest('test-kit', collection, [{ file: 'a.test.ts', project: 'unit' }]),
+    [],
+  )
+  assert.deepEqual(
+    compareWithVitest('test-kit', collection, [
+      { file: 'a.test.ts', project: 'integration' },
+      { file: 'a.test.ts', project: 'unit' },
+      { file: 'kept.test.ts', project: 'unit' },
+    ]),
+    [
+      'test-kit: Vitest collects integration a.test.ts, which the list does not give it',
+      'test-kit: Vitest collects unit kept.test.ts, which the list does not give it',
+      'test-kit: more than one Vitest project collects test-kit/a.test.ts',
+    ],
+  )
+  assert.deepEqual(compareWithVitest('test-kit', collection, []), [
+    'test-kit: Vitest does not collect unit a.test.ts',
+  ])
+})
+
+test('the repository passes with its own root scripts and workflows', () => {
+  const { problems, collection } = checkCollection({ workflows: workflows(root) })
+  assert.deepEqual(problems, [])
+  for (const { name } of PACKAGES) {
+    assert.ok(
+      collection.some((entry) => entry.package === name),
+      name,
+    )
+  }
+})

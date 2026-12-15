@@ -12,7 +12,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import workerThreads from 'node:worker_threads'
 
-import { intakePolicy } from './intake-guard.mjs'
+import { intakePolicy, isIntakeTestFile } from './intake-guard.mjs'
 import allow from './allow.cjs'
 import coverage from './coverage.cjs'
 
@@ -160,12 +160,15 @@ function block(state, capability, call, args, receiver) {
   state.violations.push(message)
   state.fileViolations.push(message)
   // An exit listener that runs after the verdict cannot leave the file passing.
+  const error = new Error(message)
+  error.code = 'TEST_PLACEMENT_GUARD'
   if (state.verdictGiven) {
     process.stderr.write(`${message}\n`)
     process.exitCode = 1
+    if (process.env.VITEST) {
+      process.emit('uncaughtException', error)
+    }
   }
-  const error = new Error(message)
-  error.code = 'TEST_PLACEMENT_GUARD'
   throw error
 }
 
@@ -393,6 +396,12 @@ export function activate(file) {
   const source = state.originalReadFileSync.call(fs, file, 'utf8')
   state.file = path.relative(process.cwd(), file) || file
   state.allowed = file.includes('/intake-server/') ? new Map() : allowedCapabilities(source)
+  state.policy = intakePolicy(file)
+  if (state.policy && !process.execve?.[GUARDED]) {
+    wrap(process, 'execve', 'process', 'process.execve')
+    // So `import { execve } from 'node:process'` gets the wrapper too.
+    syncBuiltinESMExports()
+  }
   state.violations = []
   state.fileViolations = []
   state.active = true
@@ -402,6 +411,7 @@ export function activate(file) {
 export function deactivate() {
   const state = guardState()
   state.active = false
+  state.policy = null
   state.violations = []
   state.fileViolations = []
 }
@@ -419,13 +429,27 @@ export function takeViolations() {
   return violations
 }
 
-function reportAtExit() {
-  guardState().verdictGiven = true
+/** Everything that fails the current file: its violations and its policy's own verdict. */
+export function fileVerdict() {
   const violations = fileViolations()
   const failure = guardState().policy?.finish()
   if (failure) {
     violations.push(failure)
   }
+  return violations
+}
+
+/**
+ * Keeps guarding after the file's verdict, where the process runs no other file. A call blocked
+ * from here on, such as one from an exit listener, fails the process.
+ */
+export function seal() {
+  guardState().verdictGiven = true
+}
+
+function reportAtExit() {
+  seal()
+  const violations = fileVerdict()
   if (violations.length === 0) {
     return
   }
@@ -437,12 +461,9 @@ function reportAtExit() {
 
 // node:test runs each file in its own process with the file as argv[1].
 const runningFile = process.argv[1] ? path.resolve(process.argv[1]) : null
-const policy = runningFile && !process.env.VITEST ? intakePolicy(runningFile) : null
-if (runningFile && !process.env.VITEST && (policy || isGuardedNodeTestFile(runningFile))) {
-  guardState().policy = policy
-  if (policy) {
-    wrap(process, 'execve', 'process', 'process.execve')
-  }
+const guardedHere =
+  runningFile && (isIntakeTestFile(runningFile) || isGuardedNodeTestFile(runningFile))
+if (guardedHere && !process.env.VITEST) {
   activate(runningFile)
   process.on('exit', reportAtExit)
 }

@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, useClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -235,18 +236,13 @@ describe('provider-status-channel', () => {
     await worker.close()
   })
 
-  test('the API reuses a read for its window by the monotonic clock, whatever the wall clock does', async () => {
+  test('the API reuses a read for its window by the monotonic clock, whatever the wall clock does', async (t) => {
     // A profile without agent sessions answers without the worker, dated by the wall clock.
     const config = { profileId: undefined } as unknown as ProcessingConfig
     let wall = Date.parse('2026-11-24T06:00:00.000Z')
     let monotonic = 0
-    const source = workerStatusSource(
-      {} as Pool,
-      config,
-      5000,
-      () => new Date(wall),
-      () => monotonic,
-    )
+    useClock(t, { ...systemClock, wallNow: () => new Date(wall), now: () => monotonic })
+    const source = workerStatusSource({} as Pool, config, 5000)
     const first = await source(false)
     // The wall clock steps back an hour; the window still ends 5 s later by the monotonic clock.
     wall -= 3_600_000
