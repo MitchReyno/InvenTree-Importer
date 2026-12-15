@@ -110,12 +110,12 @@ A rule the frontend copies from the server, such as how a session continues, is 
 
 **In CI**, `coverage.yml` runs the same command in jobs of its own, `Coverage / Frontend` and `Coverage / Intake packages`. The test jobs do not measure coverage, so their results, gates and budgets are unaffected.
 
-- On a ready pull request, `ci.yml` runs each job only when the changed paths select its tests, as the test jobs do, so a change to Markdown alone runs neither.
-- On a push to `main`, `coverage-main.yml` runs both jobs whatever changed, so Coveralls has a build on `main` to compare a pull request with. A later push does not cancel a run in progress. Of the pushes that arrive while one runs, only the latest is measured next.
+- On a ready pull request, `ci.yml` runs each job only when the changed paths select its tests, as the test jobs do, so a change to the root `README.md` alone runs neither.
+- On a push to `main`, `coverage-main.yml` runs both jobs whatever changed, so Coveralls has a build on `main` to compare a pull request with. Each push has its own run, and no later push cancels it.
 
 - The coverage jobs are not required checks. They pass when a test fails only under coverage, and name it in the job summary. A job fails when a suite wrote no report or an empty one.
 - Each job puts the table on its summary and keeps `coverage/` as a `coverage-…` artifact for 14 days.
-- Each suite is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, and the `Report` job closes the build whenever a coverage job was selected. Coveralls then shows the project's coverage and the change against the base on the pull request. A suite the run skipped, because its paths did not change, or that uploaded nothing, keeps its figures from an earlier build. A Coveralls step that fails, because Coveralls refuses the upload or the action cannot install its reporter, does not fail the job.
+- Each suite is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, and the `Report` job closes the build whenever a coverage job was selected. Coveralls then holds the project's coverage for that commit. It reports on the pull request, with the change against the base, only once an admin has signed in to Coveralls and claimed the repository, and only when it has a build for the pull request's base commit. The job summaries and artifacts do not depend on Coveralls. A suite the run skipped, because its paths did not change, or that uploaded nothing, keeps its figures from an earlier build. A Coveralls step that fails, because Coveralls refuses the upload or the action cannot install its reporter, does not fail the job.
 - A test in `tooling/tests/coverage.test.cjs` keeps the uploaded flags, the carried-forward list and the command's suites the same set.
 
 What the figures leave out:

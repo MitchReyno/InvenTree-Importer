@@ -164,7 +164,7 @@ Each bundle's reviewed commit, check results and merge are recorded in its PR de
 
 - Outcome: every push to `main` leaves a Coveralls build that holds every suite, and review round 4's follow-ups are fixed.
 
-- Scope and approach: `coverage-main.yml`, which calls `coverage.yml` with both groups on every push to `main` and is not cancelled by a later push; the `ci.yml` coverage job limited to pull requests; `continue-on-error` on the Coveralls steps; `lcovTotals` counting only complete records; the wording follow-ups in the design and the proposal; `TESTING.md`.
+- Scope and approach: `coverage-main.yml`, which calls `coverage.yml` with both groups on every push to `main`, with no concurrency group; the `ci.yml` coverage job limited to pull requests; `continue-on-error` on the Coveralls steps; `lcovTotals` counting only complete records; the wording follow-ups in the design and the proposal; `TESTING.md`.
 
 - Prerequisites: PR-A merged.
 
@@ -174,7 +174,7 @@ Each bundle's reviewed commit, check results and merge are recorded in its PR de
 
 - Verification: `node --test tooling/tests/coverage.test.cjs`, `pnpm test:tooling`, the CI script tests, `pnpm lint:tooling`, `pnpm format:check`, `pnpm lint:markdown`, then the first push to `main` after the merge.
 
-- Risks and decisions: every push to `main` now spends two coverage jobs, about six minutes each. Pushes that arrive during a run are measured only at the latest of them.
+- Risks and decisions: every push to `main` now spends two coverage jobs, about six minutes each. Runs for several pushes can overlap.
 
 - [x] 6.1 Add `coverage-main.yml`, limit the `ci.yml` coverage job to pull requests, and test both.
 

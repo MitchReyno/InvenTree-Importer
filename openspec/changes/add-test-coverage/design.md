@@ -68,7 +68,7 @@ The pure parts (argument parsing, the lcov totals, the table) are separate funct
 
 ### Coveralls gets one upload per suite and one closing call
 
-`coverage.yml` is a reusable workflow with the `frontend`, `intake` and `draft` inputs the other workflows take. `ci.yml` calls it for pull requests, with the groups the changed paths select. `coverage-main.yml` calls it for every push to `main` with both groups selected, in a concurrency group that does not cancel a run in progress. `ci.yml` cannot give `main` its builds: a later push cancels its run, and a push's changed paths can select no group. Coveralls needs a build on `main` to compare a pull request with.
+`coverage.yml` is a reusable workflow with the `frontend`, `intake` and `draft` inputs the other workflows take. `ci.yml` calls it for pull requests, with the groups the changed paths select. `coverage-main.yml` calls it for every push to `main` with both groups selected, with no concurrency group, so each push has its own run and none is cancelled. `ci.yml` cannot give `main` its builds: a later push cancels its run, and a push's changed paths can select no group. Coveralls needs a build on `main` to compare a pull request with.
 
 | Job | Runs when | Suites | Flags uploaded |
 | --- | --- | --- | --- |
@@ -128,7 +128,7 @@ The runner's unit tests are written first. The workflow and script changes have 
 
 ## Migration, rollout and recovery
 
-No migration. Rollout is the merge of the first pull request, after the owner enables the repository at Coveralls. To withdraw, remove the `coverage` job from `ci.yml`; nothing else depends on it.
+No migration. Rollout is the merge of the first pull request, after the owner enables the repository at Coveralls. To withdraw, remove the `coverage` job from `ci.yml` and delete `coverage-main.yml`; nothing else depends on them.
 
 ## Risks and open decisions
 

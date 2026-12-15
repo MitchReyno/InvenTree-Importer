@@ -223,12 +223,13 @@ test('each suite’s script exists in its package and writes to the suite’s re
   }
 })
 
-test('every push to main measures every suite, and a later push does not cancel the run', () => {
+test('every push to main measures every suite, and no push cancels or replaces another’s run', () => {
   const main = readFileSync(join(ROOT, '.github/workflows/coverage-main.yml'), 'utf8')
   const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')
 
   assert.match(main, /^on:\n {2}push:\n {4}branches: \[main\]\n/m)
-  assert.match(main, /^ {2}cancel-in-progress: false$/m)
+  // A concurrency group would cancel a run in progress or drop a queued one.
+  assert.doesNotMatch(main, /concurrency:/)
   assert.match(
     main,
     /uses: \.\/\.github\/workflows\/coverage\.yml\n {4}with:\n {6}frontend: true\n {6}intake: true\n {6}draft: false\n/,
