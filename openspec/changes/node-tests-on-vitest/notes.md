@@ -350,6 +350,17 @@ Impact check of the fixes, before round 2:
 - **Order.** The end check must be registered after every `useClock` call of its case; each case registers it as its last statement. Registered earlier, it would run before a later helper's cleanup and fail, not pass.
 - **Case list.** Rebuilt: the mapping drops the four `inside` rows and the sequence parent in place of renaming five parents. Equal at 1,329 cases, 466 entries.
 
+#### Round 2 (PR-C)
+
+2026-12-16T01:54:01+11:00, PR-C, task 3. gpt-6.2-sol, read-only, on `f655409d0`. No blocking finding. It confirmed the four fixes of round 1 in the files and that the reworded assertion passes the direct-runner rule.
+
+Two low notes, both limits of the codemod on input that no file has, and both more cases of round 1's two codemod classes:
+
+- The clearer check compares quoted text. A comment naming `'clearTimeout'` inside the list stops the insertion, and a clearer already listed in the other quote style is added twice.
+- In a file that imports `after` from the runner, an object method declared as `after() {}` is renamed with the hook.
+
+Neither is fixed. The five timer lists and every `before` and `after` in the integration and functional files still to convert were searched: none has a comment or mixed quotes in a timer list, and none declares such a method. Task 6.1 removes the codemod once those files are converted, so the limits end with it and are not known issues. PR-D and PR-E read the converted timer lists and hook names in their diffs, as this PR's review did.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
