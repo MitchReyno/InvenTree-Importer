@@ -2050,7 +2050,7 @@
         "command": "db",
         "processing_attempt": "processing"
       },
-      "reason": "Sets the actor's drain fence only when the actor has an attempt of the drained profile, so a switched child is fenced exactly when there is work to drain."
+      "reason": "Sets the actor's drain fence, once admission has found the drain complete, when the actor has any attempt of the drained profile, so a retained session that later wakes is still fenced."
     },
     {
       "file": "src/agents/vm-drain.repository.ts",
