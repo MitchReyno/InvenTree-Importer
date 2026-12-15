@@ -1994,3 +1994,11 @@ State added (in memory only, not persisted): `unrebased`: the values a conflicte
 The sequence test now holds every operator edit in its model until one of those three endings and asserts after every step that the draft still has it. Its generator sets a carried field back while a save is unconfirmed and has another tab change the same field. Reverting the round 6 fix or the round 7 fix fails it. Extending it found one more case in the round 7 fix before review (the leave prompt reading "Discard 0 unsaved changes?" after a failed conflict read), fixed in the same commit. This closes the model gap recorded in round 5.
 
 Non-blocking, fixed: a conflict mark no longer returns when a field set to the newer value is changed again. Left (Low, PR-D2): the frontend's fake settings server accepts a save carrying credentials, which the public route refuses until task 9.
+
+**PR-D1 review round 8 (`066b7feb5`).** Independent read-only review, same bar. BLOCKING, one finding, not fixed: it is a question of what counts as the operator's edit, and is put to Mitch.
+
+1. Open. The operator sets Sessions at once to 4 and edits another field; another tab saves 4; the conflict rebase shows 4 with no mark, since the draft and the saved settings agree. The other tab then saves 5; the next Save conflicts and the draft takes 5. The page defines a change by value: a field equal to the saved value is not a change (the spec's "A change back to the saved value" scenario, and round 1's fix for a conflict resolved to the newer value). By that definition the operator's 4 stopped being a change when the server held 4, and the bar said so. The reviewer's reading of Rule 3 is that a field the operator touched stays theirs across rebases until they accept the newer value, which needs a per-field record of what was touched, and a way to tell accepting a value from choosing it.
+
+Non-blocking, fixed: a refusal of the next attempt while a conflict is unread no longer releases the navigation guard.
+
+Non-blocking, left (same open question, Medium): `unrebased` keeps the first conflicted request's values, so a set-back made against a second request whose answer was also lost is not kept. Left (Low): Reload after an unprovable save can mark a provider's model list as from an earlier sign-in until its next read.

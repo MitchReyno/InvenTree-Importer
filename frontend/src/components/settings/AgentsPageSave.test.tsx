@@ -363,6 +363,11 @@ describe('a page the server refuses', () => {
     await wait()
 
     expect(dirty()).toBe(true)
+    // A refusal of the next attempt leaves the conflict unread, so the guard still holds.
+    server.client.saveSettings.mockRejectedValueOnce(new IntakeRequestError(403, 'access_denied'))
+    press('Try again')
+    await wait()
+    expect(dirty()).toBe(true)
     press('Try again')
     await wait()
     expect(stepper().getByRole('status')).toHaveTextContent('3')

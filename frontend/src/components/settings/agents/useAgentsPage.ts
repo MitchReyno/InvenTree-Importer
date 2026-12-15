@@ -253,7 +253,8 @@ export function useAgentsPage({
 
   /** Tells the guard whether the page holds unsaved work, from the handler that changed it. */
   function report(next: PageValues, against: AgentSettingsDto, unsettled: boolean) {
-    const dirty = unsettled || pageChanges(next, fieldsOf(against)).length > 0
+    const dirty =
+      unsettled || unrebased.current !== null || pageChanges(next, fieldsOf(against)).length > 0
     latest.current.onDirtyChange(dirty, dirty ? confirmLeave : undefined)
     const go = departure.current
     if (!dirty && go) {
