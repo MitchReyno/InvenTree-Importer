@@ -237,14 +237,14 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Verification: the conversion checks; the child lifecycle, child differential and shared-VM unit and functional files individually; `node intake-server/scripts/build-guest.cjs`; a real-VM smoke run on `bench-agent-m1-local` if Mitch gives the go-ahead, otherwise state that guest evidence is the bundle build and in-process tests.
 - Risks and decisions: #481 stays open: `close()`'s reap deadline keeps its wall reading and its `TODO(#481)`. `child-differential.functional` mocks `Date.now`, `performance.now` and a global at once; it installs `systemClock` and keeps all three. The guest bundle's entry points import `time/install.ts` first, from task 6; this task proves the bundle runs with it.
 
-- [ ] 10.1 Convert `child.ts`.
-- [ ] 10.2 Convert `lane-offers.ts` and `coordinator.ts` together. `startSessionBridge` keeps its signature.
-- [ ] 10.3 Convert the raw-output trailer and the two turn files, with the frozen greeting and acceptance readings as value arguments.
-- [ ] 10.4 Convert the credential files and `codex-login.ts`, removing their `() => Date` and monotonic options.
-- [ ] 10.5 Add `processStartedAt()` to `time/clock.ts` with a unit test. `credential-process.ts`'s entry point passes it, and the process calls it in `writeReady`, where it reads the origin today. The marker's content is unchanged.
-- [ ] 10.6 Convert `turn-timing.ts`; `at_ms` keeps its monotonic reading.
-- [ ] 10.7 Build the guest bundle and run the guest unit and functional files.
-- [ ] 10.8 Run the conversion checks and delist all twelve files.
+- [x] 10.1 Convert `child.ts`.
+- [x] 10.2 Convert `lane-offers.ts` and `coordinator.ts` together. `startSessionBridge` keeps its signature.
+- [x] 10.3 Convert the raw-output trailer and the two turn files, with the frozen greeting and acceptance readings as value arguments.
+- [x] 10.4 Convert the credential files and `codex-login.ts`, removing their `() => Date` and monotonic options.
+- [x] 10.5 Add `processStartedAt()` to `time/clock.ts` with a unit test. `credential-process.ts`'s entry point passes it, and the process calls it in `writeReady`, where it reads the origin today. The marker's content is unchanged.
+- [x] 10.6 Convert `turn-timing.ts`; `at_ms` keeps its monotonic reading.
+- [x] 10.7 Build the guest bundle and run the guest unit and functional files.
+- [x] 10.8 Run the conversion checks and delist all thirteen files.
 - [ ] 10.9 Ask Mitch for a real-VM smoke run and record its result, or record that it was not run.
 
 ## 11. Close the legacy list

@@ -48,10 +48,10 @@ export interface CredentialProcessPaths {
   readyFile: string
 }
 
-async function writeReady(path: string) {
+async function writeReady(path: string, startedAt: () => Date) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const incoming = `${path}.tmp`
-  await writeFile(incoming, new Date(performance.timeOrigin).toISOString(), { mode: 0o600 })
+  await writeFile(incoming, startedAt().toISOString(), { mode: 0o600 })
   await rename(incoming, path)
 }
 
@@ -65,6 +65,8 @@ export async function startCredentialProcess(
   paths: CredentialProcessPaths,
   startProxy: () => Promise<Server | undefined>,
   keeper: RetireClient,
+  /** When this process started; the ready marker records it. */
+  startedAt: () => Date,
   retry?: KeeperRetry,
   log: EventLog = discardLog(),
 ): Promise<Server[]> {
@@ -132,7 +134,7 @@ export async function startCredentialProcess(
   // TODO(#834): an endpoint that failed to start leaves the process running without it.
   const listening = status !== undefined && commands !== undefined
   if (listening && (!account || catalog !== undefined)) {
-    await writeReady(paths.readyFile)
+    await writeReady(paths.readyFile, startedAt)
   }
   return servers
 }

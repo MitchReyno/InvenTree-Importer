@@ -1,5 +1,5 @@
+import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
-import { performance } from 'node:perf_hooks'
 import type { EventLog } from '#/events/log.ts'
 import type { FieldsOf } from '#/events/catalogue.ts'
 
@@ -28,7 +28,7 @@ export function timingEvent(
   event: TimingEvent,
   fields: Omit<FieldsOf<TimingEvent>, 'at_ms'>,
 ) {
-  const atMs = Math.round(performance.now() * 10) / 10
+  const atMs = Math.round(clock.now() * 10) / 10
   log.write(event, { at_ms: atMs, ...fields })
 }
 

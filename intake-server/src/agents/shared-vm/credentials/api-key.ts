@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { spawn } from 'node:child_process'
@@ -144,7 +145,7 @@ async function publishResult(
   order: string,
   result: Exclude<KeyResult, 'missing'>,
 ) {
-  const now = Date.now()
+  const now = clock.epochMs()
   const name = order + '.' + result + '.' + now
   const path = join(directory, name)
   try {
@@ -304,7 +305,7 @@ export function keyRunner(
       const list = await store.list('secret')
       const versions = list.versions.map(({ version_id, created_at, checked, model_count }) => ({
         version_id,
-        age_ms: Math.max(0, Date.now() - Date.parse(created_at)),
+        age_ms: Math.max(0, clock.epochMs() - Date.parse(created_at)),
         checked,
         model_count,
       }))

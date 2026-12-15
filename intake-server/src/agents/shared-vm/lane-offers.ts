@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import type { Socket } from 'node:net'
 import type { LaneSelector } from './lane-binding.ts'
 
@@ -129,7 +130,7 @@ export class LaneOffers {
       // Settled here, not when its close arrives later: the hold is in place before the
       // leaving turn settles, and no later waiter takes this stop for a failed start.
       this.starting.delete(peer)
-      this.holdUntil = Date.now() + this.teardownMs
+      this.holdUntil = clock.epochMs() + this.teardownMs
       started.socket.destroy()
     }
   }
@@ -138,8 +139,8 @@ export class LaneOffers {
    * The offer to start a guest on for `waiter`, taken from its route's open ones, when the waiter
    * has none starting; undefined otherwise. The caller writes `laneStart` and admits it.
    */
-  next(waiter: LaneWaiter, now = Date.now()) {
-    if (waiter.left || this.startingFor(waiter) || now < this.holdUntil) {
+  next(waiter: LaneWaiter) {
+    if (waiter.left || this.startingFor(waiter) || clock.epochMs() < this.holdUntil) {
       return undefined
     }
     const offer = this.offers.get(waiter.route)?.values().next()
@@ -156,7 +157,7 @@ export class LaneOffers {
       // for. One the coordinator stopped itself was settled when it was stopped.
       if (this.starting.get(peer) === started) {
         this.starting.delete(peer)
-        this.holdUntil = Date.now() + this.teardownMs
+        this.holdUntil = clock.epochMs() + this.teardownMs
         this.failed.set(waiter.route, (this.failed.get(waiter.route) ?? 0) + 1)
       }
     })

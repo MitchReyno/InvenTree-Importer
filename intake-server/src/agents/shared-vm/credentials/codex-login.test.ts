@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, useClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -239,7 +240,8 @@ describe('shared-vm-codex-login', () => {
         return false
       },
     })
-    const account = new CodexAccount(store, factory, { status: { now: () => 0 } })
+    useClock(t, { ...systemClock, now: () => 0 })
+    const account = new CodexAccount(store, factory)
     assert.deepEqual(await account.readStatus(false, undefined, first), { state: 'checking' })
     assert.deepEqual(await account.readStatus(false, undefined, second), { state: 'checking' })
     release()

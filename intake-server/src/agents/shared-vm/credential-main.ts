@@ -1,4 +1,5 @@
 import '#/time/install.ts'
+import { processStartedAt } from '#/time/clock.ts'
 import { startCredentialProcess } from './credentials/credential-process.ts'
 import { providerProxy, startManagementProxy } from './provider-proxy.ts'
 import { STATUS_SOCKET } from './provider-status.ts'
@@ -34,6 +35,7 @@ async function main(log: EventLog) {
     },
     () => providerProxy(provider),
     keeperRetireClient(),
+    processStartedAt,
     undefined,
     log,
   )

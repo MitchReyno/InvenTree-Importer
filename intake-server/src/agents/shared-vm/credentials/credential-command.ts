@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 // The paired command endpoint manages token, sign-in and API-key versions. Like the status endpoint, only the paired coordinator can connect, and it
 // needs no management key. It is a socket of its own, so the status socket keeps no action.
@@ -663,7 +664,6 @@ export interface ClaudeVersionRunnerOptions {
   /** The models-endpoint check, through the Anthropic-only egress. */
   check: (token: string) => Promise<TokenCheck>
   keeper: RetireClient
-  now?: () => Date
 }
 
 /**
@@ -787,7 +787,7 @@ async function checkToken(
 
 async function listVersions(options: ClaudeVersionRunnerOptions): Promise<GuestCommandAnswer> {
   const listed = await options.store.list()
-  const now = (options.now ?? (() => new Date()))().getTime()
+  const now = clock.wallNow().getTime()
   return {
     provider: 'claude',
     outcome: 'versions',
@@ -843,7 +843,6 @@ export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): Comman
 export interface CodexRunnerOptions {
   account: Pick<CodexAccount, 'action' | 'deleteVersion'>
   store: VersionStore
-  now?: () => Date
 }
 
 /** Frames what `CodexAccount.action` returned as the command's answer. */
@@ -875,7 +874,7 @@ function codexActionAnswer(result: CodexActionResult): SubscriptionAnswer {
 
 async function codexVersions(options: CodexRunnerOptions): Promise<GuestCommandAnswer> {
   const listed = await options.store.list()
-  const now = (options.now ?? (() => new Date()))().getTime()
+  const now = clock.wallNow().getTime()
   return {
     provider: 'codex',
     outcome: 'versions',
