@@ -63,7 +63,9 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
   let quiet = false
   const fact = () => ({ epoch, generation: guest.generation, version_id: guest.version })
   const refresh = async (invalidate: boolean) => {
-    await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude', invalidate })
+    // The dialog names the method with an invalidation (frontend/src/agents/useModelCatalog.ts).
+    const request = invalidate ? { ...kind, invalidate } : { provider: kind.provider }
+    await refreshModelCatalog(fixture.api.pool, fixture.config, request)
     if (invalidate) {
       unconfirmed = true
       invalidations++

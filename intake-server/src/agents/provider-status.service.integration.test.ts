@@ -636,6 +636,19 @@ describe('provider-status', () => {
       state: 'no_provider_can_run',
       reasons: { claude: 'turn_refused', codex: 'off' },
     })
+    // A retry with the same credential is recorded before the provider is asked
+    // (shared-vm/coordinator.ts), and says nothing about the credential while it starts.
+    await fixture.db.pool.query(
+      `INSERT INTO agent_attempt_credential
+          (actor_id,target_id,target_context_id,attempt_id,provider,authentication,version_id,turn_count)
+        SELECT actor_id,target_id,target_context_id,attempt_id,provider,authentication,version_id,turn_count+1
+        FROM agent_attempt_credential WHERE attempt_id=$1`,
+      [attempt],
+    )
+    assert.deepEqual(await read(), {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'turn_refused', codex: 'off' },
+    })
     await observe('a'.repeat(32), 2)
     assert.deepEqual(await read(), { state: 'ready' })
   })

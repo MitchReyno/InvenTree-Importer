@@ -137,7 +137,8 @@ export function guestReader(
     source: 'cli',
     fenced: true,
     async read(signal, selectedVersion) {
-      const versionId = selectedVersion ?? (await guestDefaultVersion(catalog, provider, method))
+      const versionId =
+        selectedVersion ?? (await guestDefaultVersion(catalog, provider, method, signal))
       if (versionId === null) {
         throw new CatalogReadError('signed_out')
       }

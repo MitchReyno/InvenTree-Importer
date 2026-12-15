@@ -1771,3 +1771,29 @@ The rule, complete:
 
 `origin/main` moved to `14a6196c6`: the agent child and the shared-VM files read the process clock (#924), and a logging plan (#923). Two files conflicted where PR-C's lines sat beside a converted clock read, `shared-vm/coordinator.ts` and `shared-vm/credentials/api-key.ts`; both keep PR-C's lines with the process clock. `main` removed the `now` options from the version store, the Claude runner and the Codex status options, so two PR-C tests that passed one install a clock instead: the two-database cleanup test (its wall clock now starts at the real time, since the cleanup service shares it) and the Codex status-interval case in the credential-command functional test. No behaviour changed.
 
+### PR-C review 9 (1b39087cc) and impact before review 10 (2026-12-15)
+
+Independent read-only review of `1b39087cc` confirmed round 8's fix and returned `CHANGES_REQUESTED` with four Important findings, gaps in the sequence test, and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A retry of an unconfirmed invalidation that met a busy guest was asked again every supervisor round, because the pace was read from the last recorded failure and a busy answer records none. | The pace is counted from the last discovery the worker started (`discoveryStarted`, in memory, on the monotonic clock). A request is still due at once. |
+| 2 | Important | For a signed-out kind the projection's attempt time is when the default was observed, so a later status observation hid a failed discovery. | A discovery failure is compared only with a list read's attempt; with no version chosen it shows until a discovery succeeds. |
+| 3 | Important | A failure or running read the host route left on the scope's row was merged into the VM projection and relabelled. | `withDiscovery` takes the scope's failure and running read only when they were recorded for the VM route. A pending request still counts for either. |
+| 4 | Important | Readiness took each version's latest recorded turn. A retry is recorded before the provider is asked, so it hid a known refusal while it started, and kept hiding it if it then failed for another reason. | Each version's latest turn with a credential outcome decides: a provider refusal, or a turn that ended with no failure (the session rested after it or went on). A turn still starting, and one that failed otherwise, is passed over. |
+| 5 | Minor, out of scope (on main) | The guest reader's `read()` dropped its signal in its own default lookup. | It passes the signal. |
+
+**Sequence test gaps.** Taken: the invalidation now names the method, as the dialog does. Not taken, with reasons: driving the real `guestReader` through a scripted `GuestCatalog` and a manual clock at the real interval, and asserting the visible failure and the requested version after every step. Findings 1 to 3 have scenario regressions instead (`vm-catalog.integration.test.ts`: pace while busy on a manual clock, a repeated status observation, a host failure on the scope's row). The remaining gaps are one Testing known issue to file when PR-C merges; see open items.
+
+**Impact check.** Searches used: `credentialTurns(` and `latestCredentialTurns(` (one caller, `readReadiness`); `discoveryDue`, `discoveryStarted`; `withDiscovery(` (one caller); `guestDefaultVersion(` (both callers now pass the signal).
+
+- **Readers.** `readReadiness` is the only reader of credential turns. The query now returns every recorded turn of the scope with its session's state and turn count; the service decides.
+- **Siblings.** `lastSignInFailures` (the last-session line) reads sessions, not credential turns, and is unchanged. The scope-level worker is unchanged.
+- **State.** `discoveryStarted` is worker memory: set when a discovery starts, never cleared, read by `discoveryDue`. A restarted worker retries at once, then at the pace. No stored field is added.
+
+**Adversarial pass.** Readiness: a refusal, then a recorded retry with no outcome (still refused), then a newer selected version (ready). Catalogue: busy retries at 500 ms steps inside one interval (asked once per interval); a repeated signed-out observation after a failed discovery (failure stays); a host failure and a host read in progress on the scope's row under a VM profile (not shown). The seed search was repeated: seeds 1 to 720 pass. Found nothing further.
+
+**Open items.**
+
+- Testing, Low: the catalogue sequence test uses a fake reader and a zero poll interval; it does not drive `guestReader`, a manual clock at the real interval, or assert the visible failure and requested version per step. To file as a known issue when PR-C merges.
+

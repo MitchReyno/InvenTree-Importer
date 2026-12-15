@@ -36,13 +36,21 @@ export async function forgetCredentialTurn(client: PoolClient, attemptId: string
   ])
 }
 
-export async function latestCredentialTurns(client: PoolClient, binding: CaptureBinding) {
+/** Every recorded credential turn of the scope, latest first within its version. */
+export async function credentialTurns(client: PoolClient, binding: CaptureBinding) {
   const result = await client.query<
-    CredentialKind & { version_id: string; diagnostic: SessionFailureDto | null }
+    CredentialKind & {
+      version_id: string
+      diagnostic: SessionFailureDto | null
+      turn_count: string
+      session_turn_count: string
+      session_state: string | null
+    }
   >(
-    `SELECT DISTINCT ON (c.provider,c.authentication,c.version_id)
-      c.provider,c.authentication,c.version_id,f.diagnostic
+    `SELECT c.provider,c.authentication,c.version_id,f.diagnostic,c.turn_count::text,
+        s.turn_count::text AS session_turn_count,s.session_state
      FROM agent_attempt_credential c
+     JOIN agent_session s ON s.attempt_id=c.attempt_id
      LEFT JOIN agent_session_failure f ON f.attempt_id=c.attempt_id AND f.turn_count=c.turn_count
      WHERE c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND c.version_id IS NOT NULL
      ORDER BY c.provider,c.authentication,c.version_id,c.started_at DESC,c.attempt_id DESC,c.turn_count DESC`,
