@@ -141,6 +141,8 @@ import {
 import { selectAttemptSlot, selectTurnSlot } from './slots.repository.ts'
 import { selectBatchPause } from '#/agents/pauses.repository.ts'
 import { forgetCredentialTurn } from '#/agents/agent-readiness.repository.ts'
+import { settleCredentialTurn } from '#/agents/agent-readiness.service.ts'
+import { providerRefused } from '#/agents/failures/sign-in-failures.service.ts'
 import { selectAckedSeq, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
 import { deleteResume, selectResumeState, upsertResume } from './resumes.repository.ts'
 import { type ParkReason } from '#/agents/model.ts'
@@ -1528,6 +1530,16 @@ export async function runSessionTurn(
   turnControl.abort()
   await watching
 
+  /** What this turn showed about its credential: refused by the provider, or a turn that ran. */
+  const credentialOutcome = () => {
+    const provider = current.manifest.agent?.provider
+    if (diagnostic) {
+      return provider && providerRefused(provider, diagnostic) ? 'refused' : null
+    }
+
+    return next === 'finished' ? 'accepted' : null
+  }
+
   const settle = () =>
     transaction(pool, async (client) => {
       // A worker that lost its lock settles only while no replacement holds it.
@@ -1572,6 +1584,7 @@ export async function runSessionTurn(
       }
       // Cancelled since the CLI timed out: the cancellation is the outcome, not the timeout.
       const retainedFailure = startupTimeout && !live ? undefined : diagnostic
+      await settleCredentialTurn(client, attemptId, settledTurn, credentialOutcome())
       // A wake's earlier state no longer applies once a turn has run.
       await deleteResume(client, attemptId)
       if (next === 'finished' && live) {

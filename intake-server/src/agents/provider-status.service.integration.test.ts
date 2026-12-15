@@ -579,7 +579,7 @@ describe('provider-status', () => {
     own(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'readiness-'))
     own(() => rm(root, { recursive: true, force: true }))
-    const slots = await freeSlots(fixture, 2)
+    const slots = await freeSlots(fixture, 3)
     const selection = { provider: 'claude', authentication: 'api_key', model: 'haiku' } as const
     const version_id = 'b'.repeat(32)
     await saveAgentSettings(
@@ -649,7 +649,26 @@ describe('provider-status', () => {
       state: 'no_provider_can_run',
       reasons: { claude: 'turn_refused', codex: 'off' },
     })
-    await observe('a'.repeat(32), 2)
+    // A later turn the provider ran with the same credential clears it.
+    await settledSession(own, fixture, slots, root, selection, async (turn, context) => {
+      const credential = {
+        route: 'claude-key',
+        version_id,
+        run_id: '10000000-0000-4000-8000-000000000002',
+      }
+      await context.recordChild?.(
+        { kind: 'vm', command: JSON.stringify({ credential }) },
+        { ...selection, version_id },
+      )
+      return finishes(turn, context)
+    })
+    const outcomes = await fixture.db.pool.query(
+      'SELECT outcome FROM agent_attempt_credential ORDER BY started_at, turn_count',
+    )
+    assert.deepEqual(
+      outcomes.rows.map((row) => row.outcome),
+      ['refused', null, 'accepted'],
+    )
     assert.deepEqual(await read(), { state: 'ready' })
   })
 

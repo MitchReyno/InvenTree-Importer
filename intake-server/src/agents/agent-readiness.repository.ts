@@ -1,5 +1,4 @@
 import type { PoolClient } from 'pg'
-import type { SessionFailureDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { CredentialKind } from './credentials/credential-holds.repository.ts'
 
@@ -36,24 +35,32 @@ export async function forgetCredentialTurn(client: PoolClient, attemptId: string
   ])
 }
 
-/** Every recorded credential turn of the scope, latest first within its version. */
-export async function credentialTurns(client: PoolClient, binding: CaptureBinding) {
+/** Stores what a settled turn showed about its credential; a turn that recorded none has no row. */
+export async function updateCredentialTurnOutcome(
+  client: PoolClient,
+  attemptId: string,
+  turn: bigint,
+  outcome: CredentialTurnOutcome,
+) {
+  await client.query(
+    'UPDATE agent_attempt_credential SET outcome=$3 WHERE attempt_id=$1 AND turn_count=$2',
+    [attemptId, turn, outcome],
+  )
+}
+
+export type CredentialTurnOutcome = 'accepted' | 'refused'
+
+/** Each version's latest turn that settled with a credential outcome. */
+export async function latestCredentialOutcomes(client: PoolClient, binding: CaptureBinding) {
   const result = await client.query<
-    CredentialKind & {
-      version_id: string
-      diagnostic: SessionFailureDto | null
-      turn_count: string
-      session_turn_count: string
-      session_state: string | null
-    }
+    CredentialKind & { version_id: string; outcome: CredentialTurnOutcome }
   >(
-    `SELECT c.provider,c.authentication,c.version_id,f.diagnostic,c.turn_count::text,
-        s.turn_count::text AS session_turn_count,s.session_state
-     FROM agent_attempt_credential c
-     JOIN agent_session s ON s.attempt_id=c.attempt_id
-     LEFT JOIN agent_session_failure f ON f.attempt_id=c.attempt_id AND f.turn_count=c.turn_count
-     WHERE c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND c.version_id IS NOT NULL
-     ORDER BY c.provider,c.authentication,c.version_id,c.started_at DESC,c.attempt_id DESC,c.turn_count DESC`,
+    `SELECT DISTINCT ON (provider,authentication,version_id)
+        provider,authentication,version_id,outcome
+     FROM agent_attempt_credential
+     WHERE actor_id=$1 AND target_id=$2 AND target_context_id=$3 AND version_id IS NOT NULL
+       AND outcome IS NOT NULL
+     ORDER BY provider,authentication,version_id,started_at DESC,attempt_id DESC,turn_count DESC`,
     [binding.actorId, binding.targetId, binding.targetContextId],
   )
   return result.rows

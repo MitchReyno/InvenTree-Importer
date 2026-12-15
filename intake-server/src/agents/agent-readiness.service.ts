@@ -1,4 +1,4 @@
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import type {
   AgentProviderId,
   AgentReadinessDto,
@@ -13,11 +13,15 @@ import {
   credentialResolutions,
   type CredentialResolution,
 } from './credentials/credential-holds.repository.ts'
-import { credentialTurns, tokenFailure } from './agent-readiness.repository.ts'
+import {
+  latestCredentialOutcomes,
+  tokenFailure,
+  updateCredentialTurnOutcome,
+  type CredentialTurnOutcome,
+} from './agent-readiness.repository.ts'
 import type { GuestStatusSource } from '#/agents/providers/provider-status.service.ts'
 import { keyObservations } from './credentials/credential-status.service.ts'
 import { readAgentSettings } from './settings.service.ts'
-import { providerRefused } from '#/agents/failures/sign-in-failures.service.ts'
 
 export type CredentialFailure = Omit<CredentialResolution, 'selected'> & {
   reason: Exclude<ReadinessReason, 'off'>
@@ -78,42 +82,6 @@ async function keyFailures(pool: Pool, worker?: CredentialCommandContext['worker
   return failures
 }
 
-type CredentialTurn = Awaited<ReturnType<typeof credentialTurns>>[number]
-
-/** The session rested after the turn, or went on to a later one. */
-const AT_REST = new Set(['waiting_input', 'finished'])
-
-/**
- * Each version's latest turn with a credential outcome decides it: the provider refused the
- * credential, or the turn ended with no failure. A turn still starting, and one that failed for
- * another reason, says nothing about the credential, so an earlier refusal stands through it.
- */
-function refusedVersions(turns: CredentialTurn[]): CredentialFailure[] {
-  const decided = new Set<string>()
-  const refused: CredentialFailure[] = []
-  for (const turn of turns) {
-    const version = [turn.provider, turn.authentication, turn.version_id].join(':')
-    if (decided.has(version)) {
-      continue
-    }
-    if (turn.diagnostic) {
-      if (!providerRefused(turn.provider, turn.diagnostic)) {
-        continue
-      }
-      const { provider, authentication, version_id } = turn
-      refused.push({ provider, authentication, version_id, reason: 'turn_refused' })
-    } else if (
-      BigInt(turn.session_turn_count) <= BigInt(turn.turn_count) &&
-      !AT_REST.has(turn.session_state ?? '')
-    ) {
-      continue
-    }
-    decided.add(version)
-  }
-
-  return refused
-}
-
 /** Take the settings snapshot after guest I/O. A replacement committed meanwhile wins. */
 export async function readReadiness(
   pool: Pool,
@@ -157,7 +125,24 @@ export async function readReadiness(
     if (token) {
       failures.push({ provider: 'claude', authentication: 'subscription', ...token })
     }
-    failures.push(...refusedVersions(await credentialTurns(client, config)))
+    // A turn still starting, or one that failed for another reason, stored no outcome.
+    for (const { outcome, ...version } of await latestCredentialOutcomes(client, config)) {
+      if (outcome === 'refused') {
+        failures.push({ ...version, reason: 'turn_refused' })
+      }
+    }
     return projectReadiness(settings, choices, failures)
   })
+}
+
+/** Records a settled turn's credential outcome on the turn's recorded credential, if it has one. */
+export async function settleCredentialTurn(
+  client: PoolClient,
+  attemptId: string,
+  turn: bigint,
+  outcome: CredentialTurnOutcome | null,
+) {
+  if (outcome) {
+    await updateCredentialTurnOutcome(client, attemptId, turn, outcome)
+  }
 }

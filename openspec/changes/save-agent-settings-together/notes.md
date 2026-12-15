@@ -1801,3 +1801,23 @@ Independent read-only review of `1b39087cc` confirmed round 8's fix and returned
 
 `origin/main` moved to `52c45ab57`: the agents, media and processing files are grouped into folders (#927, #929). Four files conflicted on import lines, the clock rule's file list and three bullets of the agents architecture. To follow the new grouping, PR-C's own files moved with it: the credential cleanup, default, holds, receipt and status modules and their tests, and the credential sequence test, into `src/agents/credentials/`; `provider-check.service.ts` into `src/agents/providers/`. The readiness and agent-page modules stay at the agents root, which has no group for them. Imports were repointed; no behaviour changed. File names in earlier sections of these notes are as they were when written.
 
+### PR-C review 10 (2194f737c) and impact before review 11 (2026-12-15)
+
+Independent read-only review of `2194f737c` closed round 9's findings 1 to 3, with no finding in the model catalogue for the first time since round 3, and returned `CHANGES_REQUESTED` with one Important finding in round 9's fix for finding 4.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Readiness inferred a turn's credential outcome from the session's state and turn count. A turn requeued after an admission timeout counted as a success once the next was claimed, and a successful turn that settled straight to `queued`, or whose session an operator reply requeued, was passed over. | The outcome is stored, not inferred. `agent_attempt_credential.outcome` is set in the turn's settlement transaction: `refused` when the provider refused the sign-in, `accepted` when the turn ran to its end. Readiness reads each version's latest turn that has one. |
+
+This replaces round 9's rule, which read session state. The round's own rule for the readiness fact: the latest known outcome for the credential version decides; claiming, queuing or starting a turn is not an outcome. The state table in `design.md` has the field's row. The column is added to this change's own migration, `0077`, which no retained database has applied.
+
+**Impact check.** Searches used: `agent_attempt_credential` across `intake-server/src` and `migrations`; `settleCredentialTurn`, `updateCredentialTurnOutcome`, `latestCredentialOutcomes`; the settlement transaction's early returns in `session-runner.service.ts`.
+
+- **Set.** One place, the settlement transaction, after its three early returns (a stale settlement, a turn put back unsent, a startup timeout requeued) and before the session's next state is chosen, so the choice between `finished`, `queued` and `waiting_input` does not affect it.
+- **Cleared.** Never; the row goes with its attempt, and a turn put back unsent deletes its row as before.
+- **Read.** `readReadiness` only.
+- **Grants.** The Processing runner gains `UPDATE (outcome)` on the table.
+- **Siblings.** The last-session line reads session failures, not this table, and is unchanged.
+
+**Adversarial pass.** A refusal, then a retry recorded with no outcome (still refused), then a turn that finished with the same credential (ready), through the real runner; a turn cancelled after the provider refused (the refusal is stored, since the provider did answer); a turn with no recorded credential (the update matches no row); a stale settlement (returns before the write). Not tried through the runner: the admission-timeout requeue and the reply-requeue named in the finding; both take the early return or change only session state, and neither path writes an outcome.
+
