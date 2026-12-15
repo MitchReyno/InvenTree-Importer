@@ -7,52 +7,21 @@ artifacts:
     description: Problem, intended outcome, evidence, scope and capability changes.
     template: proposal.md
     instruction: |
-      Read openspec/schemas/bench-intake/README.md for the shared working practices.
-      Establish the problem, intended outcome, scope, non-goals and impact before
-      selecting solutions. Reuse answers from the request and conversation; batch
-      genuinely unresolved material questions with recommendations. Look up facts
-      available in project documentation, relevant source and tests. Record minor
-      assumptions explicitly instead of asking for routine implementation choices.
+      Read openspec/schemas/bench-intake/guides/planning.md (Discovery, Change
+      identity, and Proposal and reuse research) before drafting.
 
-      Use one short descriptive kebab-case change name, read from the CLI change
-      identity. Keep it stable in the change directory, all delivering Git branch
-      names and every conventional commit/PR subject: type(change-name): description.
-      Branches may add a meaningful PR suffix while retaining the exact change name.
-      Link applicable BI index entries; one change may address several related items.
-      The repository index owns current priority, size, prerequisites and item status;
-      OpenSpec artifacts hold the detailed plan rather than another mutable backlog.
-      Distinguish observed behavior, requested behavior and unverified assumptions.
-      Identify affected application boundaries, compatibility and evidence limits.
-      Until real batches exist, keeping pre-change database rows readable is not
-      one of those limits. AGENTS.md (Database contents) states when those rows
-      are dropped.
-      Decompose unrelated outcomes without splitting a cohesive end-to-end change
-      into artificial subsystems.
+      Establish the problem, intended outcome, scope, non-goals and impact using
+      repository evidence. Keep the CLI's canonical kebab-case change name in the
+      change directory, all delivering branches and every commit/PR subject. Link
+      applicable BI entries in docs/PLANNED_FUNCTIONALITY.md without duplicating
+      mutable backlog metadata.
 
-      Include an explicit reuse and dependency assessment before recommending custom
-      implementation. Inspect relevant existing code, manifests and lockfiles first.
-      Investigate suitable external packages, dependencies or frameworks using current
-      primary sources when they could materially achieve the goal. Compare meaningful
-      candidates with reusing/extending the existing stack and custom implementation;
-      do not invent weak alternatives or impose a fixed candidate quota.
-      For each option, weigh requirement fit, strengths, limitations, maintenance,
-      license/security constraints, runtime and version compatibility, integration
-      effort, operational/dependency cost and migration or lock-in concerns.
-      Record source links, versions and when the evidence was checked, plus unknowns
-      and any proof-of-fit work still required. Recommend the best supported approach
-      with reasons and rejected-option trade-offs. For trivial or non-runtime work,
-      give a concise evidence-based explanation when no external investigation is
-      relevant; do not introduce a package just to fill the assessment.
-      Keep detailed architecture in design; the proposal must still explain why reuse,
-      adoption or custom work is justified. Research does not itself prove integration.
-
-      Inspect the existing capability inventory and relevant main specs in full
-      before declaring new or modified capability paths. Preserve existing paths.
-      For changes with no spec-level behavior delta, set skip_specs: true in the
-      change's .openspec.yaml and declare no capabilities. Never invent behavioral
-      requirements for documentation, tooling or behavior-preserving refactors.
-      Follow the template, keep the proposal concise, and apply the shared review
-      practice before treating the plan as ready.
+      Include an explicit reuse and dependency assessment before recommending
+      custom implementation, comparing meaningful options with primary evidence.
+      Inspect the existing capability inventory before declaring new or modified
+      paths; set skip_specs: true in .openspec.yaml for genuine nonbehavioral
+      changes instead of inventing requirements. Follow the template and apply
+      the artifact review practice before treating the plan as ready.
     requires: []
 
   - id: specs
@@ -60,34 +29,18 @@ artifacts:
     description: Observable behavior contracts and meaningful acceptance scenarios.
     template: spec.md
     instruction: |
-      Read openspec/schemas/bench-intake/README.md for the shared working practices.
-      Use the proposal's exact capability paths and inspect current behavior and
-      existing requirements before drafting deltas. Write one delta per capability.
-      A change declaring skip_specs: true must contain no delta files.
+      Read openspec/schemas/bench-intake/guides/planning.md (Behavioral delta
+      specs) before drafting.
 
-      Preserve native delta headings: ADDED, MODIFIED, REMOVED and RENAMED
-      Requirements. Use ### Requirement and #### Scenario headings. Requirements
-      use SHALL or MUST and describe observable behavior rather than internal
-      implementation. Each requirement needs at least one concrete GIVEN/WHEN/THEN
-      scenario; add distinct failure or edge cases where relevant. Express measurable
-      nonfunctional requirements as criteria, with a scenario showing how they are
-      verified. Do not introduce speculative scope merely to populate a checklist.
+      Use the proposal's exact capability paths, inspect existing specs first,
+      and write one delta per capability. A change declaring skip_specs: true
+      must contain no delta files.
 
-      Assess relevant missing/invalid inputs, permissions, exact IDs and quantities,
-      stale revisions, duplicate submissions, concurrency, cancellation, uncertain
-      effects, retry/recovery, provenance and compatibility. Include only applicable
-      concerns and ground them in this change's actual boundary. Mock or synthetic
-      evidence does not establish live provider or inventory guarantees.
-      Map acceptance scenarios to appropriate verification; several scenarios may
-      share parameterized tests, and some outcomes need explicit manual evidence.
-
-      For new capabilities only, include a meaningful Purpose of at least 50
-      characters. Remove the Purpose section for existing-capability deltas. Keep
-      new requirement descriptions concise; put examples and branches in scenarios.
-      For MODIFIED requirements, copy the complete existing requirement and its
-      scenarios before editing; preserve unaffected details. REMOVED requirements
-      need Reason and Migration; RENAMED uses native FROM/TO entries. Keep only
-      applicable delta sections and apply the shared review practice.
+      Preserve native delta headings (ADDED, MODIFIED, REMOVED, RENAMED
+      Requirements) with ### Requirement: and #### Scenario: headings, SHALL/MUST
+      statements and concrete GIVEN/WHEN/THEN scenarios. Keep Purpose (>=50 chars)
+      only for new capabilities. Copy complete existing requirement blocks before
+      editing MODIFIED requirements. Apply the artifact review practice.
     requires:
       - proposal
 
@@ -96,38 +49,16 @@ artifacts:
     description: Proportionate design assessment, decisions, trade-offs and verification boundaries.
     template: design.md
     instruction: |
-      Read openspec/schemas/bench-intake/README.md for the shared working practices.
-      Always produce a design assessment so downstream dependencies are explicit.
-      For simple changes, state why no new architectural decision, dependency or
-      migration is needed and keep the assessment short. Do not fabricate options
-      or expand a simple change to fill the template. Specs intentionally skipped
-      with skip_specs: true do not need replacement requirements.
+      Read openspec/schemas/bench-intake/guides/planning.md (Proportional design
+      assessment) before drafting.
 
-      Inspect relevant source, tests, architecture and existing patterns. Document
-      affected owners, interfaces, state and effects with repository evidence.
-      Distinguish implemented facts from proposals. For material decisions, compare
-      viable alternatives, recommend one, preserve rejected alternatives and reasons,
-      and record accepted trade-offs. Do not invent weak alternatives or require
-      approval for each section or library choice when within authorized scope.
-      Carry forward the proposal's reuse assessment and evidence. Confirm compatibility
-      at the actual integration boundary and refresh research when assumptions change.
-      Resolve any proof-of-fit gap before relying on it. Prefer suitable existing tools;
-      explain custom policy or code where a package cannot own the contract. Do not
-      repeat the full proposal comparison unless a material decision has changed.
-
-      Cover relevant data flow, authority, revision/identity rules, failure and recovery
-      behavior, compatibility, security, observability and operational limits. Define
-      tests at the boundaries that establish the claimed guarantees. Address migration,
-      rollout, rollback and retained effects when applicable; mark exclusions with reasons.
-      Until real batches exist, a change that cannot read some pre-change rows
-      drops those affected rows, usually the batches and related data, and leaves
-      configuration and other unaffected rows in place. AGENTS.md (Database
-      contents) states the rule. Do not design a backfill, dual-read or rollback
-      that keeps the affected rows readable.
-      Resolve conflicts with the proposal/specs rather than silently weakening either.
-      Keep meaningful tables and diagrams, consolidate repetition, and write for a
-      reviewer rather than preserving the discovery transcript verbatim.
-      Apply the shared review practice.
+      Always produce a design assessment so downstream dependencies are explicit;
+      keep it short when existing patterns suffice. Carry forward the proposal's
+      reuse evidence, document affected owners, interfaces, state and verification
+      boundaries, and keep a state table whenever the change adds or alters
+      persisted state. Follow AGENTS.md (Database contents) for pre-change rows
+      until real batches exist. Resolve conflicts with the proposal or specs and
+      apply the artifact review practice.
     requires:
       - proposal
       - specs
@@ -137,111 +68,19 @@ artifacts:
     description: Detailed tasks and subtasks with TDD-oriented checklists, real dependencies and delivery evidence.
     template: tasks.md
     instruction: |
-      Read openspec/schemas/bench-intake/README.md for the shared working practices.
-      Read the proposal, design assessment and any applicable specs. Inspect source
-      and tests when needed to ground task boundaries; surface genuine plan gaps.
-      Slice by cohesive verifiable outcomes across the layers required. Allow justified
-      investigation, maintenance, migration, configuration, test-only and documentation
-      work without inventing a user-facing behavior. Each slice states its observable
-      outcome, task type, real prerequisites, acceptance references and verification.
-      Do not force independent work into an artificial linear dependency chain.
+      Read openspec/schemas/bench-intake/guides/planning.md (Task slicing, TDD
+      and PR delivery map) before drafting.
 
-      Break a nontrivial change into multiple coherent tasks, each with a descriptive
-      numbered heading, outcome, scope/affected areas, prerequisites, acceptance links,
-      approach, verification commands/evidence and risks. Include a substantive list of
-      native - [ ] numbered checkbox actions for every task. Use nested numbered
-      checkbox subtasks where useful for real substeps or cases; do not split every
-      function or test mechanically. A genuinely trivial change may use one explained
-      implementation task rather than padding the plan. Make enabling work explicit.
-      Keep each task actionable and traceable to an outcome, requirement or necessary enabling
-      work. Explain what must be delivered; include file paths or concrete checks
-      where useful without duplicating the design or prescribing line-by-line edits.
-      Define an explicit PR delivery map before implementation. For each planned
-      bundle, state its outcome/scope, covered task IDs and checklist work, boundary
-      rationale, real dependencies and merge order, intended base/branch, conventional
-      subject and verification/merge gates. Every branch and subject includes the
-      exact canonical change name. Cover the work without unexplained gaps or duplicate
-      ownership. One change can use one or several delivery PRs, followed by its
-      final sync-and-archive PR, and a PR can bundle several
-      tasks. Choose boundaries for coherent review/delivery, compatibility, rollout,
-      risk and independent verification rather than task counts or arbitrary size
-      quotas. Assign each whole top-level task to exactly one PR. Never split its
-      subtasks or checklist work across PRs. Refine oversized tasks into meaningful
-      top-level tasks before assigning bundles. Keep the map current when discoveries
-      change the proposed bundles.
+      Read the proposal, design assessment and any applicable specs, then slice
+      the work into coherent numbered tasks with native - [ ] checkboxes, TDD or
+      justified alternative verification, and an explicit PR delivery map. Assign
+      each whole top-level task to exactly one PR; never split subtasks across PRs.
 
-      Select checks by task type and affected boundary. Behavior changes need
-      meaningful regressions and explicit TDD-oriented checklist steps by default:
-      establish the baseline, write/run the relevant failing regression (RED), implement
-      and verify the intended behavior (GREEN), then refactor as needed and verify the
-      surrounding contracts. State the expected failure and concrete checks before
-      implementation. If test-first work is not appropriate, explain why and specify
-      an equivalent verification strategy for that task; do not silently omit it.
-      Do not require a separate RED/GREEN cycle for each checkbox or test case.
-      Refactors may rely on existing and characterization coverage; docs need reference/consistency
-      checks; migrations need validation and recovery evidence. Until real batches
-      exist, a schema migration for a new stored shape needs no backfill and no
-      recovery path that keeps pre-change rows readable; AGENTS.md (Database
-      contents) states that rule. Do not require a new
-      test for every line, a one-test-per-scenario mapping, deletion of existing work,
-      or ceremonial per-test logs. Include required project checks, meaningful failure
-      cases and honest manual or unavailable verification limits.
-
-      Separate implemented-and-verified task completion from publication and product
-      item Done. Include explicit final work for independent exact-head review, selected
-      green CI, documentation/evidence updates and the applicable merge decision.
-      A merge hold is a valid delivery boundary; never check a pending merge or mark
-      a BI item Done merely because implementation tasks are checked.
-
-      End every change with a final sync-and-archive task, delivered as the last
-      PR bundle once every other bundle has merged. Its checklist reconciles
-      tasks.md so every box outside the final task is checked, runs the overlap
-      check, syncs the delta specs (nothing to sync under skip_specs), records
-      final open items in notes.md, archives the change and updates any index
-      links to the archive. When reconciling, check in that same PR each
-      unchecked line whose action has already been done; never check work that
-      has not been done, but finish it or ask the user. The final task's own
-      boxes are checked as its steps complete. Do not remove this task from a
-      plan. Do not add a checkbox for removing worktrees or local branches.
-      An unchecked box blocks the archive, and that removal happens only after
-      the sync-and-archive pull request has merged into main. The change is
-      fully archived only once those removals are done. Keep the removal rules
-      from the tasks template. Do not drop them when rewriting the plan. A
-      local branch belongs to the change when the longest canonical change
-      name whose kebab-case segments appear in order in the branch name is
-      this change. feat/match-outcome-levels-validation belongs to
-      match-outcome-levels, not to match, and catalog does not belong to a
-      change named log. A worktree checked out on a branch belongs to that
-      branch's change, and its directory name does not count. A detached
-      worktree belongs by its own directory name, using the same rule. If two
-      names of the same length both match, the checkout belongs to neither.
-      Leave it and report it. Other names are the active change directories
-      and the archived directory names with the leading date prefix removed.
-      Do not judge the rest of the path. A worktree is safe to remove when it
-      is unlocked and git status --porcelain is empty. A local branch is safe
-      to remove when every commit reachable from its tip and absent from an
-      up-to-date origin/<base> is in the commit list of a merged pull request
-      for that branch, and <base> is that pull request's base branch. A tip
-      already contained in origin/<base> has nothing ahead of its base. Fetch
-      that base before judging. This covers a squash, a rebase, and a merge
-      commit, because that commit list is the set that landed and it stays
-      fixed after the merge. Remove a safe worktree with git worktree remove
-      and no --force, then delete its safe local branch with git branch -d.
-      Use git branch -D only after that proof, and only when -d refuses
-      because a squash did not put those commits on the base. Leave remote
-      branches, the repository's integration branch, and another change's
-      checkout. Leave a checkout that has uncommitted or untracked files,
-      commits outside that merged pull request, no merged pull request, a
-      locked worktree, or a base that cannot be fetched. Report its path, its
-      branch, and which of those it is. Remove it only after the user says
-      to. If gh or the base cannot be checked, remove nothing. After the pull
-      request has merged, remove every safe belonging worktree and local
-      branch from the main checkout. If you are in one of those checkouts and
-      it is safe, remove the others first, then from the main checkout remove
-      that last worktree and its local branch. A belonging checkout that
-      remains, or one left because its name is ambiguous, means the change is
-      not fully archived until the user says to leave it.
-      Apply the shared review practice before implementation begins.
+      End every change with the final sync-and-archive task (PR-Z), keeping its
+      pointer to openspec/schemas/bench-intake/guides/archive.md for post-merge
+      worktree and local-branch cleanup. Do not drop that task or its cleanup
+      pointer, and never add a checkbox for removing worktrees or local branches.
+      Apply the artifact review practice before implementation begins.
     requires:
       - specs
       - design
@@ -251,24 +90,14 @@ artifacts:
     description: Short historical record of how implementation departed from the plan, written during and after implementation.
     template: notes.md
     instruction: |
+      Read openspec/schemas/bench-intake/guides/apply.md (Implementation notes)
+      before writing.
+
       Create notes.md when implementation starts, not during planning, and add
-      entries as they happen. It replaces handover documents: do not write a
-      handover under docs/handovers/ or anywhere else.
-
-      Record only what the other artifacts and the code cannot tell a later reader:
-      departures from the proposal, specs, design or tasks and why; unexpected
-      challenges and how they were resolved; decisions the design left open; and
-      remaining limitations or follow-ups. When a departure changes the plan, also
-      update the affected artifact so it stays current; the note keeps the history.
-
-      Start each entry with its full timestamp in ISO 8601 with the UTC offset
-      (for example 2026-11-07T14:32+11:00), never a bare date, and tie it to its
-      task or PR. Keep each entry to a few sentences. Do not
-      log review rounds, test output, command transcripts or CI results; put
-      verification in the PR description and attach evidence there, never as
-      committed files (CODE_GUIDELINES.md, "Evidence goes on the PR"). A review
-      finding belongs here only when it changed the design or the plan. Write plain facts, not a narrative of the
-      session. Keep the file short: aim for well under 150 lines for a large change.
+      short factual entries with full ISO 8601 timestamps including UTC offset as
+      departures, unexpected challenges, open decisions and remaining limitations
+      occur. Never write a handover document or commit evidence files; evidence
+      belongs on the PR description.
     requires:
       - tasks
 
@@ -277,75 +106,20 @@ apply:
     - tasks
   tracks: tasks.md
   instruction: |
-    Read openspec/schemas/bench-intake/README.md and the project's governing
-    instructions. Preserve existing user authorization and scope. Planning-only
-    requests do not authorize implementation; a plan-and-implement request may
-    continue after planning without repeating permission. Batch unresolved material
-    questions; make and record reasonable routine choices within authorized scope.
+    Read openspec/schemas/bench-intake/guides/apply.md and the project's
+    governing instructions before starting implementation.
 
-    Confirm current source, artifacts, working tree and real prerequisites before
-    each affected slice. Verify the complete required artifact dependency set,
-    allowing only explicit native skips: an existing tasks file does not prove
-    its prerequisites are present or current. Repair missing required artifacts
-    within authorized scope before executing implementation tasks.
-    Use targeted source reads and select an execution mode
-    proportional to the work and available authorization. Do not automatically spawn
-    implementers or parallelize work; follow the repository's ownership and delegation
-    rules. No skill may grant provider usage, live inventory access or write authority.
+    Verify the complete non-skipped artifact dependency set before executing
+    tasks. Preserve user scope and authorization, implement checkboxes in
+    dependency order with regression-first verification, and stage each completed
+    checkbox update in tasks.md in the same commit as its verified work. Never
+    pre-check review, publication, CI or merge outcomes.
 
-    Implement pending checkboxes in dependency order without unrelated scope growth.
-    Use appropriate regression-first tests and real-boundary verification; existing
-    coverage and characterization tests can establish behavior-preserving changes.
-    Do not delete work to manufacture a red test, disable tests, or hide failures.
-    Distinguish pre-existing or environment-gated skips from a changed-boundary gap;
-    document limitations and never label an unverified acceptance criterion as passed.
-    Use owning project commands rather than appending generic filter flags blindly.
+    Keep notes.md current as departures, surprises and open decisions happen,
+    keep every top-level task wholly within its owning PR, and follow the
+    repository's independent exact-head review and merge-hold rules.
 
-    Reconcile material discoveries into the plan within authorized scope before
-    continuing. A meaningful scope, compatibility or product decision requires the
-    user; a routine correction does not require another permission round.
-    Record departures, unexpected challenges and open decisions in the change's
-    notes.md as they happen, following `openspec instructions notes`; write no
-    separate handover document. Reassess
-    repeated failures and report the actual blocker without a fixed three-attempt
-    rule that abandons recoverable work. Continue useful authorized work.
-
-    Keep every top-level task wholly within its owning PR, including all subtasks
-    and checklist work. Follow the task plan's explicit PR delivery map, scope and
-    real dependencies;
-    revise the map within authorized scope when evidence changes the bundle boundary.
-    Use the canonical change name in every delivering branch and commit/PR subject.
-    Before committing a completed checkbox item's work, verify its evidence, mark
-    that item complete in tasks.md and stage the task-file change in the same commit
-    as its corresponding work. A parent action stays incomplete while required child
-    actions are incomplete. Do not defer completed-item bookkeeping to a later commit.
-    Leave genuinely incomplete items unchecked; review/publication/CI/merge outcomes
-    can be recorded only after they actually occur, not pre-checked for convenience.
-    Check each task only after its deliverable and required evidence are satisfied.
-    Keep publication/merge tasks pending until their own conditions are met. Preserve
-    the existing commit and PR workflow: isolated conventional branches, current
-    implementation notes, independent read-only review of the exact candidate, correction and
-    re-review until clear, then selected green CI. Commits are permitted within that
-    workflow. Merge requires applicable user authorization; obey any hold.
     Once every other task is complete and its PRs have merged, finish with the
-    plan's final sync-and-archive task in its own PR; obey any hold the user
-    places on it. Before syncing or archiving, make sure every tasks.md box outside that task
-    is checked: check each unchecked line whose action has already been done, in
-    the same PR; never check work that has not been done, but finish it or stop
-    and ask the user. Check the final task's own boxes as its steps complete.
-    After the sync-and-archive pull request has merged into main, remove each
-    safe worktree and local branch used by the change, following the final
-    task's removal rules. Do not remove them before that merge, and do not
-    make the removal a checkbox. A worktree is safe when it is unlocked and
-    git status --porcelain is empty. A local branch is safe when every commit
-    reachable from its tip and absent from an up-to-date origin/<base> is in
-    the commit list of a merged pull request for that branch, and <base> is
-    that pull request's base branch. Fetch that base before judging. Leave a
-    checkout that is not safe, report it, and remove it only after the user
-    says to. If gh or the base cannot be checked, remove nothing. The change
-    is fully archived only once every belonging checkout is removed or the
-    user has said to leave it. A plan written before this rule still removes
-    only the safe checkouts after the merge, and reports the others.
-    Update linked BI index entries from actual evidence and keep their OpenSpec
-    links current. Keep only current item status in the index. A completed task list,
-    archive or green CI alone does not establish merged product functionality.
+    final sync-and-archive task (PR-Z) by reading and following
+    openspec/schemas/bench-intake/guides/archive.md, including post-merge
+    cleanup of safe belonging worktrees and local branches after PR-Z merges.
