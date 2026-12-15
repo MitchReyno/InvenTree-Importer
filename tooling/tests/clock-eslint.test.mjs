@@ -12,9 +12,11 @@ const REPOSITORY = resolve(import.meta.dirname, '../..')
 
 const RULE = {
   entryPoints: ['src/main.ts', 'src/dev/fake-main.ts'],
-  // The rule file has no list of exempt files, so this key exempts nothing.
+  // The rule file has no list of exempt read files, so this key exempts nothing.
   legacy: ['src/agents/exempt.ts'],
+  legacyTimers: ['src/agents/legacy-timer.ts'],
   realTime: [{ file: 'src/agents/slicer.ts', reads: 1, reason: 'measures real work' }],
+  realTimeTimers: [{ file: 'src/agents/real-timer.ts', timers: 1, reason: 'native pool handle' }],
 }
 
 const READS = [
@@ -29,11 +31,30 @@ const READS = [
   'export const i = (clock: { epochMs(): number }) => clock.epochMs()',
 ]
 const READ_LINES = [1, 2, 3, 4, 5, 6]
+const TIMERS = [
+  'export const t1 = setTimeout(() => {}, 10)',
+  'export const t2 = setInterval(() => {}, 10)',
+  'export const t3 = setTimeout',
+  'export const t4 = globalThis.setTimeout(() => {}, 10)',
+  'export const t5 = globalThis.setInterval(() => {}, 10)',
+  'export const t6 = AbortSignal.timeout(10)',
+  "import { setTimeout as delay } from 'node:timers/promises'",
+  "import { setInterval as repeat } from 'timers'",
+  "import * as timersNs from 'node:timers'",
+  "export const t7 = () => import('node:timers/promises')",
+  "import { setImmediate as immediate } from 'node:timers/promises'",
+  'export const ok1 = setImmediate(() => {})',
+  'export const ok2 = (sock: { setTimeout(ms: number): void }) => sock.setTimeout(10)',
+  'export type Handle = ReturnType<typeof setTimeout>',
+  'export const ok3 = (setTimeout: () => void) => setTimeout()',
+  'export const ok4 = [delay, repeat, timersNs, immediate]',
+]
+const TIMER_LINES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 const TEST_SUPPORT = "export const support = () => import('#test/support/clocks.ts')"
 
 // File: its lines, and the line numbers ESLint must refuse.
 const FILES = {
-  'time/clock.ts': READS,
+  'time/clock.ts': [...READS, ...TIMERS],
   'time/deadline.ts': [
     "import { systemClock } from './clock.ts'",
     "import type { Clock } from './clock.ts'",
@@ -59,6 +80,19 @@ const FILES = {
     "import '../time/install.ts'",
     "export const install = () => import('#/time/install.ts')",
   ],
+  'agents/timers.ts': TIMERS,
+  'agents/legacy-timer.ts': [...TIMERS, 'export const readStillFails = Date.now()'],
+  'agents/real-timer.ts': [
+    '// eslint-disable-next-line clock/no-direct-timers -- real time timer: native pool handle',
+    'export const allowed = setTimeout(() => {}, 10)',
+    'export const denied = setTimeout(() => {}, 10)',
+  ],
+  'agents/cross-category.ts': [
+    '// eslint-disable-next-line no-restricted-properties -- real time: measures real work',
+    'export const a = [Date.now(), setTimeout(() => {}, 10)]',
+    '// eslint-disable-next-line clock/no-direct-timers -- real time timer: native pool handle',
+    'export const b = [Date.now(), setTimeout(() => {}, 10)]',
+  ],
   'time/install.ts': ["import { installClock, systemClock } from './clock.ts'"],
   'time/clock.test.ts': ["import { installClock, systemClock } from './clock.ts'"],
   'time/other.test.ts': [
@@ -80,6 +114,7 @@ const FILES = {
     "import { installClock } from '#/time/clock.ts'",
     "import '#/time/install.ts'",
     "export const module = () => import('#/time/clock.ts')",
+    ...TIMERS,
   ],
   'main.ts': [
     ...READS,
@@ -88,12 +123,14 @@ const FILES = {
     TEST_SUPPORT,
     "import '#/time/install.ts'",
     "import './time/install.ts'",
+    'export const mainTimer = setTimeout(() => {}, 10)',
   ],
   'dev/fake-main.ts': [
     ...READS,
     "import { systemClock } from '#/time/clock.ts'",
     "import { helper } from '#test/support/clocks.ts'",
     TEST_SUPPORT,
+    'export const fakeTimer = setTimeout(() => {}, 10)',
   ],
   'dev/helper.ts': ["import { systemClock } from '../time/clock.ts'"],
 }
@@ -101,12 +138,16 @@ const FILES = {
 const REFUSED = {
   'time/deadline.ts': [1, 3, 4, 5],
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
+  'agents/timers.ts': TIMER_LINES,
+  'agents/legacy-timer.ts': [17],
+  'agents/real-timer.ts': [3],
+  'agents/cross-category.ts': [2, 4],
   'agents/library.test.ts': [11, 12, 13],
   'time/other.test.ts': [1, 2, 3, 4],
   'agents/exempt.ts': [...READ_LINES, 10],
   'agents/slicer.ts': [3],
-  'main.ts': [...READ_LINES, 12],
-  'dev/fake-main.ts': READ_LINES,
+  'main.ts': [...READ_LINES, 12, 15],
+  'dev/fake-main.ts': [...READ_LINES, 13],
   'dev/helper.ts': [1],
 }
 
@@ -171,7 +212,12 @@ test('the root config applies the clock rules to an intake source that is not li
   const eslint = new ESLint({ cwd: REPOSITORY })
   const lint = async (file) => {
     const [result] = await eslint.lintText(
-      "import { systemClock } from '#/time/clock.ts'\nexport const at = Date.now() + systemClock.now()\n",
+      [
+        "import { systemClock } from '#/time/clock.ts'",
+        'export const at = Date.now() + systemClock.now()',
+        'export const wait = setTimeout(() => {}, 10)',
+        '',
+      ].join('\n'),
       { filePath: join(REPOSITORY, file) },
     )
     return result.messages.map((message) => `${message.line}: ${message.ruleId}`)
@@ -180,8 +226,12 @@ test('the root config applies the clock rules to an intake source that is not li
   assert.deepEqual(await lint('intake-server/src/processing/match/sweep.service.ts'), [
     '1: no-restricted-imports',
     '2: no-restricted-properties',
+    '3: clock/no-direct-timers',
   ])
-  assert.deepEqual(await lint('intake-server/src/main.ts'), ['2: no-restricted-properties'])
+  assert.deepEqual(await lint('intake-server/src/main.ts'), [
+    '2: no-restricted-properties',
+    '3: clock/no-direct-timers',
+  ])
 })
 
 test('the clock rules need the rule file', () => {

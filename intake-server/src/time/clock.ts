@@ -1,3 +1,9 @@
+/** Options for scheduling a timer through `Clock.after`. */
+export interface AfterOptions {
+  /** When true, unreferences the underlying timer so it does not keep the event loop alive. */
+  readonly unref?: boolean
+}
+
 /**
  * Time for code that reads it, behind one interface so tests control it. `now` is monotonic
  * milliseconds for intervals and deadlines, not a date: a wall clock stepping back can't stretch a
@@ -12,7 +18,7 @@ export interface Clock {
   /** Wall time as milliseconds since the epoch. */
   epochMs(): number
   /** Calls `fire` once, `ms` from now. Returns a function that cancels it if it hasn't fired. */
-  after(ms: number, fire: () => void): () => void
+  after(ms: number, fire: () => void, options?: AfterOptions): () => void
 }
 
 /** The real clock. Each member reads its global when called, so a test's mock of one applies. */
@@ -20,8 +26,11 @@ export const systemClock: Clock = {
   now: () => performance.now(),
   wallNow: () => new Date(),
   epochMs: () => Date.now(),
-  after(ms, fire) {
+  after(ms, fire, options) {
     const timer = setTimeout(fire, ms)
+    if (options?.unref) {
+      timer.unref()
+    }
     return () => clearTimeout(timer)
   },
 }
@@ -62,5 +71,138 @@ export const clock: Clock = {
   now: () => current().now(),
   wallNow: () => current().wallNow(),
   epochMs: () => current().epochMs(),
-  after: (ms, fire) => current().after(ms, fire),
+  after: (ms, fire, options) => current().after(ms, fire, options),
+}
+
+/** Options for `sleep`. */
+export interface SleepOptions extends AfterOptions {
+  readonly signal?: AbortSignal
+}
+
+function abortError(cause: unknown): Error & { code: 'ABORT_ERR' } {
+  const error = new Error('The operation was aborted', { cause }) as Error & { code: 'ABORT_ERR' }
+  error.name = 'AbortError'
+  error.code = 'ABORT_ERR'
+  return error
+}
+
+/**
+ * Waits `ms` on the process clock. Rejects with an `AbortError` (`code: 'ABORT_ERR'`, `cause`) if
+ * `options.signal` is already aborted or aborts before the timer fires, matching `timers/promises`.
+ */
+export function sleep(ms: number, options?: SleepOptions): Promise<void> {
+  const signal = options?.signal
+  if (signal?.aborted) {
+    return Promise.reject(abortError(signal.reason))
+  }
+  return new Promise<void>((resolve, reject) => {
+    let settled = false
+
+    const onAbort = () => {
+      settled = true
+      cancelTimer()
+      reject(abortError(signal?.reason))
+    }
+
+    const cancelTimer = clock.after(
+      ms,
+      () => {
+        settled = true
+        signal?.removeEventListener('abort', onAbort)
+        resolve()
+      },
+      options?.unref === undefined ? undefined : { unref: options.unref },
+    )
+    if (!settled) {
+      signal?.addEventListener('abort', onAbort, { once: true })
+    }
+  })
+}
+
+/**
+ * Calls `fire` repeatedly on the process clock, clamping intervals below 1 ms and rearming from
+ * each tick's actual start time with `Math.ceil` rounding (matching Node's `setInterval` cadence).
+ */
+export function every(ms: number, fire: () => void, options?: AfterOptions): () => void {
+  const period = Number.isFinite(ms) && ms >= 1 ? ms : 1
+  let stopped = false
+  let cancelTimer: (() => void) | undefined
+
+  const schedule = (delayMs: number) => {
+    cancelTimer = clock.after(delayMs, tick, options)
+  }
+
+  const tick = () => {
+    if (stopped) {
+      return
+    }
+    const started = clock.now()
+    fire()
+    if (stopped) {
+      return
+    }
+    const nextDelay = Math.ceil(Math.max(0, started + period - clock.now()))
+    schedule(nextDelay)
+  }
+
+  schedule(period)
+  return () => {
+    stopped = true
+    cancelTimer?.()
+  }
+}
+
+/** Options for `timeoutSignal`. */
+export interface TimeoutSignalOptions extends AfterOptions {
+  readonly signal?: AbortSignal
+}
+
+/** A clock-driven timeout signal and the function that clears its underlying timer. */
+export interface TimeoutSignalHandle {
+  readonly signal: AbortSignal
+  readonly cancel: () => void
+}
+
+/**
+ * Returns an `AbortSignal` that aborts with a `TimeoutError` after `ms` on the process clock.
+ * Defaults `unref` to `true`, matching `AbortSignal.timeout`. Callers must invoke `cancel()` once
+ * the guarded operation completes so no timer stays registered.
+ */
+export function timeoutSignal(ms: number, options?: TimeoutSignalOptions): TimeoutSignalHandle {
+  const parent = options?.signal
+  if (parent?.aborted) {
+    return {
+      signal: parent,
+      cancel: () => undefined,
+    }
+  }
+  const controller = new AbortController()
+  const unref = options?.unref ?? true
+  let settled = false
+
+  const onParentAbort = () => {
+    settled = true
+    cancelTimer()
+  }
+
+  const cancelTimer = clock.after(
+    ms,
+    () => {
+      settled = true
+      parent?.removeEventListener('abort', onParentAbort)
+      controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+    },
+    { unref },
+  )
+  if (!settled) {
+    parent?.addEventListener('abort', onParentAbort, { once: true })
+  }
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
+  return {
+    signal,
+    cancel: () => {
+      parent?.removeEventListener('abort', onParentAbort)
+      cancelTimer()
+    },
+  }
 }

@@ -63,6 +63,7 @@ Shared helpers that are not particular to this server come from [`@invimport/tes
 Code reads the process-wide `clock` (see the [code guidelines](CODE_GUIDELINES.md#time)), and no clock is installed until a test file installs one. A test that reaches a read without one fails with `clock_not_installed`. Install through `tests/support/clocks.ts`, never with `installClock`:
 
 - **`useSystemClock()`**, called once below a file's imports, installs the real clock for that file. Each member reads its global when called, so `t.mock.timers`, or a mock of `Date.now` or `performance.now`, still controls what the code reads. A file whose tests leave time alone uses this.
+- **`useFastClock(speed, options?)`** installs a `fastClock` for the rest of the process. Used by test-only worker preloads so a spawned worker runs accelerated monotonic time and timers without modifying production clock installation.
 - **`useClock(t, clock)`** installs `clock` until the test ends, then puts back the clock from before the test. Call it again in the same test to change the clock between steps.
 - **`withClock(clock, work)`** installs `clock` for one awaited call. Use it where one step of a test runs at another time.
 
@@ -70,12 +71,12 @@ The helpers nest: each puts back the clock from before it, and ending an outer o
 
 The clocks to install:
 
-- **`manualClock()`** moves only when the test calls `advance`. `stepWall` moves its wall readings alone, as a clock change does. Prefer it in new tests.
-- **`fastClock(speed)`** runs real time faster for a process under test.
+- **`manualClock()`** moves only when the test calls `advance`. `stepWall` moves its wall readings alone, as a clock change does, and `stepNow` advances monotonic and wall readings without firing due timers (modelling an event-loop stall where a deadline passes before its timer callback runs). Prefer it in new tests.
+- **`fastClock(speed, dropAfterMs?, { scaleWall })`** runs real time faster for a process under test. Pass `{ scaleWall: false }` to scale monotonic readings and timers while keeping wall readings aligned with real time across processes.
 - **`capturedClock()`** stays on real time after a later mock.
 - **`{ ...systemClock, wallNow: () => later }`** fakes one reading and leaves the others real.
 
-Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires the timers set through its own `after`, and does not fire `setTimeout`; a test that must control timers too still mocks them with `t.mock.timers`. The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real. Give a value's producer and its readers the same clock.
+Each test file runs in its own process, so a file's clock reaches no other file. Within a file the clock is shared: tests that install different clocks must not run concurrently, and work left running after a test ends reads the next clock. A manual clock fires timers set through `clock.after` (including `sleep`, `every` and `timeoutSignal`), and does not fire direct `setTimeout` calls in unconverted `legacyTimers` files. The Match sweep's schedule is the only code that takes a `Clock` argument (`SweepOptions.clock`); a test that speeds the schedule passes `fastClock` there and leaves the installed clock real. Give a value's producer and its readers the same clock.
 
 The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server through `withLegacyClock(fn, ...args)` and `...legacyClockOption` where an image built while those functions took a clock still needs it. A current build ignores the extra argument. Do not use them elsewhere.
 

@@ -102,3 +102,20 @@
   - Important: apply per-waiter `workDeadline` in `serveProviderStatusRequests`'s coalescer (`provider-status-channel.ts:430,454`) with an unequal-deadline test; mark attempted delivery *before* starting `frames.send()` (`coordinator.ts:629`) so pending-write expiry/disconnect reports `timeout`/`lost` (`credential_outcome_unknown`) rather than `service_unavailable`, with a deferred-write regression.
   - Minor: round deadline timer scheduling up with `Math.ceil` and recheck `expired()` / rearm on early-firing clocks (with an early-firing clock test); align `docs/PLANNED_FUNCTIONALITY.md:711` prerequisites with `tasks.md`'s exact merge order.
 - **Convergence note:** Rounds 10–14 all exercised micro-event-ordering cases on the same channel-to-bridge seam (PR-D/PR-E); all four Round 14 findings are folded in and the plan is escalated to Mitch per the non-convergence rule before running further plan-only rounds.
+
+## PR-A implementation notes
+
+### Departures from the plan at `3d2008f27`
+
+- **BI-055 (`inject-the-clock`) already merged and archived (#934, #935):** `intake-server/clock-rule.json` no longer carries a `legacy` key and `tooling/clock/legacy-shrinks.cjs` was replaced by `tooling/clock/rule-checks.cjs`. `clock/no-direct-timers` therefore only needs a single flat-config block excluding `src/time/clock.ts`, `*.test.ts`, and `legacyTimers`, which composes cleanly across entry points, `withoutThem`, and `src/time/*.ts`.
+- **BI-063 (`group-source-folders`) moved and split agent/media files:** Re-scanning `intake-server/src/**/*.ts` at `3d2008f27` yielded **60** `legacyTimers` files (up from 58 at `42f72d969`, reflecting `credential-cleanup.service.ts`, `credential-receipt.service.ts`, and `shared-vm/credentials/credential-intent.ts` plus folder moves under `src/agents/credentials/`, `src/agents/providers/`, `src/agents/shared-vm/credentials/`, and `src/media/figure-renders/`) and **9** `socketTimeouts` calls across the same 4 files (with `credential-routes.ts` now at `src/agents/credentials/credential-routes.ts`).
+
+### PR-A pre-review impact check & adversarial pass
+
+- **Impact check:** Checked all importers and references from `pnpm impact report` (`eslint.config.mjs`, `tooling/tests/clock-eslint.test.mjs`, `tooling/tests/clock-rule-checks.test.cjs`, `tooling/tests/clock-timer-legacy.test.cjs`, `tooling/tests/formatting.test.mjs`, `.github/workflows/lint.yml` + `.github/scripts/test_ci_paths.py`).
+- **Adversarial pass:**
+  1. Checked `sleep` and `timeoutSignal` against a synchronous `clock.after` firing before `addEventListener`: added `settled` guard so neither leaks an abort listener onto a long-lived parent signal.
+  2. Checked `every` with `0`, negative, and `NaN` intervals: clamped with `Number.isFinite(ms) && ms >= 1 ? ms : 1`.
+  3. Checked `manualClock` `unref` visibility: `unref` was stored on private `timers` entries with no read accessor; exposed `pendingTimers()` and asserted `unref: false` / `unref: true` in `tests/app/clocks.test.ts`.
+  4. Checked `tests/support/clocks.ts` JSDoc against `ownershipFailures`: removed quoted `time/install.ts` literal so `clock-rule-checks.test.cjs` stays clean.
+  5. Checked `clock/no-direct-timers` against `ReturnType<typeof setTimeout>` (`TSTypeQuery`), shadowed `setTimeout` parameters, `setImmediate`, and member `.setTimeout()` calls (`socketTimeouts`).

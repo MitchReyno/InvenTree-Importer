@@ -7,6 +7,7 @@ import {
   fastClock,
   manualClock,
   useClock,
+  useFastClock,
   useSystemClock,
   withClock,
 } from '#test/support/clocks.ts'
@@ -92,17 +93,73 @@ describe('test clocks', () => {
     assert.equal(fast.wallNow().getTime(), MANUAL_WALL_START)
   })
 
-  it('runs the fast clock wall readings at its speed, in whole milliseconds', (t) => {
+  it('runs the fast clock wall readings at its speed, in whole milliseconds, unless scaleWall is false', (t) => {
     let real = 1_000
     t.mock.method(performance, 'now', () => real)
-    t.mock.method(Date, 'now', () => 50_000)
-    const clock = fastClock(10)
+    let wall = 50_000
+    t.mock.method(Date, 'now', () => wall)
+    const scaled = fastClock(10)
+    const unscaledWall = fastClock(10, Number.POSITIVE_INFINITY, { scaleWall: false })
 
     real += 12.375
+    wall += 12
 
-    assert.equal(clock.now(), 123.75)
-    assert.equal(clock.epochMs(), 50_123)
-    assert.equal(clock.wallNow().getTime(), 50_123)
+    assert.equal(scaled.now(), 123.75)
+    assert.equal(scaled.epochMs(), 50_123)
+    assert.equal(scaled.wallNow().getTime(), 50_123)
+
+    assert.equal(unscaledWall.now(), 123.75)
+    assert.equal(unscaledWall.epochMs(), 50_012)
+  })
+
+  it('stepNow advances manual readings without firing timers and advance drains overdue timers monotonically', () => {
+    const time = manualClock(0, 5_000)
+    const log: string[] = []
+    time.clock.after(10, () => {
+      log.push(`first@${time.clock.now()}`)
+      time.clock.after(5, () => {
+        log.push(`nested@${time.clock.now()}`)
+        time.stepNow(20)
+      })
+    })
+    time.clock.after(
+      15,
+      () => {
+        log.push(`second@${time.clock.now()}`)
+      },
+      { unref: true },
+    )
+    assert.deepEqual(time.pendingTimers(), [
+      { at: 10, unref: false },
+      { at: 15, unref: true },
+    ])
+
+    time.stepNow(25)
+    assert.equal(time.clock.now(), 25)
+    assert.equal(time.clock.epochMs(), 5_025)
+    assert.deepEqual(log, [])
+
+    time.advance(10)
+    // Both overdue timers fire at current now (25), nested fires at 30 and steps to 50,
+    // and advance does not rewind now back to 35.
+    assert.deepEqual(log, ['first@25', 'second@25', 'nested@30'])
+    assert.equal(time.clock.now(), 50)
+    assert.equal(time.clock.epochMs(), 5_050)
+  })
+
+  it('useFastClock installs a fast clock on the process-wide clock', (t) => {
+    let real = 1_000
+    t.mock.method(performance, 'now', () => real)
+    let wall = 50_000
+    t.mock.method(Date, 'now', () => wall)
+
+    useFastClock(10, { scaleWall: false })
+    t.after(() => useSystemClock())
+
+    real += 5
+    wall += 5
+    assert.equal(clock.now(), 50)
+    assert.equal(clock.epochMs(), 50_005)
   })
 
   it('captures the date and the epoch reading separately, as the real clock reads them', (t) => {

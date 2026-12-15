@@ -15,10 +15,95 @@ const ALL_TESTS = `${PACKAGE}/{src,tests}/**/*.test.ts`
 
 const READ_MESSAGE =
   'Read time from `clock` (src/time/clock.ts), not from the global. See intake-server/CODE_GUIDELINES.md.'
+const TIMER_MESSAGE =
+  'Schedule timers through `clock` (src/time/clock.ts), not directly. See intake-server/CODE_GUIDELINES.md.'
 const IMPORT_MESSAGE =
   'Only entry points install or import the real clock; read `clock`. See intake-server/CODE_GUIDELINES.md.'
 const TEST_INSTALL_MESSAGE =
   'A test installs a clock with useSystemClock() or useClock() from tests/support/clocks.ts.'
+
+const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval'])
+const TIMER_MODULES = /^(?:node:)?timers(?:\/promises)?$/
+
+function staticPropertyName(node) {
+  if (!node.computed && node.property.type === 'Identifier') return node.property.name
+  if (node.computed && node.property.type === 'Literal' && typeof node.property.value === 'string')
+    return node.property.value
+  return null
+}
+
+/**
+ * Local ESLint rule (`clock/no-direct-timers`) refusing direct `setTimeout`, `setInterval`,
+ * `globalThis.setTimeout`/`setInterval`, `AbortSignal.timeout`, and timer imports from
+ * `node:timers`/`timers` (including `/promises`), while allowing `setImmediate` and member
+ * `.setTimeout()` calls (tracked separately in `socketTimeouts`).
+ */
+export const noDirectTimersRule = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    const reported = new Set()
+    const reportGlobalRef = (ref) => {
+      if (ref.isValueReference === false) return
+      const id = ref.identifier
+      if (id.parent?.type === 'TSTypeQuery' || reported.has(id)) return
+      reported.add(id)
+      context.report({ node: id, message: TIMER_MESSAGE })
+    }
+    return {
+      'Program:exit'(program) {
+        const scope = context.sourceCode.getScope(program)
+        for (const ref of scope.through) {
+          if (TIMER_GLOBALS.has(ref.identifier.name)) reportGlobalRef(ref)
+        }
+        for (const variable of scope.variables) {
+          if (variable.defs.length === 0 && TIMER_GLOBALS.has(variable.name)) {
+            for (const ref of variable.references) reportGlobalRef(ref)
+          }
+        }
+      },
+      MemberExpression(node) {
+        if (node.object.type !== 'Identifier') return
+        const prop = staticPropertyName(node)
+        if (
+          (node.object.name === 'globalThis' && TIMER_GLOBALS.has(prop)) ||
+          (node.object.name === 'AbortSignal' && prop === 'timeout')
+        ) {
+          context.report({ node, message: TIMER_MESSAGE })
+        }
+      },
+      ImportDeclaration(node) {
+        if (
+          node.importKind === 'type' ||
+          typeof node.source.value !== 'string' ||
+          !TIMER_MODULES.test(node.source.value)
+        ) {
+          return
+        }
+        for (const spec of node.specifiers) {
+          if (spec.type === 'ImportSpecifier') {
+            if (spec.importKind === 'type') continue
+            const imported =
+              spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value
+            if (TIMER_GLOBALS.has(imported)) context.report({ node: spec, message: TIMER_MESSAGE })
+          } else {
+            context.report({ node: spec, message: TIMER_MESSAGE })
+          }
+        }
+      },
+      ImportExpression(node) {
+        const specifier =
+          node.source.type === 'Literal' && typeof node.source.value === 'string'
+            ? node.source.value
+            : node.source.type === 'TemplateLiteral' && node.source.expressions.length === 0
+              ? (node.source.quasis[0]?.value?.cooked ?? '')
+              : null
+        if (specifier !== null && TIMER_MODULES.test(specifier)) {
+          context.report({ node, message: TIMER_MESSAGE })
+        }
+      },
+    }
+  },
+}
 
 /** `Date.now`, `performance.now` and `performance.timeOrigin`, called or passed by reference. */
 const readProperties = [
@@ -60,6 +145,9 @@ export function readRuleFile(root) {
     entryPoints: rule.entryPoints ?? [],
     testEntryPoints: rule.testEntryPoints ?? [],
     realTime: rule.realTime ?? [],
+    legacyTimers: rule.legacyTimers ?? [],
+    realTimeTimers: rule.realTimeTimers ?? [],
+    socketTimeouts: rule.socketTimeouts ?? [],
   }
 }
 
@@ -155,5 +243,14 @@ export default function clockConfig(root, { imports, syntax, withoutThem }) {
   const timeTests = `${PACKAGE}/src/time/*.test.ts`
   blocks.push(testBlock([ALL_TESTS], [inPackage(CLOCK_TEST), timeTests], false))
   blocks.push(testBlock([timeTests], [inPackage(CLOCK_TEST)], true))
+  // Direct timer calls are refused by a dedicated rule ID so disables and flat-config blocks never
+  // overlap with BI-055's time-read or install rules.
+  const legacyTimers = rule.legacyTimers.map(inPackage)
+  blocks.push({
+    files: [SOURCES],
+    ignores: [...unchecked, ...legacyTimers],
+    plugins: { clock: { rules: { 'no-direct-timers': noDirectTimersRule } } },
+    rules: { 'clock/no-direct-timers': 'error' },
+  })
   return blocks
 }
