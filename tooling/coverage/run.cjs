@@ -162,7 +162,7 @@ function renderSummary(results) {
   ]
   const failed = results.filter((result) => !result.passed).map((result) => result.suite)
   if (failed.length > 0) {
-    lines.push(`Tests failed under coverage in ${failed.join(', ')}; those figures may be low.`, '')
+    lines.push(`Tests failed under coverage in ${failed.join(', ')}; those figures are incomplete.`, '')
   }
   const missing = results.filter((result) => result.totals === null).map((result) => result.suite)
   if (missing.length > 0) {
@@ -193,7 +193,8 @@ function runSuite(suite) {
   const run = spawnSync('pnpm', ['--filter', packageName, 'run', script], {
     cwd: ROOT,
     stdio: 'inherit',
-    env: { ...process.env, COVERAGE_DIR: COVERAGE },
+    // Relative to the package directory each script runs in, so no checkout path is expanded by sh.
+    env: { ...process.env, COVERAGE_DIR: '../coverage' },
   })
 
   return run.status === 0

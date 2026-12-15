@@ -32,7 +32,7 @@ Accepted cost: each covered suite runs twice in CI. The repository is public, so
 
 `pnpm coverage` runs every selected suite even when one fails, writes whatever reports were produced, and exits non-zero if any suite failed. With `--tolerate-test-failures` it exits zero and names the failed suites in its output and summary. CI passes that flag.
 
-The required test jobs remain the judge of whether tests pass. A coverage job that went red on a timing failure would teach readers to ignore it. A suite that fails under coverage still reports the lines its passing tests ran, so the figure is slightly low for that run and the summary says so.
+The required test jobs remain the judge of whether tests pass. A coverage job that went red on a timing failure would teach readers to ignore it. A suite that fails under coverage still reports what ran. Its figures are incomplete for that run, lower or higher than a passing run's, and the summary names the suite.
 
 The frontend's coverage script raises the test and hook timeouts to 120 s, as `deep.yml` already does, so slower runs time out less often.
 
@@ -57,7 +57,7 @@ The placement check reads test scripts. It drops `${VAR:+…}` clauses and ignor
 `tooling/coverage/run.cjs`, run as `pnpm coverage [suite…]`:
 
 1. Takes suite names from a fixed table: `frontend`, `contracts`, `test-kit`, `media-decoder`, `intake-server`. No names means all.
-2. Clears and creates `coverage/<suite>/` at the repository root, and sets `COVERAGE_DIR` to the absolute `coverage/` path.
+2. Clears and creates `coverage/<suite>/` at the repository root, and sets `COVERAGE_DIR` to `../coverage`. Each script runs in its package directory, so the relative path reaches the root directory without the checkout path passing through the shell.
 3. Runs each suite's script through pnpm, inheriting the terminal.
 4. Reads each `lcov.info`, sums lines, functions and branches found and hit, and prints one table: a row per suite and a total.
 5. With `--summary-file <path>`, appends the same table as Markdown. CI passes `$GITHUB_STEP_SUMMARY`.
@@ -74,7 +74,7 @@ The pure parts (argument parsing, the lcov totals, the table) are separate funct
 | --- | --- | --- | --- |
 | Frontend | `frontend` and not a draft | `frontend` | `frontend` |
 | Intake packages | `intake` and not a draft | `contracts`, `test-kit`, `media-decoder`, `intake-server` | `contracts`, `test-kit`, `media-decoder`, `intake-server-unit` |
-| Report | either job above succeeded | – | closes the build |
+| Report | either job above was selected, whatever its result | – | closes the build |
 
 - Each upload step uses `coverallsapp/github-action@v2` with `parallel: true`, a unique `flag-name`, the suite's `lcov.info`, `base-path` set to the package directory, and `fail-on-error: false`.
 - The Report job sends `parallel-finished: true` with `carryforward` listing every flag, so a suite the run skipped keeps its last figures.
@@ -104,9 +104,9 @@ No persisted application state changes. The only new files are reports under the
 Failure behavior:
 
 - A suite that fails: the runner continues, reports it, and exits non-zero unless told to tolerate it.
-- A suite that writes no report: its row says so, and its upload step finds no file. `fail-on-error: false` keeps the job green and the flag is carried forward.
+- A suite that writes no report: its row says so and the command fails even when test failures are tolerated, so the coverage job fails. That job is not a required check. The other suites' uploads still run, the missing suite's upload finds no file and does not fail its step, and the flag is carried forward.
 - Coveralls unreachable or the repository not enabled there: uploads fail quietly. The job summary and the artifact still hold the figures.
-- A cancelled or failed coverage job: the Report job runs if the other succeeded, and the missing flags are carried forward.
+- A failed coverage job: the Report job still closes the build, and the missing flags are carried forward. A cancelled run closes nothing; the run that replaced it does.
 
 Authority: the workflow uses the default token with read permission. No secret is added.
 
@@ -136,5 +136,5 @@ No migration. Rollout is the merge of the first pull request, after the owner en
 - **Killed children are not counted.** A process a test stops with `SIGKILL`, or with a `SIGTERM` it does not handle, writes no coverage. This affects the second step's functional tier and is recorded there.
 - **No HTML report for the Node packages locally.** They write lcov, which editor coverage extensions read, and the terminal table lists uncovered lines. Coveralls gives the per-line view for CI runs.
 - **Experimental flag.** `--experimental-test-coverage` may change in a later Node major. The pinned `.node-version` controls when that is met.
-- **Coverage figures from a run with failed tests are slightly low.** The summary names the failed suites.
+- **Coverage figures from a run with failed tests are incomplete.** The summary names the failed suites.
 - **Open decision:** the layout of the integration and functional coverage shards, as above.

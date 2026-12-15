@@ -112,7 +112,7 @@ test('the summary has a row per suite and a total over the suites that reported'
 
   assert.ok(lines.includes('| contracts | passed | 2 | 60.0% (3/5) | 33.3% (1/3) | 33.3% (2/6) |'))
   assert.ok(lines.includes('| **Total** |  | 4 | 60.0% (6/10) | 33.3% (2/6) | 33.3% (4/12) |'))
-  assert.doesNotMatch(summary, /figures may be low/)
+  assert.doesNotMatch(summary, /figures are incomplete/)
 })
 
 test('a failed suite and a suite without a report are named below the table', () => {

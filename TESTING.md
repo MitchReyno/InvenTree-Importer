@@ -106,13 +106,13 @@ A rule the frontend copies from the server, such as how a session continues, is 
 - Each suite leaves `coverage/<suite>/lcov.info`, which editor coverage extensions read. The frontend also leaves an HTML report at `coverage/frontend/index.html`. The command ends with one table of lines, functions and branches per suite.
 - Every suite runs even when an earlier one fails. The command fails if any test failed, unless `--tolerate-test-failures` is given, and always fails when a suite wrote no report.
 - Coverage is opt-in. A Node package's `test` script adds its coverage flags only when `COVERAGE_DIR` is set, which the command does. The frontend has a separate `test:coverage` script. An ordinary test run is unchanged.
-- Coverage makes a run 30 to 50 percent slower, so a time-sensitive test can fail under it and pass without it. The table names a suite whose tests failed; its figures are then slightly low.
+- Coverage makes a run 30 to 50 percent slower, so a time-sensitive test can fail under it and pass without it. The table names a suite whose tests failed. Its figures are then incomplete: they count what ran, which can be lower or higher than a passing run's.
 
-**In CI**, `coverage.yml` runs the same command in jobs of its own, `Coverage / Frontend` and `Coverage / Intake packages`, on a ready pull request and on each push to `main`. The test jobs do not measure coverage, so their results, gates and budgets are unaffected.
+**In CI**, `coverage.yml` runs the same command in jobs of its own, `Coverage / Frontend` and `Coverage / Intake packages`, on a ready pull request and on a push to `main`. Each job runs only when the changed paths select its tests, as the test jobs do, so a change to Markdown alone runs neither. The test jobs do not measure coverage, so their results, gates and budgets are unaffected.
 
-- The coverage jobs are not required checks. They pass when a test fails only under coverage, and name it in the job summary.
+- The coverage jobs are not required checks. They pass when a test fails only under coverage, and name it in the job summary. A job fails when a suite wrote no report.
 - Each job puts the table on its summary and keeps `coverage/` as a `coverage-…` artifact for 14 days.
-- Each suite is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, and the `Report` job closes the build. Coveralls then shows the project's coverage and the change against the base on the pull request. A suite the run skipped, because its paths did not change, keeps its figures from an earlier build. An upload that Coveralls refuses does not fail the job.
+- Each suite is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, and the `Report` job closes the build whenever a coverage job was selected. Coveralls then shows the project's coverage and the change against the base on the pull request. A suite the run skipped, because its paths did not change, or that uploaded nothing, keeps its figures from an earlier build. An upload that Coveralls refuses does not fail the job.
 - A test in `tooling/tests/coverage.test.cjs` keeps the uploaded flags, the carried-forward list and the command's suites the same set.
 
 What the figures leave out:

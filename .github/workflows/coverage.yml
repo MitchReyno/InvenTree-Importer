@@ -122,11 +122,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Closes the Coveralls build. A suite this run skipped keeps its figures from an earlier build.
+  # Closes the Coveralls build whenever a coverage job was selected, whatever its result. A suite
+  # this run skipped, or that uploaded nothing, keeps its figures from an earlier build.
   report:
     name: Report
     needs: [frontend, intake]
-    if: ${{ always() && (needs.frontend.result == 'success' || needs.intake.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.draft && (inputs.frontend || inputs.intake) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
