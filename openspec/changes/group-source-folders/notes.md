@@ -1,0 +1,61 @@
+# Implementation notes
+
+## Open items
+
+- The BI-052 session answered on 2026-12-15: it leaves the `agents`, `media` and `processing` folders to task 3, to start after its archive PR merges, and it does not touch `agents/shared-vm`.
+- The `inject-the-clock` session answered on 2026-12-15: its open #903 edits the shared-vm entry points, and its later PR-E converts the shared-vm files. Task 2 runs after #903 merges and before PR-E starts; that session was told.
+- Open for Mitch, not blocking: whether `clock-rule.json`'s `entryPoints` should match a pattern such as `*-main.ts`. The clock session advises against a pattern for `legacy`, which its PR-F deletes.
+- Candidates left out of this change are listed in [the design](design.md#candidates-not-planned-here).
+
+## Plan review
+
+### Adversarial pass before round 1 (2026-12-15)
+
+Tried to break the plan against the tree at `fcdd32ef2`:
+
+- Group sizes against the minimum. `shared-vm`'s `evidence` and `media`'s `figure-renders` have three source files each, under the first draft's minimum of four. The minimum is now three, since both are clear prefix families.
+- The import rule. No file in `frontend/src/components/processing` imports with `../`, so `./` or `#/` covers every rewrite.
+- Readers of frontend paths outside the folder: `frontend/tests/fixtures/processing.html`, `tooling/test-budgets/allow.json`, `frontend/src/test/processing-workspace.tsx`, `frontend/ARCHITECTURE.md` and `docs/agent-sessions.md`. Task 1.4 covers them; the `fixtures` folder itself does not move.
+- Rules owned by other changes. Both owning sessions answered; their constraints (rename-only for the clock list, `table-ownership.json` file entries, ordering around #903, PR-E and BI-052's archive) are in the design and the task prerequisites.
+- Files added between plan and move. Each move reclassifies on its own base.
+
+Nothing else found.
+
+### Round 1 (commit 25d02a6f6, 2026-12-15)
+
+Five blocking findings, all fixed in the plan:
+
+1. A moved file's own relative paths (`import.meta.url` fixtures, a child's working directory) break even when their targets stay. The design now allows and lists these corrections.
+2. The rewrite recipe broke the import rule for a top-level importer of a moved file, and missed edges where only the importer moves. It now resolves every edge and writes the specifier from both final paths.
+3. `decoder-dispatch.sh` loads `src/media/decoder-runner.ts` inside the previous app image. That file stays put, and each move checks for others like it.
+4. Tasks 2 and 3 lacked the local run of affected PostgreSQL and process files, and the shard comparison was loose. Both are now stated.
+5. PR-C could start before PR-B merged, and archive and Done accepted handed-over work. The map now orders them and requires merges.
+
+Non-blocking, fixed: more named path readers, the top-level count (24), and "one PR per folder" wording.
+
+Impact check of these fixes: they change plan text only. Siblings searched with `grep -n "handed over\|one PR per folder\|import or export specifier" openspec/changes/group-source-folders/*.md`; every match now follows the new wording.
+
+### Adversarial pass before round 2
+
+Tried each fix against the tree: the new specifier rule on a top-level importer, a moved importer and two files in one new folder (all give a legal specifier); the stay-put rule against `shared-vm`, whose smoke-loaded files task 2.1 must list before any mapping; the ordering against a late #903 (task 2 waits, task 1 does not). Nothing new found.
+
+### Round 2 (commit f8454ed68, 2026-12-15)
+
+Four blocking findings, fixed in the plan:
+
+1. Mounted tests imported by an older image. One more case of round 1's third finding, so the design now states the shared rule: a source path an older app image is asked for, by a smoke script or by an import from the mounted `tests/` tree, does not change.
+2. A test named for one file can assert on several. Tests are now placed by BI-061's rules, with their subjects recorded in the mapping.
+3. The clock list's rename rule clashed with the allowed path corrections. Corrections are allowed; a listed file git does not report as a rename stays in place.
+4. PR-Z's gate lacked the exact-head review.
+
+Non-blocking, fixed: the proposal's non-goal now allows the path corrections.
+
+Impact check: plan text only. Searched `grep -n "import specifiers\|only changed lines\|named for" openspec/changes/group-source-folders/*.md`; the three matches agree with the new rules.
+
+### Adversarial pass before round 3
+
+Tried the older-image rule on each planned folder: the frontend is not in an app image's `src`, so PR-A is unaffected; `shared-vm` and the three modules get their lists in tasks 2.1 and 3.2 before any mapping. Tried the test rule on a test with one subject (moves with it) and with subjects in two groups (stays at the common level). Nothing new found.
+
+### Round 3 (commit 48a310553, 2026-12-15)
+
+No blocking finding. One wording note, fixed: the older-image rule now covers the tests the smoke run executes rather than every file under `tests/`, and task 2's outcome depends on that list.
