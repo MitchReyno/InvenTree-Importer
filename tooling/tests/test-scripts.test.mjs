@@ -115,6 +115,10 @@ const EXPECTED = {
   'intake-server': Object.fromEntries(
     Object.keys(namedExpected).map((name) => [name, expectedNames(name)]),
   ),
+}
+
+// Vitest packages: what each script's projects select from the same fixture tier.
+const VITEST_EXPECTED = {
   contracts: {
     test: local('/local/').filter((path) => !path.endsWith('.deep.test.ts')),
     'test:deep': local('.deep.test.ts'),
@@ -123,10 +127,6 @@ const EXPECTED = {
     ),
     'test:policy': local('/policy/'),
   },
-}
-
-// Vitest packages: what each script's projects select from the same fixture tier.
-const VITEST_EXPECTED = {
   'media-decoder': {
     test: local('/unit/local/', '/policy/local/'),
     'test:unit': local('/unit/local/', '/policy/local/'),

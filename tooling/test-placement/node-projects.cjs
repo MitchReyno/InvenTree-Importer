@@ -13,6 +13,8 @@ const INVENTORY_REPORTER = join(__dirname, 'vitest-inventory-reporter.mjs')
 const GUARD_PRELOAD = ['--import', pathToFileURL(join(__dirname, 'install.mjs')).href]
 
 const TIMEOUT_MS = 60_000
+// The deep contract comparison is one case that runs for minutes.
+const DEEP_TIMEOUT_MS = 15 * 60_000
 
 const VITEST = 'vitest'
 const NODE_TEST = 'node:test'
@@ -31,7 +33,19 @@ const PROJECTS = {
     { name: 'policy', include: ['tests/policy/local/**/*.test.ts'], guarded: true },
     { name: 'functional', include: ['tests/functional/local/**/*.test.ts'] },
   ],
-  contracts: [],
+  contracts: [
+    { name: 'unit', include: ['tests/unit/local/**/*.test.ts'], guarded: true },
+    { name: 'policy', include: ['tests/policy/local/**/*.test.ts'], guarded: true },
+    { name: 'contract', include: ['tests/contract/local/**/!(*.deep).test.ts'] },
+    {
+      name: 'deep',
+      include: ['tests/contract/local/**/*.deep.test.ts'],
+      timeoutMs: DEEP_TIMEOUT_MS,
+      // The top optimising tier costs this comparison more than it saves: half as long again.
+      nodeFlags: ['--max-opt=1'],
+    },
+    { name: 'integration', include: ['tests/integration/local/**/*.test.ts'] },
+  ],
   'intake-server': [],
 }
 
@@ -75,7 +89,15 @@ function runnerOf(packageName, file) {
 }
 
 /** One `test.projects` entry for a Node package: a forked process per file, with the shared runner. */
-function projectConfig({ name, include, exclude = [], guarded = false, env = {} }) {
+function projectConfig({
+  name,
+  include,
+  exclude = [],
+  guarded = false,
+  env = {},
+  timeoutMs = TIMEOUT_MS,
+  nodeFlags = [],
+}) {
   return {
     extends: true,
     test: {
@@ -85,12 +107,12 @@ function projectConfig({ name, include, exclude = [], guarded = false, env = {} 
       environment: 'node',
       // These tests change the working directory and signal handlers, and start children.
       pool: 'forks',
-      testTimeout: TIMEOUT_MS,
-      hookTimeout: TIMEOUT_MS,
+      testTimeout: timeoutMs,
+      hookTimeout: timeoutMs,
       runner: RUNNER,
       env: { TEST_RUNNER_NODE_PACKAGE: '1', ...env },
       setupFiles: guarded ? [PLACEMENT_GUARD] : [],
-      execArgv: guarded ? GUARD_PRELOAD : [],
+      execArgv: [...nodeFlags, ...(guarded ? GUARD_PRELOAD : [])],
     },
   }
 }

@@ -60,7 +60,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: All 50 files, including the deep ones, run under Vitest with `--max-opt=1` kept if its timing still needs it.
 - Verification: `pnpm --filter @invimport/contracts test`, `test:deep`, `pnpm contracts:check`, lint and typecheck.
 
-- [ ] 2.1 Record the base case list, convert, and compare.
+- [x] 2.1 Record the base case list, convert, and compare.
 - [ ] 2.2 Move the scripts, budgets and coverage, and record the timing.
 
 ## 3. Intake unit and policy

@@ -16,6 +16,7 @@ const {
   keptOnNodeTest,
   projectOf,
   runnerOf,
+  vitestProjects,
 } = require('../test-placement/node-projects.cjs')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -118,7 +119,8 @@ test('every listed file has one runner, and a kept file is not a project file', 
   assert.equal(runnerOf('test-kit', 'tests/unit/local/profile.test.ts'), 'vitest')
   assert.equal(projectOf('test-kit', 'tests/integration/local/io.test.ts'), 'integration')
   assert.equal(runnerOf('media-decoder', 'tests/policy/local/logo-match.test.ts'), 'vitest')
-  assert.equal(runnerOf('contracts', 'tests/unit/local/any.test.ts'), 'node:test')
+  assert.equal(projectOf('contracts', 'tests/contract/local/schema.test.ts'), 'contract')
+  assert.equal(projectOf('contracts', 'tests/contract/local/area/all.deep.test.ts'), 'deep')
   assert.equal(runnerOf('intake-server', 'src/batches/batches.test.ts'), 'node:test')
   for (const kept of keptOnNodeTest('test-kit')) {
     assert.equal(runnerOf('test-kit', kept), 'node:test')
@@ -138,6 +140,8 @@ for (const [packageName, project] of [
   ['test-kit', 'unit'],
   ['media-decoder', 'unit'],
   ['media-decoder', 'policy'],
+  ['contracts', 'unit'],
+  ['contracts', 'policy'],
 ]) {
   test(`${packageName} ${project} files fail on a write the code under test catches`, () => {
     const { status, report, output } = runProbe(packageName, project, SWALLOWED_WRITE)
@@ -146,6 +150,34 @@ for (const [packageName, project] of [
     assert.match(output, /test_placement_guard: fs-write/)
   })
 }
+
+test('a guarded file may do what its leading comment allows, with a reason', () => {
+  const { status, report, output } = runProbe(
+    'contracts',
+    'unit',
+    `// test-placement-allow: fs-write makes and removes one scratch directory
+import { test } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('writes a temporary directory', () => {
+  rmSync(mkdtempSync(join(tmpdir(), 'node-vitest-probe-')), { recursive: true })
+})
+`,
+  )
+  assert.equal(status, 0, output)
+  assert.equal(report.numPassedTests, 1, output)
+})
+
+test('the deep contract comparison has its own deadline and keeps the optimiser capped', () => {
+  const byName = new Map(vitestProjects('contracts').map(({ test }) => [test.name, test]))
+  assert.equal(byName.get('contract').testTimeout, 60_000)
+  assert.deepEqual(byName.get('contract').execArgv, [])
+  assert.equal(byName.get('deep').testTimeout, 15 * 60_000)
+  assert.deepEqual(byName.get('deep').execArgv, ['--max-opt=1'])
+  assert.equal(byName.get('unit').execArgv.includes('--max-opt=1'), false)
+})
 
 test('a project outside the guard may write', () => {
   const { status, report, output } = runProbe(

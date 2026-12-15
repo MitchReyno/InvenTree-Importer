@@ -10,10 +10,13 @@ The tests are in the `local` tier, with no area folders:
 - `tests/unit/local/` for pure logic, and `tests/policy/local/` for checks that read source or generated files as text, which hold none yet;
 - `tests/integration/local/` for the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They are in the normal `test` command, so their wire coverage runs in CI. `test:unit` leaves them out.
 
-One slow case has a file of its own: `tests/contract/local/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues` for the contracts in its `ISSUE_CONTRACTS` list. `test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Packages and tooling` job runs both commands. The corpus helpers it shares with `validation-schemas.test.ts` are in `tests/support/schema-corpus.ts`.
+The tests run on Vitest, in one project per kind: `unit`, `policy`, `contract` and `integration`, listed in `tooling/test-placement/node-projects.cjs`. The placement guard is on in `unit` and `policy`.
+
+One slow case has a file of its own: `tests/contract/local/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues` for the contracts in its `ISSUE_CONTRACTS` list. It is the `deep` project, which has a 15-minute deadline in place of the others' 60 seconds and runs its worker with `--max-opt=1`. `test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Packages and tooling` job runs both commands. A deep file goes in `tests/contract/local/`: a `*.deep.test.ts` file of another kind would run with that kind in `test`. The corpus helpers it shares with `validation-schemas.test.ts` are in `tests/support/schema-corpus.ts`.
 
 - `pnpm --filter @invimport/contracts test` runs every test but the deep one. `pnpm test:intake` runs it with the media decoder and the intake server's unit and policy tests.
 - `pnpm --filter @invimport/contracts test:deep` runs the deep test, which takes a few minutes.
+- `pnpm --filter @invimport/contracts test:policy` passes with no file, since the package has no policy test yet.
 - `pnpm contracts:check` checks that the generated files in `generated/` match the schemas. `pnpm --filter @invimport/contracts generate` regenerates them after a schema change.
 - `pnpm typecheck:intake` type-checks `src`, `tests` and `scripts`, which includes the compile-only cases below.
 

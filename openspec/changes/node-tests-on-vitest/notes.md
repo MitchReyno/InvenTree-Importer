@@ -226,6 +226,39 @@ One job needed a second attempt. `Intake Tests / Integration (2/4)` failed once 
 
 CI timing for task 1.8, from the packages job, against main's run 49505141886 where the two packages still ran on the built-in runner: the media decoder's tests took 18 s (21 s on main), the test kit's under 3 s (2 s), and the step that times each package's unit run 49 s (64 s). The tooling step took 111 s (118 s) with this change's eight added test files.
 
+### PR-B: contracts
+
+2026-12-15T21:43:31+11:00, PR-B, task 2. Base `79c88a7ea`. The codemod converted all 50 files with nothing left by hand. Four files needed one hand edit each afterwards, to drop a test context parameter that nothing reads once `context.mock.method` became `vi.spyOn`: `tests/contract/local/catalogue.test.ts`, and `client.test.ts`, `client-media.test.ts` and `client-processing.test.ts` under `tests/integration/local/`. No file uses subtests, `t.after` or fake timers, so there is no fake-timer test to mutate.
+
+Case lists, base against converted, both recorded locally under the `quick` profile: `test` is equal at 407 cases in 49 files, and `test:deep` at 1 case in 1 file.
+
+Departures from the plan:
+
+- **The deep project has its own deadline.** The built-in runner set no test timeout; the shared projects set 60 seconds, and the deep comparison runs for minutes, so it timed out. Its project takes 15 minutes. `design.md` now says so.
+- **`--max-opt=1` stays on the deep project only.** Locally the deep run takes 98 s with the flag under Vitest and 150 to 182 s without, against 100 s under the built-in runner with it. The other projects are slower with the flag (21.6 s against 18.5 s for `test`), so they run without it.
+- **`test:policy` passes with no file.** The package has no policy test, and Vitest fails a run that finds none. The script carries `--passWithNoTests`, and the collection check reads that flag, since it changes an exit code and not the selection. The check no longer lists `--max-opt`, which no built-in runner script carries now.
+- **Coverage is limited to `src` by excluding the rest.** Vitest's provider counts every loaded file, which added `generated/` and `scripts/`. With those excluded the covered-file list equals `main`'s (69 files, from the `coverage-intake` artifact of run 49516484377). Listing `src` as an include would instead count files no test loads, which the other Node packages do not.
+- **`tsx` is no longer a dependency of `contracts`.** No script uses it; the unused-code check named it.
+- **Three tooling tests used contracts as their built-in-runner package.** `test-scripts.test.mjs` now reads contracts' scripts through its Vitest projects. `test-placement.test.mjs` runs its three allowance fixtures with the test kit's built-in-runner command, since intake refuses allowances. `node-packages-vitest.test.mjs` gains the swallowed-write fixture for contracts' `unit` and `policy` projects, an allowance fixture under Vitest, and a check of the deep project's deadline and flag.
+
+Mutation: with `validationIssues` compiling its diagnostic validator afresh instead of taking the cached one, the converted spy test in `validation-compile-once.test.ts` fails (two compiles where it expects one). Restored from a backup copy and compared byte for byte.
+
+Speed report, simulated locally as the packages job runs it: with both of contracts' Vitest reports it passes, and without the deep report it fails and names the deep file. `test:unit` took 17.4 s locally against its 67 s gate.
+
+#### Adversarial pass before round 1 (PR-B)
+
+2026-12-15T21:49:47+11:00, PR-B, task 2. Made on the working tree that became the PR's first commit.
+
+- **A file routed differently by the list and by Vitest.** The project globs use an extended pattern to leave deep files out of `contract`. Asked the ownership list about nested, deep and oddly named paths, and put a nested plain file and a nested deep file in the package for `vitest list`: both gave the same project each time. The collection check also compares its list with what Vitest collects.
+- **A deep file outside `tests/contract/local/`.** The built-in runner's globs took a `*.deep.test.ts` of any kind into `test:deep`. The projects take one only from `tests/contract/local/`; elsewhere it would run with its kind in `test`. No such file exists, none is lost if one is added, and `contracts/TESTING.md` now says where a deep file goes. Left as it is.
+- **The deep report missing in CI.** The speed report fails and names the deep file when only the normal run's report is given.
+- **An empty policy run.** `test:policy` exits 0 with no file; `test` names the empty project beside the others and passes.
+- **The guard after the move.** A swallowed write still fails a file in contracts' `unit` and `policy` projects, and a file with an allowance in its leading comment passes. Contract and integration files were not guarded under the built-in runner and are not now.
+- **The three tooling tests moved off contracts.** The allowance fixtures still run under the built-in runner, through the test kit's command, so that path keeps its coverage.
+- **A frozen install** succeeds with the lockfile after `tsx` left `contracts`.
+
+Found and fixed during the pass: nothing beyond the items above.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
