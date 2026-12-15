@@ -4,7 +4,7 @@ In progress: PR-A (tasks 1 to 3) is merged (#870). PR-B (tasks 4 and 5) is being
 
 ## Changes to the plan
 
-None.
+- **2026-12-15T18:40+11:00, decided by Mitch: a process-wide clock replaces the clock argument (design D8).** PR-A and PR-B had merged with the clock threaded through arguments, and PR-C (#901) was ready for review, when Mitch asked why the clock was an argument and chose to switch. What moved him: about 270 files changed to pass `systemClock`, `undefined` padding before a trailing clock, and clocks carried by functions that read no time. What keeps "no default": a read with nothing installed throws. Tasks 6 to 12 are rewritten: the mechanism and media (PR-G1), removing PR-A's and PR-B's parameters (PR-G2), then sessions, the VM, the list's removal and the archive. He asked that the existing work be kept and the switch go on a new branch and pull request, so #901 stays open as an unmerged draft and this revision is part of PR-G1, not a separate plan PR.
 
 ## Unexpected challenges
 

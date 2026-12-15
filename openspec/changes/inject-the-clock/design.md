@@ -15,7 +15,7 @@ An earlier draft of this design also moved wall-clock deadlines to the monotonic
 
 ## Goals and constraints
 
-- Only `time/clock.ts` reads the time. Entry points pass `systemClock` in; nothing else imports it.
+- Only `time/clock.ts` reads the time. Entry points install `systemClock`; nothing else imports it (D8; D2 until 2026-12-15).
 - One type, so a reader does not have to learn which of four shapes a function wants.
 - Every read returns exactly what it returns today: the same clock, the same unit, the same precision.
 - Each conversion PR leaves every existing test passing with the same outcome.
@@ -77,6 +77,8 @@ Alternatives rejected:
 
 ### D2. No default: the entry point passes the clock
 
+**Superseded by D8 on 2026-12-15** for everything after PR-B. PR-A and PR-B were built under this decision, and task 8 removes its parameters. It is kept as the record of what they did and why.
+
 A converted function takes its clock as a required argument: a member of its existing options or dependencies object when it has one, otherwise a new last parameter. The clock is never placed before an existing positional parameter, and adding it never makes an absent optional argument present: where a caller may leave an options object out and its absence means something, the clock is a separate parameter and the object stays optional. `startSessionBridge` refuses tool turns when its options are omitted (`shared-vm/coordinator.ts:240, 1121`), so its clock is a new last parameter, and a caller without options passes `undefined` in their place as it does implicitly today. A function whose trailing parameters are optional for no such reason takes the clock in an options object. The reason is callers that run against an older build: the deployment smoke tests mount this checkout's tests and an inline program into a previous app image (`tooling/deployment/tests/dispatch/smoke.sh`, `decoder-dispatch.sh`), where an extra member or trailing argument is ignored but a shifted position puts every later argument in the wrong slot. A program that runs inside a previous image also loads that image's source, which may predate `time/clock.ts`, and a later previous image will include this change. So such a program chooses by what the image it runs in has, not by the image's role: it tries to import the clock, passes it on every call when the import succeeds, and passes nothing when the module is absent, which can only be an image that needs none. Classes take it in the constructor. `systemClock` is imported only by the 25 entry points, which pass it to what they start: `main.ts`, `operations/main.ts`, the twenty `*-main.ts` files, `agents/shared-vm/tool-worker.ts`, `dev/setup.ts` and `operations/deployment-provision.ts`. The list is exact paths, not patterns, and PR-A builds it from what launches a process: `package.json` scripts, the Compose files and Dockerfiles under `tooling/deployment`, `tooling/dev.cjs` and its profile, `scripts/build-guest.cjs`, and every `fork`, `spawn` and `Worker` of an intake source file.
 
 A function that only needs one reading to do a pure calculation takes the reading as a value from its caller. The clock stops at the use case; helpers below it stay pure. `catalogReadDue(row, now)` and backfill's `claim(…, now)` already work this way.
@@ -89,6 +91,61 @@ Accepted costs:
 
 - **Threading.** The clock is passed down from every entry point that reaches a converted function, through each function on the way, including files that read no time themselves. Those files are not on the legacy list, so they cannot import `systemClock` as a stopgap; the whole path converts in one PR. Where the path already carries a dependencies object (`SessionRunnerDeps`, `SessionToolContext`, `SessionBridgeOptions`, a route's registration arguments), the clock rides in it. How deep these paths are has not been measured; each conversion task measures its own before it starts.
 - **Test call sites.** Tests that call a converted function pass a clock. Test files may import `systemClock`, and D6 explains why that keeps an existing test's behaviour exactly. A `tests/support` builder that wraps the function passes one clock for all its users, and a value argument (the paragraph above) needs no clock at all. Each conversion task counts its test call sites first.
+
+### D8. A process-wide clock with no default replaces the clock argument
+
+Decided by Mitch on 2026-12-15, after PR-A and PR-B had merged under D2 and PR-C ([#901](https://github.com/MitchReyno/InvenTree-Importer/pull/901)) was in review. D2's threading changed about 270 files to pass `systemClock`, padded calls with `undefined` and gave a clock to functions that never read time. D8 replaces D2 for everything after PR-B, and task 8 removes D2's parameters from what PR-A and PR-B converted. #901 stays open as a draft, unmerged, for comparison until Mitch closes it.
+
+```ts
+// time/clock.ts
+let installed: Clock | undefined
+
+/** Installs the process's clock. Returns the function that removes it. */
+export function installClock(next: Clock): () => void {
+  if (installed) {
+    throw new Error('clock_already_installed')
+  }
+  installed = next
+  return () => {
+    installed = undefined
+  }
+}
+
+function current(): Clock {
+  if (!installed) {
+    throw new Error('clock_not_installed')
+  }
+  return installed
+}
+
+/** The process's clock. Each member reads whichever clock is installed when it is called. */
+export const clock: Clock = {
+  now: () => current().now(),
+  wallNow: () => current().wallNow(),
+  epochMs: () => current().epochMs(),
+  after: (ms, fire) => current().after(ms, fire),
+}
+```
+
+- **Reads.** Converted code imports `clock` and calls the member D1's table gives: `clock.epochMs()` where it read `Date.now()`. Code PR-A and PR-B converted already says `clock.epochMs()` on a parameter; removing the parameter and importing `clock` leaves the expression as it is.
+- **No default.** Nothing is installed when the module loads, so a read in a process or test that installed nothing throws `clock_not_installed` at the first read. That is D2's guarantee, moved from the compiler to the first run.
+- **Nothing to capture.** `clock` is one object for the life of the process, and each member looks up the installed clock when called. Code that keeps `clock`, or one of its members, in a variable or a closure still follows a later install. The installed clock itself is not exported.
+- **Entry points.** `time/install.ts` is `installClock(systemClock)` and nothing else. Each entry point imports it for its effect as its first import, so the clock is installed before any other module of the process is evaluated, including one that reads time when it loads. Only entry points import it. A worker thread and a child process are their own module graphs and install their own, as D7 says.
+- **Tests.** `tests/support/clocks.ts` gains `useSystemClock()` and `useClock(t, clock)`. A test file whose subject reads time calls `useSystemClock()` once at the top, which installs `systemClock` for that file; each file runs in its own process, so nothing leaks between files. A test that controls time calls `useClock(t, clock)`, which swaps the installed clock and puts the earlier one back in `t.after`. It may be called again within a test to change the clock between steps. Test files install only through these two; `pnpm lint:tests` refuses `installClock` and `#/time/install.ts` elsewhere. A fixture that runs as its own process is an entry point and imports `time/install.ts`.
+- **One reading faked, the rest real.** A test that stepped an injected `() => Date` while the code's other reads stayed real installs `{ ...systemClock, wallNow: later }`. D1's "separate time inputs" rule is met this way where the two inputs are different members, which is every case found so far: the figure sweep picks what is due from `wallNow()` and its deletion cutoff from `epochMs()`, and the Match sweep schedules on `now()` and `after()` and stamps settlement with `wallNow()`. A function whose two inputs are the same member keeps one of them as a parameter; each conversion task looks for one before it removes a parameter, and none is known.
+- **The rule.** D3's direct-read rule is unchanged. Its import rule changes: any file may import `clock` and the `Clock` type; `systemClock`, `installClock`, `processStartedAt` and `time/install.ts` are refused outside the entry points (and `systemClock` outside `legacy` files, until the list is gone). The `entryPoints` list in `clock-rule.json` is the one PR-A wrote.
+
+What is weaker than D2, accepted:
+
+- A missing clock is found when the code runs, not at typecheck. Every entry point is started by at least one process test or by `pnpm dev`, and a test file that forgets fails at its first read.
+- A signature no longer says that a function reads time, or which reading. BI-062 finds its sites by searching for `clock.` members, which the direct-read rule makes complete.
+- A test file that needs any time-reading code carries one `useSystemClock()` line.
+
+Rejected:
+
+- **A default of `systemClock` when nothing is installed**, or a test-wide setup file that installs it. Either brings back the silent real clock D2 was written to remove.
+- **`AsyncLocalStorage`.** It scopes a clock to a call tree, which nothing needs once each test file is a process, and a callback that runs outside the scope (a timer, an emitter, a pool event) would lose its clock.
+- **Bare functions (`epochMs()`, `now()`).** Many converted files already have a local named `now`, and PR-A and PR-B's code already reads `clock.x()`.
 
 ### D3. A rule with a list of unconverted files that only shrinks
 
@@ -103,7 +160,7 @@ Accepted costs:
 ```
 
 - **Direct reads.** For every non-test file under `intake-server/src` except `src/time/clock.ts` and the `legacy` files: `no-restricted-properties` on `Date.now`, `performance.now` and `performance.timeOrigin`, which reports a call and a read by reference, and `no-restricted-syntax` selectors for `new Date()` with no arguments and for `Date()` called as a function. `new Date(value)` and `Date.parse` stay allowed: they convert, they do not read the clock. Entry points get no exemption from this part; they use `systemClock` like anything else.
-- **The real clock.** `no-restricted-imports` on `systemClock` and `processStartedAt` from `#/time/clock.ts` or a relative path to it, and a `no-restricted-syntax` selector for a dynamic `import()` of that module, as the config already has for `#test/`, for every file except `entryPoints` and `legacy` files. A legacy file on the path to a converted function may pass `systemClock` until its own conversion, which removes both the import and its list entry. A file that is not on the list has no such stopgap.
+- **The real clock.** (Under D8 the same rule also refuses `installClock` and any import of `time/install.ts` outside the entry points, and `pnpm lint:tests` refuses both in test files other than `tests/support/clocks.ts`.) `no-restricted-imports` on `systemClock` and `processStartedAt` from `#/time/clock.ts` or a relative path to it, and a `no-restricted-syntax` selector for a dynamic `import()` of that module, as the config already has for `#test/`, for every file except `entryPoints` and `legacy` files. A legacy file on the path to a converted function may pass `systemClock` until its own conversion, which removes both the import and its list entry. A file that is not on the list has no such stopgap.
 - **Merging.** `no-restricted-syntax` and `no-restricted-imports` are already set for `intake-server/src`, and flat config replaces a rule's options, so `clock.mjs` exports the clock selectors and patterns and `eslint.config.mjs` composes them: a legacy file gets the existing entries alone, every other file gets the existing entries plus the clock's. The existing `#test/` refusals therefore apply to a legacy file exactly as today. The data-layer blocks set `@typescript-eslint/no-restricted-imports`, a different rule, so they do not collide. `no-restricted-properties` is not set anywhere today.
 - **Exceptions.** Code that must measure real time and must not be driven by a fake clock keeps the direct call under `// eslint-disable-next-line <rule> -- real time: <reason>`, and its file is listed under `realTime` with the number of such reads and the reason. One site qualifies today: the raw-output `slicer` (`agents/raw-output.ts:211–213`), which yields to the event loop after 1 ms of actual work; under a manual clock it would never yield or always yield. Its file is on the legacy list until PR-D, and a disable comment in a file the rule does not cover is itself a lint warning, so PR-D adds the comments and the entry when it takes the file off the list. A `realTime` entry is a reviewed exception like any other disable; nothing ratchets it.
 - **The list only shrinks.** `tooling/clock/legacy-shrinks.cjs <base-sha>`, run beside `entries-shrink.cjs` in the lint job, fails when `legacy` names a path the base's list did not. A moved file is the one allowed new path: git must report it as a rename of a listed file, and each old path can be used once. When the base has no `clock-rule.json`, which is PR-A's case, every listed path must exist in the base commit, so PR-A can list only files that were already there.
@@ -151,6 +208,8 @@ Rejected for this change: **moving timers that enforce a clock-measured budget o
 
 ### D6. Tests keep their behaviour by passing `systemClock`, or take control with a manual clock
 
+Under D8 "passing" a clock means installing it: `useSystemClock()` for a file that keeps its behaviour, `useClock(t, clock)` for a test that takes control. The rest of this section holds as written, with `capturedClock()` installed in place of being passed.
+
 `systemClock` reads the globals each time it is called, each member with the expression it replaces (D1). A test that today patches `Date`, `Date.now`, `performance.now` or the timers with `t.mock.timers` or `t.mock.method`, and then calls code that reads those globals, behaves identically when that code reads them through `systemClock` instead, whichever of them it patches.
 
 One test style needs more. A subject that captured `Date.now` by reference before the test replaced the global keeps real time today (`header/binding.connection-health.integration.test.ts:118–137`). `capturedClock()` in `tests/support/clocks.ts` returns a clock bound to `Date`, `Date.now` and `performance.now` as they are when it is called; such a test makes one before it mocks and passes it. So the default edit to an existing test is to pass `systemClock`, which test files may import; no mock is removed and no expectation changes.
@@ -163,7 +222,7 @@ One caution, which the testing guide states: a value produced on one clock must 
 
 ### D7. Each process has its own clock
 
-A child process, worker or VM guest gets `systemClock` from its own entry point. Nothing sends a clock, or a time offset, across a process boundary, and no environment variable swaps in a fake. A test that needs controlled time calls the unit in-process; a functional test that starts a real process runs on real time, as now.
+A child process, worker or VM guest gets `systemClock` from its own entry point, which installs it (D8). Nothing sends a clock, or a time offset, across a process boundary, and no environment variable swaps in a fake. A test that needs controlled time calls the unit in-process; a functional test that starts a real process runs on real time, as now.
 
 ## State, authority and failure behavior
 
@@ -204,6 +263,8 @@ Order: PR-A first. PR-B to PR-E in any order. PR-F after all of them. Deployment
 - **Merge conflicts with BI-052 and other open PRs** in `agents` and `processing`. Mitigated by short-lived conversion PRs and by the rename allowance in the growth check.
 - **Real-guest evidence** for PR-E depends on a VM smoke run that needs Mitch's go-ahead each time. Without it, PR-E's guest evidence is the bundle build and in-process tests, stated as such.
 - **Decided by Mitch, 2026-12-14:** this change converts reads only (D4, D5). Deadlines on monotonic time, timers on the clock and #481 are BI-062.
-- **Settled:** D2 (no default) and including `performance.now()` in the rule were decided in this plan without being asked. Mitch confirmed both on 2026-12-15, while PR-B was in review.
+- **Settled, then changed:** D2 (no default) and including `performance.now()` in the rule were decided in this plan without being asked, and Mitch confirmed both on 2026-12-15 while PR-B was in review. Later that day he replaced D2's argument with D8's process-wide clock; "no default" and the rule's coverage stand.
+- **A read before the clock is installed.** A module that reads time when it loads, in a process whose entry point imports `time/install.ts` late or not at all, throws at start. Mitigated by the first-import rule in the guidelines and by each entry point being started in a process test or by `pnpm dev`; task 6 starts each one it can.
+- **A same-member split.** If a function needs two sources for one member, the process-wide clock cannot give them, and that parameter stays (D8). None is known; tasks 7 to 10 each look before removing a parameter.
 - **Deferred limits, owned by BI-062:** wall-clock deadlines still follow clock steps; a manual clock does not drive timers.
 - **Deferred limit, no owner:** the two JavaScript-against-database comparisons stay. No planned change builds that behaviour; if one causes a defect it becomes a known issue then.

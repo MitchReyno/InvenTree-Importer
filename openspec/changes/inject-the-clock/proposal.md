@@ -11,10 +11,10 @@ Intake-server code reads the time wherever it needs it. A function that stamps a
 
 The outcome sought:
 
-- Services and domain code take one `Clock` as an explicit argument. Only process entry points create the real one.
+- Services and domain code read time through one process-wide `clock` from `time/clock.ts`, which has no default: a read before a clock is installed throws. Only process entry points install the real one. (Until 2026-12-15 the plan passed the clock as an argument; PR-A and PR-B were built that way, and the design's D8 records the switch.)
 - An ESLint rule refuses a direct time read outside the clock module, and an import of the real clock outside entry points. Files not yet converted sit on a legacy list that may only shrink, and the change ends with the list empty and removed.
 - Every read returns what it returns today. A conversion changes where a reading comes from, never which clock it is.
-- A test can pass a manual clock to control what converted code reads, without patching globals. Existing tests keep their mocks by passing the real clock.
+- A test can install a manual clock to control what converted code reads, without patching globals. Existing tests keep their mocks by installing the real clock.
 
 Product behaviour does not change: the same rows, responses and messages, with the same waits, on the same clocks.
 
@@ -64,8 +64,8 @@ In scope, for `intake-server/src`:
 
 1. **One clock type.** `time/clock.ts` gains the two wall readings, a date and epoch milliseconds, beside the monotonic reading and timer it has. The four existing shapes are replaced by it.
 2. **A rule and a legacy list.** ESLint refuses `Date.now`, `new Date()`, `Date()`, `performance.now` and `performance.timeOrigin`, called or passed by reference, outside `time/clock.ts`, and refuses importing `systemClock` outside entry points. A checked-in list names the files not yet converted, a check refuses any new path on it against the pull request's base, and a test refuses a listed file that no longer reads time.
-3. **Conversion of every listed file**, in owner-sized PRs. Each converted function takes a `Clock` with no default, and its entry point passes `systemClock`. Each read keeps the clock it uses today.
-4. **Tests** of converted code pass a clock: the real one to stay as they are, or a manual one. The manual clock gains a wall reading.
+3. **Conversion of every listed file**, in owner-sized PRs. Each converted read goes through the process-wide `clock`, which each entry point installs as `systemClock` before anything else loads. Each read keeps the clock it uses today. The clock arguments PR-A and PR-B threaded are removed again.
+4. **Tests** of converted code install a clock through one helper: the real one to stay as they are, or a manual one. The manual clock gains a wall reading.
 5. **Guidelines and architecture**: the rule, the two readings and when each applies, and the exception form, in `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md` and both testing guides.
 
 Non-goals:
@@ -120,7 +120,8 @@ None. The change declares `skip_specs: true`: it is a behaviour-preserving refac
 
 ## Open decisions and assumptions
 
-- **Decided here, open to change: a converted function takes the clock with no default.** A default of `systemClock` would keep test call sites unchanged, but it is exactly how a caller ends up on real time without knowing, and the rule could not tell an entry point's use from a library's. The cost is more edited test call sites. This was not put to Mitch; it follows from the index entry's "only entry points create the real one".
+- **Decided by Mitch, 2026-12-15: a process-wide clock replaces the clock argument.** After PR-B merged and PR-C was in review, Mitch judged the argument threading too noisy: about 270 files changed to pass `systemClock`, with `undefined` padding and pass-through parameters. The process-wide clock keeps "no default" by throwing when nothing is installed (design D8). The next bullet records the earlier decision it replaces.
+- **Superseded: a converted function takes the clock with no default.** A default of `systemClock` would keep test call sites unchanged, but it is exactly how a caller ends up on real time without knowing, and the rule could not tell an entry point's use from a library's. The cost is more edited test call sites. This was not put to Mitch; it follows from the index entry's "only entry points create the real one".
 - **Decided here, open to change: `performance.now()` is in the rule.** The index entry counted only `Date.now()` and `new Date()`. Leaving it out would leave 58 calls and most deadlines outside the clock, and the manual clock already replaces it for the Match sweep.
 - **Decided by Mitch, 2026-12-14: reads only.** The first draft also moved wall-clock deadlines to the monotonic reading and timers onto the clock. Both are now BI-062.
 - **Assumed:** the index entry's "documented exception" for real elapsed time means code that must not be driven by a fake clock, not every deadline. The only such code found is the raw-output `slicer`'s 1 ms work quantum and `time/clock.ts` itself. The guest credential process's start time is read through a function in `time/clock.ts` that its entry point passes in, at the point where it is read today.
