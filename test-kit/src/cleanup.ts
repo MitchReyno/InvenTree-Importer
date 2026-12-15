@@ -56,20 +56,40 @@ export function testCleanup(t: TestHooks): TestCleanup {
  * its own, where the built-in runner had a subtest; Vitest cannot start a test from a running one.
  * When `work` and its cleanup both fail, the error carries both, with `work`'s as its cause.
  *
- * Given the test's context as `parent`, cleanup the step has not run by the time the test ends is
- * run then: a test that times out inside the step ends without the step ever returning.
+ * Given the test's context as `parent`, the scope also ends when the test does: a test that times
+ * out inside the step ends without the step ever returning. Whichever end comes first, each hook
+ * runs once, one at a time and in the order registered, and the other end waits for a run already
+ * under way. A hook registered after the scope ended runs as it arrives.
  */
 export async function cleanupScope<T>(
   work: (t: TestCleanup) => Promise<T>,
   parent?: TestHooks,
 ): Promise<T> {
   const hooks: Cleanup[] = []
+  let ended = false
+  let running: Promise<void> | undefined
 
-  // Takes the hooks as it starts, so a second call finds none.
-  const cleanUp = async () => {
-    for (const hook of hooks.splice(0)) {
-      await hook()
+  const drain = async () => {
+    try {
+      for (let hook = hooks.shift(); hook; hook = hooks.shift()) {
+        await hook()
+      }
+    } catch (failure) {
+      // One that throws stops the rest, as a test's end does.
+      hooks.length = 0
+      throw failure
+    } finally {
+      // Cleared in the turn the list empties, so a hook that arrives next starts a new run.
+      running = undefined
     }
+  }
+
+  // One run at a time: a second end, or a hook that arrives during a run, joins it.
+  const cleanUp = (): Promise<void> => {
+    ended = true
+    running ??= Promise.resolve().then(drain)
+
+    return running
   }
 
   if (parent) {
@@ -81,6 +101,10 @@ export async function cleanupScope<T>(
     result = await work({
       after(fn) {
         hooks.push(fn)
+        if (ended) {
+          // Nothing waits for this run, so a hook that fails here is an unhandled rejection.
+          void cleanUp()
+        }
       },
     })
   } catch (failure) {

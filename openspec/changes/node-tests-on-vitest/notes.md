@@ -545,6 +545,22 @@ Impact check of the fixes, before round 2:
 
 **Adversarial pass before round 2 (PR-E).** Tried: a step that never returns, under a Vitest-shaped context and a built-in-shaped one, and on the real runner in a case that times out; a step whose cleanup already ran; a context with neither registration (refused); the fix removed (three tests fail; restored from a copy and compared); a cut and an empty mounted JUnit; the speed report fed both reports of real shards. Found: the speed step named each shard's JUnit whether or not it existed, where the old glob skipped a shard without one; it now checks. Nothing else.
 
+**Round 2 (PR-E, commit `42d6a9411`).** 2026-12-16T06:33:16+11:00. gpt-6.2-sol, read-only. One blocking finding, one not.
+
+1. Blocking, fixed. Round 1's fix still lost cleanup in two orders: a step that registers a hook after its test has ended (the hook stayed queued for ever), and a test that ends while the step's own cleanup is part-way through (the end returned at once, before the rest had run).
+2. Not blocking, fixed. With no JUnit of the job's own, the join copied a mounted report cut short without reading it, then deleted it. It is now read as a whole document before either path.
+
+Rounds 1 and 2 found the same class: the order of a step's events against its test's end. So the scope's rule is written down and tested as a rule, not one order at a time. **Once a scope has ended, by its step settling or its test ending, every hook registered with it runs exactly once, one at a time, in the order registered, and neither end is answered during a run.** `cleanupScope` keeps one run that both ends share; a hook that arrives during a run joins it, and one that arrives after starts another. `test-kit/cleanup-scope` in `CI_COUNTS` (300) generates sequences of registering quick and slow hooks, a slow hook finishing, the test ending and the step returning or throwing, and checks the rule. Against round 1's implementation it fails in the first 12 sequences, shrunk to a slow hook then a throw; so do the two hand-written orders.
+
+Impact check of the fixes, before round 3:
+
+- **Readers.** The same ten call sites as round 1; none depends on cleanup starting in the same turn the work returns, which now takes one turn more. `tests/app/clocks.test.ts` checks cleanup order through a scope and passes.
+- **Siblings.** `testCleanup` hands hooks straight to the runner, which owns their order and its own end; it has no list of its own to lose.
+- **State.** The hook list, `ended` and the run in progress. The run is cleared in the turn the list empties, so no hook can arrive between the last hook and the clearing. A hook that fails still empties the list. A hook that arrives after the end and fails is an unhandled rejection, which either runner reports.
+- **The join.** `mergeJunit` reads the mounted report before it looks at the job's own, so both paths refuse a cut one.
+
+**Adversarial pass before round 3 (PR-E).** Tried: 3,000 generated sequences under the deep profile; the two orders from the finding; a hook that registers another during a run; both ends waiting on a run whose hook fails; the round-1 implementation under the new tests (three fail; restored from a copy and compared); a cut mounted JUnit with and without the job's own. Found: an earlier draft cleared the run a turn after the list emptied, which left a gap a late hook could fall into; cleared in the same turn now. The generator registers no failing hooks; the scenario tests cover a failing hook.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

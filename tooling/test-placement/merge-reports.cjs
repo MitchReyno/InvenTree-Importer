@@ -14,7 +14,7 @@ const SUFFIX = '.mounted'
 /** Appends the rows of the second case list to the first, each on its own line. */
 function mergeInventories(own, mounted) {
   const rows = (text) => text.split('\n').filter((row) => row.trim() !== '')
-  return [...rows(own), ...rows(mounted)].map((row) => row + '\n').join('')
+  return [...rows(own ?? ''), ...rows(mounted)].map((row) => row + '\n').join('')
 }
 
 const CLOSE = '</testsuites>'
@@ -38,9 +38,15 @@ const count = (text, attribute) =>
     0,
   )
 
-/** Adds the second report's suites to the first, and their counts to the counts on its root. */
+/**
+ * Adds the second report's suites to the first, and their counts to the counts on its root. With
+ * no first report, `null`, the second is the report, once it has been read as a whole document.
+ */
 function mergeJunit(own, mounted) {
   const added = suites(mounted)
+  if (own === null) {
+    return mounted
+  }
   // A report with no root holds nothing to keep: a run that stopped before writing it.
   const base = /<testsuites\b[^>]*\/>/.test(own)
     ? own.replace(/<testsuites\b([^>]*)\/>/, `<testsuites$1>${CLOSE}`)
@@ -71,8 +77,8 @@ function mergeFile(path, merge) {
   if (!existsSync(mounted)) {
     return false
   }
-  const extra = readFileSync(mounted, 'utf8')
-  writeFileSync(path, existsSync(path) ? merge(readFileSync(path, 'utf8'), extra) : extra)
+  const own = existsSync(path) ? readFileSync(path, 'utf8') : null
+  writeFileSync(path, merge(own, readFileSync(mounted, 'utf8')))
   rmSync(mounted)
   return true
 }

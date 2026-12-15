@@ -69,6 +69,7 @@ test('the case lists join row by row, whatever ends either file', () => {
   }
   assert.equal(mergeInventories('', extra + '\n'), extra + '\n')
   assert.equal(mergeInventories(own + '\n', ''), own + '\n')
+  assert.equal(mergeInventories(null, extra), extra + '\n')
 })
 
 test("the mounted suites join the job's JUnit report, and its counts", () => {
@@ -87,6 +88,7 @@ test("the mounted suites join the job's JUnit report, and its counts", () => {
   assert.deepEqual(cases(mergeJunit(empty, NODE_JUNIT)), ['three', 'four'])
   assert.match(mergeJunit(empty, NODE_JUNIT), /tests="2" failures="1"/)
   assert.equal(mergeJunit('', NODE_JUNIT), NODE_JUNIT)
+  assert.equal(mergeJunit(null, NODE_JUNIT), NODE_JUNIT)
 })
 
 test('the tool joins each mounted case exactly once, and a second call adds nothing', (t) => {
@@ -144,6 +146,12 @@ test('a mounted JUnit report cut short fails the join and is kept as it was writ
   assert.equal(read('junit.xml'), VITEST_JUNIT)
   assert.equal(read('junit.xml.mounted'), cut)
   assert.equal(existsSync(join(directory, 'inventory.jsonl.mounted')), false)
+
+  // With no JUnit of the job's own, a cut one is still refused and kept, not copied over.
+  const alone = reports(t, { 'inventory.jsonl': 'x\n', 'junit.xml.mounted': cut })
+  assert.equal(alone.run().status, 1)
+  assert.equal(alone.read('junit.xml.mounted'), cut)
+  assert.equal(existsSync(join(alone.directory, 'junit.xml')), false)
 })
 
 test('a shard with no mounted report is left as it is, and the tool needs both paths', (t) => {

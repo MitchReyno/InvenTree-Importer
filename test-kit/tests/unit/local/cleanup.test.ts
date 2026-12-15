@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 
-import { cleanupScope, testCleanup, testStep } from '../../../src/index.ts'
+import {
+  cleanupScope,
+  deferred,
+  testCleanup,
+  testStep,
+  type TestCleanup,
+} from '../../../src/index.ts'
+import { check, fc } from '../../../src/sequence.ts'
 
 describe('cleanupScope', () => {
   test('runs the cleanup in registration order once the work returns, and answers its result', async () => {
@@ -165,6 +172,151 @@ describe('cleanupScope', () => {
     await assert.rejects(
       cleanupScope(async () => {}, {}),
       /test_cleanup_context/,
+    )
+  })
+})
+
+describe('a scope whose test ends before its step does', () => {
+  /** A Vitest-shaped context whose end the test fires by hand. */
+  function endable() {
+    let end: (() => void | Promise<void>) | undefined
+    const parent = { onTestFinished: (fn: () => void | Promise<void>) => void (end = fn) }
+
+    return { parent, end: () => Promise.resolve(end?.()) }
+  }
+
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+  test('a hook the step registers after its test ended runs as it arrives', async () => {
+    const order: string[] = []
+    const { parent, end } = endable()
+    const setUp = deferred()
+
+    void cleanupScope(async (step) => {
+      await setUp.promise
+      step.after(() => order.push('the listener'))
+      return new Promise(() => {})
+    }, parent)
+    await end()
+    assert.deepEqual(order, [])
+
+    setUp.resolve()
+    await turn()
+    assert.deepEqual(order, ['the listener'])
+  })
+
+  test("the test's end waits for cleanup the step already started, and runs what is left", async () => {
+    const order: string[] = []
+    const { parent, end } = endable()
+    const closing = deferred()
+
+    const scope = cleanupScope(async (step) => {
+      step.after(async () => {
+        order.push('first started')
+        await closing.promise
+        order.push('first done')
+      })
+      step.after(() => order.push('second'))
+    }, parent)
+    await turn()
+    let ended = false
+    const atEnd = end().then(() => (ended = true))
+    await turn()
+    assert.deepEqual([order, ended], [['first started'], false])
+
+    closing.resolve()
+    await Promise.all([scope, atEnd])
+    assert.deepEqual(order, ['first started', 'first done', 'second'])
+  })
+
+  type Event = { kind: 'register'; slow: boolean } | { kind: 'end' | 'return' | 'throw' | 'finish' }
+
+  const EVENT: fc.Arbitrary<Event> = fc.oneof(
+    { weight: 4, arbitrary: fc.record({ kind: fc.constant('register'), slow: fc.boolean() }) },
+    { weight: 3, arbitrary: fc.record({ kind: fc.constant('finish') }) },
+    { weight: 1, arbitrary: fc.record({ kind: fc.constantFrom('end', 'return', 'throw') }) },
+  ) as fc.Arbitrary<Event>
+
+  // The rule: once the scope has ended, by its step settling or its test ending, every hook runs
+  // exactly once, one at a time, in the order registered, and neither end is answered mid-run.
+  test('any order of registering, ending and settling runs each hook once, in order, one at a time', async () => {
+    await check(
+      'test-kit/cleanup-scope',
+      'events',
+      [fc.array(EVENT, { maxLength: 24 })],
+      async (events) => {
+        const { parent, end } = endable()
+        const work = deferred()
+        const started: number[] = []
+        let registered = 0
+        let active: ReturnType<typeof deferred<void>> | undefined
+        let scopeEnded = false
+        let settled = false
+        let handle: TestCleanup | undefined
+        const broken: string[] = []
+        const idle = (who: string) => () => {
+          if (active || started.length !== registered) {
+            broken.push(`${who} was answered during a run`)
+          }
+        }
+
+        const scope = cleanupScope((step) => {
+          handle = step
+          return work.promise
+        }, parent).then(idle('the step'), idle('the step'))
+        let atEnd: Promise<void> | undefined
+
+        const fire = (event: Event) => {
+          if (event.kind === 'register') {
+            const id = registered++
+            handle?.after(() => {
+              if (active) {
+                broken.push(`hook ${id} started during another`)
+              }
+              if (!scopeEnded) {
+                broken.push(`hook ${id} ran before the scope ended`)
+              }
+              started.push(id)
+              if (event.slow) {
+                const running = deferred()
+                active = running
+                return running.promise.then(() => void (active = undefined))
+              }
+            })
+          } else if (event.kind === 'finish') {
+            active?.resolve()
+          } else if (event.kind === 'end') {
+            scopeEnded = true
+            atEnd ??= end().then(idle('the test'))
+          } else if (!settled) {
+            scopeEnded = true
+            settled = true
+            if (event.kind === 'return') {
+              work.resolve()
+            } else {
+              work.reject(new Error('the step failed'))
+            }
+          }
+        }
+
+        for (const event of events) {
+          fire(event)
+          await turn()
+        }
+        // Whatever the sequence left open now ends: the test, then each hook still running.
+        fire({ kind: 'end' })
+        for (let turns = 0; turns < 100 && (started.length < registered || active); turns++) {
+          active?.resolve()
+          await turn()
+        }
+        await atEnd
+        if (settled) {
+          await scope
+        }
+
+        assert.deepEqual(started, [...Array(registered).keys()])
+        assert.deepEqual(broken, [])
+      },
     )
   })
 })
