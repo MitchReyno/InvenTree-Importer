@@ -246,9 +246,11 @@ function ownershipFailures(root, entryPoints) {
       if (text.includes('installClock') && !INSTALLERS.includes(file) && file !== TEST_HELPERS) {
         failures.push(`${file}: only src/time and ${TEST_HELPERS} may name installClock`)
       }
+      // A suffix such as `?again` loads the module a second time.
       const namesInstall =
-        /time\/install(?:\.ts)?['"`]/.test(text) ||
-        (file.startsWith('src/time/') && /['"`]\.\/install(?:\.ts)?['"`]/.test(text))
+        /time\/install(?:\.ts)?(?:[?#][^'"`]*)?['"`]/.test(text) ||
+        (file.startsWith('src/time/') &&
+          /['"`]\.\/install(?:\.ts)?(?:[?#][^'"`]*)?['"`]/.test(text))
       if (namesInstall && !mayInstall) {
         failures.push(`${file}: only an entry point may load time/install.ts`)
       }

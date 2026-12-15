@@ -236,6 +236,7 @@ test('only entry points and the test helpers name the installer', (t) => {
     "export { installClock as set } from '#/time/clock.ts'\n",
   )
   write('intake-server/src/setup/steps.ts', "import './install.ts'\n")
+  write('intake-server/src/agents/again.ts', "import '../time/install.ts?again'\n")
   write(
     'intake-server/tests/support/clocks.ts',
     "import * as time from '../../src/time/clock.ts'\ntime.installClock\n",
@@ -250,6 +251,7 @@ test('only entry points and the test helpers name the installer', (t) => {
 
   const entryPoints = ['src/main.ts', 'tests/support/workers/worker.ts']
   assert.deepEqual(ownershipFailures(cwd, entryPoints), [
+    'src/agents/again.ts: only an entry point may load time/install.ts',
     'src/agents/child.ts: only src/time and tests/support/clocks.ts may name installClock',
     'src/agents/loads.ts: only an entry point may load time/install.ts',
     'src/agents/renamed.ts: only src/time and tests/support/clocks.ts may name installClock',
