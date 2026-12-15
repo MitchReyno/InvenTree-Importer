@@ -204,6 +204,6 @@ Order: PR-A first. PR-B to PR-E in any order. PR-F after all of them. Deployment
 - **Merge conflicts with BI-052 and other open PRs** in `agents` and `processing`. Mitigated by short-lived conversion PRs and by the rename allowance in the growth check.
 - **Real-guest evidence** for PR-E depends on a VM smoke run that needs Mitch's go-ahead each time. Without it, PR-E's guest evidence is the bundle build and in-process tests, stated as such.
 - **Decided by Mitch, 2026-12-14:** this change converts reads only (D4, D5). Deadlines on monotonic time, timers on the clock and #481 are BI-062.
-- **Open, for Mitch:** D2 (no default) and including `performance.now()` in the rule were decided in this plan without being asked. Reversing D2 changes most tasks, so it is best settled before PR-B.
+- **Settled:** D2 (no default) and including `performance.now()` in the rule were decided in this plan without being asked. Mitch confirmed both on 2026-12-15, while PR-B was in review.
 - **Deferred limits, owned by BI-062:** wall-clock deadlines still follow clock steps; a manual clock does not drive timers.
 - **Deferred limit, no owner:** the two JavaScript-against-database comparisons stay. No planned change builds that behaviour; if one causes a defect it becomes a known issue then.

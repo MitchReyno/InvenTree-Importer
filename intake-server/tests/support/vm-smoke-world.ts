@@ -1,3 +1,4 @@
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
@@ -317,6 +318,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     turnCapacity: options.turnCapacity ?? bridge.turnCapacity,
   }
   if (options.rawOutput) {
+    const restoreLog = rawOutputEvents.attach(discardLog(systemClock))
+    own(async () => restoreLog())
     const writing = new AbortController()
     deps.rawOutputWriter = startRawOutputWriter(fixture.runner.pool, writing.signal)
     own(async () => {

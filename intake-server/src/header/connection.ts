@@ -155,14 +155,14 @@ export function connectionStatus(
   binding: Binding,
   origin: string | undefined,
   probe: TargetProbe | undefined,
-  /** `epochMs` dates observations; `now` times the forced-check window, so a clock change can't skip it. */
-  clock: Pick<Clock, 'epochMs' | 'now'>,
-  version?: TargetProbe,
+  version: TargetProbe | undefined,
   /**
    * The read token in use: its source is reported with each observation, captured when the
    * probe starts, and the token itself is used only to keep it out of the version string.
    */
-  credential?: { state: () => InventoryCredentialDto; current: () => string },
+  credential: { state: () => InventoryCredentialDto; current: () => string } | undefined,
+  /** `epochMs` dates observations; `now` times the forced-check window, so a clock change can't skip it. */
+  clock: Pick<Clock, 'epochMs' | 'now'>,
 ): ConnectionStatusReader {
   const scope = {
     actor_id: binding.actorId,

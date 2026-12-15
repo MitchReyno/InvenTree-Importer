@@ -325,6 +325,8 @@ describe('inventory-credential', () => {
         await new Promise<void>((resolve) => releases.push(resolve))
         return json(200)
       },
+      undefined,
+      undefined,
       systemClock,
     )
 
@@ -1182,9 +1184,9 @@ describe('inventory-credential', () => {
         }
         return outcome
       },
-      { epochMs: Date.now, now: () => clock },
       undefined,
       holder,
+      { epochMs: Date.now, now: () => clock },
     )
 
     // A forced check opens the 5-second window.

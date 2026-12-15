@@ -16,7 +16,7 @@ import type { EventLog } from '#/events/log.ts'
 export interface StartKeeper {
   keeper: RetireClient
   retry?: KeeperRetry
-  /** Where the start's records go; none are kept by default. */
+  /** Where the start's records go. */
   log: EventLog
 }
 

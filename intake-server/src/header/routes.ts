@@ -37,7 +37,7 @@ export function registerHeader(
   clock: Pick<Clock, 'epochMs' | 'now'>,
 ) {
   const configured = bootstrap(config).status === 'configured'
-  const unconfigured = connectionStatus(config, undefined, undefined, clock)
+  const unconfigured = connectionStatus(config, undefined, undefined, undefined, undefined, clock)
   app.register(async (scope) => {
     scope.setErrorHandler(
       readModelError(

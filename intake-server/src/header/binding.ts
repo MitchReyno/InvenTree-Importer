@@ -71,7 +71,7 @@ export function scopedConnectionStatus(
   clock: Pick<Clock, 'epochMs' | 'now'>,
 ) {
   const scope = statusBinding(binding)
-  const status = connectionStatus(scope, origin, probe, clock, version, credential)
+  const status = connectionStatus(scope, origin, probe, version, credential, clock)
 
   const fenced = (run: () => Promise<ConnectionStatusDto>) => async () => {
     const generation = status.generation()

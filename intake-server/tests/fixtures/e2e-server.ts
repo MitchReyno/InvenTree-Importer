@@ -1,3 +1,4 @@
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { appendFileSync, writeFileSync } from 'node:fs'
@@ -11,6 +12,9 @@ import { processMediaCommand } from '#/media/worker.service.ts'
 import { manualProcess } from '../support/manual-process.ts'
 import { installHostDecoder } from '../support/host-decoder.ts'
 import { startupOwner } from '../support/startup-owner.ts'
+
+// Raw output's events are discarded in this process.
+rawOutputEvents.attach(discardLog(systemClock))
 
 // The end-to-end layer's server: the built UI and API on one origin, a real database, the owned
 // inventory fake, the manual runner and a media consumer on the host test decoder. Playwright's

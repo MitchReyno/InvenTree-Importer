@@ -227,7 +227,7 @@ function toolResult(output: SessionToolOutput) {
 }
 
 export interface SessionToolServerOptions {
-  /** Where the server's request and failure records go; none are kept by default. */
+  /** Where the server's request and failure records go. */
   log: EventLog
   clock: Pick<Clock, 'now'>
   pool: Pool

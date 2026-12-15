@@ -93,8 +93,8 @@ interface Hit {
   exact: boolean
 }
 
-function budgeted(deadline: number, clock: Pick<Clock, 'epochMs'>) {
-  const left = deadline - clock.epochMs()
+function budgeted(deadline: number, epochMs: number) {
+  const left = deadline - epochMs
   if (left < 1) {
     throw new Unavailable()
   }
@@ -190,7 +190,7 @@ async function searchKey(
               // Every maker's: one with another maker is still a possible match.
               mpn: spelling,
             },
-            budgeted(deadline, clock),
+            budgeted(deadline, clock.epochMs()),
           ),
         )
         found.push(...read.rows.filter((row) => !found.some((seen) => seen.pk === row.pk)))
@@ -200,7 +200,7 @@ async function searchKey(
       const searched = await everyRow((page) =>
         reader.list(
           { kind: 'list_manufacturer_parts', ...page, search: compact },
-          budgeted(deadline, clock),
+          budgeted(deadline, clock.epochMs()),
         ),
       )
       found.push(...searched.rows.filter((row) => !found.some((seen) => seen.pk === row.pk)))
@@ -225,7 +225,7 @@ async function searchKey(
       const named = await everyRow((page) =>
         reader.list(
           { kind: 'search_parts', ...page, search: sendable(mpn) },
-          budgeted(deadline, clock),
+          budgeted(deadline, clock.epochMs()),
         ),
       )
       for (const part of named.rows) {
@@ -239,7 +239,7 @@ async function searchKey(
       const found = await everyRow((page) =>
         reader.list(
           { kind: 'list_stock', ...page, nsn_tag: sendable(`nsn:${key.nsn}`) },
-          budgeted(deadline, clock),
+          budgeted(deadline, clock.epochMs()),
         ),
       )
       for (const stock of found.rows) {
@@ -256,7 +256,7 @@ async function searchKey(
       const found = await everyRow((page) =>
         reader.list(
           { kind: 'search_parts', ...page, search: sendable(key.ipn) },
-          budgeted(deadline, clock),
+          budgeted(deadline, clock.epochMs()),
         ),
       )
       for (const part of found.rows) {
@@ -275,7 +275,7 @@ async function searchKey(
             sku: sendable(key.sku),
             ...(key.supplier_pk ? { supplier: key.supplier_pk } : {}),
           },
-          budgeted(deadline, clock),
+          budgeted(deadline, clock.epochMs()),
         ),
       )
       for (const row of found.rows) {
@@ -328,7 +328,7 @@ async function withinBudget<T>(
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const expiry = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Unavailable()), budgeted(deadline, clock))
+    timer = setTimeout(() => reject(new Unavailable()), budgeted(deadline, clock.epochMs()))
   })
   try {
     return await Promise.race([read, expiry])
@@ -382,7 +382,7 @@ async function missingParameters(
   }
   const mappings = await reader.list(
     { kind: 'list_category_parameters', category: part.category },
-    budgeted(deadline, clock),
+    budgeted(deadline, clock.epochMs()),
   )
   if (mappings.kind !== 'found') {
     return { known: false, missing: [] }
@@ -391,7 +391,7 @@ async function missingParameters(
     (page) =>
       reader.list(
         { kind: 'list_part_parameters', part: part.pk, ...page },
-        budgeted(deadline, clock),
+        budgeted(deadline, clock.epochMs()),
       ),
     { model: PART_PARAMETER_MODEL, id: part.pk },
   )
@@ -468,7 +468,7 @@ async function partGaps(
     (page) =>
       reader.list(
         { kind: 'list_part_attachments', part: part.pk, ...page },
-        budgeted(deadline, clock),
+        budgeted(deadline, clock.epochMs()),
       ),
     { model: PART_ATTACHMENT_MODEL, id: part.pk },
   )
@@ -481,7 +481,7 @@ async function partGaps(
   const manufacturer = await rows(
     reader.list(
       { kind: 'list_manufacturer_parts', part: part.pk, limit: 1, offset: 0 },
-      budgeted(deadline, clock),
+      budgeted(deadline, clock.epochMs()),
     ),
   )
   if (!manufacturer.count) {
@@ -491,7 +491,7 @@ async function partGaps(
     const supplier = await rows(
       reader.list(
         { kind: 'list_supplier_parts', part: part.pk, supplier: supplierPk, limit: 1, offset: 0 },
-        budgeted(deadline, clock),
+        budgeted(deadline, clock.epochMs()),
       ),
     )
     if (!supplier.count) {
@@ -521,7 +521,7 @@ async function batchStock(
     const found = await everyRow((page) =>
       reader.list(
         { kind: 'list_stock', part: partPk, batch: sendable(key.batch_code), ...page },
-        budgeted(deadline, clock),
+        budgeted(deadline, clock.epochMs()),
       ),
     )
     for (const row of found.rows) {
@@ -550,7 +550,7 @@ async function stockLocations(
   const page = await rows(
     reader.list(
       { kind: 'list_stock', part: partPk, limit: SEARCH_PAGE, offset: 0 },
-      budgeted(deadline, clock),
+      budgeted(deadline, clock.epochMs()),
     ),
   )
   const locations: { pk: string }[] = []

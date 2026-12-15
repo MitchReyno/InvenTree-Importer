@@ -85,7 +85,7 @@ export interface HeldCapacityChecks {
   signal?: AbortSignal
   /** Overrides `STARTUP_REAP_CHECK_MS`, for tests. */
   reapCheckMs?: number
-  /** Where each outcome is recorded; none are kept by default. */
+  /** Where each outcome is recorded. */
   log: EventLog
 }
 

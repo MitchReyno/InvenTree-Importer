@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { systemClock } from '#/time/clock.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { createServer } from 'node:net'
@@ -20,6 +22,9 @@ import type { RestrictedResearchRunner } from '#/processing/runner.service.ts'
 import { processingFixture } from '../support/processing.ts'
 import { processingMediaFixture } from '../support/processing-media.ts'
 import { processingCheckpoint } from '../support/processing-process.ts'
+
+// Raw output's events are discarded in this process.
+rawOutputEvents.attach(discardLog(systemClock))
 
 /** Explicit qualification entrypoint only. Never imported by an application or normal test. */
 async function availablePort(): Promise<number> {
