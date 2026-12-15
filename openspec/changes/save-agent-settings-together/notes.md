@@ -1821,3 +1821,24 @@ This replaces round 9's rule, which read session state. The round's own rule for
 
 **Adversarial pass.** A refusal, then a retry recorded with no outcome (still refused), then a turn that finished with the same credential (ready), through the real runner; a turn cancelled after the provider refused (the refusal is stored, since the provider did answer); a turn with no recorded credential (the update matches no row); a stale settlement (returns before the write). Not tried through the runner: the admission-timeout requeue and the reply-requeue named in the finding; both take the early return or change only session state, and neither path writes an outcome.
 
+### PR-C review 11 (397410efc) and impact before review 12 (2026-12-15)
+
+Independent read-only review of `397410efc` confirmed that the stored outcome closes both of round 10's transitions, and returned `CHANGES_REQUESTED`.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A Claude turn refused with `oauth_org_not_allowed` and no 401 stored no outcome, because the settlement used the last-session line's predicate, so readiness stayed ready. | `credentialRefused` in `failures/sign-in-failures.service.ts` adds Claude's organisation refusal to `providerRefused`; the settlement uses it. The last-session line keeps `providerRefused`. A runner regression covers it. |
+| 2 | Important as raised; taken as a Testing item | No test drives a mounted turn through an admission timeout and the next claim, or reads readiness after a successful turn settles to `queued` or is requeued by a reply. | Not added. The reviewer confirmed the code handles each path; a missing test of correct behaviour is recorded, not fixed in the loop. See open items. |
+| 3 | Minor, out of scope, on main | A Claude token replaced while a turn holds it leaves the displaced version in the guest with no removal recorded. | Filed as #932 (Medium), related to #644, with a `TODO(#932)` at `runRemoval`. |
+
+**Impact check.** Searches used: `providerRefused(` and `credentialRefused(` (the last-session line and its export; the settlement). The Codex side has no organisation-refusal kind in `contracts/src/session-failures.ts`.
+
+**Adversarial pass.** A Claude turn refused for its organisation with no HTTP status, through the real runner, after an accepted turn with the same credential (readiness turns to refused). The same kind on a Codex session (not a Codex kind; no outcome). The last-session line for the same diagnostic (unchanged: still not shown, as on main). Found nothing further.
+
+**Open items (all of PR-C).**
+
+- #932, Medium: a Claude token replaced while a turn holds it leaves the displaced version in the guest. On main.
+- #926, Low: the projection gate's elapsed-time test bound. On main.
+- Testing, Low, to file when PR-C merges: the catalogue sequence test uses a fake reader and a zero poll interval.
+- Testing, Low, to file when PR-C merges: readiness has no runner test for the admission-timeout requeue with a mounted credential, or for a successful turn that settles to `queued` or is requeued by a reply.
+

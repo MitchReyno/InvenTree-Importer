@@ -142,7 +142,7 @@ import { selectAttemptSlot, selectTurnSlot } from './slots.repository.ts'
 import { selectBatchPause } from '#/agents/pauses.repository.ts'
 import { forgetCredentialTurn } from '#/agents/agent-readiness.repository.ts'
 import { settleCredentialTurn } from '#/agents/agent-readiness.service.ts'
-import { providerRefused } from '#/agents/failures/sign-in-failures.service.ts'
+import { credentialRefused } from '#/agents/failures/sign-in-failures.service.ts'
 import { selectAckedSeq, selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
 import { deleteResume, selectResumeState, upsertResume } from './resumes.repository.ts'
 import { type ParkReason } from '#/agents/model.ts'
@@ -1534,7 +1534,7 @@ export async function runSessionTurn(
   const credentialOutcome = () => {
     const provider = current.manifest.agent?.provider
     if (diagnostic) {
-      return provider && providerRefused(provider, diagnostic) ? 'refused' : null
+      return provider && credentialRefused(provider, diagnostic) ? 'refused' : null
     }
 
     return next === 'finished' ? 'accepted' : null

@@ -49,6 +49,7 @@ export async function runRemoval(
   store.checkpoint('retire')
   if (retired === 'in_use') {
     if (removal.op === 'remove_replaced') {
+      // TODO(#932): the displaced version's removal is dropped here and nothing retries it.
       await store.endChange()
     }
     return 'in_use'

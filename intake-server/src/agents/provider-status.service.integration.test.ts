@@ -579,7 +579,7 @@ describe('provider-status', () => {
     own(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'readiness-'))
     own(() => rm(root, { recursive: true, force: true }))
-    const slots = await freeSlots(fixture, 3)
+    const slots = await freeSlots(fixture, 4)
     const selection = { provider: 'claude', authentication: 'api_key', model: 'haiku' } as const
     const version_id = 'b'.repeat(32)
     await saveAgentSettings(
@@ -670,6 +670,27 @@ describe('provider-status', () => {
       ['refused', null, 'accepted'],
     )
     assert.deepEqual(await read(), { state: 'ready' })
+    // Claude refusing the account's organisation, with no 401, is a refusal of the credential too.
+    await settledSession(own, fixture, slots, root, selection, async (turn, context) => {
+      const credential = {
+        route: 'claude-key',
+        version_id,
+        run_id: '10000000-0000-4000-8000-000000000003',
+      }
+      await context.recordChild?.(
+        { kind: 'vm', command: JSON.stringify({ credential }) },
+        { ...selection, version_id },
+      )
+      return refused('agent_login_required', {
+        kind: 'oauth_org_not_allowed',
+        result: null,
+        http_status: null,
+      })(turn, context)
+    })
+    assert.deepEqual(await read(), {
+      state: 'no_provider_can_run',
+      reasons: { claude: 'turn_refused', codex: 'off' },
+    })
   })
 
   test(

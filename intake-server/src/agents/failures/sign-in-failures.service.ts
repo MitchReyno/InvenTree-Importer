@@ -83,3 +83,17 @@ export async function lastSignInFailures(
   }
   return lines
 }
+
+/** Claude's refusal of the signed-in account's organisation: the credential, not the request. */
+const REFUSED_ORGANISATION_KIND = 'oauth_org_not_allowed'
+
+/**
+ * Whether a turn's failure says its provider will not take this credential. Wider than the
+ * last-session line's `providerRefused`, which keeps to a refused sign-in.
+ */
+export function credentialRefused(provider: StatusProvider, diagnostic: SessionFailureDto) {
+  return (
+    providerRefused(provider, diagnostic) ||
+    (provider === 'claude' && diagnostic.provider_error?.kind === REFUSED_ORGANISATION_KIND)
+  )
+}
