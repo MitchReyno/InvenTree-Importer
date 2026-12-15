@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { capturedLog, failOnWarnings } from '#test/support/logs.ts'
+import { captureLogs, failOnWarnings, type CapturedLogs } from '#test/support/logs.ts'
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import assert from 'node:assert/strict'
@@ -42,7 +42,6 @@ import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
 import { systemClock } from '#/time/clock.ts'
 import { fastClock, useSystemClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'
-import { type RecordingLog, discardLog, type EventLog } from '#/events/log.ts'
 import type { Pool, PoolClient, QueryResult } from 'pg'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.service.ts'
@@ -189,7 +188,7 @@ describe('match', () => {
 
   async function stageJobs(fixture: Fixture, lotId: string) {
     // Lots queued since wait unclaimed until the session worker's claim groups them.
-    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+    await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
     const rows = await fixture.db.pool.query<{
       stage: string
       attempt_id: string
@@ -513,7 +512,6 @@ describe('match', () => {
     own: Own,
     fixture: Fixture,
     reader: MatchReader,
-    log: EventLog,
     options: SweepOptions = { clock: systemClock },
     wrap: (search: MatchSearch) => MatchSearch = (search) => search,
   ) {
@@ -523,7 +521,6 @@ describe('match', () => {
       db.pool,
       fixture.config,
       wrap(matchSearch(db.pool, fixture.config, reader)),
-      log,
       options,
     )
     own(() => sweep.stop())
@@ -554,7 +551,8 @@ describe('match', () => {
     await fixture.stop()
     await fixture.start()
     // The API's own sweep finds the requests committed before the restart and settles them.
-    ownSweep(own, fixture, reader, failOnWarnings(t))
+    failOnWarnings(t)
+    ownSweep(own, fixture, reader)
     await until(
       'the sweep settles the requests committed before the restart',
       () => stageJobs(fixture, a.id),
@@ -568,7 +566,8 @@ describe('match', () => {
     const own = ownedResources(t)
     const { fixture, reader } = await matchFixture({ after: own })
     // Real time, but no timer further ahead than 5 s fires: not the 15 s fallback.
-    ownSweep(own, fixture, reader, failOnWarnings(t), {
+    failOnWarnings(t)
+    ownSweep(own, fixture, reader, {
       clock: fastClock(1, 5_000),
     })
     await until(
@@ -602,7 +601,7 @@ describe('match', () => {
         return search(request)
       }
     // No timer further ahead than 5 s fires: the 2 s backoff can, the 15 s fallback can't.
-    ownSweep(own, fixture, reader, capturedLog(t), { clock: fastClock(1, 5_000) }, failOnce)
+    ownSweep(own, fixture, reader, { clock: fastClock(1, 5_000) }, failOnce)
     await until(
       'the sweep listens',
       () => listenerPids(fixture),
@@ -644,7 +643,8 @@ describe('match', () => {
     }
     await fixture.stop()
     own(async () => gate.resolve())
-    await fixture.start({ matchSweep: { reader: gated, log: failOnWarnings(t) } })
+    failOnWarnings(t)
+    await fixture.start({ matchSweep: { reader: gated } })
     // Every checkout is joined before a failure is raised, so teardown releases each one taken.
     const held: PoolClient[] = []
     own(async () => held.forEach((client) => client.release()))
@@ -679,9 +679,9 @@ describe('match', () => {
   test('a lost listener is logged once, the sweep keeps settling each second, and it listens again', async (t) => {
     const own = ownedResources(t)
     const { fixture, reader } = await matchFixture({ after: own })
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     // Ten times real time: the 15 s fallback takes 1.5 s.
-    ownSweep(own, fixture, reader, log, { clock: fastClock(10) })
+    ownSweep(own, fixture, reader, { clock: fastClock(10) })
     const [pid] = await until(
       'the sweep listens',
       () => listenerPids(fixture),
@@ -1101,8 +1101,9 @@ describe('match', () => {
     assert.equal(pending.rowCount, 1)
     // The API restarts with the sweep wired as `main.ts` wires it, and settles the request.
     await fixture.stop()
+    failOnWarnings(t)
     await fixture.start({
-      matchSweep: { reader: undefined, log: failOnWarnings(t) },
+      matchSweep: { reader: undefined },
     })
     const deadline = Date.now() + 30_000
     const research = before.find((row) => row.stage === 'research')!
@@ -1954,7 +1955,6 @@ describe('match', () => {
       assert.equal(
         (
           await triggerExamine(fixture.writer.pool, fixture.config, {
-            log: discardLog(),
             quietMs: 0,
           })
         ).created.length,
@@ -1973,7 +1973,6 @@ describe('match', () => {
       const root = await realpath(await mkdtemp(join(tmpdir(), 'start-before-examine-')))
       own(() => rm(root, { recursive: true, force: true }))
       const server = await startSessionToolServer({
-        log: discardLog(),
         pool: fixture.runner.pool,
         writerPool: fixture.writer.pool,
         config: fixture.config,
@@ -2003,7 +2002,6 @@ describe('match', () => {
                 photo = true
               } else if (!attempt) {
                 await triggerExamine(fixture.writer.pool, fixture.config, {
-                  log: discardLog(),
                   quietMs: 0,
                 })
                 const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
@@ -2379,11 +2377,11 @@ describe('match', () => {
     })
   }
 
-  const events = (log: RecordingLog) => log.records.map((record) => record.event)
+  const events = (log: CapturedLogs) => log.records.map((record) => record.event)
 
   /** The sweep's own records; the API requests of the same test write theirs too. */
   const sweepLog = (t: TestContext) =>
-    capturedLog(t, { keep: (record) => String(record.event).startsWith('match_') })
+    captureLogs(t, { keep: (record) => String(record.event).startsWith('match_') })
 
   async function dueNow(fixture: Fixture) {
     await fixture.db.pool.query(
@@ -2402,7 +2400,7 @@ describe('match', () => {
       }
       return matchSearch(fixture.api.pool, fixture.config, reader)(request)
     }
-    const { pass } = matchSweepRuns(fixture.api.pool, fixture.config, search, log, {
+    const { pass } = matchSweepRuns(fixture.api.pool, fixture.config, search, {
       clock: systemClock,
     })
 
@@ -2437,7 +2435,6 @@ describe('match', () => {
       async () => {
         throw new Error('search_failed')
       },
-      log,
       { clock: systemClock },
     )
     await pass()
@@ -2459,7 +2456,6 @@ describe('match', () => {
       async () => {
         throw new Error('search_failed')
       },
-      log,
       { clock: systemClock },
     )
     await pass()
@@ -2481,7 +2477,6 @@ describe('match', () => {
       pool,
       fixture.config,
       matchSearch(fixture.api.pool, fixture.config, reader),
-      log,
       { clock: systemClock },
     )
     await pass()
@@ -2561,7 +2556,7 @@ describe('match', () => {
     )
 
     const log = sweepLog(t)
-    const { pass } = matchSweepRuns(deferDown, fixture.config, flaky, log, {
+    const { pass } = matchSweepRuns(deferDown, fixture.config, flaky, {
       clock: systemClock,
     })
     await pass()

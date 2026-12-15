@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { captureRead } from '#/capture/read.ts'
@@ -13,7 +12,7 @@ describe('capture-read', () => {
     const read = captureRead(async (op) => {
       operations.push(op)
       return new Response('{"pk":"9007199254740993","name":"100 Ω"}')
-    }, discardLog())
+    })
     assert.deepEqual(await read({ model: 'part', pk: '9007199254740993' }), { label: '100 Ω' })
     assert.deepEqual(operations, [{ kind: 'get_part', pk: '9007199254740993' }])
     for (const [body, status] of [
@@ -25,18 +24,12 @@ describe('capture-read', () => {
       ['{}', 404],
     ] as const) {
       await assert.rejects(
-        captureRead(
-          async () => new Response(body, { status }),
-          discardLog(),
-        )({ model: 'part', pk: '93' }),
+        captureRead(async () => new Response(body, { status }))({ model: 'part', pk: '93' }),
         /inventory_read_unavailable/,
       )
     }
     assert.deepEqual(
-      await captureRead(
-        async () => new Response('{"pk":104,"name":"Drawer 4"}'),
-        discardLog(),
-      )({
+      await captureRead(async () => new Response('{"pk":104,"name":"Drawer 4"}'))({
         model: 'location',
         pk: '104',
       }),
@@ -52,10 +45,7 @@ describe('capture-read', () => {
       },
     })
     await assert.rejects(
-      captureRead(
-        async () => new Response(body, { status: 502 }),
-        discardLog(),
-      )({ model: 'part', pk: '93' }),
+      captureRead(async () => new Response(body, { status: 502 }))({ model: 'part', pk: '93' }),
       /inventory_read_unavailable/,
     )
     const failed = log.records.filter((record) => record.event === 'inventory_read_failed')

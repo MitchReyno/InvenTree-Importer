@@ -6,7 +6,8 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
-import { recordingLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
+import { startLogCapture } from '#test/support/logs.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { environmentSecrets } from '#/redaction/secrets.ts'
@@ -151,12 +152,14 @@ describe('web-process-logging', () => {
   test('an error quoting the database URL is written with the password redacted', () => {
     const databaseUrl = `postgresql://intake_web:${DATABASE_PASSWORD}@db.internal:5432/intake`
     const redactor = new LogRedactor(environmentSecrets({ INTAKE_DATABASE_URL: databaseUrl }))
-    const log = recordingLog({ role: 'web', redactor })
-    log.write('web_startup_refused', {
+    const captured = startLogCapture({ role: 'web', redactor })
+    log.error({
+      event: 'web_startup_refused',
       code: 'web_startup_refused',
       error: new Error(`could not connect to ${databaseUrl}`),
     })
-    const line = log.lines.join('\n')
+    captured.stop()
+    const line = captured.lines.join('\n')
     assert.equal(line.includes(DATABASE_PASSWORD), false)
     assert.match(line, /db\.internal/)
     assert.match(line, /\[redacted: /)

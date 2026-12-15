@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
@@ -185,8 +184,8 @@ describe('web-logging', () => {
         throw new Error('projection database unreachable')
       },
     } as unknown as Pool
-    const server = await loggedServer((app, log, config) => {
-      registerLive(app, pool, config, undefined, log)
+    const server = await loggedServer((app, _log, config) => {
+      registerLive(app, pool, config, undefined)
     })
     testCleanup(t).after(() => server.app.close())
     const socket = new WebSocket(`ws://127.0.0.1:${server.port}/api/v1/live`, {
@@ -256,7 +255,7 @@ describe('web-logging', () => {
 
   test('a failing target-health scope read warns once with its cause and recovers only after a read works', (t) => {
     const log = captureLogs(t)
-    const report = targetHealthReport(discardLog())
+    const report = targetHealthReport()
     const cause = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })
     const scopeEvents = () =>
       log.records.filter((record) => String(record.event).startsWith('target_health_scope'))
@@ -317,7 +316,7 @@ describe('web-logging', () => {
       Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))
     const pool = { query: refused, connect: refused } as unknown as Pool
     const server = await loggedServer((app, _log, config) => {
-      registerOperatorReview(app, pool, config as never, discardLog())
+      registerOperatorReview(app, pool, config as never)
     })
     testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/operator-review` })

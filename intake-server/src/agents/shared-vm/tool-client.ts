@@ -2,7 +2,6 @@ import type { TurnCredential } from './lane-binding.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { dropReporter, readWorkerFrame, turnEndError } from './turns/turn-end.ts'
-import type { EventLog } from '#/events/log.ts'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { guestEvidenceReplyLimit, Frames } from './frames.ts'
@@ -25,9 +24,8 @@ export const TOOL_WORKER_SOCKET = '/run/turn/worker.sock'
 export function isolatedToolTurnAt(
   socketPath: string,
   credential: TurnCredential,
-  log: EventLog,
 ): typeof nativeTurn {
-  const reportDrop = dropReporter(log)
+  const reportDrop = dropReporter()
   return async (context, opening, request) => {
     context.signal.throwIfAborted()
     const socket = connect({ path: socketPath, signal: context.signal })

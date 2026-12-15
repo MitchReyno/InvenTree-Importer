@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -515,7 +514,6 @@ describe('session-failures', () => {
       const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
       try {
         const outcomes = await recoverHeldCapacity(owner, fixture.config, {
-          log: discardLog(),
           confirmVmReaped: async () => true,
         })
         assert.deepEqual(

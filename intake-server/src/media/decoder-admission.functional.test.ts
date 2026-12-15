@@ -17,7 +17,7 @@ import { test, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import type { AddressInfo } from 'node:net'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
-import { capturedLog } from '#test/support/logs.ts'
+import { captureLogs } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -273,15 +273,10 @@ describe('decoder-admission', () => {
   })
 
   test('a decode whose launch fails answers 502 and records the error', async (t) => {
-    const log = capturedLog(t, { role: 'decoder-dispatcher' })
-    const server = createDecoderDispatcher(
-      image,
-      1,
-      async () => {
-        throw Object.assign(new Error('No such image'), { code: 'ERR_DECODER_IMAGE' })
-      },
-      log,
-    )
+    const log = captureLogs(t, { role: 'decoder-dispatcher' })
+    const server = createDecoderDispatcher(image, 1, async () => {
+      throw Object.assign(new Error('No such image'), { code: 'ERR_DECODER_IMAGE' })
+    })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     testCleanup(t).after(() => new Promise<void>((resolve) => server.close(() => resolve())))

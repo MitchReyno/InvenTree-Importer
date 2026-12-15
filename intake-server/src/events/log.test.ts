@@ -6,7 +6,7 @@ import type { ErrorRecord } from '#/events/error-record.ts'
 import { captureLogs, startLogCapture } from '#test/support/logs.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
-import { BINDINGS } from './catalogue.ts'
+import { BINDINGS } from './log.ts'
 import {
   configureLog,
   formatRecord,

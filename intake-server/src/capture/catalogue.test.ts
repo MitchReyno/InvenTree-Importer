@@ -1,6 +1,5 @@
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { validate } from '@invimport/contracts'
@@ -41,7 +40,6 @@ describe('catalogue', () => {
       new Response('{}', { status: 404 }),
   ) {
     return catalogueReader({
-      log: discardLog(),
       list,
       read,
       targetContextId: CONTEXT,
@@ -330,7 +328,6 @@ describe('catalogue', () => {
     useClock(t, { ...systemClock, now: () => clock })
     const timeouts: number[] = []
     const slow = catalogueReader({
-      log: discardLog(),
       targetContextId: CONTEXT,
       read: async () => new Response('{}', { status: 404 }),
       list: async (operation, timeoutMs) => {
@@ -380,7 +377,6 @@ describe('catalogue', () => {
       list: async () => new Response('{"detail":"slow down please"}', { status: 429 }),
       read: async () => new Response('{}', { status: 404 }),
       targetContextId: CONTEXT,
-      log: discardLog(),
     })
     await assert.rejects(limited.search('location', 'A'), { code: 'catalogue_unavailable' })
     const [record] = log.records.filter((entry) => entry.event === 'catalogue_read_failed')

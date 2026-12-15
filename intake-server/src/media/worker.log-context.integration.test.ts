@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog, log } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -42,10 +42,7 @@ describe('worker log context', () => {
         const image = `sha256:${'0'.repeat(64)}`
         const captured = captureLogs(t)
 
-        const pass = () =>
-          processMediaCommand(fixture.db.pool, store, fixture.config, image, {
-            log: discardLog(),
-          })
+        const pass = () => processMediaCommand(fixture.db.pool, store, fixture.config, image, {})
 
         assert.equal(await pass(), true)
         assert.equal(await pass(), false)

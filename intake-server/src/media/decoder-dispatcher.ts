@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { Socket } from 'node:net'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
 import { settled } from '#/events/settled.ts'
-import { log, discardLog, type EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 
 const limit = Math.max(MEDIA_LIMITS.sourceBytes, MEDIA_LIMITS.outputBytes) + 8192
 
@@ -40,7 +40,6 @@ export function createDecoderDispatcher(
   image: string | undefined,
   capacity: 1 | 2,
   launch: (image: string, packet: Buffer) => Promise<Buffer>,
-  _log: EventLog = discardLog(),
 ) {
   type Lease = {
     token: string

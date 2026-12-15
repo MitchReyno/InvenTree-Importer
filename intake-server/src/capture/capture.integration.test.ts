@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -45,7 +44,7 @@ describe('capture', () => {
     }
     let reads = 0
     const start = async () => {
-      const app = createServer(config, undefined, discardLog())
+      const app = createServer(config)
       await registerCapture(app, runtime.pool, config, async (op) => {
         reads++
         return { label: `${op.model === 'part' ? '100 Ω resistor' : 'Drawer'} ${op.pk}` }

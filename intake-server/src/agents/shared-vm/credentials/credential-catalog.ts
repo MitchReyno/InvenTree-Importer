@@ -6,7 +6,6 @@ import type { VersionStore } from './credential-versions.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { serveModelCatalog, type GuestCatalogReader } from '#/agents/shared-vm/model-catalog.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
-import type { EventLog } from '#/events/log.ts'
 import { log } from '#/events/log.ts'
 
 /**
@@ -102,7 +101,6 @@ export async function startCatalogService(
   reader: GuestCatalogReader,
   pairDirectory: string,
   socketPath: string,
-  _log: EventLog,
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {
@@ -111,5 +109,5 @@ export async function startCatalogService(
     log.warn({ event: 'model_catalog_unavailable', error })
     return undefined
   }
-  return serveModelCatalog({ provider, pairing: identity, socketPath, reader, log: _log })
+  return serveModelCatalog({ provider, pairing: identity, socketPath, reader })
 }

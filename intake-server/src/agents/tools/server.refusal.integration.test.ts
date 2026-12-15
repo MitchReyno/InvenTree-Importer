@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe, vi } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
@@ -27,7 +26,6 @@ describe('session-tool-refusal', () => {
     const fixture = await processingFixture()
     const pool = fixture.runner.pool
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool,
       config: fixture.config,
       statusIntervalMs: 0,
@@ -76,7 +74,6 @@ describe('session-tool-refusal', () => {
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,
-      log: discardLog(),
     })
     testCleanup(t).after(() => server.close())
     const capture = await fixture.seedCapture()
@@ -151,7 +148,6 @@ describe('session-tool-refusal', () => {
     const pool = fixture.runner.pool
     const log = captureLogs(t)
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool,
       config: fixture.config,
       statusIntervalMs: 0,

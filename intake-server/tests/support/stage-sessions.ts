@@ -10,7 +10,6 @@ import { queueJob } from '#/processing/jobs/job-queue.service.ts'
 import { currentBinding, currentOutcome, readMatch } from '#/processing/match/state.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
 import type { Fixture } from './lot-pipeline.ts'
-import { discardLog } from '#/events/log.ts'
 
 /** Puts a queued or settled session in a running turn and returns its capability. */
 export async function running(fixture: Fixture, attemptId: string) {
@@ -132,7 +131,7 @@ export async function receiptAttempts(fixture: Fixture, receipt: unknown): Promi
   if (attemptIds.length) {
     return attemptIds
   }
-  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns())
   const rows = await fixture.db.pool.query<{ id: string; attempt: string }>(
     'SELECT id, current_attempt_id AS attempt FROM processing_job WHERE id = ANY($1::uuid[])',
     [jobIds],

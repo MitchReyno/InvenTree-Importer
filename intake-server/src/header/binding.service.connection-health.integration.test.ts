@@ -4,7 +4,6 @@ import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { database } from '#/db/database.ts'
-import { discardLog } from '#/events/log.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import {
   requireHeaderContext,
@@ -188,7 +187,7 @@ describe('connection-health', () => {
       async () => Response.json({}),
       undefined,
       undefined,
-      targetHealthReport(discardLog()),
+      targetHealthReport(),
     )
     const scopeEvents = () =>
       log.records.filter((record) => String(record.event).startsWith('target_health_scope'))

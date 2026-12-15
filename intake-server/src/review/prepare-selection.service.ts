@@ -1,6 +1,5 @@
 import { clock } from '#/time/clock.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
-import type { EventLog } from '#/events/log.ts'
 import {
   catalogueEffects,
   effectsCapable,
@@ -161,7 +160,6 @@ async function observePreparation(
   read: CaptureRead | undefined,
   context: PreparationContext,
   deadline: number,
-  _log: EventLog,
 ) {
   const requests = new Map<
     string,
@@ -395,7 +393,6 @@ export async function prepareSelection(
   input: ManualScopeDto,
   attachmentRead: ManualAttachmentRead | undefined,
   match: MatchGateDeps = {},
-  log: EventLog,
 ): Promise<ManualPreparationResultDto> {
   let context: PreparationContext | undefined
   const started = (await transaction(pool, (client) =>
@@ -498,7 +495,7 @@ export async function prepareSelection(
   }
   const retained = context
   const deadline = clock.epochMs() + 30000
-  const readIssues = await observePreparation(pool, read, retained, deadline, log)
+  const readIssues = await observePreparation(pool, read, retained, deadline)
   readIssues.push(
     ...(await observePartTransfers(
       pool,

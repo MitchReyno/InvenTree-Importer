@@ -2,7 +2,6 @@ import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 // A VM turn's raw output record at each hop: the trailing frame's checks, the bounded reader that
 // owns the connection after the terminal frame, and each endpoint's send and receipt of it.
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
@@ -469,7 +468,7 @@ describe('shared-vm-raw-output', () => {
         workerSends,
       )
       const sink = new RawOutputSink(performance.now() + 10_000)
-      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog())(
+      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
           manifest: guestManifest('shared-vm-agent/3', 'claude'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -661,7 +660,7 @@ describe('shared-vm-raw-output', () => {
     )
     const atGuest = new RawOutputSink(performance.now() + 10_000)
     const guestEvents = await dropEvents(async () => {
-      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog())(
+      const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
           manifest: guestManifest('shared-vm-agent/3', 'codex'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
@@ -763,7 +762,7 @@ describe('shared-vm-raw-output', () => {
       true,
     )
     const atGuest = new RawOutputSink(performance.now() + 10_000)
-    const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential, discardLog())(
+    const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
       {
         manifest: guestManifest('shared-vm-agent/3', 'claude'),
         identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },

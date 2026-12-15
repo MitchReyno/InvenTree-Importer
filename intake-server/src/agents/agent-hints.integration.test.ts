@@ -26,7 +26,6 @@ import { setAllPause, setBatchPause } from '#/agents/pause.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
 
@@ -73,7 +72,6 @@ describe('agent-hints', () => {
     const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     try {
       return await recoverHeldCapacity(owner, fixture.config, {
-        log: discardLog(),
         confirmVmReaped,
       })
     } finally {
@@ -205,16 +203,12 @@ describe('agent-hints', () => {
     const kinds = await eventsDuring(fixture, capture.batch.id, () =>
       assert.rejects(
         transaction(fixture.runner.pool, async (client) => {
-          const published = await interruptSession(
-            client,
-            {
-              attemptId: session.attempt,
-              jobId: session.job,
-              batchId: capture.batch.id,
-              turnCount: 0n,
-            },
-            discardLog(),
-          )
+          const published = await interruptSession(client, {
+            attemptId: session.attempt,
+            jobId: session.job,
+            batchId: capture.batch.id,
+            turnCount: 0n,
+          })
           assert.equal(published, true)
           throw new Error('rolled_back')
         }),
@@ -524,7 +518,6 @@ describe('agent-hints', () => {
   test('status lines publish status hints, replies and inbox reads session hints; an applied mode publishes Processing’s', async () => {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
-      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 0,

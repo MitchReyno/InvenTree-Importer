@@ -1,12 +1,26 @@
 import { write } from 'node:fs'
-import { eventSpec, type EventCode, type FieldsOf } from '#/events/catalogue.ts'
-import { formatRecord, type EventLog } from '#/events/log.ts'
+import { formatRecord, type Level } from '#/events/log.ts'
 
 /** Raw output events held for stderr at most; past it, events are dropped and counted. */
 export const RAW_OUTPUT_EVENT_CAPACITY = 64
 
-/** The events raw output writes through this queue. */
-export type RawOutputEvent = Extract<EventCode, `raw_output_${string}`>
+/** The events raw output writes through this queue, each with its level. */
+const EVENT_LEVELS = {
+  raw_output_parameter_logging_unset: 'warn',
+  raw_output_disabled: 'info',
+  raw_output_store_refused: 'warn',
+  raw_output_parameter_logging: 'warn',
+  raw_output_storage_full: 'warn',
+  raw_output_store_failed: 'warn',
+  raw_output_logging_unsafe: 'warn',
+  raw_output_sweep_failed: 'warn',
+  raw_output_connection_unavailable: 'warn',
+  raw_output_queue_full: 'warn',
+  raw_output_dropped: 'warn',
+  raw_output_events_dropped: 'warn',
+} as const satisfies Record<string, Level>
+
+export type RawOutputEvent = keyof typeof EVENT_LEVELS
 
 /** Writes one line and calls `done` when it has finished, saying whether all of it was written. */
 export type EventWriter = (line: string, done: (written: boolean) => void) => void
@@ -51,12 +65,7 @@ export class RawOutputEvents {
     }
   }
 
-  /** Does nothing: the events are formatted as the process's logger formats them. */
-  attach(_log: EventLog): () => void {
-    return () => undefined
-  }
-
-  emit<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
+  emit(event: RawOutputEvent, fields?: Record<string, unknown>) {
     if (this.closed) {
       return
     }
@@ -79,11 +88,11 @@ export class RawOutputEvents {
    * The event's record line, formatted as the process's logger formats it; none below the
    * minimum level, and none until the events are enabled.
    */
-  private record<E extends RawOutputEvent>(event: E, fields?: FieldsOf<E>) {
+  private record(event: RawOutputEvent, fields?: Record<string, unknown>) {
     if (!this.enabled) {
       return undefined
     }
-    return formatRecord(eventSpec(event).level, { event, ...fields })
+    return formatRecord(EVENT_LEVELS[event], { event, ...fields })
   }
 
   /** Drops what is queued; nothing more is written. */

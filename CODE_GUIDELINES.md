@@ -43,7 +43,7 @@ Before review, run `pnpm format:readability`, `pnpm format`, `pnpm lint:readabil
 
 ### Import paths
 
-Import a file in the same folder, or below it, with `./`. Import anything else in the package's `src` from its root with `#/`, for example `#/db/database.ts` or `#/components/ui`. Intake-server tests import support and fixtures through `#test/support/` and `#test/fixtures/`. Support and fixture modules keep relative imports among themselves. The VM smoke tests also keep relative imports so they load over older app images. Other packages keep relative paths to test support and fixtures outside `src`. Import other workspace packages by name, such as `@invimport/contracts`, never by a relative path into their folders.
+Import a file in the same folder, or below it, with `./`. Import anything else in the package's `src` from its root with `#/`, for example `#/db/database.ts` or `#/components/ui`. Intake-server tests import support and fixtures through `#test/support/` and `#test/fixtures/`. Support and fixture modules keep relative imports among themselves. The VM smoke tests also keep relative imports so they load when mounted over an app image. Other packages keep relative paths to test support and fixtures outside `src`. Import other workspace packages by name, such as `@invimport/contracts`, never by a relative path into their folders.
 
 The intake server defines `#/` as a `package.json` subpath import, which Node resolves natively, so plain-Node tools and type-stripped utilities load the same specifiers as `tsx`. The frontend defines it in `tsconfig.json` `paths` and the Vite alias, and keeps its extensionless specifiers. `#` rather than `@` keeps these paths distinct from scoped packages.
 

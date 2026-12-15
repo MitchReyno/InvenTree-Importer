@@ -26,7 +26,7 @@ import {
 } from './credential-versions.ts'
 import type { TokenCheck } from './claude-token-check.ts'
 import { finishRecordedChange } from './credential-intent.ts'
-import { log, discardLog, type EventLog } from '#/events/log.ts'
+import { log } from '#/events/log.ts'
 
 export const COMMAND_PROTOCOL = 'bench-credential-command/3'
 /** Earlier guests' greetings, recognised so this worker can answer them as outdated. */
@@ -752,8 +752,6 @@ export interface RetireClient {
 }
 
 export interface ClaudeVersionRunnerOptions {
-  /** Where the runner's records go; none are kept by default. */
-  log?: EventLog
   store: VersionStore
   /** The models-endpoint check, through the Anthropic-only egress. */
   check: (token: string) => Promise<TokenCheck>
@@ -1119,7 +1117,6 @@ export async function startCommandService(
   run: CommandRunner,
   pairDirectory: string,
   socketPath: string,
-  _log: EventLog = discardLog(),
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {

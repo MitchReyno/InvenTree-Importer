@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { discardLog } from '#/events/log.ts'
 import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
@@ -28,7 +27,7 @@ describe('capture-static', () => {
           targetContextId: '30000000-0000-4000-8000-000000000003',
           credentialRef: 'unconfigured',
         }
-        const app = createServer(config, undefined, discardLog())
+        const app = createServer(config)
         try {
           await app.register(fastifyStatic, {
             root: join(root, 'assets'),

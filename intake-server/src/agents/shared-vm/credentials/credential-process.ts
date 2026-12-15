@@ -19,7 +19,6 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { codexCatalogReader, startCatalogService } from './credential-catalog.ts'
 import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
 
 /**
  * A token check's own deadline: inside the worker's command budget, with room for the answer to
@@ -68,14 +67,13 @@ export async function startCredentialProcess(
   /** When this process started; the ready marker records it. */
   startedAt: () => Date,
   retry?: KeeperRetry,
-  log: EventLog = discardLog(),
 ): Promise<Server[]> {
   const servers: Server[] = []
   // An earlier process's file never says this one is ready.
   await rm(paths.readyFile, { force: true })
   const signins = new VersionStore(join(paths.codexVersions, 'signin'))
   const account =
-    provider === 'codex' ? new CodexAccount(signins, undefined, { keeper, log }) : undefined
+    provider === 'codex' ? new CodexAccount(signins, undefined, { keeper }) : undefined
   // Both providers reach their provider only through their egress socket: Codex for sign-ins and
   // a recorded sign-out's logout, Claude for token checks.
   const proxy = await startProxy()
@@ -85,9 +83,9 @@ export async function startCredentialProcess(
   const tokens = new VersionStore(join(paths.claudeVersions, 'token'))
   // A start that can't finish a recorded change throws here, so it never reports ready.
   if (account) {
-    await prepareCodex(paths, signins, { account, keeper, retry, log })
+    await prepareCodex(paths, signins, { account, keeper, retry })
   } else {
-    await prepareClaude(paths, tokens, { keeper, retry, log })
+    await prepareClaude(paths, tokens, { keeper, retry })
   }
 
   const status = await startStatusService(
@@ -95,12 +93,10 @@ export async function startCredentialProcess(
     account ? codexStatusReader(account, signins) : claudeStatusReader(tokens),
     paths.pairDirectory,
     paths.statusSocket,
-    log,
   )
   const claudeRunner = claudeVersionRunner({
-    log,
     store: tokens,
-    check: (token) => checkClaudeToken(token, { signal: AbortSignal.timeout(TOKEN_CHECK_MS), log }),
+    check: (token) => checkClaudeToken(token, { signal: AbortSignal.timeout(TOKEN_CHECK_MS) }),
     keeper,
   })
   const keys = new VersionStore(join(account ? paths.codexVersions : paths.claudeVersions, 'key'))
@@ -112,7 +108,6 @@ export async function startCredentialProcess(
     (command) => (isKeyCommand(command) ? keyCommands(command) : subscription(command)),
     paths.pairDirectory,
     paths.commandSocket,
-    log,
   )
   // Codex reads its models under the account lock this process owns; Claude's catalogue runs in a
   // container of its own (`catalog-main.ts`).
@@ -122,7 +117,6 @@ export async function startCredentialProcess(
         catalogByMethod(codexCatalogReader(account), keyCatalogReader('codex', keys)),
         paths.pairDirectory,
         paths.catalogSocket,
-        log,
       )
     : undefined
 

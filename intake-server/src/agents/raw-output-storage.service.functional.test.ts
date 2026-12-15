@@ -41,7 +41,7 @@ import {
   startRawOutputWriter,
   sweepRawOutput,
 } from '#/agents/raw-output-storage.service.ts'
-import { capturedLog, startLogCapture } from '#test/support/logs.ts'
+import { captureLogs, startLogCapture } from '#test/support/logs.ts'
 
 useSystemClock()
 
@@ -336,9 +336,9 @@ describe('raw-output-storage', () => {
     const reapPending = frameDriver(() => {
       throw new ResearchReapPendingError({ cause: new Error('frame_over_limit') })
     })
-    const log = capturedLog(t)
+    const log = captureLogs(t)
     await assert.rejects(
-      runTurn(fixture, reaping, reapPending, { deps: { log } }),
+      runTurn(fixture, reaping, reapPending, { deps: {} }),
       ResearchReapPendingError,
     )
     assert.deepEqual(await storedRows(fixture, reaping), [])
