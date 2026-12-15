@@ -182,18 +182,27 @@ That test loads the `vm-hops` and `vm-pairing` support modules, which round 1's 
 
 #914 merged as `eac5b4782` on 2026-12-15. Its final commit `2b3557475` (round 3's two notes) was not re-reviewed. Evidence for tasks 2.2 and 2.4, which could only be shown once CI had run: `pnpm tier:reports` fetched nine shard reports for base `eca4ab329` and nine for head `2b3557475`, each manifest on its commit. Combined by tier and with moved paths mapped, both sides hold 2,243 cases, 2,224 passed and 19 skipped, equal as a multiset of tier, file, suite, name and outcome. Every CI check on the head passed.
 
+Local evidence for task 2.4, run after the merge: `pnpm test:intake:unit` and `pnpm test:intake:policy` on the base `eca4ab329` and on `eac5b4782`. Unit: 2,347 tests pass on both. Policy: 62 pass on both. The reported lines (suites and cases, with nesting depth, name and outcome) are equal as a multiset: 2,487 for unit and 69 for policy. The two integration files that exercise the moved evidence modules, `handlers.service.evidence-citations.integration.test.ts` and `tests/agents/question-figures.integration.test.ts`, pass on `eac5b4782` (38 tests).
+
+### Review of the evidence record (commit 94b32729e)
+
+Three blocking findings, all in these notes: the older-image list named three paths that are not loaded from an older image; two `agents` group counts were wrong; and task 2.4 had no before-and-after unit and policy comparison and no local run of the integration test that uses `TurnEvidenceReleases`. The list and counts are corrected below, and the comparison and runs are recorded above.
+
 ## PR-C: audit before the move (2026-12-15, on `eac5b4782`)
 
 BI-052 was archived as `fbff98f71`, and PR-B has merged, so task 3's prerequisites hold. The `inject-the-clock` session asked for PR-C to open after its #919 merges, because #919 adds a line to about 95 test files in these folders. PR-C waits for that, and the lists below are redone on that base.
 
-Paths an older image is asked for, which stay:
+Source paths an older app image is asked for, which stay:
 
-- By a smoke script: `media/decoder-runner.ts` and `media/decoder-admission.ts` (`decoder-dispatch.sh`).
-- By the VM-mounted tests' support modules: `agents/raw-output-storage.service.ts` and `agents/raw-output-events.ts` (`vm-smoke-world.ts`, `processing.ts`), `media/blob-store.service.ts` (`processing.ts`) and `processing/session-input.ts` (`sessions.ts`).
+- `media/decoder-runner.ts`: `decoder-dispatch.sh` imports it inside the previous image.
+- `agents/raw-output-storage.service.ts` and `processing/session-input.ts`: support modules of the VM-mounted tests import them at run time (`processing.ts`, `vm-smoke-world.ts`, `sessions.ts`), and the smoke run mounts the current `tests/` over the app image it is given.
 
-Effect on the groups the design lists:
+Three more paths turned up in the same search and are not older-image dependencies: `media/decoder-admission.ts` (the smoke script loads it only for the current image, in `reserve` mode), `media/blob-store.service.ts` (a type-only import, which is erased) and `agents/raw-output-events.ts` (reached only by scenarios that run from the checkout and refuse an app image). The smoke script still names `decoder-admission.ts` by path, so moving it means editing that script.
 
-- `agents/raw-output`, `media/blobs` and `media/decoder` each lose a central file to that rule, so they are left for later, as the design says. They can move once the smoke tests stop loading those paths from an older image.
-- Planned for PR-C: in `agents`, `credentials` (5 source files), `failures` (3) and `providers` (4); in `media`, `image-selections` (4), `removal` (4) and `figure-renders` (3); in `processing`, `questions` (8), `attempts` (5), `brief` (4), `jobs` (5) and `sessions` (6, with `session-input.ts` left at the top level).
+Groups, to be settled on PR-C's base:
 
-Other readers found: `clock-rule.json` lists five of the `agents` files to move; `table-ownership.json` names eleven repositories to move, in `joined` and `fragments` entries; `scripts/native-session-probe/codex.cjs` names `agents/codex.ts`. One file to move, `media/local-launcher.ts`, works out a path from its own location, and it is in the `decoder` group that stays.
+- `agents`: `credentials` (`credential-command-channel`, `credential-commands.service`, `credential-routes`), `failures` (`failure-model`, `failures.repository`, `failures.service`, `sign-in-failures.service`) and `providers` (`claude`, `codex`, `provider-status-channel`, `provider-status.service`). `guest-credential-output.ts` has importers outside the group and stays. `raw-output` would move without `raw-output-storage.service.ts`; whether a group missing that file is worth making is decided on the base.
+- `media`: `image-selections` (4 source files), `removal` (4), `figure-renders` (3) and `blobs` (7). `decoder` would move without `decoder-runner.ts` and the two `*-main.ts` entry points, and is likely left for later.
+- `processing`: `questions` (8), `attempts` (5), `brief` (4), `jobs` (5) and `sessions` (6, with `session-input.ts` left at the top level).
+
+Other readers found: `clock-rule.json` lists five of the `agents` files to move; `table-ownership.json` names eleven repositories to move, in `joined` and `fragments` entries; `scripts/native-session-probe/codex.cjs` names `agents/codex.ts`. One candidate, `media/local-launcher.ts`, works out a path from its own location; it is in the `decoder` group.
