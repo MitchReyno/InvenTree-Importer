@@ -62,10 +62,10 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - [ ] 1.4.1 the size cap's first stage, and the fallback's byte bound with five maximum-length identifiers, a `route` and an error;
   - [ ] 1.4.2 a token redacted in a message, a field and an error's text;
   - [ ] 1.4.3 the level policy: `trace`, `fatal` and `silent` refused from `INTAKE_LOG_LEVEL`; a `trace` call written as `debug` at a `debug` minimum; `configureLog` changing what `formatRecord` yields.
-- [ ] 1.5 GREEN: write the module (D1, D2), its output stream (D4) and the call hook (D2, D5).
+- [ ] 1.5 GREEN: write the module (D1, D2), its output stream (D4) and the call hook (D2, D5). Make `errorRecord` record an aggregate entry that throws when read as a marker and keep the rest; if that closes #693, remove its `TODO` and say `Fixes #693` in the PR.
 - [ ] 1.6 Make the old names work on the module (D10): `processLog` and `EventLog` (`write`, `child`, `redirect`, `enabled`) write through it; `discardLog` writes nothing; `recordingLog` stays an independent recorder with its own options. Replace the old fallback assertions in `event-log.test.ts` with the new fallback's, and adapt the other logger tests only where they assert `dropped_fields` or an always-written record below the minimum.
 - [ ] 1.7 Have `runEntrypoint` call `configureLog` and keep handing `main` a logger, keeping the invalid-level refusal path and registering the environment's credentials before the level is read. The failure-run helpers accept `undefined` as their first argument, writing to the logger when given one and to `log` when given `undefined`, with a test for each. Their existing tests keep passing unchanged.
-- [ ] 1.8 Add `captureLogs` to `tests/support` and the quiet preload to the test scripts (D8), with a test that a captured record does not reach stderr.
+- [ ] 1.8 Add `captureLogs` to `tests/support` and the quiet preload to the test scripts (D8). Test that a captured record does not reach stderr, and that an uncaptured write with no clock installed neither writes nor throws.
 - [ ] 1.9 Write the phase 1 codemod under `tooling/`, with tests for each call shape it converts, including the per-call level override and a logger passed to a failure-run helper.
 - [ ] 1.10 Update `docs/development.md`: a lifecycle record such as `vm_agent_drain_complete` needs the default level.
 - [ ] 1.11 Run the verification commands and the checks named above.
@@ -74,12 +74,12 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 
 - PR delivery: PR-A.
 - Outcome: both servers pass the Pino instance to Fastify, the request recorder writes through it, records carry their identifiers, and the dev launcher renders `message`.
-- Scope and approach: design D3, D6 and D9. Files: `src/api/server.ts`, `src/agents/tools/server.ts`, `src/events/request-recorder.ts`, `src/media/worker.service.ts`, `tests/support/web-logging.ts`, `tooling/dev/log-format.cjs`. The server factories keep their logger parameter, unused, until task 6, so callers under `src/operations`, `src/records` and `tests/support` are untouched. `src/events/fastify-logger.ts` is left in place, unused, until task 6.
+- Scope and approach: design D3, D6 and D9. Files: `src/api/server.ts`, `src/agents/tools/server.ts`, `src/events/request-recorder.ts`, `src/media/worker.service.ts`, `tests/support/web-logging.ts`, `src/events/log.pg-cause.integration.test.ts`, `tooling/dev/log-format.cjs`. The server factories keep their logger parameter, unused, until task 6, so callers under `src/operations`, `src/records` and `tests/support` are untouched. `src/events/fastify-logger.ts` is left in place, unused, until task 6.
 - Prerequisites: task 1.
 - Acceptance: the delta's "Records carry their request and work identifiers" and its "Web API request IDs and request records"; the main spec's tool-server and interface-line requirements unchanged.
 - TDD approach: RED for each scenario of the identifiers requirement, and for a header and query string absent from a `request.log` record. The request-recorder sequence test is the characterization suite for the recorder.
 - Verification:
-  - from `intake-server/`: `pnpm db:intake test:files tests/api/web-logging.integration.test.ts tests/api/web-process-logging.functional.test.ts src/events/request-recorder.sequence.integration.test.ts src/agents/tools/server.refusal.integration.test.ts`, plus the media worker's integration file;
+  - from `intake-server/`: `pnpm db:intake test:files tests/api/web-logging.integration.test.ts tests/api/web-process-logging.functional.test.ts src/events/request-recorder.sequence.integration.test.ts src/events/log.pg-cause.integration.test.ts src/agents/tools/server.refusal.integration.test.ts`, plus the media worker's integration file;
   - `npx tsx --test src/agents/tools/server.test.ts`;
   - `pnpm test:dev` for the renderer;
   - the full PostgreSQL and process tiers in CI.
@@ -92,11 +92,12 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - [ ] 2.2.3 a timer started at process start carries none, and a database pool error raised after the request that opened the connection carries none;
   - [ ] 2.2.4 a caller's own `request_id` field is replaced by the request's, once, from code below a route and through `request.log` in a late callback;
   - [ ] 2.2.5 `request.log.info({ req })` leaks no header or query string.
-- [ ] 2.3 GREEN: pass `loggerInstance: log`, set `requestIdLogLabel` on `SilentLogController`, add the `onRequest` context hook to both servers, and convert the request recorder to `log`, keeping its explicit IDs and levels.
+- [ ] 2.3 GREEN: pass `loggerInstance: log`, set `requestIdLogLabel` on `SilentLogController`, and add the `onRequest` context hook to both servers. Convert to `log` the request recorder, keeping its explicit IDs and levels, and the factories' own writes: `request_failed`, `tool_request_failed` and `session_tool_failed`. Keep both factory signatures.
 - [ ] 2.4 RED then GREEN, media: a record written during a claimed command's decode carries its `batch_id`, and an idle pass's record carries none. Open the context when the command is claimed.
-- [ ] 2.5 Have `tests/support/web-logging.ts` and the tool-server fixtures collect from both the recorder they still pass to unconverted routes and `captureLogs`, as one list (D10). Every existing assertion, such as the projection-fault test's `live_socket_closed` beside `request_completed`, keeps passing unchanged.
-- [ ] 2.6 RED then GREEN in `tooling/tests/dev-log-format.test.cjs`: a record with `message` and no `event` renders as a structured line, one with both shows both, and an event record with no `time` renders as it does today.
-- [ ] 2.7 Run the verification commands; attach a `pnpm dev` start and stop listing to the PR.
+- [ ] 2.5 Have `tests/support/web-logging.ts` and the tool-server fixtures collect from both the recorder they still pass to unconverted routes and `captureLogs`, as one list (D10). Every existing assertion, such as the projection-fault test's `live_socket_closed` beside `request_completed`, keeps passing unchanged. Install a clock in these fixtures and in the request-recorder sequence test through `tests/support/clocks.ts`, since a capturing test now reads the process-wide clock.
+- [ ] 2.6 Move every test that reads `request_failed`, `tool_request_failed` or `session_tool_failed` straight from a recorder to `captureLogs`, including `src/events/log.pg-cause.integration.test.ts`. Find them by search and record the matches in `notes.md`.
+- [ ] 2.7 RED then GREEN in `tooling/tests/dev-log-format.test.cjs`: a record with `message` and no `event` renders as a structured line, one with both shows both, and an event record with no `time` renders as it does today.
+- [ ] 2.8 Run the verification commands; attach a `pnpm dev` start and stop listing to the PR.
 
 ## 3. Convert the web process and its services
 
@@ -152,7 +153,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - [ ] 5.3 Run the codemod over `src/agents`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
 - [ ] 5.4 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside `src/agents`.
 - [ ] 5.5 Guest start-up: build the runner image, start the built guest entry in it with no pairing material, and record in `notes.md` that it loads Pino from the image and writes its refusal as one JSON record on stderr.
-- [ ] 5.6 Guest marker, RED then GREEN: export the guest entry point's marker callback, and add a functional test that runs it in a child process beside a `log` call. Stderr holds one line exactly equal to `bench-turn-claimed` and one JSON record, and stdout is empty.
+- [ ] 5.6 Guest marker, RED then GREEN: add `writeTurnClaimed` to `events/interface-lines.ts`, have the guest entry point pass it as `onClaimed`, and add a functional test that runs it in a child process beside a `log` call. Stderr holds one line exactly equal to `bench-turn-claimed` and one JSON record, and stdout is empty.
 - [ ] 5.7 Search `src/agents` for `.write('` and for uses of a logger parameter, record and resolve each.
 - [ ] 5.8 Run the verification commands.
 

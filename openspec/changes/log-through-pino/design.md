@@ -33,7 +33,7 @@ Every record written through `log`, `request.log` or `fastify.log`, by any call 
 
 The contract test (task 1) runs every combination of:
 
-- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; an aggregate error whose `errors` getter throws; fields named `time`, `level`, `role` and `request_id`; a record over the size cap;
+- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; an aggregate error holding an entry that throws when read; fields named `time`, `level`, `role` and `request_id`; a record over the size cap;
 - **logger:** `log`, a request's `request.log`, and `fastify.log`, each built by the real server factory with the real log controller;
 - **context:** outside any request, inside one, and from a callback that runs after the response.
 
@@ -43,7 +43,7 @@ For each row it asserts, on the raw line as written:
 - G1 to G6, counting key occurrences in the raw text, because parsing a line hides a key written twice;
 - on error rows, the expected error record: its type, code and message, and `caught_by`.
 
-The error rows include an aggregate error whose `errors` getter throws. A new call shape found later is added to the matrix.
+The error rows include an aggregate error holding an entry that throws when read: its record keeps the aggregate's own detail and its readable entries. A new call shape found later is added to the matrix.
 
 ### D1. One module-level Pino instance
 
@@ -131,7 +131,7 @@ Only `time` and `level` skip redaction. The logger produces both, and D2 keeps c
 
 The `hooks.logMethod` hook of D2 also turns a bare error argument into `{ error }`, and replaces any `error` or `err` value with `errorRecord(value, caughtBy)` under `error`. `caughtBy` is the call's `event`, or `log` when it has none.
 
-The hook calls `errorRecord` inside a guard. `errorRecord` protects most reads but not all: an aggregate error whose `errors` getter throws escapes it today (#693). If it throws, the hook records a fixed `UnrecordableError` record naming `caughtBy`.
+`errorRecord` guards its reads with one exception: walking an aggregate error's entries can throw when an entry throws on being read (#693). Task 1 closes that in `errorRecord` itself, recording the unreadable entry as a marker and keeping the rest, so the record still leads with the server's own error and keeps the cause.
 
 **Rationale.** Pino reads `.message` from an `err` value to fill a missing message, before any formatter or serializer runs, and a throwing getter escapes. Converting first keeps "Recording SHALL never throw", "Logged failures lead with the server's own error" and the five-level cause bound. The hook is inherited by Fastify's child loggers. Pino's own `err` serializer never sees an error.
 
@@ -141,7 +141,7 @@ The hook calls `errorRecord` inside a guard. `errorRecord` protects most reads b
 
 Both servers pass `loggerInstance: log`, and keep `genReqId`, the request recorder and `SilentLogController`, now constructed with the request ID label (D3). The instance carries `req` and `res` serializers that keep only the method and the status code; an instance's serializers take precedence over Fastify's. `fastify-logger.ts` is deleted, and Fastify's own lines become plain `message` records with no `framework_*` event.
 
-The request recorder (`events/request-recorder.ts`) writes through `log` and keeps its explicit `request_id` fields and its level choices (health, readiness and static assets at `debug`).
+The request recorder (`events/request-recorder.ts`) writes through `log` and keeps its explicit `request_id` fields and its level choices (health, readiness and static assets at `debug`). The factories' own records move with it: `request_failed` in the web API's error handler, and `tool_request_failed` and `session_tool_failed` in the tool server. Written through `log` inside the request's context, they carry its ID. Both factories keep their logger parameter, now unused, until phase 2.
 
 ### D7. Raw-output events
 
@@ -150,8 +150,8 @@ The request recorder (`events/request-recorder.ts`) writes through `log` and kee
 ### D8. Tests
 
 - **Capturing:** `captureLogs(t)` in `tests/support` swaps the module's stream for one that keeps each line as written and its parsed record, and restores it when the test ends. It captures everything written through the module, Fastify's lines included.
-- **Quiet by default:** the test scripts already preload `tooling/test-placement/guard.mjs`. A second preload sets the stream to discard, so tests that pass `discardLog` today need nothing. Under Vitest this becomes a `setupFiles` entry.
-- **Level:** captured records include `debug`, as `recordingLog` does.
+- **Quiet by default:** the test scripts already preload `tooling/test-placement/guard.mjs`. A second preload switches the root logger off, so a test that does not capture writes nothing and never reads the clock for a timestamp. Tests that pass `discardLog` today need nothing more. Under Vitest this becomes a `setupFiles` entry.
+- **Level and clock:** `captureLogs` switches the logger on at `debug`, as `recordingLog` records, and restores it afterwards. A capturing test therefore needs a clock installed, through the existing helpers in `tests/support/clocks.ts`. The web-logging fixture and the request-recorder sequence test pass `systemClock` to the old logger today, so task 2 has them install one.
 
 **Rejected.** Detecting the test runner inside `log.ts` would put a test switch in production code.
 
@@ -206,7 +206,7 @@ Failure behaviour:
 - A failed stderr write stops further writes and never reaches the caller, as today.
 - An error whose properties throw when read is recorded through `errorRecord`'s guards (D5).
 - A value that cannot be serialized is recorded as its string form.
-- A record written with no clock installed throws `clock_not_installed` (assumption 1).
+- A record written at an enabled level with no clock installed throws `clock_not_installed` (assumption 1). The test preload keeps the logger off unless a test captures.
 
 ## Verification strategy
 
@@ -217,7 +217,7 @@ Failure behaviour:
 - **Existing suites:** the redaction property test, the request-recorder sequence test, the failure-run tests and the process logging tests keep passing, adapted only where they named `framework_*` events, `dropped_fields` or an always-written record.
 - **Guest:** the guest build leaves third-party packages external and loads them from the runner image. Two separate checks:
   - **Start-up in the image.** `scripts/build-guest.cjs` resolves `pino`, and the built guest entry, started in the runner image with no pairing material, loads Pino and writes its refusal as one JSON record on stderr. This needs only the image.
-  - **The marker.** The guest writes `bench-turn-claimed` only after a paired coordinator sends a command, and the paired test replaces the callback that writes it. Task 5 exports the entry point's own marker callback and adds a functional test that runs it in a child process beside a `log` call, reading stderr: one line is exactly `bench-turn-claimed`, the other is a JSON record, and stdout is empty.
+  - **The marker.** The guest writes `bench-turn-claimed` only after a paired coordinator sends a command, and the paired test replaces the callback that writes it. Importing the entry point starts a guest, so its callback cannot be tested there. Task 5 moves the marker write into `events/interface-lines.ts` as `writeTurnClaimed`, which the entry point passes directly as `onClaimed`. A functional test runs that function in a child process beside a `log` call and reads stderr: one line is exactly `bench-turn-claimed`, the other is a JSON record, and stdout is empty. The existing start-up test keeps covering the entry point itself.
 - **Launcher:** `pnpm test:dev`, with new cases for `message` records and the unchanged case of an event record with no `time`.
 - **Not verified by tests:** context across a DBOS workflow. Task 1 checks it by hand and records the result.
 - **How tests are run:** unit files with `npx tsx --test <file>`; integration and functional files with `pnpm db:intake test:files <file>...`; the full PostgreSQL and process tiers in CI.
