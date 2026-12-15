@@ -1,4 +1,5 @@
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { MANUAL_WALL_START, manualClock, useClock } from '#test/support/clocks.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
@@ -39,7 +40,7 @@ describe('log', () => {
   test('captures stopped out of order hand back to the one still running, then to the process', (t) => {
     useClock(t, manualClock().clock)
     const before = configureLog({ role: 'before', level: 'warn' })
-    t.after(() => configureLog(before))
+    testCleanup(t).after(() => configureLog(before))
     const first = startLogCapture({ role: 'first' })
     const second = startLogCapture({ role: 'second', level: 'error' })
 
@@ -60,7 +61,7 @@ describe('log', () => {
     useClock(t, manualClock().clock)
     const outer: string[] = []
     const restore = swapLogStream({ write: (raw) => outer.push(raw) })
-    t.after(restore)
+    testCleanup(t).after(restore)
     const captured = captureLogs(t)
     log.info('captured')
     assert.equal(single(captured).time, new Date(MANUAL_WALL_START).toISOString())

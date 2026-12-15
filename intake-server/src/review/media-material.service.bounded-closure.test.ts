@@ -1,10 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { requireBoundedClosure } from '#/review/media-material.service.ts'
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

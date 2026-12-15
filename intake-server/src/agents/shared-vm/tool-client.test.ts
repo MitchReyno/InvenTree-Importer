@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -12,7 +12,6 @@ import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/sh
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

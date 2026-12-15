@@ -66,15 +66,15 @@ Complete and verify a checkbox action, then check it before committing the work,
 ## 3. Intake unit and policy
 
 - PR delivery: PR-C.
-- Outcome: The 135 unit files and the policy files run under Vitest; the integration and functional files still run under the built-in runner.
+- Outcome: The unit files (143 when the work was done) and the policy files run under Vitest; the integration and functional files still run under the built-in runner.
 - Prerequisites: PR-A merged; BI-052 archived; BI-063's intake moves merged; BI-055's test changes merged.
 - Verification: `pnpm test:intake`, `pnpm lint`, `pnpm lint:tests`, `pnpm typecheck:intake`, `pnpm test:tooling`.
 
-- [ ] 3.1 Confirm the prerequisites and tell the three other changes' sessions the PR is opening.
-- [ ] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping. Give `ui-events-channel.test.ts`'s cases their own deadline if its 5-second suite timeout was relied on.
-- [ ] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point. Show through the launcher that a Vitest file a name filter leaves with no case still gets its result line.
-- [ ] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names. Run the aggregate `test` script with the fast baseline's report destinations and show both suites in the artifacts.
-- [ ] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
+- [x] 3.1 Confirm the prerequisites and tell the three other changes' sessions the PR is opening.
+- [x] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping. Give `ui-events-channel.test.ts`'s cases their own deadline if its 5-second suite timeout was relied on.
+- [x] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point. Show through the launcher that a Vitest file a name filter leaves with no case still gets its result line.
+- [x] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names. Run the aggregate `test` script with the fast baseline's report destinations and show both suites in the artifacts.
+- [x] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
 
 ## 4. Intake integration
 
@@ -98,7 +98,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, both with the sweep as `globalSetup`, and move the scripts; `test:process:serial` sets `INTAKE_TEST_NO_SWEEP`, which the script parser shared by the collection check and the static placement check learns to read, with a fixture in each check for a converted serial file. Show through the launcher that a serial-only selection is swept once. Make the runner give the functional rule's verdict, with its three fixtures.
 - [ ] 5.3 Add `test:process:mounted`, called only from `test:process:serial`, with the merge and its test, and list the nine files in the collection check. Teach the static placement check (`check.cjs`) the new owner: add the script to its owner list, expect it for the nine files in place of the suffix's script, and take the kept files out of the Vitest globs it reads, with an exactly-once fixture.
 - [ ] 5.5 Dispatch the deep workflow on the PR's head, run the contention check with one checkout on each runner, and replay a pre-conversion commit and the head through the baseline workflow.
-- [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing.
+- [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing. `tier_baseline.py` decides whether a measured commit writes a case list by finding `INTAKE_TEST_INVENTORY` in `intake-server/package.json`. Once no script carries that name, make it recognise a commit whose tiers run on Vitest, with its test.
 
 ## 6. Clean up and guides
 

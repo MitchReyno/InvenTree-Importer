@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
@@ -9,7 +9,6 @@ import {
   renditionDimensions,
 } from '@invimport/contracts/media'
 import { parseDecoderOutput, webpDimensions } from '#/media/decoder-output.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

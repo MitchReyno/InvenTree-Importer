@@ -1,8 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { checkClaudeToken } from './claude-token-check.ts'
-import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 
 useSystemClock()

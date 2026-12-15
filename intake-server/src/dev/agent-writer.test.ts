@@ -2,10 +2,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, symlink, chmod, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { AGENT_WRITER_FILE, readAgentWriterUrl, ensureAgentWriter } from '#/dev/agent-writer.ts'
-import { describe } from 'node:test'
 
 describe('agent-writer', () => {
   const databaseName = `intake_dev_${'a'.repeat(32)}`

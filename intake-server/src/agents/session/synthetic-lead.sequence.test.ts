@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's seeded sequences of Review events, and the sequences they found failing.
-import { after, test } from 'node:test'
+import { afterAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'
@@ -21,7 +21,6 @@ import {
   saved,
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -725,7 +724,7 @@ describe('synthetic-lead.sequence', () => {
       })
     }
     // After the file's tests, so a run filtered to some chunks still reports the seeds it started.
-    after(() => {
+    afterAll(() => {
       executed.report()
     })
   }

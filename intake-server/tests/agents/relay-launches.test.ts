@@ -1,7 +1,6 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { relayLaunches } from '#test/support/relay-launches.ts'
-import { describe } from 'node:test'
 
 describe('relay-launches', () => {
   const RUN = '0f8fad5b-d9cb-469f-a165-70867728950e'

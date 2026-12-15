@@ -1,7 +1,6 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { catalogueCreationSwitch, devConfig } from '#/config.ts'
-import { describe } from 'node:test'
 
 describe('config', () => {
   test('the fake development profile is the owned test target; others are configured targets', () => {

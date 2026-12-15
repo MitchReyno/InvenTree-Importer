@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { validate, type MatchLotDto, type MatchQuestionDto } from '@invimport/contracts'
 import {
@@ -8,7 +8,6 @@ import {
   matchWork,
   type MatchWorkJob,
 } from '#/processing/match/work.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

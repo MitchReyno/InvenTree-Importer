@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
@@ -7,7 +7,6 @@ import {
   samePartAttachmentBytes,
 } from '#/execution/attachments/part-attachment-wire.ts'
 import { qualifiedAttachmentPath } from '#/inventory/transport.ts'
-import { describe } from 'node:test'
 
 describe('part-attachment-wire', () => {
   const bytes = Buffer.from('literal approved documentary bytes Ω')

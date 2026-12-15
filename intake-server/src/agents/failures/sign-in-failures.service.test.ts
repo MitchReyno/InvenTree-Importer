@@ -1,4 +1,4 @@
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { CLAUDE_ERROR_KINDS, CODEX_ERROR_KINDS } from '@invimport/contracts'
 import { refusesCredential } from './sign-in-failures.service.ts'

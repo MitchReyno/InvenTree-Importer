@@ -19,6 +19,9 @@ const DEEP_TIMEOUT_MS = 15 * 60_000
 const VITEST = 'vitest'
 const NODE_TEST = 'node:test'
 
+/** Loaded before each intake-server test file: a test that captures no logging writes none. */
+const INTAKE_SETUP = ['tests/support/quiet-logs.ts']
+
 /**
  * Each package's Vitest projects, as globs over package-relative paths. `guarded` projects load
  * the placement guard. A package with no projects runs every file under the built-in runner.
@@ -46,7 +49,25 @@ const PROJECTS = {
     },
     { name: 'integration', include: ['tests/integration/local/**/*.test.ts'] },
   ],
-  'intake-server': [],
+  // By suffix, in `src` and `tests` alike. Integration and functional files stay on the built-in
+  // runner until their own conversions.
+  'intake-server': [
+    {
+      name: 'unit',
+      include: [
+        'src/**/!(*.policy|*.integration|*.functional|*.functional.serial).test.ts',
+        'tests/**/!(*.policy|*.integration|*.functional|*.functional.serial).test.ts',
+      ],
+      guarded: true,
+      setupFiles: INTAKE_SETUP,
+    },
+    {
+      name: 'policy',
+      include: ['src/**/*.policy.test.ts', 'tests/**/*.policy.test.ts'],
+      guarded: true,
+      setupFiles: INTAKE_SETUP,
+    },
+  ],
 }
 
 /**
@@ -97,6 +118,7 @@ function projectConfig({
   env = {},
   timeoutMs = TIMEOUT_MS,
   nodeFlags = [],
+  setupFiles = [],
 }) {
   return {
     extends: true,
@@ -111,7 +133,7 @@ function projectConfig({
       hookTimeout: timeoutMs,
       runner: RUNNER,
       env: { TEST_RUNNER_NODE_PACKAGE: '1', ...env },
-      setupFiles: guarded ? [PLACEMENT_GUARD] : [],
+      setupFiles: [...(guarded ? [PLACEMENT_GUARD] : []), ...setupFiles],
       execArgv: [...nodeFlags, ...(guarded ? GUARD_PRELOAD : [])],
     },
   }
@@ -129,7 +151,8 @@ function vitestProjects(packageName, projects = projectsOf(packageName)) {
 
 /**
  * The reporters of a package's run. CI asks for the JSON report the speed budgets read through
- * `TEST_VITEST_JSON`, and for the case list through `TEST_INVENTORY`, which the reporter reads.
+ * `TEST_VITEST_JSON`, for the case list through `TEST_INVENTORY`, which the reporter reads, and
+ * for the JUnit file a tier baseline keeps through `TEST_VITEST_JUNIT`.
  */
 function reporting(env = process.env) {
   const reporters = ['default']
@@ -137,6 +160,10 @@ function reporting(env = process.env) {
   if (env.TEST_VITEST_JSON) {
     reporters.push('json')
     outputFile.json = env.TEST_VITEST_JSON
+  }
+  if (env.TEST_VITEST_JUNIT) {
+    reporters.push('junit')
+    outputFile.junit = env.TEST_VITEST_JUNIT
   }
   if (env.TEST_INVENTORY) {
     reporters.push(INVENTORY_REPORTER)

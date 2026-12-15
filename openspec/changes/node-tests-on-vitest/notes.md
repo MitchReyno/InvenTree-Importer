@@ -274,6 +274,128 @@ Two non-blocking notes, both fixed in the commit that adds this entry, which cha
 
 A correction to the check behind `50f031ea6`: the impact note for that commit says the speed report passed over this PR's CI reports with the new gate. The run made before the commit had exited 1, because CI's reports name files by the runner's absolute paths, which a local checkout cannot match, so every file read as missing. Run again with those paths rewritten to the checkout, it passes: 29.67 s against 60 s, with the one unit file over its budget allowed under #643.
 
+### PR-C: intake unit and policy
+
+2026-12-16T00:43:26+11:00, PR-C, task 3. Base `5d4106922`. BI-052, BI-055 and BI-063 are archived on `main`. The sessions that own inject-the-clock, log-through-pino, the import sorting in #886, the intake query organisation and the folder grouping were told the PR is opening. inject-the-clock answered that it has no open branch on intake tests, that draft #901 is superseded by #903 and left for Mitch to close, and asked that its three `TODO(#931)` and `TODO(#902)` comments survive; the two in unit files are unchanged.
+
+The codemod converted all 150 files: 143 unit and 7 policy. By hand afterwards:
+
+- Four files with subtests, below.
+- 17 test callbacks lost a context parameter nothing reads once `t.mock` became `vi`, in `credential-command-channel.test.ts`, `shared-vm-startup.test.ts`, `connection-status.test.ts`, `clock.test.ts`, `clocks.test.ts` and `startup-owner.test.ts`.
+- `claude-transcripts.test.ts` types its helper's context as `TestHooks`, since the Vitest context has no `after`.
+
+Case lists, base against converted, under the `quick` profile. Policy is equal at 62 cases in 7 files. Unit is equal with the mapping at 1,329 cases in 143 files, 466 entries applied; the base has 2,356 rows. Before round 1 it was 1,334: the clock file then had five cases that only checked the case before them. The 139 files without subtests are equal with no mapping.
+
+| File | Old rows | New rows | What the mapping says |
+| --- | --- | --- | --- |
+| `src/inventory/transport.test.ts` | 36 | 35 | One parent dropped. It bound a listener, looped over its subtests and closed the listener. The subtests are cases of a `describe` with its name; the listener is bound in `beforeAll` and closed in `afterAll`. |
+| `src/research/research-protocol.test.ts` | 18 | 16 | Two parents dropped. Each only looped over its subtests, which are cases of a `describe` with its name. |
+| `src/agents/shared-vm/credentials/shared-vm-credential-intent.test.ts` | 119 | 26 | One looping parent dropped, as above. 92 `stopped after step N` rows dropped: `everyStop` started one subtest per step until the change finished. Each step now runs in a `cleanupScope` inside its parent case, which keeps the step's own guest directory and its removal, and a failed step throws `the invariants failed after a stop at step N` with the assertion as its cause. The four rollback parents become `stopped at every step of the import`, beside `stopped before the import started`, and keep the parent's check of how many steps ran. |
+| `tests/app/clocks.test.ts` | 1,145 | 214 | Four `inside` rows dropped: each parent ran one subtest and then asserted what its end put back. The parent is now one case with the subtest's body, and it makes that assertion in the last cleanup it registers, which runs after the helpers' own. The sequence parent is dropped: it started the seeds and checked each one's end, and each seed is now a case that makes that check in its last cleanup. 926 `sub` rows dropped, in 361 entries: a nested stretch is a `cleanupScope` inside its seed, checked by the same `endSub` step. |
+
+Departures from the plan:
+
+- **`cleanupScope` is new in `test-kit`.** The plan folded every subtest into a case. A subtest started while its parent runs cannot be one, because Vitest collects before it runs. Two files need the same thing, so it is one helper with its own tests. `design.md` now says so.
+- **A mapping entry can drop several rows of one name.** The seeded clock sequence lists `sub` up to nine times under one path. An entry with `"rows": n` drops exactly `n`; any other count is an error, and so is `rows` on an entry that does not drop. The comparator's tests cover each.
+- **The clock helpers' nesting test no longer nests real tests.** Its top level is still a real test, whose end its own last cleanup checks. Below that, a stretch ends when its cleanup scope does. `testCleanup` is what turns either into the helper's `after`, and it has its own tests under both runners.
+- **`ui-events-channel.test.ts` needed no change.** Its suite's 5-second timeout is each case's deadline under Vitest, which is what the suite relied on.
+- **The collection check needed no change.** PR-A already follows intake's scripts by owner. Three mutations show it: the unit project taking policy files (`runs a file more than once`), the policy project without `tests/` (`none of ... runs`), and `test:unit` naming the policy project (`more than one of ... runs`).
+- **The fast baseline sets two pairs of report names**, as `design.md` now says. `reporting()` reads `TEST_VITEST_JUNIT` for Vitest's JUnit reporter. Run locally with all four set, the aggregate `test` wrote a JUnit file of 150 suites and 1,411 cases and a case list of 150 files, 7 of them policy, with no invalid row.
+- **Six tooling tests read intake's unit scripts as built-in-runner scripts.** `intake-suites.test.mjs` drives the suite reporter through `test:pg`, which is still on that runner. `intake-placement.test.mjs` expects three built-in scripts and checks the two projects' deadline, guard and one-suite rule. `test-scripts.test.mjs` reads the unit and policy scripts through their projects. `test-placement.test.mjs` runs every built-in guard control through the test kit's command, the one package script that still runs unit files under that runner. `node-packages-vitest.test.mjs` and `run-test-files.test.mjs` expect the new owners, and the first gains a run of intake's real projects over one file of each kind.
+- **Two workflow script tests read the same scripts.** `test_ci_paths.py` finds the files a Vitest script collects by asking the ownership list which project owns each test file, so the check that `test:policy` keeps the three required source audits still reads real files, and it now also shows a script on the wrong project missing all three. `test_shard_rollups.py` expects the JUnit names only on the built-in-runner scripts.
+
+Launcher, on converted files: three files give three `test-file pass ... runner=vitest` lines. With a name pattern that matches one case of one file, the other file still gets its line with `passed=0`, and the run passes. A pattern that matches nothing fails with `the name pattern ran no case`. One integration file through `pnpm db:intake test:files` still passes under `runner=node:test`.
+
+Mutations, each restored from a backup copy and compared byte for byte:
+
+- Mock: with ordinary reads given the extended deadline in `src/inventory/transport.ts`, `only the active credential health reads receive the extended transport deadline` fails on the values its `AbortSignal.timeout` spy recorded.
+- Fake timers: with the probe deadline doubled in `src/header/connection.ts`, the two cases that advance a fake `setTimeout` by the deadline time out.
+
+Coverage: `pnpm coverage intake-server` passes and its covered-file list equals `main`'s, 494 files (the `coverage-intake` artifact of run 49531160620 on `5d4106922`).
+
+Timing, locally on a busy machine: the unit tier took 45 s under the built-in runner and 34 s under Vitest with the `quick` profile, and 55 s under Vitest with the `ci` profile against a 168 s gate. The speed report on the `ci` run names two files over the 2.6 s file budget, `credential-versions.test.ts` and `credential-command.claude-versions.test.ts`. Both are slower still in the base run's JUnit on this machine, so CI's own run decides. The executed-tuple lines the deep workflow reads from the log come through Vitest unchanged: 15 lines before and after.
+
+Deep profile, locally: 1,508 of 1,511 unit cases pass in 539 s. The three that fail are the `fast-check: sequences of Review events` cases of `synthetic-lead.sequence.test.ts`, each stopped at the 60-second deadline. The deadline is the one the built-in runner had, and `main`'s deep run passes them in 38 to 46 s (run 49534968447). On this machine, at a load of 11 to 33 from other work, one of them took 59.7 s under the built-in runner alone. A profile of the file's seeded cases under each runner, guard included, shows the worker busy for 9.1 s under Vitest and 13.2 s under the built-in runner, so the conversion does not slow them. Most of that time is the placement guard resolving the real path of each file call. The pull request changes `test-kit`, so the Deep workflow runs on it and decides.
+
+#### Adversarial pass before round 1 (PR-C)
+
+2026-12-16T00:43:26+11:00, PR-C, task 3. Made on the working tree that became the PR's first commit.
+
+- **A clock helper that never restores.** With `useClock` registering nothing, 177 of the rewritten file's 219 cases fail, three of the four `after it ends` cases among them. The fourth passes, rightly: its clock ended with the `withClock` around it, which is what it tests.
+- **A cleanup scope that runs nothing.** 174 clock cases fail at `endSub`, and the helper's own four tests fail.
+- **A file under two projects, under none, or a script on the wrong project.** The three collection mutations above; each fails the check.
+- **A unit or policy file that writes beside itself, in intake's real projects.** Refused in both, and neither project collects an integration or functional file.
+- **A failed step that hides its assertion.** A probe file shows Vitest printing the step's error and `Caused by:` the assertion.
+- **A pair run alone.** An `after it ends` case selected by a name filter fails with `clock_not_installed`, since nothing installed a clock before it. It cannot pass wrongly. Left as it is, as `test-kit`'s pairs are.
+- **A mapping that hides a lost case.** `rows` drops only rows of one exact name, and only that many.
+- **An old commit measured by the new fast job.** A commit whose fast suite is on the built-in runner reads only its own two names.
+
+Found and fixed during the pass: nothing beyond the items above.
+
+#### Round 1 (PR-C)
+
+2026-12-16T01:33:21+11:00, PR-C, task 3. gpt-6.2-sol, read-only, on `903b2727e`. One blocking finding and three others. All four are fixed.
+
+1. **Blocking: a seed of the clock test selected alone passed without its end check.** Each seed left its `endTest` check for the next case, so `--name-pattern='seed 1$'` ran the seed and skipped the check, and the last case alone passed on nothing. Fixed: a seed registers the check as its last cleanup. The clock helpers register through `testCleanup`, which runs cleanup in registration order, so the check runs after theirs, in the same case. The four `inside` and `after it ends` pairs became single cases the same way, which also removes the pair that failed when its second half was selected alone. With `useClock` registering nothing, one seed selected by name fails, and the whole file fails 203 of 214: every seed and three of the four single cases. The fourth passes, rightly, as before.
+2. **The codemod faked a timer's setter and left its clear function real.** The built-in runner fakes `clearTimeout` with `setTimeout`; Vitest fakes only what `toFake` lists. A cleared fake timer therefore still fired. No assertion depended on it today. Fixed in the codemod, which adds each faked setter's clear function, with a test, and in the eight calls it had converted, in four files.
+3. **`cleanupScope` lost the work's error when its cleanup also failed.** It now throws an `AggregateError` of both, with the work's error as its cause, and has a test.
+4. **The codemod renamed a file's own `after` helper to `afterAll`**, in `synthetic-lead-state.test.ts`. It now renames `before` and `after` only when the file imports them from the runner, with a test, and the helper has its name back. A search of every converted file in the four packages for `beforeAll(` or `afterAll(` without the import found only that file.
+
+Found by my own rerun, not the review: `903b2727e` fails one tooling test. The assertion I added to `test_shard_rollups.py` spelled a runner command in a string, which `direct-runner-calls.test.mjs` reads as a call outside the launcher. I had run the tooling suite before that edit and not after. The assertion now checks the script's first word. Every check was rerun on the final tree before the fix commit.
+
+Impact check of the fixes, before round 2:
+
+- **Readers.** `cleanupScope` is used by the credential-intent file's `everyStop`, which wraps a failed step's error as a cause, and by the clock file's nested stretches. Both still get the work's error alone when cleanup succeeds. The codemod's readers are its tests and PR-D and PR-E, which run it next.
+- **Siblings, by search.** `git grep -n -i "after it ends\|the next case\|second asserts\|consecutive cases"` over tests and guides: the clock file (fixed), and `test-kit/tests/unit/local/owned-cleanup.test.ts`, whose pairs come from PR-A. There the second case of a pair asserts on what the first left, so alone it fails; no check can be skipped silently, and it stays. `git grep -n toFake` outside the frontend: eleven calls, the eight with a setter fixed and three that fake only `Date`.
+- **Order.** The end check must be registered after every `useClock` call of its case; each case registers it as its last statement. Registered earlier, it would run before a later helper's cleanup and fail, not pass.
+- **Case list.** Rebuilt: the mapping drops the four `inside` rows and the sequence parent in place of renaming five parents. Equal at 1,329 cases, 466 entries.
+
+#### Round 2 (PR-C)
+
+2026-12-16T01:54:01+11:00, PR-C, task 3. gpt-6.2-sol, read-only, on `f655409d0`. No blocking finding. It confirmed the four fixes of round 1 in the files and that the reworded assertion passes the direct-runner rule.
+
+Two low notes, both limits of the codemod on input that no file has, and both more cases of round 1's two codemod classes:
+
+- The clearer check compares quoted text. A comment naming `'clearTimeout'` inside the list stops the insertion, and a clearer already listed in the other quote style is added twice.
+- In a file that imports `after` from the runner, an object method declared as `after() {}` is renamed with the hook.
+
+Neither is fixed. The five timer lists and every `before` and `after` in the integration and functional files still to convert were searched: none has a comment or mixed quotes in a timer list, and none declares such a method. Task 6.1 removes the codemod once those files are converted, so the limits end with it and are not known issues. PR-D and PR-E read the converted timer lists and hook names in their diffs, as this PR's review did.
+
+#### CI timing and the deep comparison (PR-C)
+
+2026-12-16T02:14:15+11:00, PR-C, task 3.5. From CI on `eb028782d` (runs 49569025982 and 49569025595), against `main`'s runs on `5d4106922` under the built-in runner (49531160669 and 49534968447). Every check passed.
+
+| Run | Built-in runner | Vitest |
+| --- | --- | --- |
+| `test:unit`, timed whole, `ci` profile | 127.2 s | 65.0 s |
+| `Intake Tests / Unit` job | 2 min 36 s | 1 min 35 s |
+| `Intake Tests / Policy` job | 34 s | 27 s |
+| Deep `Intake unit` job | 7 min 39 s | 5 min 18 s; the run itself 290 s |
+| The three `fast-check: sequences of Review events` cases, `deep` | 44.4, 46.4 and 38.2 s | 32.4, 33.8 and 29.0 s |
+
+- **Gate.** `intake-server test:unit` is re-based from 168 s to 130 s, twice the measured run. CI's own report replayed against the new gate passes at 64.95 s. The two files over the 2.6 s file budget in that report, `projection-gate.service.test.ts` at 3.02 s and `dispatcher-client.test.ts` at 2.71 s, are the ones already allowed under #643. The two credential files that were over it locally are not over it in CI.
+- **Deep.** The three seeded cases that stopped at the deadline on the loaded machine pass in CI with about half the deadline to spare, faster than under the built-in runner. The deep unit run has 143 files and 1,506 cases.
+- **Executed tuples.** The deep unit log carries the same 15 harness and variant pairs as `main`'s, each on the `deep` profile with the same count. The ten seeded ones have the same tuples. The five fast-check ones differ, as they do between any two runs: fast-check draws a new seed each time and prints it for replay.
+
+#### The deep unit run's case deadline (PR-C)
+
+2026-12-16T02:29:25+11:00, PR-C, task 3. On `75b6956c6`, whose only changes since the green `eb028782d` are the notes, a task box and the gate value, the Deep workflow's `Intake unit` job failed (run 49573804771): the three `fast-check: sequences of Review events` cases stopped at 60 s, and the run took 500 s against 290 s.
+
+- **Cause.** That runner's disk was slow. Between the two runs, the cases that compute ran at the same speed (the child lifecycle sequence 47.4 and 49.9 s, the raw-output properties within 8 percent), and the ones that write files ran 1.7 to 3.4 times slower: `synthetic-lead.resume.test.ts` 21.7 and 36.0 s, the credential-intent file 5.2 and 9.2 s. The three cases write a checkpoint at every step, ten times as many steps as under `ci`.
+- **Not new with Vitest.** The 60-second deadline is the built-in runner's, and those cases took 38 to 46 s under it on `main`. A disk this slow would have stopped them there too. I had read the first green run as settling it; one run does not.
+- **Fix.** `deep.yml` gives the intake unit run a five-minute case deadline, as it gives the frontend run a longer one for the same reason. The collection check refused any argument after a script's name in a workflow. It now reads `--testTimeout` after a script that is a single Vitest run, since pnpm hands the argument to a script's last command, and still refuses it elsewhere and refuses anything after it. A 1 ms deadline passed the same way fails 627 cases, which shows the argument reaches Vitest and overrides the project's deadline.
+- **Not done.** The projects' own deadline stays 60 s, so the `ci` and `quick` runs are unchanged.
+
+Adversarial pass on it, before round 3: the deadline followed by `--project policy` or `-t name`, written with a space or with a word for its value, and passed to a script that ends in the kept file's built-in-runner command are each refused by the check, with tests. With the check reading the deadline for any script, the last of those tests fails; the file was restored from a copy. The intake `test` script is also a single Vitest run, so the check would read a deadline there too, which pnpm would hand to Vitest. Nothing found.
+
+#### Round 3 (PR-C)
+
+2026-12-16T02:36:27+11:00, PR-C, task 3. gpt-6.2-sol, read-only, on `79873095f`, covering the three commits since round 2. No blocking finding. It confirmed that the only workflow call read differently is the deep intake unit one, whose script is a direct Vitest run.
+
+One low note, fixed: a quoted word after a script call passed the check, which took its opening quote for the end of a quoted command around the call. A file filter written as `"x.test.ts"` after the call, or after the deadline, was therefore read as no argument. That is older than this PR: the check has accepted a quote there since PR-A. A quote now ends the call only when the text before the call, on its line, leaves that quote open, as `time-runs.cjs "…" "name=pnpm … test:unit"` does. Tests cover a double- and a single-quoted filter, one after the deadline, and a line with a closed quote earlier on it. The real workflows still pass the check.
+
+This fix landed after round 3 and was not reviewed again; the loop is capped here, at three rounds, with nothing blocking in the last two.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

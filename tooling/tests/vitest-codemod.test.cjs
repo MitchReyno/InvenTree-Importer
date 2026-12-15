@@ -37,6 +37,15 @@ test('suite hooks are renamed, and other calls named before or after are left', 
   assert.equal(body, 'beforeAll(() => {})\nafterAll(async () => {})\nclock.after(5)\nrunBefore()\n')
 })
 
+test("a file's own helper named before or after keeps its name", () => {
+  const { importLine, body } = converted(
+    'function after(event) {}\nafter(1)\nbefore(() => {})\n',
+    "import { before, describe, test } from 'node:test'\n",
+  )
+  assert.equal(importLine, "import { beforeAll, describe, test } from 'vitest'")
+  assert.equal(body, 'function after(event) {}\nafter(1)\nbeforeAll(() => {})\n')
+})
+
 test("a test's cleanup hooks keep their order through testCleanup", () => {
   const kit = "import { testCleanup } from '@invimport/test-kit'\n"
   assert.equal(
@@ -91,6 +100,27 @@ test('restoring a spy and reading its calls use the Vitest names', () => {
   )
 })
 
+// The built-in runner fakes `clearTimeout` whenever it fakes `setTimeout`; Vitest fakes what is listed.
+test("a faked timer's clear function is faked with it, once", () => {
+  const { body } = converted(
+    [
+      't.mock.timers.enable({ apis: ["setInterval", \'setImmediate\'] })',
+      "t.mock.timers.enable({ apis: ['setTimeout', 'clearTimeout'] })",
+      "t.mock.timers.enable({ apis: ['Date'] })",
+      '',
+    ].join('\n'),
+  )
+  assert.equal(
+    body,
+    [
+      'vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", \'setImmediate\', \'clearImmediate\'] })',
+      "vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })",
+      "vi.useFakeTimers({ toFake: ['Date'] })",
+      '',
+    ].join('\n'),
+  )
+})
+
 test('fake timers use the Vitest clock', () => {
   const { importLine, body } = converted(
     [
@@ -106,7 +136,7 @@ test('fake timers use the Vitest clock', () => {
   assert.equal(
     body,
     [
-      "vi.useFakeTimers({ toFake: ['setTimeout', 'Date'], now: 1000 })",
+      "vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 1000 })",
       'vi.advanceTimersByTime(50)',
       'vi.setSystemTime(2000)',
       'vi.useRealTimers()',

@@ -6,6 +6,9 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { checkPackages, scriptRunnerArguments } from '../test-placement/check.cjs'
+import nodeProjects from '../test-placement/node-projects.cjs'
+
+const { vitestProjects } = nodeProjects
 
 const intake = resolve(import.meta.dirname, '../../intake-server')
 const scripts = JSON.parse(readFileSync(join(intake, 'package.json'))).scripts
@@ -214,11 +217,32 @@ test('global setup and functional files can spawn', (t) => {
 
 test('each intake selector guards its cases and hooks at 60 seconds', () => {
   const selectors = Object.values(scripts).filter((s) => s.startsWith('tsx --test '))
-  assert.equal(selectors.length, 6)
+  assert.equal(selectors.length, 3)
   for (const script of selectors) {
     assert.match(script, /--test-timeout=60000 /)
     assert.ok(script.includes('--test-reporter=../tooling/test-placement/suite-reporter.mjs '))
     assert.match(script, /--import ..\/tooling\/test-placement\/guard.mjs/)
+  }
+
+  // The unit and policy scripts run Vitest projects, which carry the same deadline, guard and
+  // one-suite rule.
+  for (const name of ['test', 'test:unit', 'test:policy']) {
+    assert.match(scripts[name], /^vitest run --project /)
+  }
+  const projects = vitestProjects('intake-server').map((project) => project.test)
+  assert.deepEqual(
+    projects.map((project) => project.name),
+    ['unit', 'policy'],
+  )
+  for (const project of projects) {
+    assert.equal(project.testTimeout, 60_000)
+    assert.equal(project.hookTimeout, 60_000)
+    // The guard loads first, then the file that keeps uncaptured logging quiet.
+    assert.equal(project.setupFiles.length, 2)
+    assert.match(project.setupFiles[0], /test-placement\/vitest-guard\.mjs$/)
+    assert.equal(project.setupFiles[1], 'tests/support/quiet-logs.ts')
+    assert.match(project.execArgv.join(' '), /test-placement\/install\.mjs/)
+    assert.equal(project.env.TEST_RUNNER_ONE_SUITE, '1')
   }
 })
 for (const hook of [true, false]) {

@@ -1,9 +1,8 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer, type Socket } from 'node:net'
 import type { Pool, PoolClient } from 'pg'
 import { cancelRunningStatement } from '#/db/database.ts'
-import { describe } from 'node:test'
 
 describe('database.cancel-statement', () => {
   /** A peer that accepts the cancel request's socket and never answers or closes it. */

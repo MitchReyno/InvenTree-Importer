@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type MediaSnapshotDto } from '@invimport/contracts'
@@ -17,7 +17,6 @@ import { canonicalMedia } from '#/media/encoding.service.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { manualInputFixture, emptyProcessingMedia } from '#test/support/processing-input.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

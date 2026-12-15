@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import {
@@ -6,7 +6,6 @@ import {
   isDesignatedOrigin,
   type TargetProfile,
 } from '#/inventory/transport.ts'
-import { describe } from 'node:test'
 
 describe('transport.designated', () => {
   const binding = { targetId: 'designated-target', contextId: 'designated-context' }

@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
@@ -16,7 +16,6 @@ import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { researchInputFixture } from '#test/support/research-input.ts'
 import { emptyProcessingMedia, manualInputFixture } from '#test/support/processing-input.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -416,10 +415,10 @@ describe('research-protocol', () => {
     }
   })
 
-  test('actual broker rechecks authority on opaque-call replay without repeating reads or receipts', async (t) => {
+  describe('actual broker rechecks authority on opaque-call replay without repeating reads or receipts', () => {
     for (const tool of ['lookup_inventory', 'read_evidence']) {
       for (const revoke of [false, true]) {
-        await t.test(`${tool}: ${revoke ? 'revoked' : 'current'}`, async () => {
+        test(`${tool}: ${revoke ? 'revoked' : 'current'}`, async () => {
           const fixture = researchInputFixture()
           const artifact = fixture.artifacts[0]
           const args =
@@ -530,9 +529,9 @@ describe('research-protocol', () => {
     }
   })
 
-  test('publication deadlines reap before a stalled callback settles and never start a later callback', async (t) => {
+  describe('publication deadlines reap before a stalled callback settles and never start a later callback', () => {
     for (const kind of ['proposal', 'question', 'terminal']) {
-      await t.test(kind, async () => {
+      test(kind, async () => {
         const input = inputFixture()
         const blocked = deferred()
         const started = deferred()

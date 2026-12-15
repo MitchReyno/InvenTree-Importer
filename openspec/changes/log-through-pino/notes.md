@@ -54,7 +54,12 @@ Search, from `intake-server`: `git grep -ln "request_failed\|request_completed\|
 
 ## Coordination with `node-tests-on-vitest`
 
-`intake-server` still runs on `node:test`. `captureLogs` registers its cleanup through `testCleanup(t).after` from `@invimport/test-kit`, which works under both runners. The quiet preload is an `--import` in the scripts and the runner; the Vitest move needs the same file as a setup file. Whichever change merges second takes a merge of `main`.
+The unit and policy move to Vitest (#944) merged while PR-A was in CI, so PR-A took the merge of `main` at `3a694927a`:
+
+- `log.test.ts`, `log.contract.test.ts`, `event-log.test.ts` and `agents/tools/server.test.ts` were converted with `tooling/vitest-codemod/to-vitest.cjs`; the last two took this change's side of the conflict first, and differ from `main` only by this change's edits.
+- The quiet preload is a Vitest setup file for the intake `unit` and `policy` projects (`tooling/test-placement/node-projects.cjs`), and stays an `--import` in the integration and functional scripts and in `run-test-files.cjs`.
+- `captureLogs` registers its cleanup through `testCleanup(t).after`, which works under both runners.
+- `tooling/tests/intake-suites.test.mjs` took `main`'s version, plus the empty preload file in its stand-in package.
 
 ## Open items
 

@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +15,6 @@ import {
 } from '#/dev/pg-identity.ts'
 import { developmentStateRoot } from '#/dev/target.ts'
 import { assertStateServer } from '#/dev/state.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

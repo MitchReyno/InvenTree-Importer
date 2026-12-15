@@ -1,10 +1,9 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import {
   chatHandled,
   type QualificationTrace,
 } from '../../scripts/native-session-qualification/chat.ts'
-import { describe } from 'node:test'
 
 describe('qualification-chat', () => {
   const session = '10000000-0000-4000-8000-000000000001'

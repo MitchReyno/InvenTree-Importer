@@ -1,38 +1,39 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it, vi } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 
 import { clock, installClock, processStartedAt, systemClock, type Clock } from './clock.ts'
 
 describe('processStartedAt', () => {
-  it("reads the process's time origin, which a mocked Date does not move", (t) => {
-    t.mock.timers.enable({ apis: ['Date'], now: 86_400_000 })
+  it("reads the process's time origin, which a mocked Date does not move", () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 86_400_000 })
 
     assert.equal(processStartedAt().getTime(), Math.trunc(performance.timeOrigin))
   })
 })
 
 describe('systemClock', () => {
-  it('reads epoch milliseconds through Date.now and leaves the date reading on the real clock', (t) => {
-    t.mock.method(Date, 'now', () => 1_000)
+  it('reads epoch milliseconds through Date.now and leaves the date reading on the real clock', () => {
+    vi.spyOn(Date, 'now').mockImplementation(() => 1_000)
 
     assert.equal(systemClock.epochMs(), 1_000)
     assert.notEqual(systemClock.wallNow().getTime(), 1_000)
   })
 
-  it('reads both wall members from a mocked Date', (t) => {
-    t.mock.timers.enable({ apis: ['Date'], now: 86_400_000 })
+  it('reads both wall members from a mocked Date', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 86_400_000 })
 
     assert.equal(systemClock.epochMs(), 86_400_000)
     assert.equal(systemClock.wallNow().getTime(), 86_400_000)
 
-    t.mock.timers.tick(250)
+    vi.advanceTimersByTime(250)
 
     assert.equal(systemClock.epochMs(), 86_400_250)
     assert.equal(systemClock.wallNow().toISOString(), '1970-01-02T00:00:00.250Z')
   })
 
-  it('reads monotonic time through performance.now', (t) => {
-    t.mock.method(performance, 'now', () => 42.5)
+  it('reads monotonic time through performance.now', () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => 42.5)
 
     assert.equal(systemClock.now(), 42.5)
   })
@@ -55,13 +56,13 @@ describe('the process-wide clock', () => {
 
   it('refuses a second install and installs again once the first is removed', (t) => {
     const remove = installClock(fixed(1))
-    t.after(remove)
+    testCleanup(t).after(remove)
 
     assert.throws(() => installClock(fixed(2)), /clock_already_installed/)
 
     remove()
     const removeSecond = installClock(fixed(2))
-    t.after(removeSecond)
+    testCleanup(t).after(removeSecond)
 
     assert.equal(clock.epochMs(), 2)
   })
@@ -74,7 +75,7 @@ describe('the process-wide clock', () => {
     assert.equal(clock.wallNow().getTime(), 10)
 
     removeFirst()
-    t.after(installClock(fixed(20)))
+    testCleanup(t).after(installClock(fixed(20)))
 
     assert.equal(epochMs(), 20)
   })
@@ -82,7 +83,7 @@ describe('the process-wide clock', () => {
   it('leaves the clock in place when a stale remove is called after a later install', (t) => {
     const removeFirst = installClock(fixed(1))
     removeFirst()
-    t.after(installClock(fixed(2)))
+    testCleanup(t).after(installClock(fixed(2)))
 
     removeFirst()
 
@@ -93,7 +94,7 @@ describe('the process-wide clock', () => {
     const same = fixed(3)
     const removeFirst = installClock(same)
     removeFirst()
-    t.after(installClock(same))
+    testCleanup(t).after(installClock(same))
 
     removeFirst()
 
@@ -102,7 +103,7 @@ describe('the process-wide clock', () => {
 
   it('passes a timer to the installed clock and returns its cancel', (t) => {
     const calls: number[] = []
-    t.after(
+    testCleanup(t).after(
       installClock({
         ...fixed(0),
         after: (ms) => {

@@ -1,6 +1,7 @@
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import { describe, test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -63,7 +64,7 @@ describe('event-log', () => {
   /** A temporary directory removed when the test ends. */
   function temporaryDirectory(t: TestContext) {
     const directory = mkdtempSync(join(tmpdir(), 'event-log-'))
-    t.after(() => rmSync(directory, { recursive: true, force: true }))
+    testCleanup(t).after(() => rmSync(directory, { recursive: true, force: true }))
     return directory
   }
 
@@ -75,7 +76,7 @@ describe('event-log', () => {
   ) {
     const restoreStream = swapLogStream(outputStream(fd, new LogRedactor()))
     const earlier = configureLog({ role: 'unset', level: 'info' })
-    t.after(() => {
+    testCleanup(t).after(() => {
       configureLog(earlier)
       restoreStream()
     })
@@ -87,7 +88,7 @@ describe('event-log', () => {
     const path = join(directory, 'log')
     const fd = openSync(path, 'w')
     let open = true
-    t.after(() => {
+    testCleanup(t).after(() => {
       if (open) {
         closeSync(fd)
       }

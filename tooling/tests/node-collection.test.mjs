@@ -283,6 +283,38 @@ test("a workflow call may be followed by the shell's words, not by arguments", (
   assert.deepEqual(problems(`run: ${call} -- tests/unit/local/a.test.ts\n`), [
     'ci.yml passes test-kit test an argument this check cannot read: -- tests/unit/local/a.test.ts',
   ])
+  // A quoted word after the call is an argument unless the call sits inside that quote.
+  for (const filter of ['"owned.test.ts"', "'owned.test.ts' 2>&1"]) {
+    assert.deepEqual(problems(`run: ${call} ${filter}\n`), [
+      `ci.yml passes test-kit test an argument this check cannot read: ${filter}`,
+    ])
+  }
+  assert.deepEqual(problems(`run: echo "$OUT" && ${call} "owned.test.ts"\n`), [
+    'ci.yml passes test-kit test an argument this check cannot read: "owned.test.ts"',
+  ])
+})
+
+test('a workflow may give one Vitest run a case deadline, and nothing else', () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}`, 'test:unit': 'vitest run --project unit' }
+  const unit = 'pnpm --filter @invimport/test-kit test:unit'
+  const problems = (line) => problemsOf(scripts, { workflows: [{ name: 'deep.yml', text: line }] })
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000 2>&1 | tee -a "$LOG"\n`), [])
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000\n`), [])
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000 --project policy\n`), [
+    'deep.yml passes test-kit test:unit an argument this check cannot read: --testTimeout=300000 --project policy',
+  ])
+  for (const unread of ['--testTimeout 300000', '--testTimeout=none', '--testTimeout=5 -t name']) {
+    assert.deepEqual(problems(`run: ${unit} ${unread}\n`), [
+      `deep.yml passes test-kit test:unit an argument this check cannot read: ${unread}`,
+    ])
+  }
+  assert.deepEqual(problems(`run: ${unit} --testTimeout=300000 "cleanup.test.ts" 2>&1\n`), [
+    'deep.yml passes test-kit test:unit an argument this check cannot read: --testTimeout=300000 "cleanup.test.ts" 2>&1',
+  ])
+  // pnpm would hand the deadline to the kept file's run, which is not Vitest.
+  assert.deepEqual(problems('run: pnpm --filter @invimport/test-kit test --testTimeout=300000\n'), [
+    'deep.yml passes test-kit test an argument this check cannot read: --testTimeout=300000',
+  ])
 })
 
 test('a workflow that shards a script runs every shard', () => {

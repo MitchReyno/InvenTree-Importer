@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's turns over a saved checkpoint, including one an earlier release wrote.
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -22,7 +22,6 @@ import {
   viewing,
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
