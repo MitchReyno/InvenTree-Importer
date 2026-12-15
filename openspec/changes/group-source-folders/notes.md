@@ -93,3 +93,13 @@ Follow-up, after PR-A merges (Mitch asked on 2026-12-15 whether these could be s
 Impact check of these fixes: the five files moved back and thirteen files' specifiers changed again; nothing else. Siblings, by `ls frontend/src/components/processing/*/*.test.tsx`: the eleven tests still in a group each mount their named subject directly, or a sibling in the same group (`AnsweredQuestion.test.tsx`, `SteppedAnswerForm.test.tsx`), and none mounts a parent from another group, which is what the three misplaced ones had in common.
 
 Rechecked after the fix: typecheck, `lint:frontend`, `lint:tests`, `lint:unused` and format pass. The folder's tests (29 files, 440 tests) failed one test on the first run, made while other checks were running, and passed on two reruns; the failing test's name was not captured. `vitest list` is equal to the base again.
+
+### Round 2 (PR-A, commit edef5bd5a, 2026-12-15)
+
+The fix was confirmed. Five more findings of round 1's class: tests in a group whose assertions also touch a child component from another group (`AnsweredQuestion`, `SteppedAnswerForm`, `ProcessingImages`, `SessionPanel`, `QuestionFigures`). Two rounds in a row found this class, so the rule was changed instead of moving five more files.
+
+Departure from the plan: the design said a test goes where the files it asserts on have a common folder. Read strictly, almost every component test would leave its component, because a rendered component shows its children. The design now says a frontend component test sits beside the component it mounts, which is the frontend testing guide's rule, and only a test that mounts a component from another folder to reach its subject goes to the common folder. Under that rule the five stay where they are, and round 1's three (which mount `ProcessingWorkspace` or `SessionConversation` from another folder) stay at the top level.
+
+Check of every grouped test against the new rule, by the component each mounts: `AnsweredQuestion` mounts `AnsweredQuestions` and `ClosedQuestion` (questions); `SteppedAnswerForm` mounts `QuestionAnswer` (questions); the other nine mount the component they are named for. All eleven sit beside what they mount.
+
+Non-blocking, left: `QuestionDetails.tsx` is in `questions` by its name; its one importer is in `history`. The name rule is kept so a search by prefix finds it.
