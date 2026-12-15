@@ -153,6 +153,7 @@ The codemod converted 25 calls in 12 of the 173 source files under `src/agents`.
 - Only pools made by `database()` open their connections outside the log context. The DBOS system pools in `session-worker-main.ts` and the dev pools do not; no request context exists in those processes today. No task opens a context in those processes, so this stays a limit to check if one ever does.
 - A credential used as a property name is not redacted. Low: [#948](https://github.com/MitchReyno/InvenTree-Importer/issues/948).
 - Pino child options, `setBindings` or a throwing custom stream can bypass the logger's guarantees. Low: [#949](https://github.com/MitchReyno/InvenTree-Importer/issues/949).
+- A media worker's stop record lacks the batch of the command that failed, when the rejection leaves the command's log context. Low: [#961](https://github.com/MitchReyno/InvenTree-Importer/issues/961).
 - Related issues this change left as they were: [#706](https://github.com/MitchReyno/InvenTree-Importer/issues/706) (launcher level check), [#725](https://github.com/MitchReyno/InvenTree-Importer/issues/725) (an explicit `error: undefined`), [#829](https://github.com/MitchReyno/InvenTree-Importer/issues/829) (catch handlers that bind no error) and [#839](https://github.com/MitchReyno/InvenTree-Importer/issues/839) (a full raw-output queue counting events below the minimum level).
 - The VM smoke tests were not run during this change. Their mounted test files need an app image built from the same checkout.
 
@@ -314,4 +315,8 @@ One non-blocking finding, fixed: the shared guidelines still said the VM smoke t
 
 - **Fixed: `session_tool_failed` in the same requirement is also subject to the minimum level** (it is written at `warn`).
 - **Out of scope, already recorded:** the credential reply listener retries a failed connection or `LISTEN` without a record, against the retry-loop requirement. This change did not touch that path; it is one of the catch handlers listed in [#829](https://github.com/MitchReyno/InvenTree-Importer/issues/829).
+
+### PR-Z review round 3 (on `c1a467e3e`): one blocking by the reviewer's reading, recorded as a known issue
+
+A database disconnect while a media worker publishes a claimed command stops the process, and the stop record is written outside the command's context, so it lacks `batch_id`. The failure is recorded with its error; only the identifier is missing, and reaching it needs a database failure. Under the bar agreed for this change (a failure logged with less detail is Low, not blocking) it is filed as [#961](https://github.com/MitchReyno/InvenTree-Importer/issues/961) with a `TODO(#961)` at the site. Two non-blocking notes: the envelope's 256-character cap on `type`, `name` and `code` is not spelled out in the spec, and #829 again. The loop stops here: no finding remains that a user reaches on an ordinary path.
 
