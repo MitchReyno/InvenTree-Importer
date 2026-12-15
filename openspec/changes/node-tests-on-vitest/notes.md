@@ -361,6 +361,22 @@ Two low notes, both limits of the codemod on input that no file has, and both mo
 
 Neither is fixed. The five timer lists and every `before` and `after` in the integration and functional files still to convert were searched: none has a comment or mixed quotes in a timer list, and none declares such a method. Task 6.1 removes the codemod once those files are converted, so the limits end with it and are not known issues. PR-D and PR-E read the converted timer lists and hook names in their diffs, as this PR's review did.
 
+#### CI timing and the deep comparison (PR-C)
+
+2026-12-16T02:14:15+11:00, PR-C, task 3.5. From CI on `eb028782d` (runs 49569025982 and 49569025595), against `main`'s runs on `5d4106922` under the built-in runner (49531160669 and 49534968447). Every check passed.
+
+| Run | Built-in runner | Vitest |
+| --- | --- | --- |
+| `test:unit`, timed whole, `ci` profile | 127.2 s | 65.0 s |
+| `Intake Tests / Unit` job | 2 min 36 s | 1 min 35 s |
+| `Intake Tests / Policy` job | 34 s | 27 s |
+| Deep `Intake unit` job | 7 min 39 s | 5 min 18 s; the run itself 290 s |
+| The three `fast-check: sequences of Review events` cases, `deep` | 44.4, 46.4 and 38.2 s | 32.4, 33.8 and 29.0 s |
+
+- **Gate.** `intake-server test:unit` is re-based from 168 s to 130 s, twice the measured run. CI's own report replayed against the new gate passes at 64.95 s. The two files over the 2.6 s file budget in that report, `projection-gate.service.test.ts` at 3.02 s and `dispatcher-client.test.ts` at 2.71 s, are the ones already allowed under #643. The two credential files that were over it locally are not over it in CI.
+- **Deep.** The three seeded cases that stopped at the deadline on the loaded machine pass in CI with about half the deadline to spare, faster than under the built-in runner. The deep unit run has 143 files and 1,506 cases.
+- **Executed tuples.** The deep unit log carries the same 15 harness and variant pairs as `main`'s, each on the `deep` profile with the same count. The ten seeded ones have the same tuples. The five fast-check ones differ, as they do between any two runs: fast-check draws a new seed each time and prints it for replay.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

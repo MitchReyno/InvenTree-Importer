@@ -74,7 +74,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [x] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping. Give `ui-events-channel.test.ts`'s cases their own deadline if its 5-second suite timeout was relied on.
 - [x] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point. Show through the launcher that a Vitest file a name filter leaves with no case still gets its result line.
 - [x] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names. Run the aggregate `test` script with the fast baseline's report destinations and show both suites in the artifacts.
-- [ ] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
+- [x] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
 
 ## 4. Intake integration
 

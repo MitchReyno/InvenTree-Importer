@@ -17,7 +17,7 @@
     "contracts test:unit": 60,
     "media-decoder test:unit": 19,
     "test-kit test:unit": 10,
-    "intake-server test:unit": 168,
+    "intake-server test:unit": 130,
     "frontend unit": 19,
     "frontend unit-dom": 18,
     "frontend policy": 10,
