@@ -89,6 +89,7 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
   const versionRequested = new Map<string, string>()
   let cleared: Promise<void> | undefined
   let discovering: Promise<void> | undefined
+  let discoverAgain = false
 
   const keyName = (key: CatalogKey) => key.provider + ':' + key.authentication
 
@@ -194,6 +195,9 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
    * failure is kept on the scope's row.
    */
   async function discoverDefaults() {
+    if (stopping.signal.aborted) {
+      return
+    }
     const rows = await readCatalogRows(pool, scope)
     for (const row of rows) {
       if (!row.refreshRequestedAt || stopping.signal.aborted) {
@@ -230,15 +234,27 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     }
   }
 
-  /** One discovery at a time: the guest answers a second `list` command as busy. */
-  async function discoverInTurn() {
-    while (discovering) {
-      await discovering.catch(() => undefined)
+  /**
+   * One discovery at a time, since the guest answers a second `list` command as busy. Rounds that
+   * arrive meanwhile share one follow-up, which sees any request the first did not start from.
+   */
+  function discoverInTurn() {
+    if (discovering) {
+      discoverAgain = true
+      return discovering
     }
-    discovering = discoverDefaults().finally(() => {
+
+    const run = async () => {
+      do {
+        discoverAgain = false
+        await discoverDefaults()
+      } while (discoverAgain && !stopping.signal.aborted)
+    }
+
+    discovering = run().finally(() => {
       discovering = undefined
     })
-    await discovering
+    return discovering
   }
 
   async function versionPass() {
@@ -409,15 +425,15 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
     cliVersionReported,
     /** Settles every read in flight; used by tests and shutdown. */
     async idle() {
-      while (running.size || polling.size) {
-        await Promise.allSettled([...running.values(), ...polling.values()])
+      while (running.size || polling.size || discovering) {
+        await Promise.allSettled([...running.values(), ...polling.values(), discovering])
       }
     },
     async close() {
       stopping.abort()
       const bound = new AbortController()
       await Promise.race([
-        Promise.allSettled([...running.values(), ...polling.values()]),
+        Promise.allSettled([...running.values(), ...polling.values(), discovering]),
         delay(HOST_READ_MS, undefined, { signal: bound.signal }).catch(() => undefined),
       ])
       bound.abort()

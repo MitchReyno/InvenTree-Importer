@@ -21,7 +21,6 @@ import {
   CLAUDE_TOKEN_PATTERN,
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
-  LEGACY_COMMAND_PROTOCOLS,
   claudeVersionRunner,
   codexCommandRunner,
   legacyRevision,
@@ -398,7 +397,7 @@ describe('shared-vm-credential-command', () => {
     })
     // An older image's command connection greets with an earlier version: it is refused, and
     // the guest reads as outdated even with nothing else connected.
-    for (const protocol of LEGACY_COMMAND_PROTOCOLS) {
+    for (const protocol of ['bench-credential-command/1', 'bench-credential-command/2']) {
       const older = await commandPeer(t, root, port, protocol, 'codex')
       await once(older, 'close')
       assert.deepEqual(await bridge.credentialCommand(command, 2000), {
@@ -408,7 +407,7 @@ describe('shared-vm-credential-command', () => {
     }
     // Only that provider: Claude's service isn't known to be outdated. A version 1 greeting with
     // no valid provider marks nothing.
-    const unnamed = await commandPeer(t, root, port, LEGACY_COMMAND_PROTOCOLS[0], 'other')
+    const unnamed = await commandPeer(t, root, port, 'bench-credential-command/1', 'other')
     await once(unnamed, 'close')
     assert.deepEqual(await bridge.credentialCommand(claudeList, 2000), {
       provider: 'claude',

@@ -118,11 +118,11 @@ describe('vm-catalog', () => {
     while (asked === 0) {
       await new Promise((resolve) => setImmediate(resolve))
     }
-    // A second request and a second round arrive while the first discovery waits on the guest.
+    // A second request and a burst of rounds arrive while the first discovery waits on the guest.
     await refresh()
-    const second = worker.pass()
+    const burst = [worker.pass(), worker.pass(), worker.pass(), worker.pass()]
     release()
-    await Promise.all([first, second])
+    await Promise.all([first, ...burst])
     await worker.idle()
     assert.equal(asked, 2)
     assert.equal(await state(), 'never_read')
@@ -140,14 +140,50 @@ describe('vm-catalog', () => {
     assert.equal(await state(), 'never_read')
   })
 
-  test('an invalidating refresh has the worker observe the changed default, and the earlier list is marked', async (t) => {
+  test('a worker closed during a discovery starts no other', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    t.after(() => fixture.dispose())
+    let asked = 0
+    const worker = modelCatalogWorker({
+      versioned: true,
+      pool: fixture.runner.pool,
+      scope: fixture.config,
+      providers: async () => assert.fail('scope settings were read'),
+      reader: () => ({
+        readIn: 'vm',
+        source: 'cli',
+        fenced: true,
+        async generation(signal) {
+          asked++
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+          throw new CatalogReadError('unavailable', { context: { stopped: true } })
+        },
+        read: async () => assert.fail('a read started without a version'),
+      }),
+    })
+    const refresh = () =>
+      refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
+    await refresh()
+    const first = worker.pass()
+    while (asked === 0) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    await refresh()
+    const later = worker.pass()
+    await worker.close()
+    await Promise.all([first, later])
+    await worker.idle()
+    assert.equal(asked, 1)
+  })
+
+  test('a discovery outstanding or failed shows over an observed default', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     t.after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
-    const b = 'b'.repeat(32)
-    let unreadable = false
+    let answer: 'busy' | 'outdated' | 'none' = 'busy'
+    let order = 1n
     const worker = modelCatalogWorker({
       versioned: true,
       pool,
@@ -158,6 +194,78 @@ describe('vm-catalog', () => {
         source: 'cli',
         fenced: true,
         async generation() {
+          if (answer === 'busy') {
+            throw new CatalogReadError('unavailable')
+          }
+          if (answer === 'outdated') {
+            throw new CatalogReadError('guest_outdated')
+          }
+          await observeDefault(pool, kind, { epoch: a, generation: 0, version_id: null }, ++order)
+          return null
+        },
+        read: async () => assert.fail('a read started without a version'),
+      }),
+    })
+    t.after(() => worker.close())
+    const round = async () => {
+      await worker.pass()
+      await worker.idle()
+      return (await readModelCatalog(fixture.api.pool, fixture.config)).claude
+    }
+    // The guest reported no sign-in.
+    await observeDefault(pool, kind, { epoch: a, generation: 0, version_id: null }, order)
+    assert.equal((await round()).failure, 'signed_out')
+
+    await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
+    assert.equal((await round()).state, 'reading')
+    answer = 'outdated'
+    const failed = await round()
+    assert.equal(failed.failure, 'guest_outdated')
+    assert.notEqual(failed.state, 'reading')
+
+    answer = 'none'
+    await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
+    const settled = await round()
+    assert.equal(settled.failure, 'signed_out')
+    assert.notEqual(settled.state, 'reading')
+  })
+
+  test('the synthetic guest profile keeps its lists by scope, whatever default was observed', async (t) => {
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1', autoStart: false })
+    t.after(() => fixture.dispose())
+    const kind = { provider: 'claude', authentication: 'subscription' } as const
+    const a = 'a'.repeat(32)
+    await observeDefault(fixture.runner.pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
+    await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
+    const count = async (table: string) =>
+      (await fixture.db.pool.query(`SELECT 1 FROM ${table}`)).rowCount
+    assert.equal(await count('agent_vm_model_catalog'), 0)
+    assert.equal(await count('agent_model_catalog'), 1)
+    assert.equal((await readModelCatalog(fixture.api.pool, fixture.config)).claude.state, 'reading')
+  })
+
+  test('an invalidating refresh has the worker observe the changed default, and the earlier list is marked', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    t.after(() => fixture.dispose())
+    const pool = fixture.runner.pool
+    const kind = { provider: 'claude', authentication: 'subscription' } as const
+    const a = 'a'.repeat(32)
+    const b = 'b'.repeat(32)
+    let unreadable = false
+    let busy = false
+    const worker = modelCatalogWorker({
+      versioned: true,
+      pool,
+      scope: fixture.config,
+      providers: async () => assert.fail('scope settings were read'),
+      reader: () => ({
+        readIn: 'vm',
+        source: 'cli',
+        fenced: true,
+        async generation() {
+          if (busy) {
+            throw new CatalogReadError('unavailable')
+          }
           await observeDefault(pool, kind, { epoch: a, generation: 2, version_id: b }, 2n)
           return b
         },
@@ -178,11 +286,18 @@ describe('vm-catalog', () => {
 
     // The guest replaced the sign-in and its answer was lost: only the dialog's invalidation says so.
     unreadable = true
+    busy = true
     const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
       provider: 'claude',
       invalidate: true,
     })
     assert.equal(receipt.stale_sign_in, true)
+    // Marked at once, and while the guest is too busy to say what its default is now.
+    assert.equal((await read()).state, 'stale_sign_in')
+    await worker.pass()
+    await worker.idle()
+    assert.equal((await read()).state, 'stale_sign_in')
+    busy = false
     await worker.pass()
     await worker.idle()
     assert.equal((await read()).state, 'stale_sign_in')

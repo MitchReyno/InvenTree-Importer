@@ -1680,3 +1680,32 @@ Independent read-only review of `8622e8ea0` confirmed round 4's restore and Code
 - **State.** `agent_attempt_credential` gains a clearer (the put-back). Scope row `reading_since` is cleared by each of discovery's three endings; `refresh_requested_at` only by the ending that answers the request the discovery started from.
 
 **Adversarial pass.** Put-back: a turn put back twice in a row (each rewind deletes the row the claim before it wrote); a put-back of a turn that mounted nothing (the delete matches no row). Discovery: a request during a discovery; two rounds at once; a busy guest; the worker stopping while a second round waits its turn (it runs and returns on the stop signal). Greeting: a `/1` or `/2` guest connecting to this worker is refused and reads as outdated (the functional test sends both greetings). The other direction, a new guest with a worker from before PR-C, was not tried. Found nothing further.
+
+### PR-C review 6 (c75483621) and impact before review 7 (2026-12-15)
+
+Independent read-only review of `c75483621` confirmed round 5's three fixes and returned `CHANGES_REQUESTED` with four Important findings and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | Today's Codex dialog, whose first poll names no login, could read a held sign-in's device code and then cancel it, from this database or another. | A pending sign-in answers only its own flow: hold actions from the owning database reach a held sign-in, and today's `status` and `cancel` reach only a sign-in today's dialog started. |
+| 2 | Important | Once a default was observed, the catalogue's answer came from the version projection alone and hid a discovery that was outstanding or had failed. | `withDiscovery` (below). A successful discovery clears the scope row's failure. |
+| 3 | Important | Each round that arrived during a discovery queued its own scan; `idle()` and `close()` did not wait for discovery, and a queued scan could start after the stop signal. | One discovery runs and rounds that arrive meanwhile share one follow-up. Discovery checks the stop signal before it starts and is part of `idle()` and the bounded `close()`. |
+| 4 | Important | The API chose the versioned store by the catalogue route, which the synthetic guest profile shares, while its worker reads by scope. | The API uses `vmAgentProfile`, the worker's own test. |
+| 5 | Minor, out of scope | The outdated-greeting test took its greetings from the production list. | It names both greetings literally. Fresh coordinator state per greeting is not added. |
+
+**The scope-request class, fourth round.** Findings 2 and 3 are in the same area as one finding in each of rounds 3 to 5. Round 5's rule covered when a request is answered; it did not cover what the catalogue shows meanwhile, or how many discoveries wait. The rule is now stated whole and tested directly in `vm-catalog.integration.test.ts`:
+
+- On a VM agent profile the scope's row carries only default discovery, its request and its outcome. The version rows carry lists and their reads.
+- One discovery runs at a time, with at most one follow-up, and none starts after the stop signal.
+- A discovery answers only the request it started from. A busy guest answers nothing.
+- The catalogue shows a discovery that is outstanding as a read in progress, and a stored list as unconfirmed while one is outstanding. It shows a failed discovery when that is later than the version's own attempt.
+
+If a further round finds this class again, the alternative is to move discovery's request and outcome onto the observed-default row and stop using scope rows on VM profiles, which means rewriting `main`'s scope-level worker tests that run under a VM profile.
+
+**Impact check.** Searches used: `catalogRoute(` and `vmAgentProfile(` across `model-catalog/` and `session-worker-main.ts`; `performPending` callers and `promote` readers in `codex-login.ts`; `discovering`, `running` and `polling` in the worker.
+
+- **Siblings.** `catalogRoute` still decides the view's `read_in` and the readers, where the synthetic profile's guest route is right. `requestForVersion` in the worker already branches on `options.versioned`.
+- **Readers.** `performPending` is reached by every action while a sign-in is pending; the catalogue read and status checks read `pending?.promote` and are unchanged.
+- **State.** The scope row's `failure` gains a clearer, a successful discovery. No field is added.
+
+**Adversarial pass.** Codex: today's `status` with and without the login ID, and `cancel`, against a held sign-in (refused, no device code); hold actions against a sign-in today's dialog started (refused); an expired sign-in of either flow (ended by any action, as before). Projection: an outstanding discovery over a signed-out default, over a version with a list, and a failure older than the version's attempt (not shown). Scheduling: a burst of five rounds during one discovery (two discoveries in all); closing during a discovery with another round waiting (no second discovery). Profile: a synthetic-profile refresh with a default observed writes the scope row only. Found nothing further.

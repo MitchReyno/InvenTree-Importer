@@ -1,5 +1,6 @@
 import { requestVersionRead } from './vm-catalog.repository.ts'
-import { vmCatalogRows } from './vm-catalog.service.ts'
+import { vmCatalogRows, withDiscovery } from './vm-catalog.service.ts'
+import { vmAgentProfile } from '#/processing/session-policy.ts'
 // `GET /api/v1/agents/models` and `POST /api/v1/agents/models/refresh`. The API reads the rows the
 // worker wrote and may only request a read; the catalogue never changes a saved setting.
 import type { Pool } from 'pg'
@@ -102,10 +103,11 @@ export async function readModelCatalog(
   pool: Pool,
   config: ProcessingConfig,
 ): Promise<AgentModelCatalogDto> {
+  // Lists are kept by credential version only where the worker reads them so.
   const [settings, scoped, versions] = await Promise.all([
     readAgentSettings(pool, config),
     readCatalogRows(pool, config),
-    catalogRoute(config.profileId, 'subscription') === 'guest' ? vmCatalogRows(pool) : [],
+    vmAgentProfile(config.profileId) ? vmCatalogRows(pool) : [],
   ])
 
   const forProvider = (provider: CatalogProvider) => {
@@ -114,9 +116,13 @@ export async function readModelCatalog(
     // another route belongs to another sign-in, and a mode with no route keeps the built-in list.
     const route = catalogRoute(config.profileId, authentication)
     const readIn = route === 'guest' ? 'vm' : route
-    const row = [...versions, ...scoped].find(
-      (candidate) => candidate.provider === provider && candidate.authentication === authentication,
-    )
+
+    const same = (candidate: CatalogRow) =>
+      candidate.provider === provider && candidate.authentication === authentication
+
+    const scope = scoped.find(same)
+    const version = versions.find(same)
+    const row = version ? withDiscovery(version, scope) : scope
     if (!readIn || !row) {
       return providerCatalog(provider, authentication, undefined)
     }
@@ -140,7 +146,7 @@ export async function refreshModelCatalog(
   const authentication =
     request.authentication ??
     (await readAgentSettings(pool, config)).providers[request.provider].authentication
-  if (catalogRoute(config.profileId, authentication) === 'guest') {
+  if (vmAgentProfile(config.profileId)) {
     const rows = await vmCatalogRows(pool)
     const current = rows.find(
       (row) => row.provider === request.provider && row.authentication === authentication,

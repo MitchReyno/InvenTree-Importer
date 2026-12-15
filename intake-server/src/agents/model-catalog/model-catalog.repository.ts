@@ -182,10 +182,10 @@ export function updateCatalogFailure(
   )
 }
 
-/** Ends a read that stored nothing, answering only the request it started from. */
+/** Ends a read that stored nothing and did not fail, answering only the request it started from. */
 export function updateCatalogReadEnded(pool: Pool, keyParams: string[], startedRefreshSeq: string) {
   return pool.query(
-    `UPDATE agent_model_catalog SET reading_since=NULL, reading_in=NULL,
+    `UPDATE agent_model_catalog SET reading_since=NULL, reading_in=NULL, failure=NULL,
         ${CLEAR_ANSWERED_REQUEST}
       WHERE ${KEY_SQL}`,
     [...keyParams, startedRefreshSeq],

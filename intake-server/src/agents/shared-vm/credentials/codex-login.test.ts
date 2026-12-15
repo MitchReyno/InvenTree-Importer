@@ -167,6 +167,10 @@ describe('shared-vm-codex-login', () => {
     // Another database cannot poll or cancel this pending login.
     await assert.rejects(account.action('poll_sign_in_hold', id, otherOwner))
     await assert.rejects(account.action('cancel_sign_in_hold', id, otherOwner))
+    // Nor can today's dialog, whose first poll names no login: it sees no device code.
+    await assert.rejects(account.action('status'))
+    await assert.rejects(account.action('status', id))
+    await assert.rejects(account.action('cancel', id))
     codex.state.completion = { loginId: id, success: true }
     const held = await account.action('poll_sign_in_hold', id, owner)
     assert.ok(held.state === 'held')

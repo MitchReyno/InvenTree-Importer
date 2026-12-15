@@ -796,15 +796,15 @@ export class CodexAccount {
     const cancels = action === 'cancel' || action === 'cancel_sign_in_hold'
     const polls = action === 'status' || action === 'poll_sign_in_hold'
     const holdAction = action === 'poll_sign_in_hold' || action === 'cancel_sign_in_hold'
-    const ownerMatches = !holdAction || (ownerId !== undefined && login.ownerId === ownerId)
+    // A held sign-in answers only its own database's hold actions; today's dialog only its own.
+    const ownFlow = holdAction
+      ? !login.promote && ownerId !== undefined && login.ownerId === ownerId
+      : login.promote
     // Any action that finds the login expired ends it first, and says so, as today's flow did.
     const expired = Date.now() >= login.expires
     if (
       !expired &&
-      (!named ||
-        !ownerMatches ||
-        (cancels && loginId !== login.device.loginId) ||
-        !(cancels || polls))
+      (!named || !ownFlow || (cancels && loginId !== login.device.loginId) || !(cancels || polls))
     ) {
       throw unavailable()
     }
