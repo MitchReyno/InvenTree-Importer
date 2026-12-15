@@ -1350,3 +1350,12 @@ Impact check of the fixes:
 - Siblings: the raw and Drizzle paths share `sqlTokens` and `storageShape`, so the tokeniser fixes (quoted identifiers, `CAST`, parentheses, the computed-value token) apply to both. The entry filter was the only place matching `insert into` as text.
 - Order and state: none; the check holds no state between files.
 - Gates on the fixes: tsc and ESLint clean, ownership, shrink and clock checks pass, tooling 47 of 47 files, policy, root lints, and the fast suite 1266/1266 on its second run. Its first run had one failure in `agents/raw-output.test.ts`, a file this change does not touch, which then passed 5 of 5 alone: the existing flake #777, where this occurrence is recorded.
+
+### PR-I: review round 3 (2026-12-15, GPT-6.2 Sol, `6dd75eac7`)
+
+No blocking behaviour or layer regression in the code moves, and no blocking tooling finding under the agreed bar.
+
+1. **Blocking (docs): the guideline said every write outside the allowed shapes fails the check.** It does not: #908 lists forms it passes. The sentence now says the check is best effort, links the limits in the architecture, and says review still reads what a repository writes.
+2. **Low: a parameter that shadows a file-level constant of the same name is traced to the constant and wrongly refused.** No file hits it; added to #908.
+
+The fix is one sentence of documentation, so no further round.
