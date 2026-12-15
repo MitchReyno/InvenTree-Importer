@@ -107,7 +107,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Prerequisites: task 2.
 - Acceptance: behaviour unchanged. Every record these modules wrote before is still written, with the same event code, level and fields. No exported signature changes.
 - TDD approach: a refactor on existing coverage. Before converting, capture each affected test file's asserted records; they must match afterwards.
-- Verification: the affected unit files with `npx tsx --test`, the affected integration and functional files with `pnpm db:intake test:files`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`; the full tiers in CI.
+- Verification: the affected unit files with `npx vitest run --project unit <file>` from `intake-server`, the affected integration and functional files with `pnpm db:intake test:files`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`; the full tiers in CI.
 - Risks and decisions:
   - A function whose caller passed `discardLog`, or left a defaulted logger off, now writes. List each one in the PR body, so a newly visible record is expected.
   - A parameter left unused must pass lint. Mark it the way the lint configuration accepts, and say so in `notes.md`.
@@ -124,7 +124,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Scope and approach: as task 3.
 - Prerequisites: task 2.
 - Acceptance and TDD approach: as task 3.
-- Verification: the affected unit files with `npx tsx --test`, the affected integration and functional files with `pnpm db:intake test:files`, typecheck and lint; the full tiers in CI. Build the decoder image first if a PostgreSQL or process file needs it.
+- Verification: the affected unit files with `npx vitest run --project unit <file>` from `intake-server`, the affected integration and functional files with `pnpm db:intake test:files`, typecheck and lint; the full tiers in CI. Build the decoder image first if a PostgreSQL or process file needs it.
 - Risks and decisions: the media drain, dispatcher and render worker default to `discardLog` at five sites, so their records become visible to any caller that relied on the default.
 
 - [ ] 4.1 Run the codemod over `src/media` and `src/processing`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
@@ -141,7 +141,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Acceptance: as task 3. The main spec's "Interface lines keep their text and stream" guest scenario holds, and raw-output events stay off in the web process.
 - TDD approach: a refactor on existing coverage, with RED first for `enable()`: an event emitted before it is dropped, and one after it is queued.
 - Verification:
-  - the affected unit files with `npx tsx --test`;
+  - the affected unit files with `npx vitest run --project unit <file>` from `intake-server`;
   - the affected integration and functional files with `pnpm db:intake test:files`, including `src/agents/shared-vm/guest-main.functional.test.ts`, `src/agents/shared-vm/turns/guest-turn.claim.functional.test.ts`, `tests/agents/build-guest.functional.test.ts` and `tests/agents/guest-bundle-imports.functional.test.ts`;
   - the guest's start-up in the runner image (5.4);
   - typecheck and lint; the full tiers in CI.
