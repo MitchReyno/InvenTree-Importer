@@ -81,20 +81,19 @@ export function updateCatalogGeneration(
   keyParams: string[],
   generation: string,
   staleSignIn: boolean,
-  requestRefresh: boolean,
-  now: Date,
-  moved: boolean,
+  refreshRequestedAt: Date | null,
+  refreshStep: 0 | 1,
+  generationStep: 0 | 1,
 ) {
   return client.query(
     `UPDATE agent_model_catalog SET
         latest_generation=$6,
         stale_sign_in=$7,
-        refresh_requested_at=CASE WHEN $8 THEN coalesce(refresh_requested_at,$9)
-          ELSE refresh_requested_at END,
-        refresh_seq=refresh_seq + CASE WHEN $8 THEN 1 ELSE 0 END,
-        generation_seq=generation_seq + CASE WHEN $10 THEN 1 ELSE 0 END
+        refresh_requested_at=coalesce(refresh_requested_at,$8::timestamptz),
+        refresh_seq=refresh_seq + $9::bigint,
+        generation_seq=generation_seq + $10::bigint
       WHERE ${KEY_SQL}`,
-    [...keyParams, generation, staleSignIn, requestRefresh, now, moved],
+    [...keyParams, generation, staleSignIn, refreshRequestedAt, refreshStep, generationStep],
   )
 }
 

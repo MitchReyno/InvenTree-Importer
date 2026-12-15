@@ -1381,7 +1381,7 @@
         "processing_attempt": "processing",
         "processing_input": "processing"
       },
-      "reason": "Reads each scoped attempt's session with its sealed input's provider and its latest turn's failure, so the sign-in failure list names the provider and failure from one snapshot."
+      "reason": "Reads the latest queued session of each provider among the scoped attempts, ties included, with its sealed input and the failure of its current turn, so the sign-in failure list names each provider's latest failure from one snapshot."
     },
     {
       "file": "src/agents/failures.repository.ts",
@@ -1437,7 +1437,7 @@
       "access": "read",
       "tables": { "agent_batch_pause": "agents", "capture_batch": "capture" },
       "constants": ["captureBatches"],
-      "reason": "Reads the paused batch IDs of the caller's scope, scoped and filtered through Capture's batch, so Resume all acts only on live batches of this account."
+      "reason": "Reads the paused batch IDs of the caller's scope, scoped and filtered through Capture's batch, so the Agent Sessions list marks the live batches of this account that are paused."
     },
     {
       "file": "src/agents/session/session-list.repository.ts",
@@ -1950,7 +1950,7 @@
       "access": "lock",
       "tables": { "agent_session": "agents", "processing_attempt": "processing" },
       "locks": ["FOR UPDATE OF s"],
-      "reason": "Locks a session and reads its state with its attempt's state, so a stranded attempt is parked only while both still say it is queued."
+      "reason": "Locks a session and reads its state with its attempt's state, so a stranded attempt is parked only while the session is still queued and the attempt is neither cancelled nor superseded."
     },
     {
       "file": "src/agents/vm-drain.repository.ts",
@@ -1974,7 +1974,7 @@
         "processing_attempt": "processing",
         "processing_job": "processing"
       },
-      "reason": "Reads the actor's queued, unparked sessions of the drained profile on live batches with their batch, lot and stage, so each is checked for being stranded."
+      "reason": "Reads the actor's queued, unparked sessions of the drained profile whose attempt can still run and whose batch is archived or paused, or whose stage is Inventory, with their batch, lot and stage, so each is checked for being stranded."
     },
     {
       "file": "src/agents/vm-drain.repository.ts",

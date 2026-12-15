@@ -159,9 +159,10 @@ async function observeGenerationOn(
     generation,
     // Read under the row lock above, so the flag only ever turns on here.
     stale || changed || otherSignIn,
-    changed,
-    now,
-    moved,
+    // A changed generation asks for a refresh, unless one is already asked for.
+    changed ? now : null,
+    changed ? 1 : 0,
+    moved ? 1 : 0,
   )
   return changed
 }
