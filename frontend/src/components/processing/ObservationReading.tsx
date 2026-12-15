@@ -5,7 +5,7 @@ import { evidenceWords } from '#/operator/value-evidence'
 import { observationCrop } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
 import { CropFallback } from './figures/CropFallback'
-import { EntryCrop } from './history/history-styles'
+import { EntryCrop } from './history-styles'
 
 type CurrentObservation = NonNullable<
   Extract<SessionHistoryDetailsDto, { kind: 'observation' }>['current']

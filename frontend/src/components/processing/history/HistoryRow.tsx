@@ -11,7 +11,7 @@ import {
   HistoryRows,
   HistoryText,
   HistoryTime,
-} from './history-row-styles'
+} from '#/components/processing/history-row-styles'
 
 /** One row of a history list: an entry, a group that expands to its entries, or a folded line. */
 export function HistoryRow({ item, context }: { item: HistoryItem; context: HistoryContext }) {

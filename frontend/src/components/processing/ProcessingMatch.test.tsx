@@ -14,7 +14,7 @@ import {
 } from '@invimport/contracts'
 import type { ProcessingClient, ProcessingView } from '#/processing/types'
 import { render } from '#/test/render'
-import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
+import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 const id = (n: number) => `c0000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 

@@ -1,6 +1,6 @@
 import type { SessionHistoryDetailsDto, SessionHistoryEntryDto } from '@invimport/contracts'
 import { DebugDetails } from '#/components/ui'
-import { DetailList } from './history/history-styles'
+import { DetailList } from './history-styles'
 import { HistoryLink, type HistoryContext } from './history/HistoryLink'
 
 type Details = Extract<SessionHistoryDetailsDto, { kind: 'regroup' }>

@@ -35,7 +35,7 @@ import {
   status,
 } from '#/test/session-history'
 import { ALL_HELD } from '#/test/continuation'
-import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
+import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',

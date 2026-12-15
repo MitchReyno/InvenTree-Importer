@@ -5,7 +5,12 @@ import { color, space, typeVar } from '#/theme/generated/tokens'
 import { HistoryEntryDetails, hasDetails } from './HistoryEntryDetails'
 import type { HistoryContext } from './HistoryLink'
 import { HistoryLinks } from './HistoryLinks'
-import { HistoryDetails, HistoryLine, HistoryText, HistoryTime } from './history-row-styles'
+import {
+  HistoryDetails,
+  HistoryLine,
+  HistoryText,
+  HistoryTime,
+} from '#/components/processing/history-row-styles'
 
 /**
  * One entry: a line, or native `<details>` that expands to its details and links. An input says

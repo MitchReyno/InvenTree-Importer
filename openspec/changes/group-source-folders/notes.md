@@ -62,7 +62,7 @@ No blocking finding. One wording note, fixed: the older-image rule now covers th
 
 ## PR-A: frontend processing components
 
-Base `8270c6df7`. 87 of the folder's 125 files moved into `brief` (15), `match` (10), `session` (23), `questions` (12), `figures` (11), `images` (8) and `history` (8); 38 stay at the top level, with `fixtures/` unmoved. 37 files had import specifiers rewritten, 22 of them unmoved importers.
+Base `8270c6df7`. After round 1, 82 files are in groups: `brief` 15, `match` 9, `session` 22, `questions` 12, `figures` 11, `images` 8, `history` 5. As first committed, 87 of the folder's 125 files moved into `brief` (15), `match` (10), `session` (23), `questions` (12), `figures` (11), `images` (8) and `history` (8); 38 stay at the top level, with `fixtures/` unmoved. 37 files had import specifiers rewritten, 22 of them unmoved importers.
 
 Decisions:
 
@@ -77,3 +77,19 @@ Decisions:
 - The import rule: no `../` import exists under the folder after the move; a top-level importer reaches a group with `./group/File`, and a moved file reaches the top level with `#/components/processing/File`.
 - Test preservation: `vitest list --json` gives 2,897 tests before and after, equal as a multiset of file (mapped), project and name.
 - Checks on the moved tree: typecheck, `lint:frontend`, `lint:tests`, `lint:unused`, format and markdown checks pass; `pnpm test:frontend` passes (300 files, 3,267 tests and 1 expected failure); `pnpm build` succeeds. The staged diff is 87 renames and 22 modified importers, and every changed source line is an import.
+
+### Round 1 (PR-A, commit 8a7427fdf, 2026-12-15)
+
+The reviewer verified all 87 renames and 73 rewritten imports. Three blocking findings of one class, a test placed by its name although it asserts on two groups, all fixed by keeping the test at the top level:
+
+1. `ProcessingMatch.test.tsx` asserts on the overview's step links and the workspace's fallbacks and never mounts `ProcessingMatch`.
+2. `HistoryEntry.test.tsx` also asserts on `AnswerBubble` (`session`).
+3. `SessionPage.test.tsx` also asserts on `BriefCard` (`brief`).
+
+The shared rule: read each test's assertions, not its imports, before placing it. The earlier note that a parent is only a harness was wrong for these three and is withdrawn. Non-blocking, fixed: `history-styles.ts` and `history-row-styles.ts` are used by several groups and stay at the top level.
+
+Follow-up, after PR-A merges (Mitch asked on 2026-12-15 whether these could be split): move `SessionPage.test.tsx`'s brief cases into `BriefCard.test.tsx` and `HistoryEntry.test.tsx`'s answer case into a session test, so each remainder can join its group, and rename `ProcessingMatch.test.tsx` to `ProcessingWorkspace.match.test.tsx`. That rewrites test code, so it is its own small PR with a before-and-after case comparison.
+
+Impact check of these fixes: the five files moved back and thirteen files' specifiers changed again; nothing else. Siblings, by `ls frontend/src/components/processing/*/*.test.tsx`: the eleven tests still in a group each mount their named subject directly, or a sibling in the same group (`AnsweredQuestion.test.tsx`, `SteppedAnswerForm.test.tsx`), and none mounts a parent from another group, which is what the three misplaced ones had in common.
+
+Rechecked after the fix: typecheck, `lint:frontend`, `lint:tests`, `lint:unused` and format pass. The folder's tests (29 files, 440 tests) failed one test on the first run, made while other checks were running, and passed on two reruns; the failing test's name was not captured. `vitest list` is equal to the base again.

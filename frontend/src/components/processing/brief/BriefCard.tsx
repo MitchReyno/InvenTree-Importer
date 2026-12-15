@@ -9,7 +9,7 @@ import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { BriefBody } from './BriefBody'
 import type { HistoryContext } from '#/components/processing/history/HistoryLink'
-import { HistoryText, HistoryTime } from '#/components/processing/history/history-row-styles'
+import { HistoryText, HistoryTime } from '#/components/processing/history-row-styles'
 
 export type BriefLoader = (
   batchId: string,
