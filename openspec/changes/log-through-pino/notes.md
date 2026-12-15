@@ -292,3 +292,8 @@ Impact check of the fixes: the helpers' only users were the three mounted files 
 - **Blocking, fixed: the unkeyed failure-run test no longer checked the error.** It asserts each failed record's error message again.
 - **Blocking, fixed: a comment in `live/routes.ts` named the removed `framework_error` event.** A search of `src` and `tests` for `framework_` finds no other.
 - **Non-blocking, fixed:** the guidelines heading says registered credentials, which include a database URL's password.
+
+### PR-E round 3 (GPT-6.2 Sol, on `f65bcba57`): no blocking findings
+
+One non-blocking finding, fixed: the shared guidelines still said the VM smoke tests keep relative imports to load over older app images.
+
