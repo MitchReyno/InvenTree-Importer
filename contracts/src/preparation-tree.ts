@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox'
-import { Id } from './scalars.ts'
+
 import { object } from './capture-primitives.ts'
+import { Id } from './scalars.ts'
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))

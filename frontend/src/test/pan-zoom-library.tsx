@@ -67,10 +67,11 @@ import {
   type ReactNode,
 } from 'react'
 import type {
+  ReactZoomPanPinchContentRef,
   ReactZoomPanPinchProps,
   ReactZoomPanPinchRef,
-  ReactZoomPanPinchContentRef,
 } from 'react-zoom-pan-pinch'
+
 import { clampPosition, startPlacement } from '#/media/zoom'
 
 export interface StubTransform {

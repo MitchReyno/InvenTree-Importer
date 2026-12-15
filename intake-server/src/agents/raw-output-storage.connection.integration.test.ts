@@ -1,21 +1,23 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { randomUUID } from 'node:crypto'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+
 import pg from 'pg'
+
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
+
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import {
   RAW_OUTPUT_APPLICATION,
   RawOutputConnection,
-  RawOutputUnavailable,
   rawOutputConnectionAvailable,
+  RawOutputUnavailable,
   retainRawOutput,
   sweepRawOutput,
 } from '#/agents/raw-output-storage.ts'
-import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('raw-output-connection', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

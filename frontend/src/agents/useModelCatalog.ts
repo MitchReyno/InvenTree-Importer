@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient, type Query } from '@tanstack/react-query'
+
 import type {
   AgentModelCatalogDto,
   AgentModelCatalogRefreshDto,
@@ -6,8 +7,10 @@ import type {
   AgentProviderId,
   AgentSelectionDto,
 } from '@invimport/contracts'
+
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
+
 import { catalogBusy, catalogViews } from './model-catalog'
 
 /** How often the list is read while a read runs or it is from an earlier sign-in, at first. */

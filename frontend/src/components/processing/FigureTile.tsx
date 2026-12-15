@@ -1,9 +1,12 @@
 import { useId } from 'react'
 import styled from 'styled-components'
+
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
+
 import { ExpandIcon, PhotoBackdrop, ratioStyle } from '#/components/ui'
 import { figureAspect, figureSourceLine, pageBadge } from '#/processing/question-figures'
 import { color, icon, radius, ring, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
+
 import { FigurePicture } from './FigurePicture'
 
 type Props = {

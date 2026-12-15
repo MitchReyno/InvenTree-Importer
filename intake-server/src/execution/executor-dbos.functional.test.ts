@@ -1,30 +1,32 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fork, execFile, type ChildProcess } from 'node:child_process'
+import { execFile, fork, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { randomUUID } from 'node:crypto'
+
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
+
 import { strictJson } from '@invimport/contracts/json'
 import { until } from '@invimport/test-kit/io'
-import { executorFixture } from '#test/support/executor.ts'
-import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
+
 import { database } from '#/db/database.ts'
-import { executorTransaction as transaction } from '#/execution/transaction.ts'
+import { executeRun } from '#/execution/apply.service.ts'
 import {
   cancelRun,
   reserveApprovedStock,
   selectRecovery,
   snapshot,
 } from '#/execution/authority.service.ts'
-import { contributionBarcode } from '#/execution/plan.ts'
-import { executeRun } from '#/execution/apply.service.ts'
-import { WriterConnection } from '#/execution/ownership.service.ts'
-import { startApply } from '#/execution/supervisor.ts'
 import { deliverStockCommand } from '#/execution/delivery.service.ts'
+import { WriterConnection } from '#/execution/ownership.service.ts'
+import { contributionBarcode } from '#/execution/plan.ts'
+import { startApply } from '#/execution/supervisor.ts'
+import { executorTransaction as transaction } from '#/execution/transaction.ts'
 import { verifyKnownStock } from '#/execution/verification.service.ts'
-import { describe } from 'node:test'
+import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
+import { executorFixture } from '#test/support/executor.ts'
 
 describe('executor-dbos', () => {
   async function reap(child: ChildProcess) {

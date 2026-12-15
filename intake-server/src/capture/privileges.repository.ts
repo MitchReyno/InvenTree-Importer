@@ -1,5 +1,6 @@
-import type { PoolClient } from 'pg'
 import { sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 
 /** Whether this role may read Match decisions; a deployment without Processing may not. */

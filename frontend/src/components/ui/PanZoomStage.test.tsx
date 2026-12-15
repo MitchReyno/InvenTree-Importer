@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { libraries, latestLibrary, type LibraryStub, type StubCall } from '#/test/pan-zoom-library'
+
+import type { Size } from '#/media/photo-frame'
 import {
   boundedTransform,
   clampPosition,
@@ -10,7 +11,8 @@ import {
   stepZoom,
   type Transform,
 } from '#/media/zoom'
-import type { Size } from '#/media/photo-frame'
+import { latestLibrary, libraries, type LibraryStub, type StubCall } from '#/test/pan-zoom-library'
+
 import { PanZoomStage, type PanZoomHandle } from './PanZoomStage'
 
 vi.mock('react-zoom-pan-pinch', () => import('#/test/pan-zoom-library'))

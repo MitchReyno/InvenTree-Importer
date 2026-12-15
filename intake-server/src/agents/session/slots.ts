@@ -1,26 +1,28 @@
-import { drainFenced, notParked } from '#/agents/vm-drain.ts'
 import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { workerRunsProfiles } from './worker-profiles.ts'
-import { attemptNotHeld } from '#/processing/match/held.ts'
-import { commands } from '#/db/schema.ts'
-import { captureBatches } from '#/capture/schema.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { processingAttempts, processingJobs } from '#/processing/schema.ts'
+
 import { agentBatchPauses, agentSessions, agentSettings, agentSlots } from '#/agents/schema.ts'
 import { DEFAULT_SESSION_CONCURRENCY } from '#/agents/settings.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
+import { drainFenced, notParked } from '#/agents/vm-drain.ts'
+import { captureBatches } from '#/capture/schema.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { commands } from '#/db/schema.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { attemptNotHeld } from '#/processing/match/held.ts'
 import {
   attemptJob,
-  attemptStateForShare,
-  groupedCurrentMember,
-  jobCurrentAttemptForShare,
-  heldLaneAttempts,
   attemptsNotSealedFor,
   attemptsSealedFor,
+  attemptStateForShare,
+  groupedCurrentMember,
+  heldLaneAttempts,
+  jobCurrentAttemptForShare,
 } from '#/processing/reads.service.ts'
+import { processingAttempts, processingJobs } from '#/processing/schema.ts'
+
+import { workerRunsProfiles } from './worker-profiles.ts'
 
 export const MAX_SESSION_SLOTS = 8
 

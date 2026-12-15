@@ -1,20 +1,23 @@
 // The model catalogue endpoint of a guest credential process, and the protocol the coordinator
 // reads it with. It reads the provider's models without a turn and changes no sign-in. It has a
 // connection of its own beside the status endpoint, because a read may take seconds.
-import { mkdir, rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
 import { once } from 'node:events'
+import { mkdir, rm } from 'node:fs/promises'
 import { createServer, type Server, type Socket } from 'node:net'
+import { dirname } from 'node:path'
 import { connect, type ConnectionOptions } from 'node:tls'
+
 import { CATALOG_FAILURES, type AgentCatalogFailure } from '@invimport/contracts'
+
+import { CatalogReadError, isProviderAnswer } from '#/agents/model-catalog/normalise.ts'
+import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { settled } from '#/events/settled.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { CatalogReadError, isProviderAnswer } from '#/agents/model-catalog/normalise.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+
+import { VERSION_ID_PATTERN } from './credential-versions.ts'
 import { Frames } from './frames.ts'
 import type { StatusProvider } from './provider-status.ts'
-import { VERSION_ID_PATTERN } from './credential-versions.ts'
 
 export const CATALOG_PROTOCOL = 'bench-model-catalog/2'
 /** The protocol an outdated guest greets with; the coordinator refuses it and reports it outdated. */

@@ -1,18 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import type {
   AgentSettingsDto,
   AgentSettingsUpdateDto,
   SessionInputDto,
 } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { seedPhoto } from '#test/support/sessions.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+
+import { nativeProfileId } from '#/agents/policy.ts'
+import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
 import {
   lotsPerSession,
   readAgentSettings,
@@ -20,18 +20,19 @@ import {
   unsavedAgentSettings,
 } from '#/agents/settings.ts'
 import { transaction } from '#/db/database.ts'
+import { discardLog, recordingLog } from '#/events/log.ts'
 import { migrate } from '#/operations/migrate.service.ts'
-import { reserveProcessingMedia } from '#/processing/media.service.ts'
-import { createSessionAttempt } from '#/processing/session-attempts.service.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { startProcessing } from '#/processing/jobs.service.ts'
+import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { sealed } from '#/processing/model.ts'
-import { nativeProfileId } from '#/agents/policy.ts'
+import { createSessionAttempt } from '#/processing/session-attempts.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionProfiles } from '#/processing/session-policy.ts'
-import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
-import { discardLog, recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
 
 describe('agent-settings', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

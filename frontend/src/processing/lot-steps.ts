@@ -1,7 +1,9 @@
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
+
 import { WORK_STATE, type WorkState } from '#/components/ui'
 import { mostPressing, sessionAwareState, workPill, workState } from '#/header/workSegments'
 import { processingStepFor } from '#/navigation/batch-route'
+
 import type { WorkStep } from './source'
 
 type Job = ProcessingSnapshotDto['jobs'][number]

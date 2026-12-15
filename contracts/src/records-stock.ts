@@ -1,26 +1,26 @@
-import type { CaptureSnapshotDto } from './capture.ts'
 import { effectiveSettingsIntent } from './capture-intent.ts'
 import { CAPTURE_NOTE_MAX_CHARACTERS, tagKey } from './capture-primitives.ts'
 import {
-  LOT_STOCK_FIELDS,
-  STOCK_BATCH_MAX_CHARACTERS,
-  STOCK_CONDITION_LABELS,
-  STOCK_CONDITION_STATUS,
-  STOCK_TAGS_MAX,
-  StockDetailError,
   conditionFromText,
   effectiveLotStock,
+  LOT_STOCK_FIELDS,
   lotStockSelections,
   normaliseStockTag,
   packagingFits,
   packagingText,
   renderStockNotes,
+  STOCK_BATCH_MAX_CHARACTERS,
+  STOCK_CONDITION_LABELS,
+  STOCK_CONDITION_STATUS,
+  STOCK_TAGS_MAX,
   stockDefaults,
+  StockDetailError,
   type CaptureLotStockDto,
   type CaptureLotStockEditDto,
   type LotStockSelections,
   type StockPackagingDto,
 } from './capture-stock.ts'
+import type { CaptureSnapshotDto } from './capture.ts'
 import type { ExamineIdentityV1Dto, ResearchV1Dto } from './processing.ts'
 import type { RecordFieldDto, RecordOriginDto, RecordProposedValueDto } from './records.ts'
 

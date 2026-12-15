@@ -2,23 +2,26 @@ import { randomUUID } from 'node:crypto'
 import {
   link,
   lstat,
-  open,
-  readFile,
-  readdir,
   mkdir,
+  open,
+  readdir,
+  readFile,
   rename,
   rmdir,
   unlink,
 } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+
 import { Client, type Pool } from 'pg'
+
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { id } from './plan.ts'
-import type { ExecutablePlan } from './media-plan.ts'
+
 import { checkDeployment } from './authority.service.ts'
+import { requireCutoverWriter, requireWriterClaimLocation } from './cutover-policy.service.ts'
+import type { ExecutablePlan } from './media-plan.ts'
+import { id } from './plan.ts'
 import { selectWitnessedCreate, selectWitnessFamilies } from './stock-journal.repository.ts'
 import { lockStockWriter, pingWriterConnection } from './writer-lock.repository.ts'
-import { requireCutoverWriter, requireWriterClaimLocation } from './cutover-policy.service.ts'
 
 async function privatePath(path: string, directory: boolean) {
   const stat = await lstat(path)

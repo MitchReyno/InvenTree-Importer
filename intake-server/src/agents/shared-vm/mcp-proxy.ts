@@ -1,20 +1,23 @@
-import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
-import { evidenceRequest, type EvidenceRequestKind } from './evidence-request.ts'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { finished } from 'node:stream/promises'
-import { once } from 'node:events'
-import { randomBytes } from 'node:crypto'
+
+import { strictJson } from '@invimport/contracts/json'
+
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
+import { settled } from '#/events/settled.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
+
+import { evidenceRequest, type EvidenceRequestKind } from './evidence-request.ts'
+import { frameLimit, readBounded } from './frames.ts'
 import {
   stageEvidence,
   stagePreview,
   stageToolImage,
   type EvidenceDelivery,
 } from './stage-evidence.ts'
-import { strictJson } from '@invimport/contracts/json'
-import { frameLimit, readBounded } from './frames.ts'
-import { settled } from '#/events/settled.ts'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { registerSecret } from '#/redaction/secrets.ts'
 
 function safeToolRequest(body: string, key: string) {
   try {

@@ -1,12 +1,13 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { Id } from './scalars.ts'
-import { ProcessingStageV2, ProcessingState, ProcessingBlocker } from './processing.ts'
-import { ManualRun } from './manual.ts'
+
 import { AgentSelection } from './agent-selection.ts'
-import { SessionLatestStatus, SessionState } from './sessions.ts'
 import { label } from './capture-primitives.ts'
-import { MatchWork } from './match.ts'
 import { ApplyTarget } from './live.ts'
+import { ManualRun } from './manual.ts'
+import { MatchWork } from './match.ts'
+import { ProcessingBlocker, ProcessingStageV2, ProcessingState } from './processing.ts'
+import { Id } from './scalars.ts'
+import { SessionLatestStatus, SessionState } from './sessions.ts'
 
 const choice = <const T extends readonly string[]>(values: T) =>
   Type.Union(values.map((value) => Type.Literal(value)))

@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import {
-  StockDetailError,
   lotStockSelections,
   planLotStockEdit,
   planStockDefaultsEdit,
   stockDefaults,
+  StockDetailError,
   validate,
   type CaptureLotStockEditDto,
   type CaptureStockDetailsDto,

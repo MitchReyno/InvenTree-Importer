@@ -1,6 +1,7 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { Id, IsoTime, Revision } from './scalars.ts'
+
 import { MEDIA_STOCK_IMAGES_MAX, MediaDecodeState, MediaLitViewRecipe } from './media.ts'
+import { Id, IsoTime, Revision } from './scalars.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })

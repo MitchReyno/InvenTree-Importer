@@ -1,13 +1,16 @@
-import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { expect, it } from 'vitest'
-import { setDebugMode } from '#/test/debug-mode'
+
 import type {
   CaptureSnapshotDto,
   MediaSnapshotDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
+import { setDebugMode } from '#/test/debug-mode'
+
 import { createSharperRequestStore, ExamineView } from './ExamineView'
 
 const pixels = {

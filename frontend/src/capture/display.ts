@@ -1,4 +1,4 @@
-import type { Snapshot, Quantity, Reference } from './types'
+import type { Quantity, Reference, Snapshot } from './types'
 
 export function display(
   value: Quantity | Reference | Snapshot['parts'][number]['choice'],

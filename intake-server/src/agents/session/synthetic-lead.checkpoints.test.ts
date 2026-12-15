@@ -1,27 +1,27 @@
 // The synthetic lead's turns over a saved checkpoint, including one an earlier release wrote.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
-  EMPTY_BATCH,
-  LOT_PAGE,
-  PHOTO,
-  TOOL_FAILED,
   batchView,
   citedIn,
   deliveredNotice,
+  EMPTY_BATCH,
   leadInput,
   legacyNotice,
+  LOT_PAGE,
   lotId,
+  PHOTO,
   saved,
   scripted,
+  TOOL_FAILED,
   viewing,
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.checkpoints', () => {
   test('an unreadable checkpoint fails the turn instead of starting afresh', async () => {

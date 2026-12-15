@@ -1,11 +1,14 @@
 import { Fragment } from 'react'
 import styled from 'styled-components'
+
 import { questionView, type ProcessingQuestionDto } from '@invimport/contracts'
+
 import { CheckIcon, ClockIcon, EventTime, Link, VisuallyHidden } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import type { AnsweredIcon, AnsweredLine } from '#/processing/answered-line'
 import { answerEffectsSentence } from '#/processing/question-summary'
 import { color, icon, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import { QuestionFigures } from './QuestionFigures'
 
 type Props = {

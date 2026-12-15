@@ -1,5 +1,7 @@
-import type { FastifyReply, FastifyRequest } from 'fastify'
 import type { IncomingHttpHeaders } from 'node:http'
+
+import type { FastifyReply, FastifyRequest } from 'fastify'
+
 import {
   CLIENT_LEVEL,
   CLIENT_LEVEL_HEADER,

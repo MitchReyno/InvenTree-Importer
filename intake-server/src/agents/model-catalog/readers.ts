@@ -1,20 +1,23 @@
-import { strictJson } from '@invimport/contracts/json'
 // Where each profile and sign-in mode reads its model list, and the sign-in generation that list
 // belongs to. The guest reads for shared-VM profiles; the session worker reads for host profiles.
 import { createHmac } from 'node:crypto'
 import { join } from 'node:path'
+
 import type {
   AgentCatalogFailure,
   AgentCatalogModelDto,
   AgentSelectionDto,
 } from '@invimport/contracts'
+import { strictJson } from '@invimport/contracts/json'
+
 import { AgentChild } from '#/agents/child.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import { agentEnvironment, privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
+import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import { vmAgentProfile } from '#/processing/session-policy.ts'
+
 import { readClaudeCliModels, readCodexCliModels } from './cli-readers.ts'
 import {
   CatalogReadError,

@@ -1,4 +1,5 @@
 import createClient from 'openapi-fetch'
+
 import type { paths } from '../generated/api.d.ts'
 import { compatibleTransport, contractMiddleware } from './client-policy.ts'
 

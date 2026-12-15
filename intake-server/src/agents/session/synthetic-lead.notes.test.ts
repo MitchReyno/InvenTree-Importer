@@ -1,30 +1,31 @@
 // The synthetic lead's sealed and fallback notes, and which readings they let it cite.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { sha256Hex } from '@invimport/test-kit'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
-  EMPTY_BATCH,
-  FETCHED,
-  LOT_PAGE,
-  PHOTO,
-  type Photo,
-  type Reply,
-  TOOL_FAILED,
   batchView,
   citedIn,
   deliveredNotice,
+  EMPTY_BATCH,
+  FETCHED,
   leadInput,
+  LOT_PAGE,
   lotId,
   noteIdOf,
   page,
+  PHOTO,
   pinned,
   saved,
   scripted,
+  TOOL_FAILED,
   withCwd,
+  type Photo,
+  type Reply,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.notes', () => {
   test('a reading whose note was edited before a replacement attempt is not cited', async () => {

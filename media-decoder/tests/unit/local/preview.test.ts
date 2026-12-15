@@ -1,13 +1,16 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
 import zlib from 'node:zlib'
+
 import sharp from 'sharp'
+
 import { MEDIA_TOOLCHAIN, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
+
 import { decode, pngChunksIntact } from '../../../src/decode.ts'
+import type { PreviewCropOutcome, PreviewInput } from '../../../src/decoder-protocol.ts'
 import { renderLitCrop } from '../../../src/lit-crop.ts'
 import { MONTAGE_GEOMETRY, renderPreview } from '../../../src/preview.ts'
-import type { PreviewCropOutcome, PreviewInput } from '../../../src/decoder-protocol.ts'
 import {
   difference,
   fixtureBytes,

@@ -1,8 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import pg from 'pg'
+
 import { RawOutputConnection } from '#/agents/raw-output-storage.ts'
-import { describe } from 'node:test'
 
 describe('raw-output-storage.raw-output-connection-open', () => {
   test('a dial that completes after its deadline, before the timer runs, is refused and ended', async (t) => {

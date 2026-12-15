@@ -1,5 +1,5 @@
-import { mediaRevisionText } from '#/media/reads.service.ts'
 import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type ProcessingImageCropDto,
@@ -7,15 +7,17 @@ import {
   type ProcessingImagesReviewDto,
   type RetainedSessionProposalDto,
 } from '@invimport/contracts'
+
+import { scopedBatchExists } from '#/capture/reads.service.ts'
 import { transaction } from '#/db/database.ts'
 import { imageSelections } from '#/media/image-selections.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { fail, unseal } from './model.ts'
-import { proposalCurrentnessFacts } from './read.service.ts'
-import { scopedBatchExists } from '#/capture/reads.service.ts'
+import { mediaRevisionText } from '#/media/reads.service.ts'
+
 import { selectImagesProposals } from './attempts.repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
+import { CropRow, fail, ImagesProposalRow, unseal } from './model.ts'
 import { selectBatchProposalImages } from './proposals.repository.ts'
-import { CropRow, ImagesProposalRow } from './model.ts'
+import { proposalCurrentnessFacts } from './read.service.ts'
 
 type ImagesProposalValue = Extract<RetainedSessionProposalDto, { schema_version: 'images/1' }>
 

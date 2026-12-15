@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+
 import sharp from 'sharp'
+
 import type { MediaLitViewRecipeDto, MediaViewLightDto } from '@invimport/contracts/media'
 
 const FIXTURES = new URL('../fixtures/parity/', import.meta.url)

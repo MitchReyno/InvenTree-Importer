@@ -1,21 +1,24 @@
 import type { Pool } from 'pg'
+
 import type {
   ProcessingInputV4Dto,
   ProcessingProposalV2Dto,
   ProcessingSourceDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
-import { sha256 } from '#/db/authority.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
-import { mediaContent } from '#/media/content.service.ts'
-import { removedEvidenceAndNotes } from '#/media/removal.service.ts'
-import { decodeMediaInputs } from '#/media/inputs.service.ts'
+
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { CaptureError } from '#/capture/model.ts'
+import { sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
+import { mediaContent } from '#/media/content.service.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import { removedEvidenceAndNotes } from '#/media/removal.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import type { ResearchInput } from '#/processing/runner.service.ts'
 import { loadProcessingAuthority } from '#/processing/authority.service.ts'
+import type { ResearchInput } from '#/processing/runner.service.ts'
+
 import type { NativePrompt } from './types.ts'
 
 const MAX_NATIVE_IMAGE_BYTES = 8 * 1024 * 1024

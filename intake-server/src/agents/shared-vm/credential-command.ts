@@ -1,17 +1,19 @@
-import { registerSecret } from '#/redaction/secrets.ts'
 // The paired command endpoint manages token, sign-in and API-key versions. Like the status endpoint, only the paired coordinator can connect, and it
 // needs no management key. It is a socket of its own, so the status socket keeps no action.
 import { createHash } from 'node:crypto'
-import { mkdir, rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
 import { once } from 'node:events'
+import { mkdir, rm } from 'node:fs/promises'
 import { createServer, type Server, type Socket } from 'node:net'
+import { dirname } from 'node:path'
 import { connect, type ConnectionOptions } from 'node:tls'
-import { Frames } from './frames.ts'
-import { pairing } from './pair.ts'
+
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { settled } from '#/events/settled.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
+
+import type { TokenCheck } from './claude-token-check.ts'
 import { ENDED_EXPIRED, type CodexAccount, type CodexActionResult } from './codex-login.ts'
-import type { StatusProvider } from './provider-status.ts'
+import { finishRecordedChange } from './credential-intent.ts'
 import {
   decodeDefaultFact,
   defaultOf,
@@ -22,9 +24,9 @@ import {
   type StoreState,
   type VersionStore,
 } from './credential-versions.ts'
-import type { TokenCheck } from './claude-token-check.ts'
-import { finishRecordedChange } from './credential-intent.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import { Frames } from './frames.ts'
+import { pairing } from './pair.ts'
+import type { StatusProvider } from './provider-status.ts'
 
 export const COMMAND_PROTOCOL = 'bench-credential-command/2'
 /** A version 1 guest's greeting, recognised so a version 2 worker can answer it as outdated. */

@@ -1,56 +1,60 @@
-import { insertAttempt, insertJobSession, insertLineageSession } from './attempts.repository.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
-import type { SealedMatchDto, AgentSettingsDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.ts'
+
+import type { AgentSettingsDto, CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
+
+import { withdrawRetiredInstructions } from '#/agents/instructions.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
+import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.ts'
+import { drainFenced } from '#/agents/vm-drain.ts'
+import { insertSessionCommand } from '#/db/command.repository.ts'
+import { insertOutbox } from '#/db/outbox.repository.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
+
+import { insertAttemptLot } from './attempt-lots.repository.ts'
+import { insertAttempt, insertJobSession, insertLineageSession } from './attempts.repository.ts'
 import {
   channelToken,
   processingChannelConfigured,
   type ProcessingConfig,
 } from './attempts.service.ts'
-import { MAX_PROCESSING_SNAPSHOT_BYTES } from './limits.ts'
-import { fail, sealed, type Stage } from './model.ts'
-import { assembleBrief } from './brief.service.ts'
-import { claimLotWork } from './lot-work.service.ts'
-import { withdrawRetiredInstructions } from '#/agents/instructions.ts'
-import { drainFenced } from '#/agents/vm-drain.ts'
 import {
   briefPages,
   sealBrief,
   storeInputPages,
   type SealedBriefPage,
 } from './brief-pages.service.ts'
+import { assembleBrief } from './brief.service.ts'
+import { insertInput } from './inputs.repository.ts'
+import { MAX_PROCESSING_SNAPSHOT_BYTES } from './limits.ts'
+import { insertLotGroup, insertSessionLineage } from './lot-groups.repository.ts'
+import { claimLotWork } from './lot-work.service.ts'
+import { lotStageOf, sealedMatchFor } from './match-outcome.ts'
+import { fail, sealed, type Stage } from './model.ts'
+import { selectNextAttemptNumber } from './session-attempts.repository.ts'
+import {
+  briefScope,
+  sessionLeadInputManifest,
+  sessionLotInputManifest,
+  stageInputManifest,
+  type SealedLotGroup,
+  type SessionInputFields,
+  type SessionInputProfile,
+  type SessionLotStage,
+} from './session-input.ts'
+import {
+  sessionCommandQueue,
+  sessionHandlerVersion,
+  webAccess,
+  type SessionProfileId,
+} from './session-policy.ts'
 import {
   configuredInputVersion,
   stageOnlyProfile,
   stagePacks,
   type SessionInputVersion,
 } from './stage-policy.service.ts'
-import { lotStageOf, sealedMatchFor } from './match-outcome.ts'
-import {
-  briefScope,
-  stageInputManifest,
-  sessionLeadInputManifest,
-  sessionLotInputManifest,
-  type SessionInputFields,
-  type SessionInputProfile,
-  type SessionLotStage,
-  type SealedLotGroup,
-} from './session-input.ts'
-import {
-  sessionCommandQueue,
-  sessionHandlerVersion,
-  type SessionProfileId,
-  webAccess,
-} from './session-policy.ts'
-import { insertInput } from './inputs.repository.ts'
-import { insertSessionCommand } from '#/db/command.repository.ts'
-import { selectNextAttemptNumber } from './session-attempts.repository.ts'
-import { insertOutbox } from '#/db/outbox.repository.ts'
-import { insertAttemptLot } from './attempt-lots.repository.ts'
-import { insertLotGroup, insertSessionLineage } from './lot-groups.repository.ts'
 
 const LOT_STAGES: readonly Stage[] = ['research', 'images', 'inventory']
 const WEB_OFF = { public_pages: false, prefer_datasheets: false }

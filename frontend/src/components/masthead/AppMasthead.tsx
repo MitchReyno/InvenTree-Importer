@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+
 import type { BreadcrumbItem } from '#/components/ui'
 import { appPage } from '#/navigation/app-route'
+
 import { Masthead } from './Masthead'
 
 type AppMastheadProps = {

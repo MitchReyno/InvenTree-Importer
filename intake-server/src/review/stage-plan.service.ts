@@ -1,26 +1,29 @@
-import { partImageChoice, validParameterFillValue } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
+
+import { partImageChoice, validParameterFillValue } from '@invimport/contracts'
 import type { CaptureSnapshotDto, DecidedTarget, ManualIssueDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
+import type { CaptureBinding } from '#/capture/model.ts'
 import { verifyBytes } from '#/db/authority.ts'
-import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import {
   MAX_STOCK_ATTACHMENTS_PER_STOCK,
   type GapsFill,
   type PartImageBinding,
 } from '#/execution/effects/stage-effects-plan.ts'
+import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { currentImageSelections } from '#/media/image-selections.service.ts'
-import { croppedVersion } from '#/media/selected-crop.ts'
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
-import { requireBoundedClosure } from './media-material.service.ts'
-import { confirmedFills } from '#/records/fills.ts'
-import type { CaptureBinding } from '#/capture/model.ts'
-import { evidenceVersion } from './media-plan.ts'
+import { croppedVersion } from '#/media/selected-crop.ts'
 import { lotProposals } from '#/processing/reads.service.ts'
-import { issue, type ManualMaterial } from './model.ts'
+import { confirmedFills } from '#/records/fills.ts'
+
 import type { ManualConfig } from './authority.service.ts'
+import { requireBoundedClosure } from './media-material.service.ts'
+import { evidenceVersion } from './media-plan.ts'
+import { issue, type ManualMaterial } from './model.ts'
 
 /**
  * A fact pass 3 records about the target: shown present, shown absent, or unknown because no read

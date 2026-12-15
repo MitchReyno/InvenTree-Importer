@@ -1,61 +1,30 @@
-import { registerHeader } from './header/routes.ts'
-import { scopedConnectionStatus, targetHealthReport } from './header/binding.ts'
-import { headerWork } from './header/work.ts'
-import { registerAgents } from './agents/routes.ts'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+import type { Pool } from 'pg'
+
+import { exitAfterDrainDeadline } from '#/drain-deadline.ts'
+
 import {
   credentialCommandClient,
   type CredentialCommandClient,
 } from './agents/credential-command-channel.ts'
 import { commandLocks, type CommandLocks } from './agents/credential-commands.ts'
-import { devListenPort } from './dev/listen.ts'
-import { createServer, LISTEN_TEXT } from './api/server.ts'
-import { registerLive } from './live/routes.ts'
-import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
-import { compatibleSchema } from './operations/compatibility.service.ts'
-import { readHistoryId } from './operations/history-identity.service.ts'
-import { registerReadiness } from './operations/readiness.ts'
-import { applyTarget } from './operations/apply-target.service.ts'
-import { catalogueCreationSwitch, cutoverPhase, devConfig, processingConfig } from './config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from './agents/drain-build.ts'
-import { enterDrain, refuseFenceWithoutDrain, admitSwitchedChild } from './agents/vm-drain.ts'
-import { webAccess } from './processing/session-policy.ts'
-import { database } from './db/database.ts'
-import type { Pool } from 'pg'
-import { readMediaStoreIdentity } from './media/store-identity.service.ts'
-import { registerCapture } from './capture/routes.ts'
-import { lockCaptureForEdit } from './capture/capture.service.ts'
-import { matchCaptureHooks } from './processing/match/commands.ts'
-import { registerMatchSweep } from './processing/match/sweep.ts'
-import { matchReader } from './inventory/match-reads.ts'
-import { registerProcessing } from './processing/routes.ts'
-import { BlobStore } from './media/blob-store.service.ts'
-import { registerMediaRoutes } from './media/routes.ts'
-import { captureRead } from './capture/read.ts'
-import { catalogueReader } from './capture/catalogue.ts'
-import { registerManual } from './review/routes.ts'
-import { catalogueDraftsDeployed, stageEffectsDeployed } from './review/authority.service.ts'
-import { registerAttention } from './attention/routes.ts'
-import { attentionReader } from './attention/reader.ts'
-import { registerRecords } from './records/routes.ts'
-import { recordsReader } from './records/reader.ts'
-import { existingValuesReader } from './records/existing.ts'
-import { requireCurrentTargetContext } from './capture/target-context.service.ts'
-import {
-  inventoryTransport,
-  type ListOperation,
-  type MatchListOperation,
-  type ReadOperation,
-  type TargetBinding,
-} from './inventory/transport.ts'
-import {
-  claimStore,
-  loadSavedCredential,
-  openSecretsDir,
-  requireUnpublished,
-} from './inventory/credential-store.ts'
+import { registerAgents } from './agents/routes.ts'
+import { admitSwitchedChild, enterDrain, refuseFenceWithoutDrain } from './agents/vm-drain.ts'
 import { registerFrontendAssets } from './api/frontend-assets.ts'
-import { configureReadTarget, readTargetBinding } from './inventory/read-target.ts'
-import { registerInventoryCredential } from './inventory/credential-routes.ts'
+import { createServer, LISTEN_TEXT } from './api/server.ts'
+import { attentionReader } from './attention/reader.ts'
+import { registerAttention } from './attention/routes.ts'
+import { lockCaptureForEdit } from './capture/capture.service.ts'
+import { catalogueReader } from './capture/catalogue.ts'
+import { captureRead } from './capture/read.ts'
+import { registerCapture } from './capture/routes.ts'
+import { requireCurrentTargetContext } from './capture/target-context.service.ts'
+import { catalogueCreationSwitch, cutoverPhase, devConfig, processingConfig } from './config.ts'
+import { database } from './db/database.ts'
+import { devListenPort } from './dev/listen.ts'
 import { IntakeError } from './errors/intake-error.ts'
 import { writeMarker } from './events/interface-lines.ts'
 import {
@@ -64,9 +33,43 @@ import {
   processLogFromEnvironment,
   type EventLog,
 } from './events/log.ts'
-import { existsSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { exitAfterDrainDeadline } from '#/drain-deadline.ts'
+import { scopedConnectionStatus, targetHealthReport } from './header/binding.ts'
+import { registerHeader } from './header/routes.ts'
+import { headerWork } from './header/work.ts'
+import { registerInventoryCredential } from './inventory/credential-routes.ts'
+import {
+  claimStore,
+  loadSavedCredential,
+  openSecretsDir,
+  requireUnpublished,
+} from './inventory/credential-store.ts'
+import { matchReader } from './inventory/match-reads.ts'
+import { configureReadTarget, readTargetBinding } from './inventory/read-target.ts'
+import {
+  inventoryTransport,
+  type ListOperation,
+  type MatchListOperation,
+  type ReadOperation,
+  type TargetBinding,
+} from './inventory/transport.ts'
+import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
+import { registerLive } from './live/routes.ts'
+import { BlobStore } from './media/blob-store.service.ts'
+import { registerMediaRoutes } from './media/routes.ts'
+import { readMediaStoreIdentity } from './media/store-identity.service.ts'
+import { applyTarget } from './operations/apply-target.service.ts'
+import { compatibleSchema } from './operations/compatibility.service.ts'
+import { readHistoryId } from './operations/history-identity.service.ts'
+import { registerReadiness } from './operations/readiness.ts'
+import { matchCaptureHooks } from './processing/match/commands.ts'
+import { registerMatchSweep } from './processing/match/sweep.ts'
+import { registerProcessing } from './processing/routes.ts'
+import { webAccess } from './processing/session-policy.ts'
+import { existingValuesReader } from './records/existing.ts'
+import { recordsReader } from './records/reader.ts'
+import { registerRecords } from './records/routes.ts'
+import { catalogueDraftsDeployed, stageEffectsDeployed } from './review/authority.service.ts'
+import { registerManual } from './review/routes.ts'
 
 /** The built browser app, served as static files; secrets must never live under it. */
 const FRONTEND_ASSETS = fileURLToPath(new URL('../../frontend/dist/', import.meta.url))

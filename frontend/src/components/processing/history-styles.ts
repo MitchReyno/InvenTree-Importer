@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 
 /** A small caps label, such as "Current values" over values a record holds now. */

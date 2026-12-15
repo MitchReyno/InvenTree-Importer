@@ -1,10 +1,12 @@
 import styled from 'styled-components'
+
 import { SettingRow } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
-import { SettingsCard } from './SettingsCard'
-import { SettingsSection } from './SettingsSection'
+
 import { MastheadChoice } from './MastheadChoice'
 import { MastheadMotionSwitch } from './MastheadMotionSwitch'
+import { SettingsCard } from './SettingsCard'
+import { SettingsSection } from './SettingsSection'
 import { ThemeChoice } from './ThemeChoice'
 
 /**

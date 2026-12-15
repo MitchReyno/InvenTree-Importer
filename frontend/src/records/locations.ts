@@ -1,10 +1,12 @@
 import type { UseQueryResult } from '@tanstack/react-query'
+
 import {
   defaultLocationDraft,
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
+
 import type { ExistingValuesState } from './useBatchRecords'
 
 /** Why the batch's stock goes to a location: the batch default, lots that override it, or neither yet. */

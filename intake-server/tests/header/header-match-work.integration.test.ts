@@ -1,5 +1,6 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test, type TestContext } from 'node:test'
+
 import type {
   BatchAttentionDto,
   BatchMatchDto,
@@ -7,20 +8,20 @@ import type {
   HeaderWorkDto,
   MatchWorkDto,
 } from '@invimport/contracts'
-import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
-import { forReadLevel } from '#/api/read-level.ts'
+import { READ_LEVEL_HEADER } from '@invimport/contracts'
+
 import { setBatchPause } from '#/agents/pause.ts'
+import { forReadLevel } from '#/api/read-level.ts'
+import { discardLog } from '#/events/log.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { manualFixture } from '#test/support/manual.ts'
 import { clientLevel } from '#test/support/client-level.ts'
+import { manualFixture } from '#test/support/manual.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
-import { READ_LEVEL_HEADER } from '@invimport/contracts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 describe('header-match-work', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

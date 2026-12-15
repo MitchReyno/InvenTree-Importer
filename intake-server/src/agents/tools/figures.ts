@@ -1,5 +1,5 @@
-import { figureSourceVersion, type FigureSourceRow } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
+
 import type {
   MediaViewRecipeDto,
   ProcessingMediaSourceDto,
@@ -8,6 +8,8 @@ import type {
   ValidationIssue,
 } from '@invimport/contracts'
 import { VIEW_MARK_UNITS } from '@invimport/contracts/media'
+
+import { figureSourceVersion, type FigureSourceRow } from '#/media/reads.service.ts'
 
 /** Why a figure can't be shown, naming the figure and field; the agent corrects it. */
 export interface FigureRefusal {

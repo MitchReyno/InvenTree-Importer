@@ -1,15 +1,17 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Pool } from 'pg'
 import { randomUUID } from 'node:crypto'
-import { processingFixture } from '#test/support/processing.ts'
-import { inputManifest, sealed } from '#/processing/model.ts'
-import { claimProcessingCommand } from '#/processing/runner.service.ts'
-import { channelToken } from '#/processing/attempts.service.ts'
+import { describe, test } from 'node:test'
+
+import { Pool } from 'pg'
+
+import { strictJson } from '@invimport/contracts/json'
+
 import { transaction } from '#/db/database.ts'
 import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
-import { strictJson } from '@invimport/contracts/json'
-import { describe } from 'node:test'
+import { channelToken } from '#/processing/attempts.service.ts'
+import { inputManifest, sealed } from '#/processing/model.ts'
+import { claimProcessingCommand } from '#/processing/runner.service.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('processing-compatibility', () => {
   /** Explicit historical fixture, not execution of an old build under the new worker. */

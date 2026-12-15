@@ -1,31 +1,33 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { PoolClient } from 'pg'
-import type { ProcessingSnapshotDto } from '@invimport/contracts'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { recordsReader } from '#/records/reader.ts'
-import { processingService } from '#/processing/processing.service.ts'
-import { captureInTransaction, lockCaptureForEdit } from '#/capture/capture.service.ts'
-import { transaction } from '#/db/database.ts'
+import type { PoolClient } from 'pg'
+
+import type { ProcessingSnapshotDto } from '@invimport/contracts'
+
 import { recoverHeldCapacity, type HeldCapacityChecks } from '#/agents/held-capacity.ts'
+import { setAllPause, setBatchPause } from '#/agents/pause.ts'
 import {
   interruptRunningSessions,
   interruptSession,
   queueSessionResume,
 } from '#/agents/session/session-runner.ts'
 import { recordSentEffort } from '#/agents/session/sessions.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
-import { setAllPause, setBatchPause } from '#/agents/pause.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { describe } from 'node:test'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { captureInTransaction, lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
 import { discardLog } from '#/events/log.ts'
+import { processingService } from '#/processing/processing.service.ts'
+import { recordsReader } from '#/records/reader.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('agent-hints', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

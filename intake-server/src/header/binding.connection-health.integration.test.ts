@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import { database } from '#/db/database.ts'
 import { recordingLog } from '#/events/log.ts'
 import {
@@ -9,7 +10,6 @@ import {
   targetHealthReport,
 } from '#/header/binding.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { describe } from 'node:test'
 
 describe('connection-health', () => {
   test('the scheduler recovers without a browser and scoped snapshots survive a saturated ordinary pool', async (t) => {

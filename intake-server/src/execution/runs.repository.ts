@@ -1,12 +1,14 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, asc, eq, inArray, ne, notInArray } from 'drizzle-orm'
-import { sha256 } from '#/digest.ts'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands, outbox } from '#/db/schema.ts'
-import { executorApprovals, executorDeployments, executorRuns, runRetirements } from './schema.ts'
+import { sha256 } from '#/digest.ts'
+
 import { approvalColumns } from './approvals.repository.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 import type { OriginalSource, Reservation } from './model.ts'
+import { executorApprovals, executorDeployments, executorRuns, runRetirements } from './schema.ts'
 
 type SourceKey = Pick<ExecutablePlan, 'targetId' | 'originalSourceKey'>
 

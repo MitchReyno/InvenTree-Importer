@@ -1,23 +1,26 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type { Pool, PoolClient } from 'pg'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { until } from '@invimport/test-kit/io'
+import { ownedResources } from '@invimport/test-kit/owned'
+
 import { appendEvent } from '#/db/authority.ts'
 import { database, transaction } from '#/db/database.ts'
+import { requestDriftedSearches } from '#/processing/match/commands.ts'
+import { DRIFT_SKIP_MS, driftMemory } from '#/processing/match/drift-memory.ts'
+import { settlePendingSearches, type MatchSearch } from '#/processing/match/settle.ts'
 import {
   MATCH_SWEEP_APPLICATION,
   MATCH_SWEEP_CONNECTIONS,
   startMatchSweep,
   UI_EVENT_CHANNEL,
 } from '#/processing/match/sweep.ts'
-import { ownedResources } from '@invimport/test-kit/owned'
-import { until } from '@invimport/test-kit/io'
-import { failOnWarnings } from '#test/support/logs.ts'
-import { requestDriftedSearches } from '#/processing/match/commands.ts'
-import { DRIFT_SKIP_MS, driftMemory } from '#/processing/match/drift-memory.ts'
 import { systemClock } from '#/time/clock.ts'
 import { fastClock, manualClock } from '#test/support/clocks.ts'
-import { settlePendingSearches, type MatchSearch } from '#/processing/match/settle.ts'
+import { failOnWarnings } from '#test/support/logs.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
 

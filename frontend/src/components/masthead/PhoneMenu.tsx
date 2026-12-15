@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { color, icon, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
-import type { TargetStatus } from '#/header/observations'
-import { hoverTransition, MenuIcon, Popover, VisuallyHidden } from '#/components/ui'
-import { ConnectionDot } from './ConnectionDot'
+
 import { ThemeChoice } from '#/components/settings/ThemeChoice'
+import { hoverTransition, MenuIcon, Popover, VisuallyHidden } from '#/components/ui'
+import type { TargetStatus } from '#/header/observations'
+import { color, icon, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
+
+import { ConnectionDot } from './ConnectionDot'
 
 type PhoneMenuProps = {
   /** The connection state the button's dot and name carry. */

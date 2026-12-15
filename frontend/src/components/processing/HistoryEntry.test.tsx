@@ -1,23 +1,26 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
+
 import type { CatalogueProposalDto, SessionHistoryEntryDto } from '@invimport/contracts'
-import { render } from '#/test/render'
-import { setDebugMode } from '#/test/debug-mode'
+
 import { drawerItems } from '#/processing/session-history'
+import { setDebugMode } from '#/test/debug-mode'
+import { render } from '#/test/render'
 import {
-  H,
   agent,
   citedPhoto,
+  H,
   history,
-  withCatalogue,
   input,
   observation,
   photoView,
   proposal,
   question,
   status,
+  withCatalogue,
 } from '#/test/session-history'
+
 import { SessionConversation } from './SessionConversation'
 
 const context = { batchId: H.batch, jobId: H.job, step: 'research' as const }

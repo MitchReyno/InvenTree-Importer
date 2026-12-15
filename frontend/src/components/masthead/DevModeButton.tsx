@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+
+import { media, Popover, visuallyHidden } from '#/components/ui'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
-import { Popover, media, visuallyHidden } from '#/components/ui'
+
 import { DevTools } from './DevTools'
 
 const POPOVER_WIDTH = '340px'

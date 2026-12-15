@@ -1,13 +1,13 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { setTimeout as delay } from 'node:timers/promises'
-import { StartupGate } from '#/agents/shared-vm/startup-gate.ts'
-import { vmTurnCapacity, reportedMemory } from '#/agents/shared-vm/turn-capacity.ts'
-import { memTotalBytes } from '#/agents/shared-vm/guest-memory.ts'
 import { EventEmitter } from 'node:events'
 import type { Socket } from 'node:net'
+import { describe, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+
+import { memTotalBytes } from '#/agents/shared-vm/guest-memory.ts'
 import { LaneOffers, offerRoute, outdatedOfferRoute } from '#/agents/shared-vm/lane-offers.ts'
-import { describe } from 'node:test'
+import { StartupGate } from '#/agents/shared-vm/startup-gate.ts'
+import { reportedMemory, vmTurnCapacity } from '#/agents/shared-vm/turn-capacity.ts'
 
 describe('shared-vm-startup', () => {
   const MIB = 1024 * 1024

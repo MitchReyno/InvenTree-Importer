@@ -1,9 +1,12 @@
-import { withDecoderAdmission } from './decoder-admission.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import type { Pool } from 'pg'
+
 import type { CaptureBinding } from '#/capture/model.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+
 import type { BlobStore } from './blob-store.service.ts'
+import { withDecoderAdmission } from './decoder-admission.ts'
 import { renderViewIsolated } from './decoder-runner.ts'
 import { FIGURE_RENDER_CHANNEL } from './figure-renders.repository.ts'
 import {

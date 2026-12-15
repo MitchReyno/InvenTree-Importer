@@ -1,6 +1,7 @@
 import { CapsuleGeometry, LinearFilter, Mesh, MeshBasicMaterial } from 'three'
 import { expect, test } from 'vitest'
-import { FINISHES, fillFor, fills } from './finishes'
+
+import { fillFor, fills, FINISHES } from './finishes'
 import { createHullGeometry, createOutlineKit } from './outline-kit'
 import { box } from './shapes'
 

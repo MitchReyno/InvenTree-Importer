@@ -1,38 +1,42 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type CaptureEditDto,
   type ProcessingAnswerDto,
   type ProcessingAnswerV1Dto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { appendEvent, idempotent } from '#/db/authority.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { LockCapture } from './capture.ts'
-import { channelToken, createAttempt, type ProcessingConfig } from './attempts.service.ts'
-import { commandScope, lockLane } from './scope.service.ts'
-import { fail, unseal, sealed, decodeProcessingInput } from './model.ts'
-import { lockProcessingAttempt, requireLotJob } from './state.service.ts'
-import { loadRetainedQuestionSpec } from './retained.service.ts'
-import { continueDependentJobs, continuationSubjectIds } from './continuations.service.ts'
-import { answerSessionQuestion } from './session-answers.service.ts'
-import { isSessionProfile } from './session-policy.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { appendEvent, idempotent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
-import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
-import { processingDependencyStatus } from './dependencies.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+
 import { insertAnswer, selectActorAnswer } from './answers.repository.ts'
+import { selectAttemptProfileId } from './attempts.repository.ts'
+import { channelToken, createAttempt, type ProcessingConfig } from './attempts.service.ts'
+import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
+import type { LockCapture } from './capture.ts'
+import { continuationSubjectIds, continueDependentJobs } from './continuations.service.ts'
+import { processingDependencyStatus } from './dependencies.service.ts'
+import { selectInputWithCaptureRevision } from './inputs.repository.ts'
+import { updateJobContinuationAttempt } from './jobs.repository.ts'
+import { selectAttemptDependencies } from './lanes.repository.ts'
+import { reservedMediaFor, reserveProcessingMedia } from './media.service.ts'
+import { decodeProcessingInput, fail, sealed, unseal } from './model.ts'
 import {
   lockBatchQuestion,
   selectQuestionJobId,
   updateQuestionState,
 } from './questions.repository.ts'
-import { selectInputWithCaptureRevision } from './inputs.repository.ts'
-import { selectAttemptProfileId } from './attempts.repository.ts'
-import { selectAttemptDependencies } from './lanes.repository.ts'
-import { updateJobContinuationAttempt } from './jobs.repository.ts'
+import { loadRetainedQuestionSpec } from './retained.service.ts'
+import { commandScope, lockLane } from './scope.service.ts'
+import { answerSessionQuestion } from './session-answers.service.ts'
+import { isSessionProfile } from './session-policy.ts'
+import { lockProcessingAttempt, requireLotJob } from './state.service.ts'
 
 type QuestionRow = {
   id: string

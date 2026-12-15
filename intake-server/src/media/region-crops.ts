@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import sharp from 'sharp'
+
 import type { EvidenceRegionDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { renditionDimensions, type MediaRenditionSize } from '@invimport/contracts/media'
+
 import { CaptureError } from '#/capture/model.ts'
 
 type PixelRegion = Extract<EvidenceRegionDto, { kind: 'pixels' }>

@@ -1,9 +1,11 @@
 import { useId, type Ref } from 'react'
 import styled from 'styled-components'
-import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import type { MediaRemovedEvidenceDto } from '@invimport/contracts'
+
 import { Button, Small, Summary } from '#/components/ui'
 import { thumbnailUrl } from '#/media/images'
+import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
   batchId: string

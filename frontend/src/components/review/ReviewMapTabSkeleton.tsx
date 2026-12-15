@@ -1,6 +1,8 @@
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import { raisedOnField, Skeleton } from '#/components/ui'
+import { color, radius, space } from '#/theme/generated/tokens'
+
 import { ReviewMapSkeleton } from './ReviewMapSkeleton'
 
 /** The Map's layout in skeleton blocks, before the batch is read: the title, evidence and lots. */

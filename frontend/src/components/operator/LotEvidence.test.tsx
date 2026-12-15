@@ -1,10 +1,13 @@
 import { screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import { render } from '#/test/render'
-import { LotEvidence } from './LotEvidence'
-import { batchCommands } from '#/test/batch-commands'
+
 import { BatchCommandsProvider } from '#/context'
+import { batchCommands } from '#/test/batch-commands'
+import { render } from '#/test/render'
+
+import { LotEvidence } from './LotEvidence'
 
 const lot = {
   id: '30000000-0000-4000-8000-000000000003',

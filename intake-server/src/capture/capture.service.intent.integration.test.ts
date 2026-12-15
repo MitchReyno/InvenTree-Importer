@@ -1,11 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID, createHash } from 'node:crypto'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { database } from '#/db/database.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
-import { captureService } from '#/capture/capture.service.ts'
+import { createHash, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import {
   effectiveSettingsIntent,
   validate,
@@ -13,7 +9,12 @@ import {
   type CaptureSettingsIntentDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { describe } from 'node:test'
+
+import { captureService } from '#/capture/capture.service.ts'
+import { grantCapture } from '#/capture/grants.ts'
+import { database } from '#/db/database.ts'
+import { grantFoundation } from '#/operations/grants.ts'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('capture-intent', () => {
   type BatchSettingsChange = Extract<CaptureEditDto['change'], { kind: 'batch_settings' }>

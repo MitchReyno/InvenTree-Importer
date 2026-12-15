@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+
 import type { BriefEntryDto } from '@invimport/contracts'
+
 import {
   briefObservation,
   briefRef,
@@ -7,6 +9,7 @@ import {
   historyBrief,
   researchBriefEntries,
 } from '#/test/session-history'
+
 import { briefRefSummary, briefView, quantityWords, readingText, regionWords } from './brief-view'
 
 function correction(revision: string, before: string[], after: string[]): BriefEntryDto {

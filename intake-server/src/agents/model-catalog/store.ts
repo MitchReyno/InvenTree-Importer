@@ -1,9 +1,12 @@
 // The `agent_model_catalog` rows: what the worker writes about each read, and what the API reads.
 // Every worker write takes its time from the caller, so the schedule runs on a controlled clock.
 import type { Pool, PoolClient } from 'pg'
+
 import type { AgentCatalogFailure, AgentCatalogModelDto } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+
 import type { CaptureBinding } from '#/capture/model.ts'
+import { transaction } from '#/db/database.ts'
+
 import type {
   CatalogAuthentication,
   CatalogProvider,

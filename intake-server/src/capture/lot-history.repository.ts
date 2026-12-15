@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { PoolClient } from 'pg'
+
 import { and, eq, inArray } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { captureLotLineages, captureLotRetirements } from './schema.ts'
 
 export function selectRetiredLotIds(client: PoolClient, batchId: string) {

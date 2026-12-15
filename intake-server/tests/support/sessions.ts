@@ -1,14 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { processingFixture } from './processing.ts'
-import { processingSubjectScope, sealed } from '#/processing/model.ts'
+
+import type { CaptureBinding } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
 import { resolveMediaInputs } from '#/media/inputs.service.ts'
+import { processingSubjectScope, sealed } from '#/processing/model.ts'
 import {
   sessionInputV6,
   sessionLotInputManifest,
   type SessionLotStage,
 } from '#/processing/session-input.ts'
-import type { CaptureBinding } from '#/capture/model.ts'
+
+import type { processingFixture } from './processing.ts'
 
 type ProcessingFixture = Awaited<ReturnType<typeof processingFixture>>
 /** What the session helpers use, so the processing and manual fixtures both fit. */

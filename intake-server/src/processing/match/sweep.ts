@@ -1,8 +1,16 @@
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
+
+import { database, discardClient } from '#/db/database.ts'
+import { failureRun } from '#/events/failure-run.ts'
+import type { EventLog } from '#/events/log.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import { matchSearch } from './search.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { systemClock, type Clock } from '#/time/clock.ts'
+
+import { requestDriftedSearches } from './commands.ts'
+import { driftMemory } from './drift-memory.ts'
+import { matchSearch } from './search.ts'
 import {
   departedRequests,
   MatchDeferFailed,
@@ -12,12 +20,6 @@ import {
   type MatchRequestKey,
   type MatchSearch,
 } from './settle.ts'
-import { failureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
-import { requestDriftedSearches } from './commands.ts'
-import { driftMemory } from './drift-memory.ts'
-import { systemClock, type Clock } from '#/time/clock.ts'
-import { database, discardClient } from '#/db/database.ts'
 import { scheduleSweep, type SubscribeToCommits, type SweepPassResult } from './sweep-schedule.ts'
 
 /** Notified once by each committed transaction that appends events (migration 0076). */

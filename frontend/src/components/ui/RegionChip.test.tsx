@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
+
 import { RegionChip } from './RegionChip'
 
 const crop = { src: '/crop', width: 1500, height: 1000 }

@@ -1,7 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { checkClaudeToken } from '#/agents/shared-vm/claude-token-check.ts'
-import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 
 describe('claude-token-check', () => {

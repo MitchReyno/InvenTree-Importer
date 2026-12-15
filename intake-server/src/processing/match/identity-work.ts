@@ -1,8 +1,8 @@
-import type { Pool, PoolClient } from 'pg'
-import { IntakeError } from '#/errors/intake-error.ts'
 import { and, eq, isNull } from 'drizzle-orm'
-import { strictJson } from '@invimport/contracts/json'
+import type { Pool, PoolClient } from 'pg'
+
 import {
+  MAX_MATCH_KEYS,
   validate,
   type CaptureSnapshotDto,
   type MatchIdentityDto,
@@ -14,14 +14,27 @@ import {
   type ResearchV1Dto,
   type RetainedSessionProposalDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { appendEvent, sha256 } from '#/db/authority.ts'
+import { strictJson } from '@invimport/contracts/json'
+
+import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { recordLotLabel } from '#/capture/evidence-observations.service.ts'
+import { lockLot } from '#/capture/reads.service.ts'
+import { appendEvent, sha256 } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
+import type { EventLog } from '#/events/log.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
+import {
+  leadJobOfBatch,
+  proposalMatchOfLot,
+  proposalSealedValue,
+} from '#/processing/reads.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
-import { ToolRefusal } from '#/agents/tools/refusal.ts'
+import { addSupersededStale } from '#/processing/writes.service.ts'
+
 import {
   amendedFields,
   amendmentKind,
@@ -34,32 +47,22 @@ import {
   withAmendment,
   withNote,
 } from './identity.ts'
-import { MAX_MATCH_KEYS } from '@invimport/contracts'
-import { operatorKeys, noteKeys, searchable, strongKey } from './keys.ts'
-import { matchQuestion } from './questions.ts'
+import { noteKeys, operatorKeys, searchable, strongKey } from './keys.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.ts'
+import { matchQuestion } from './questions.ts'
 import { pinsOf } from './queue.ts'
-import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
 import { processingIdentityWork, processingIdentityWorkSettlements } from './schema.ts'
 import { openMatchQuestion, settleWithoutReads, tellOutcome } from './settle.ts'
 import {
   currentBinding,
   decodeIdentity,
+  keysDigest,
   lockMatch,
   requestKeysDigest,
-  keysDigest,
   requestSearch,
   sameBinding,
   type MatchRow,
 } from './state.ts'
-import { lockLot } from '#/capture/reads.service.ts'
-import {
-  leadJobOfBatch,
-  proposalSealedValue,
-  proposalMatchOfLot,
-} from '#/processing/reads.service.ts'
-import { addSupersededStale } from '#/processing/writes.service.ts'
 
 /** A lot's identity takes in at most this many noted proposals, as its contract bounds. */
 const MAX_IDENTITY_PROPOSALS = 32

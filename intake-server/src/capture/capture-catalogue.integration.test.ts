@@ -1,4 +1,3 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -7,18 +6,20 @@ import {
   type ServerResponse,
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { describe, test } from 'node:test'
+
 import { validate } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { database } from '#/db/database.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
+
 import { createServer } from '#/api/server.ts'
-import { registerCapture } from '#/capture/routes.ts'
-import { captureRead } from '#/capture/read.ts'
 import { catalogueReader } from '#/capture/catalogue.ts'
+import { grantCapture } from '#/capture/grants.ts'
+import { captureRead } from '#/capture/read.ts'
+import { registerCapture } from '#/capture/routes.ts'
+import { database } from '#/db/database.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
+import { grantFoundation } from '#/operations/grants.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('capture-catalogue', () => {
   type Handler = (url: URL, response: ServerResponse) => void | Promise<void>

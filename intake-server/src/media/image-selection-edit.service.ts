@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
-import { MediaEvidence, MediaSnapshot, viewLayout } from '@invimport/contracts/media'
+
 import type {
   CaptureSnapshotDto,
   MediaEditDto,
@@ -8,21 +9,24 @@ import type {
   MediaLitViewRecipeDto,
   MediaSnapshotDto,
 } from '@invimport/contracts'
-import { sha256 } from '#/db/authority.ts'
+import { MediaEvidence, MediaSnapshot, viewLayout } from '@invimport/contracts/media'
+
 import { fail, type CaptureBinding } from '#/capture/model.ts'
-import { canonicalMedia } from './encoding.service.ts'
-import { reservedVersionCount, requireActiveLot } from './edit-checks.ts'
-import { currentImageSelections } from './image-selections.service.ts'
-import type { ImageRole } from './image-selection-model.ts'
-import { mediaSnapshot } from './read.service.ts'
-import { removedVersionIds } from './removal.service.ts'
-import { DECODER_BUILD } from './media.service.ts'
+import { sha256 } from '#/db/authority.ts'
+
 import {
   insertDecodeCommand,
   insertDerivation,
   selectReusableDerivations,
 } from './decode.repository.ts'
+import { requireActiveLot, reservedVersionCount } from './edit-checks.ts'
+import { canonicalMedia } from './encoding.service.ts'
+import type { ImageRole } from './image-selection-model.ts'
 import { insertImageSelection, insertImageSelectionItems } from './image-selections.repository.ts'
+import { currentImageSelections } from './image-selections.service.ts'
+import { DECODER_BUILD } from './media.service.ts'
+import { mediaSnapshot } from './read.service.ts'
+import { removedVersionIds } from './removal.service.ts'
 
 type SelectImagesChange = Extract<MediaEditDto['change'], { kind: 'select_images' }>
 

@@ -1,10 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { fixtureHistory, render } from './test/render'
-import { clearUnsavedDrafts, hasUnsavedDrafts, markUnsavedDraft } from './lifecycle/unsaved-drafts'
-import { clearPending, editPending } from './processing/pending-messages'
-import { clearPendingSends } from './processing/pending-sends'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
-import App from './App'
+
 import { HISTORY_HEADER, type CaptureSnapshotDto } from '@invimport/contracts'
 import {
   liveReady,
@@ -12,28 +8,32 @@ import {
   processingJob,
   processingSnapshot,
 } from '@invimport/contracts/testing'
-import { agentSettings } from '#/test/agent-settings'
-import { builtinModelCatalog } from '#/test/model-catalog'
+
 import { sessionList } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
 import { revision as credentialRevision } from '#/test/credential-api'
-import { snapshots } from './queries/snapshots'
+import { builtinModelCatalog } from '#/test/model-catalog'
 import {
   attemptHeader,
   H,
   history as sessionHistoryDto,
   status as sessionStatusEntry,
 } from '#/test/session-history'
-import { deferred } from './test/deferred'
-import { fail, raw, updateRequired, type FakeRequest } from './test/fake-intake'
+
+import App from './App'
+import { clearUnsavedDrafts, hasUnsavedDrafts, markUnsavedDraft } from './lifecycle/unsaved-drafts'
+import { clearPending, editPending } from './processing/pending-messages'
+import { clearPendingSends } from './processing/pending-sends'
+import { snapshots } from './queries/snapshots'
 import {
   appServer,
   attentionOf,
   batchId,
   bootstrapFor,
   bootstrapsServed,
+  FakeSocket,
   fakeSockets,
   fakeTime,
-  FakeSocket,
   lotId,
   namesHistory,
   pastDebounce,
@@ -43,6 +43,9 @@ import {
   writesSent,
   type AppServer,
 } from './test/app-feature'
+import { deferred } from './test/deferred'
+import { fail, raw, updateRequired, type FakeRequest } from './test/fake-intake'
+import { fixtureHistory, render } from './test/render'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
 beforeAll(async () => {

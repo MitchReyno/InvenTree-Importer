@@ -1,5 +1,5 @@
-import { PROVENANCE_LABELS, type Provenance } from '#/operator/review-model'
 import { SourceChip, type SourceTone } from '#/components/ui'
+import { PROVENANCE_LABELS, type Provenance } from '#/operator/review-model'
 
 /** Where each provenance comes from, its tone and one sentence on why; certainty defaults to its label. */
 const PROVENANCE_SOURCE: Record<

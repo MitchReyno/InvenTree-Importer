@@ -1,6 +1,15 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import type { SourceSession } from '#/processing/source'
+
+import { NEEDS_RECOVERY } from '#/agents/session-list'
+import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
+import { FailureSummary } from '#/components/agents/FailureSummary'
+import { RawOutputButton } from '#/components/agents/RawOutputButton'
+import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
+import {
+  SessionFailureDetails,
+  type FailureLoader,
+} from '#/components/agents/SessionFailureDetails'
 import {
   Button,
   hoverTransition,
@@ -10,17 +19,10 @@ import {
   Pill,
   StatePill,
 } from '#/components/ui'
-import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
-import { FailureSummary } from '#/components/agents/FailureSummary'
-import {
-  SessionFailureDetails,
-  type FailureLoader,
-} from '#/components/agents/SessionFailureDetails'
-import { NEEDS_RECOVERY } from '#/agents/session-list'
-import { RawOutputButton } from '#/components/agents/RawOutputButton'
-import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { workPill } from '#/header/workSegments'
+import type { SourceSession } from '#/processing/source'
 import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { STEP_LABEL } from './ProcessingParts'
 import { SessionLots } from './SessionLots'
 

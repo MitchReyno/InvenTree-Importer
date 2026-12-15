@@ -1,8 +1,10 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import { createHmac } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { describe, test } from 'node:test'
+
 import type { Pool } from 'pg'
+
 import {
   requestProviderStatus,
   serveProviderStatusRequests,
@@ -11,7 +13,6 @@ import {
 } from '#/agents/provider-status-channel.ts'
 import { workerStatusSource } from '#/agents/provider-status.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { describe } from 'node:test'
 
 describe('provider-status-channel', () => {
   const binding = {

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+
 import type { MediaPlanEvidence } from './media-plan.ts'
 
 /** Deterministic multipart framing binds the company fields and retained logo bytes to one intent. */

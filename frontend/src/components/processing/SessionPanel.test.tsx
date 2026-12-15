@@ -7,16 +7,20 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+
+import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
-import { expect, test, vi } from 'vitest'
-import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
-import { render } from '#/test/render'
+import { ALL_HELD } from '#/test/continuation'
 import { deferred } from '#/test/deferred'
+import { render } from '#/test/render'
 import {
-  H,
   attemptHeader,
   chat,
+  H,
   history,
   input,
   photoView,
@@ -24,9 +28,8 @@ import {
   reply,
   status,
 } from '#/test/session-history'
-import { ALL_HELD } from '#/test/continuation'
+
 import { SessionPanel } from './SessionPanel'
-import { IntakeRequestError } from '@invimport/contracts/client'
 
 const job = {
   id: H.job,

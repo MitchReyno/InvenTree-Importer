@@ -1,8 +1,9 @@
 import { useId } from 'react'
 import styled from 'styled-components'
+
+import { media } from '#/components/ui'
 import { color, size, space, type } from '#/theme/generated/tokens'
 import { THEME_CHOICES, useThemeChoice, type ThemeChoice as Choice } from '#/theme/theme'
-import { media } from '#/components/ui'
 
 const THEME_LABEL: Record<Choice, string> = { light: 'Light', dark: 'Dark', system: 'System' }
 

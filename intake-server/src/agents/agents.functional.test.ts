@@ -1,19 +1,20 @@
-import { AgentChild } from '#/agents/child.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { randomUUID } from 'node:crypto'
+
 import type { AgentSelectionDto } from '@invimport/contracts'
 import { validate } from '@invimport/contracts'
-import { agentEnvironment, nativeAgentHost } from '#/agents/environment.ts'
-import { runCodex } from '#/agents/codex.ts'
+
+import { AgentChild } from '#/agents/child.ts'
 import { runClaude } from '#/agents/claude.ts'
+import { runCodex } from '#/agents/codex.ts'
+import { agentEnvironment, nativeAgentHost } from '#/agents/environment.ts'
 import { decodeNativeResult } from '#/agents/result.ts'
 import { unsavedAgentSettings } from '#/agents/settings.ts'
-import { describe } from 'node:test'
 
 describe('agents', () => {
   async function fixture(mode = 'success') {

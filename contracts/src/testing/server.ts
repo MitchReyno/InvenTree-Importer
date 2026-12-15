@@ -1,6 +1,7 @@
+import { Type } from '@sinclair/typebox'
+
 import type { BootstrapDto } from '../index.ts'
 import { Bootstrap } from '../index.ts'
-import { Type } from '@sinclair/typebox'
 import { checked, checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 

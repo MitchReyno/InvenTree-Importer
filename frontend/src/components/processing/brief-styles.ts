@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+
 import { color, font, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 /** One part of the brief, below a rule, with its heading. */

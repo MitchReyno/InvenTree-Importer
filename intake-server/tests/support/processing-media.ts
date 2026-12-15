@@ -2,14 +2,18 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
 import sharp from 'sharp'
+
 import { validate, type MediaEditDto, type MediaReceiptDto } from '@invimport/contracts'
+
 import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
-import type { processingFixture } from './processing.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+
 import { decodeQueuedMedia } from './media-decode.ts'
+import type { processingFixture } from './processing.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 

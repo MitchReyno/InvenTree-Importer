@@ -1,13 +1,16 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import type { ConnectionStatusDto } from '@invimport/contracts'
-import { color } from '#/theme/generated/tokens'
-import { targetStatus } from '#/header/observations'
+
 import { media, visuallyHidden } from '#/components/ui'
+import { type UpdateHealth } from '#/context'
+import { targetStatus } from '#/header/observations'
+import { color } from '#/theme/generated/tokens'
+
 import { ConnectionDetails } from './ConnectionDetails'
 import { ConnectionDot } from './ConnectionDot'
 import { HeaderDisclosure } from './HeaderDisclosure'
-import { type UpdateHealth } from '#/context'
 
 interface Props {
   target?: ConnectionStatusDto['target']

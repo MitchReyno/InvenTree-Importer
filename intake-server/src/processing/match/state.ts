@@ -1,6 +1,6 @@
-import type { PoolClient } from 'pg'
 import { and, desc, eq } from 'drizzle-orm'
-import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+import type { PoolClient } from 'pg'
+
 import {
   validate,
   type MatchBindingDto,
@@ -8,8 +8,11 @@ import {
   type MatchKeyDto,
   type MatchOutcomeDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { processingMatches, processingMatchOutcomes, processingMatchSearches } from './schema.ts'
 
 /**

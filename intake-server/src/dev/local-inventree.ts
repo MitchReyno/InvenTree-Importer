@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+
 import { readPrivateFile, stateDirectory } from './pg-identity.ts'
 
 // Erasable TypeScript only: the dev supervisor loads this module through Node's type stripping.

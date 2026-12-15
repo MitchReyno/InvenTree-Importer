@@ -1,4 +1,5 @@
 import type { Group, Mesh, Object3D, Vector3 } from 'three'
+
 import type { PointerFlow } from './flow'
 import type { DisplayMaterials, LedMaterials, OutlineKit } from './outline-kit'
 

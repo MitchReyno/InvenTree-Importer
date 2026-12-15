@@ -1,10 +1,13 @@
 import styled from 'styled-components'
+
 import type { agentsClient } from '@invimport/contracts/client'
+
 import { Button, Dialog } from '#/components/ui'
 import { useWritesBlocked } from '#/context'
-import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import { TextField } from '#/forms'
+import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import { color, space } from '#/theme/generated/tokens'
+
 import { usePersonalClaudeCredential } from './usePersonalClaudeCredential'
 
 type Props = {

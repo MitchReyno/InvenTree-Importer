@@ -1,4 +1,5 @@
 import type { Socket } from 'node:net'
+
 import type { LaneSelector } from './lane-binding.ts'
 
 /**

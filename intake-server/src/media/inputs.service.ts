@@ -1,19 +1,22 @@
-import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
+
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import {
   MEDIA_INPUT_MAX_BYTES,
   MEDIA_INPUT_MAX_SUBJECTS,
   MEDIA_INPUT_MAX_VERSIONS,
 } from '@invimport/contracts/media'
-import { canonicalMedia } from './canonical.ts'
-import type { MediaInputs, MediaInputVersion } from './input-manifest.ts'
-import { sha256 } from '#/digest.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
+import { sha256 } from '#/digest.ts'
+
 import { lockMediaRevision } from './batches.service.ts'
-import { mediaSnapshot } from './read.service.ts'
+import { canonicalMedia } from './canonical.ts'
 import { MediaInputUnavailableError, type MediaInputBlockerCode } from './input-errors.ts'
+import type { MediaInputs, MediaInputVersion } from './input-manifest.ts'
+import { mediaSnapshot } from './read.service.ts'
+import { prepareMediaTransaction } from './transaction.ts'
 
 export { decodeMediaInputs, type MediaInputs, type MediaInputVersion } from './input-manifest.ts'
 

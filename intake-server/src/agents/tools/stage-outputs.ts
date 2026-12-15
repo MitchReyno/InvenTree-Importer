@@ -6,6 +6,7 @@ import type {
   StageProposalDto,
   ValidationIssue,
 } from '@invimport/contracts'
+
 import { ToolRefusal } from './refusal.ts'
 
 type StageKind = StageProposalDto['schema_version']

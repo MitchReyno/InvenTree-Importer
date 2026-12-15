@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type { BatchAttentionDto } from '@invimport/contracts'
+
 import { createServer } from '#/api/server.ts'
-import { devConfig } from '#/config.ts'
 import { registerAttention } from '#/attention/routes.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { describe } from 'node:test'
+import { devConfig } from '#/config.ts'
 
 describe('attention-routes', () => {
   const none = {

@@ -1,7 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validate } from '../../../src/index.ts'
+import { test } from 'node:test'
+
 import { attentionClient } from '../../../src/client.ts'
+import { validate } from '../../../src/index.ts'
 
 const none = {
   questions: 0,

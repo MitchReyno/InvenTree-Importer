@@ -1,11 +1,13 @@
-import { sha256 } from '#/digest.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
-import { syntheticLeadTurn } from './synthetic-lead.ts'
-import { decodeMediaInputs } from '#/media/input-manifest.ts'
-import type { SessionDriverContext } from './session-runner.ts'
-import type { SessionTurn } from './session-adapters.ts'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
+
+import { evidenceNotes } from '#/capture/context-input.ts'
+import { sha256 } from '#/digest.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { decodeMediaInputs } from '#/media/input-manifest.ts'
+
+import type { SessionTurn } from './session-adapters.ts'
+import type { SessionDriverContext } from './session-runner.ts'
+import { syntheticLeadTurn } from './synthetic-lead.ts'
 
 export interface SyntheticResult {
   ok: boolean

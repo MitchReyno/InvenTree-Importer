@@ -1,6 +1,8 @@
 import type { BatchActivityEntryDto, SessionHistoryLinkDto } from '@invimport/contracts'
+
 import { Link } from '#/components/ui'
 import { processingStepFor } from '#/navigation/batch-route'
+
 import { linkTarget } from './HistoryLink'
 
 /** What an activity line is about, named by its label and linked where it still leads. */

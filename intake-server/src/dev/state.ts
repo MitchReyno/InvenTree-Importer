@@ -1,14 +1,17 @@
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
-import { canonical } from '@invimport/contracts/json'
+
 import { Id } from '@invimport/contracts'
-import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
+import { canonical } from '@invimport/contracts/json'
+
 import { EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import type { ManualRunnerConfig } from '#/review/runner.service.ts'
-import { readRunnerConfig } from '#/review/runner-config.ts'
+import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { effectsRunnerConfigNames } from '#/operations/effects-activation.service.ts'
-import { developmentRuntimeUrl } from './postgres-url.ts'
 import { registerConfigSecrets } from '#/redaction/secrets.ts'
+import { readRunnerConfig } from '#/review/runner-config.ts'
+import type { ManualRunnerConfig } from '#/review/runner.service.ts'
+
+import { developmentRuntimeUrl } from './postgres-url.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 
 export interface FakeDevState {

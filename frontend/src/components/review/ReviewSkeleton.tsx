@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import { media, Skeleton } from '#/components/ui'
+import { color, radius, space } from '#/theme/generated/tokens'
 
 /** Review's layout in skeleton blocks, until its first read lands: the scope bar, then the grid. */
 export function ReviewSkeleton() {

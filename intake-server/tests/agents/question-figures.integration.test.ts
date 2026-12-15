@@ -1,18 +1,56 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, realpath, rm, stat, utimes } from 'node:fs/promises'
-import { PassThrough } from 'node:stream'
 import { createServer } from 'node:http'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import sharp from 'sharp'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { describe, test } from 'node:test'
+
 import pg, { type Pool, type PoolClient } from 'pg'
+import sharp from 'sharp'
+
 import { validate, type ProcessingQuestionFigureDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+
+import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence-release.ts'
+import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
+import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
+import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
+import { stageEvidence } from '#/agents/shared-vm/stage-evidence.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import {
+  FIGURE_PREVIEW_MAX_BYTES,
+  recordMediaDelivery,
+  sessionTools,
+  type SessionToolContext,
+  type SessionToolOutput,
+} from '#/agents/tools/handlers.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { transaction } from '#/db/database.ts'
+import { recordingLog } from '#/events/log.ts'
+import { lockBlob } from '#/media/blob-locks.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { mediaContent } from '#/media/content.service.ts'
+import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
+import { runFigureRenderConsumer } from '#/media/figure-render-consumer.ts'
+import {
+  collectReleasedBlob,
+  enqueueFigureRenders,
+  figureRenderRuns,
+  MAX_PENDING_PREVIEWS,
+  MAX_RENDER_ATTEMPTS,
+  RENDER_LEASE_MS,
+  renderFigureStep,
+  sweepFigureRenders,
+  type FigureRenderRequest,
+  type RenderView,
+  type SweepOutcome,
+} from '#/media/figure-renders.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { seedAuthority } from '#test/support/database.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
+import { processingFixture } from '#test/support/processing.ts'
 import {
   fakeRenderer,
   figure,
@@ -25,43 +63,7 @@ import {
   storedFigures,
   type FigureSpec,
 } from '#test/support/question-figures.ts'
-import { seedAuthority } from '#test/support/database.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { lockBlob } from '#/media/blob-locks.service.ts'
-import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { mediaContent } from '#/media/content.service.ts'
-import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import {
-  FIGURE_PREVIEW_MAX_BYTES,
-  recordMediaDelivery,
-  sessionTools,
-  type SessionToolContext,
-  type SessionToolOutput,
-} from '#/agents/tools/handlers.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import {
-  enqueueFigureRenders,
-  MAX_PENDING_PREVIEWS,
-  MAX_RENDER_ATTEMPTS,
-  RENDER_LEASE_MS,
-  figureRenderRuns,
-  renderFigureStep,
-  sweepFigureRenders,
-  collectReleasedBlob,
-  type FigureRenderRequest,
-  type RenderView,
-  type SweepOutcome,
-} from '#/media/figure-renders.service.ts'
-import { runFigureRenderConsumer } from '#/media/figure-render-consumer.ts'
-import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence-release.ts'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
-import { stageEvidence } from '#/agents/shared-vm/stage-evidence.ts'
-import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
-import { recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('question-figures', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

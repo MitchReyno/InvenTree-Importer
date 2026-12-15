@@ -1,7 +1,8 @@
 import { database } from '#/db/database.ts'
-import { migrate } from './migrate.service.ts'
-import { writeMarker } from '#/events/interface-lines.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+
+import { migrate } from './migrate.service.ts'
 
 async function main() {
   if (!process.env.INTAKE_DATABASE_URL) {

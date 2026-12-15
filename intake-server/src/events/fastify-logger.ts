@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify'
+
 import type { EventCode } from './catalogue.ts'
 import type { EventLog } from './log.ts'
 

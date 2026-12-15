@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url'
+
 import { defineConfig, devices } from '@playwright/test'
+
 import { appPort, readyPort } from './support/ports.ts'
 
 // One fixture server per run, started fresh on reserved ports; see README.md.

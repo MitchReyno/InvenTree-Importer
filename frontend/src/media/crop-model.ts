@@ -1,5 +1,5 @@
+import type { MediaEditDto, MediaVersionDto } from '@invimport/contracts'
 import { requireMediaRecipeBounds, type RotatedMediaRecipeDto } from '@invimport/contracts/media'
-import type { MediaVersionDto, MediaEditDto } from '@invimport/contracts'
 
 export interface CropFrame {
   centerX: number

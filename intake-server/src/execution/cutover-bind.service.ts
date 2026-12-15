@@ -1,7 +1,10 @@
 import { readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
-import { canonical } from '@invimport/contracts/json'
+
 import type { Pool, PoolClient } from 'pg'
+
+import { canonical } from '@invimport/contracts/json'
+
 import {
   boundClaimRoot,
   lockTarget,
@@ -9,11 +12,11 @@ import {
   retainedDeploymentExists,
   writerClaimHeld,
 } from './cutover-policy.service.ts'
-import { ExternalGate, reconcileWitnesses } from './ownership.service.ts'
-import { executorTransaction } from './transaction.ts'
 import { insertDeploymentTargetClaim } from './cutover.repository.ts'
 import { selectRunnerDeployment } from './deployments.repository.ts'
+import { ExternalGate, reconcileWitnesses } from './ownership.service.ts'
 import { selectSentCreates } from './stock-journal.repository.ts'
+import { executorTransaction } from './transaction.ts'
 
 /**
  * The trusted step that names a retained deployment's claim location, as a writer from before the

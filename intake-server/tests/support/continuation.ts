@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import {
   type AgentSessionListDto,
   type CaptureSnapshotDto,
@@ -11,7 +12,8 @@ import {
   type SessionContinuationWait,
   type SessionHistoryDto,
 } from '@invimport/contracts'
-import { type Fixture } from '../support/lot-pipeline.ts'
+import { runs } from '@invimport/test-kit'
+
 import { setBatchPause } from '#/agents/pause.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import {
@@ -20,7 +22,8 @@ import {
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { runs } from '@invimport/test-kit'
+
+import { type Fixture } from '../support/lot-pipeline.ts'
 
 /**
  * Shared by the continuation PG tests (`session-continuation.integration.test.ts` for one-lot sessions,

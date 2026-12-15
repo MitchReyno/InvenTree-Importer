@@ -1,7 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { localDatabaseUrl, schedulerDatabaseUrl } from '#/agents/session/database-urls.ts'
-import { describe } from 'node:test'
 
 describe('database-urls', () => {
   test('scheduler URLs that DBOS and pg read the same way are accepted', () => {

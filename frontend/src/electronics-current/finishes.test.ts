@@ -1,14 +1,15 @@
 import { Color } from 'three'
 import { describe, expect, it } from 'vitest'
+
 import {
   BACKGROUND_COLOUR,
   BASE_FILL,
   CREASE_COLOUR,
   DARK_FILL_MIX,
-  FINISHES,
-  OUTLINE_COLOUR,
   fillFor,
   fills,
+  FINISHES,
+  OUTLINE_COLOUR,
 } from './finishes'
 
 describe('finishes', () => {

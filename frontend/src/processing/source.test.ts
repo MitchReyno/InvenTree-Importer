@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
+
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
+
+import { S, sessionRow } from '#/test/agent-sessions'
+
 import { listedSessions, retainedJobsSource, subjectStatuses } from './source'
-import { sessionRow, S } from '#/test/agent-sessions'
 
 const digest = 'a'.repeat(64)
 

@@ -1,31 +1,35 @@
 import { randomUUID } from 'node:crypto'
-import { batchInputVersion } from './stage-policy.service.ts'
+
 import type { PoolClient } from 'pg'
+
 import {
   questionView,
   type CaptureEditDto,
+  type CaptureSnapshotDto,
   type ProcessingAnswerDto,
   type ProcessingAnswerV1Dto,
   type ProcessingAnswerV2Dto,
-  type CaptureSnapshotDto,
   type RevisionChangeDto,
+  type SessionAnswerPayloadDto,
   type SessionAskArgsDto,
   type SessionAskArgsV2Dto,
-  type SessionAnswerPayloadDto,
 } from '@invimport/contracts'
-import { appendEvent } from '#/db/authority.ts'
+
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
-import { fieldsSuperseded } from './currentness.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { fail, sealed } from './model.ts'
-import { retainedSessionQuestion } from './retained.service.ts'
-import { steppedAnswerEffects } from './stepped-answers.ts'
 import { captureInTransaction, quantityText } from '#/capture/capture.service.ts'
-import { lockProcessingAttempt } from './state.service.ts'
 import { subjectIds } from '#/capture/reads.service.ts'
-import { selectRetainedBatchQuestion } from './session-attempts.repository.ts'
-import { lockQuestion, updateQuestionState } from './questions.repository.ts'
+import { appendEvent } from '#/db/authority.ts'
+
 import { insertAnswer, selectJsonTextBytes } from './answers.repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
+import { fieldsSuperseded } from './currentness.service.ts'
+import { fail, sealed } from './model.ts'
+import { lockQuestion, updateQuestionState } from './questions.repository.ts'
+import { retainedSessionQuestion } from './retained.service.ts'
+import { selectRetainedBatchQuestion } from './session-attempts.repository.ts'
+import { batchInputVersion } from './stage-policy.service.ts'
+import { lockProcessingAttempt } from './state.service.ts'
+import { steppedAnswerEffects } from './stepped-answers.ts'
 
 interface LockedCapture {
   streamId: string

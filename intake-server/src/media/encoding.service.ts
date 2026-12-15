@@ -1,8 +1,11 @@
-import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
+
 import { strictJson } from '@invimport/contracts/json'
+
 import { idempotent, type CommandScope } from '#/db/authority.ts'
+
 import { canonicalMedia } from './canonical.ts'
+import { prepareMediaTransaction } from './transaction.ts'
 
 export { canonicalMedia } from './canonical.ts'
 

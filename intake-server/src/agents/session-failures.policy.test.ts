@@ -1,10 +1,12 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
-import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { validate, type SessionFailureDto, type SessionStateDto } from '@invimport/contracts'
+
 import {
   NativeSessionError,
   providerError,
@@ -15,7 +17,6 @@ import {
 } from '#/agents/failure-model.ts'
 import { decideContinuation } from '#/agents/session/continuation.ts'
 import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
-import { describe } from 'node:test'
 
 describe('session-failures', () => {
   const context = {

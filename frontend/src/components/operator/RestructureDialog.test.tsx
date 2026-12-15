@@ -1,10 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { pickOption, picker, searchAndPick } from '#/test/picker'
 import { expect, it, vi } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+
 import type { OperatorReviewClient } from '#/operator/types'
+import { picker, pickOption, searchAndPick } from '#/test/picker'
+
 import { RestructureDialog } from './RestructureDialog'
 
 const observation = (id: string, marking: string) => ({

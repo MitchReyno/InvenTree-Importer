@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import { partFacts } from './part-facts'
 
 const ref = (id: string, model: string) => ({

@@ -1,7 +1,9 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { BatchAttentionDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+
+import type { BatchAttentionDto } from '@invimport/contracts'
+
 import { NeedsYouPanel } from './NeedsYouPanel'
 
 const noSteps = {

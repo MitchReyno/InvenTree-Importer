@@ -1,17 +1,17 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, readdir, chmod, writeFile, unlink, symlink } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
+import { chmod, mkdtemp, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import {
-  requireCodexSessionVersion,
+  hasAdmission,
+  rememberAdmission,
   requireClaudeSessionConfig,
   requireCodexSessionConfig,
-  rememberAdmission,
-  hasAdmission,
+  requireCodexSessionVersion,
 } from '#/agents/session/session-admission.ts'
-import { describe } from 'node:test'
 
 describe('session-admission', () => {
   test('unknown or malformed native versions are refused', () => {

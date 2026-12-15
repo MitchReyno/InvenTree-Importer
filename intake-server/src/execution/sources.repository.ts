@@ -1,10 +1,12 @@
-import type { PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
-import { executorSources } from './schema.ts'
+
 import type { ExecutablePlan } from './media-plan.ts'
 import type { OriginalSource, RunAuthority } from './model.ts'
+import { executorSources } from './schema.ts'
 
 export function insertOriginalSource(
   client: PoolClient,

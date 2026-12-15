@@ -1,17 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
 import {
   CAPABILITY,
-  EXECUTOR_BUILD,
   decodePlan,
   encodePlan,
+  EXECUTOR_BUILD,
   stockBytes,
   type StockPlan,
 } from '#/execution/plan.ts'
-import { describe } from 'node:test'
 
 describe('executor-plan', () => {
   test('stock plan is exact retained original-source authority, never raw URLs/new Part/general payloads or rounded decimals', () => {

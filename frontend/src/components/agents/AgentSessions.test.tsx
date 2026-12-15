@@ -1,15 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fixtureScope, render } from '#/test/render'
-import { deferred } from '#/test/deferred'
-import { createServerQueryClient } from '#/queries/client'
-import { freshReads } from '#/queries/fresh-reads'
-import { serverQueryKey } from '#/queries/scope'
-import { AgentSessions } from './AgentSessions'
-import { debugModeController } from '#/debug/debug-mode'
-import { agentSettings } from '#/test/agent-settings'
-import { S, sessionList, sessionRow } from '#/test/agent-sessions'
-import { localDayBounds, sessionListKey } from '#/agents/session-list'
+
 import type {
   AgentSessionFilter,
   AgentSessionListDto,
@@ -17,6 +8,18 @@ import type {
   SessionFailureDto,
   SessionFailureSummaryDto,
 } from '@invimport/contracts'
+
+import { localDayBounds, sessionListKey } from '#/agents/session-list'
+import { debugModeController } from '#/debug/debug-mode'
+import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
+import { S, sessionList, sessionRow } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
+import { deferred } from '#/test/deferred'
+import { fixtureScope, render } from '#/test/render'
+
+import { AgentSessions } from './AgentSessions'
 
 const selection = {
   provider: 'codex',

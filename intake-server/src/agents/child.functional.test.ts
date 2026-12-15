@@ -1,11 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { tmpdir } from 'node:os'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { describe, test } from 'node:test'
+
 import { AgentChild, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
-import { describe } from 'node:test'
 
 describe('child', () => {
   /** A child that prints one JSON line about `bytes` long, as Claude echoes an image tool result. */

@@ -1,8 +1,10 @@
 import type { MediaDerivedRecipeDto, MediaSnapshotDto } from '@invimport/contracts'
-import { assertMediaInputManifest, type MediaInputContextDto } from '@invimport/contracts/media'
 import { strictJson } from '@invimport/contracts/json'
-import { canonicalMedia } from './canonical.ts'
+import { assertMediaInputManifest, type MediaInputContextDto } from '@invimport/contracts/media'
+
 import { verifyBytes } from '#/digest.ts'
+
+import { canonicalMedia } from './canonical.ts'
 
 export interface MediaInputVersion {
   versionId: string

@@ -1,31 +1,34 @@
-import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
-import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
+
 import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
+import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
+import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import type { RawOutputSink } from '#/agents/raw-output.ts'
-import { sessionRawOutputRecorder } from './session-raw-output.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+
 import { admitClaudeSession } from './claude-session-admission.ts'
+import {
+  GUEST_SHELL_PROXY,
+  hasAdmission,
+  rememberAdmission,
+  requireClaudeSessionConfig,
+  requireClaudeSessionVersion,
+  requireCodexSessionConfig,
+  requireCodexSessionVersion,
+} from './session-admission.ts'
+import { sessionRawOutputRecorder } from './session-raw-output.ts'
 import {
   deliveryFailureHandler,
   SessionResumeUnavailable,
   TurnEnding,
   turnError,
 } from './turn-error.ts'
-import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
-import {
-  hasAdmission,
-  rememberAdmission,
-  GUEST_SHELL_PROXY,
-  requireCodexSessionConfig,
-  requireCodexSessionVersion,
-  requireClaudeSessionVersion,
-  requireClaudeSessionConfig,
-} from './session-admission.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 
 /** The MCP server name both providers see; tool names are `mcp__intake__<tool>`. */
 export const SESSION_MCP_SERVER = 'intake'

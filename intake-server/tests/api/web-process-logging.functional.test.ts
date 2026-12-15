@@ -1,14 +1,14 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
+import { describe, test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { recordingLog } from '#/events/log.ts'
+
 import type { ErrorRecord } from '#/events/error-record.ts'
+import { recordingLog } from '#/events/log.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { environmentSecrets } from '#/redaction/secrets.ts'
-import { describe } from 'node:test'
 
 describe('web-process-logging', () => {
   const MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url))

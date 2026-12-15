@@ -1,6 +1,6 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
-import { strictJson } from '@invimport/contracts/json'
+import type { Pool, PoolClient } from 'pg'
+
 import { targetAgrees } from '@invimport/contracts'
 import type {
   DecidedTarget,
@@ -9,18 +9,20 @@ import type {
   MatchOutcomeDto,
   ResolvedTarget,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { strictJson } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+
 import { identitySources } from './identity.ts'
 import { searchable } from './keys.ts'
 import { contributionApprovals, type ContributionApproval } from './local-reads.ts'
 import { identityWorkPending } from './modes.ts'
 import { decidedTarget, outcomeTarget, type MatchResult } from './outcome.ts'
 import { processingMatchQuestions, processingMatchSearches } from './schema.ts'
-import { decodeQuestionContent } from './stored-question.ts'
 import { contributionHitOf, remoteCandidates } from './search.ts'
 import {
   currentBinding,
@@ -34,6 +36,7 @@ import {
   type MatchRequest,
   type MatchRow,
 } from './state.ts'
+import { decodeQuestionContent } from './stored-question.ts'
 
 /** The Match state a lot's validation was built from, which approval checks is still the lot's. */
 export interface ValidationPin {

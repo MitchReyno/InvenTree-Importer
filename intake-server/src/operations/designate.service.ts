@@ -2,22 +2,26 @@ import { randomUUID } from 'node:crypto'
 import type { Stats } from 'node:fs'
 import { lstat, mkdir, readdir, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
+
 import type { Pool, PoolClient } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { transaction } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { boundClaimRoot } from '#/execution/cutover-policy.service.ts'
 import {
   insertDesignatedTargetClaim,
   selectOriginAndGateClaims,
 } from '#/execution/cutover.service.ts'
-import { boundClaimRoot } from '#/execution/cutover-policy.service.ts'
 import {
   insertDeploymentDesignation,
   insertDesignatedDeployment,
   selectDeploymentContinuity,
 } from '#/execution/deployments.service.ts'
+import { loadDesignation, type Designation } from '#/execution/designation.service.ts'
 import { CAPABILITY_GATES } from '#/execution/effects/effects-capability.ts'
 import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import { loadDesignation, type Designation } from '#/execution/designation.service.ts'
 import { publishExclusive } from '#/execution/ownership.service.ts'
 import { id } from '#/execution/plan.ts'
 import {
@@ -33,7 +37,7 @@ import {
   LOCAL_DESIGNATED_ORIGIN,
   TokenEchoError,
 } from '#/inventory/transport.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
+
 import {
   lockDesignationTarget,
   readDesignationTarget,

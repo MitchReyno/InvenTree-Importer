@@ -1,43 +1,46 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { serverQueryKey } from '#/queries/scope'
-import { useFreshRead } from '#/queries/useFreshRead'
-import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
+import { useEffect, useState, type ReactNode } from 'react'
+
 import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
   ManualRunDto,
   OperatorReviewDto,
+  ProcessingAnswerDto,
 } from '@invimport/contracts'
-import type { ProcessingAnswerDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { Added } from '#/components/changes/Added'
+import { ChangesSkeleton } from '#/components/changes/ChangesSkeleton'
+import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
+import { Banner, Button, Heading, Paragraph, ReadState, VisuallyHidden } from '#/components/ui'
+import {
+  useApiClients,
+  useBatchCommands,
+  useConfirmation,
+  useReportRefreshing,
+  useRetainedPollInterval,
+  useServerScope,
+} from '#/context'
+import { useApprovalTarget } from '#/header/approval-target'
+import { useTargetNavigation } from '#/header/useTargetNavigation'
+import { useMountSignal } from '#/lifecycle/useMountSignal'
 import {
   MAX_SELECTED_LOTS,
   type ManualClient,
   type ManualStage,
   type RunRecoverySelection,
 } from '#/manual/types'
-import { useDirtySources } from '#/operator/useDirtySources'
-import { PreparationIssues } from './PreparationIssues'
-import { ReviewWorkspace } from './ReviewWorkspace'
-import { ReviewSkeleton } from './ReviewSkeleton'
-import { ChangesSkeleton } from '#/components/changes/ChangesSkeleton'
-import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
-import { Added } from '#/components/changes/Added'
-import { useTargetNavigation } from '#/header/useTargetNavigation'
-import { useApprovalTarget } from '#/header/approval-target'
-import {
-  useApiClients,
-  useConfirmation,
-  useReportRefreshing,
-  useServerScope,
-  useRetainedPollInterval,
-  useBatchCommands,
-} from '#/context'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
+import { useDirtySources } from '#/operator/useDirtySources'
 import { readReplacingCancels } from '#/queries/fresh-reads'
-import { useMountSignal } from '#/lifecycle/useMountSignal'
+import { serverQueryKey } from '#/queries/scope'
+import { useFreshRead } from '#/queries/useFreshRead'
+import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
+
+import { PreparationIssues } from './PreparationIssues'
+import { ReviewSkeleton } from './ReviewSkeleton'
+import { ReviewWorkspace } from './ReviewWorkspace'
 
 interface Props {
   batch: CaptureSnapshotDto

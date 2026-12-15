@@ -1,19 +1,22 @@
-import { act, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, test, expect, vi } from 'vitest'
-import { render } from '#/test/render'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import {
   CLAUDE_ERROR_KINDS,
   CODEX_ERROR_KINDS,
-  SESSION_FAILURE_CODES,
   failureCauseText,
+  SESSION_FAILURE_CODES,
   type SessionFailureCauseDto,
   type SessionFailureDto,
 } from '@invimport/contracts'
-import { SessionFailureDetails } from './SessionFailureDetails'
-import { H, attemptHeader, history } from '#/test/session-history'
+
 import { SessionPanel } from '#/components/processing/SessionPanel'
 import { debugModeController } from '#/debug/debug-mode'
+import { render } from '#/test/render'
+import { attemptHeader, H, history } from '#/test/session-history'
+
+import { SessionFailureDetails } from './SessionFailureDetails'
 
 const details: SessionFailureDto = {
   id: 'failure',

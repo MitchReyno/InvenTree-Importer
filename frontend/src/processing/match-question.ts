@@ -1,4 +1,3 @@
-import { IntakeRequestError } from '@invimport/contracts/client'
 import {
   validate,
   type MatchAnswerDto,
@@ -6,9 +5,11 @@ import {
   type MatchQuestionDto,
   type QuestionView,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { partCandidates, partName } from './match-view'
 import type { QuestionStanding } from './question-standing'
 import { stepValue, type StepDraft } from './stepped-answer'
-import { partCandidates, partName } from './match-view'
 
 /** A match question read as the stepped form reads a question: its title over its one step. */
 export function matchQuestionView(question: MatchQuestionDto): QuestionView {

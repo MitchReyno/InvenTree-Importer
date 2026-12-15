@@ -1,16 +1,19 @@
 import type { Pool } from 'pg'
+
 import type {
   ProcessingAnswerDto,
   ProcessingCancellationDto,
   ProcessingStartDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { LockCapture } from './capture.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { startProcessing, cancelProcessing, answerQuestion } from './jobs.service.ts'
-import { processingActivity, processingSnapshot } from './read.service.ts'
+import { transaction } from '#/db/database.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
+
+import type { ProcessingConfig } from './attempts.service.ts'
+import type { LockCapture } from './capture.ts'
+import { answerQuestion, cancelProcessing, startProcessing } from './jobs.service.ts'
+import { processingActivity, processingSnapshot } from './read.service.ts'
 
 export function processingService(pool: Pool, config: ProcessingConfig, lockCapture: LockCapture) {
   return {

@@ -1,15 +1,18 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import type { AgentSelectionDto } from '@invimport/contracts'
 import { deferred } from '@invimport/test-kit'
+
+import { AgentChild } from '#/agents/child.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import {
   deliveryLoop,
@@ -18,9 +21,7 @@ import {
   type SessionTurn,
 } from '#/agents/session/session-adapters.ts'
 import { TurnEnding, type TurnFailureSource } from '#/agents/session/turn-error.ts'
-import { AgentChild } from '#/agents/child.ts'
-import { holdItemWrite, loggedBlocking as blockUntilLogged } from '#test/support/held-write.ts'
-import { describe } from 'node:test'
+import { loggedBlocking as blockUntilLogged, holdItemWrite } from '#test/support/held-write.ts'
 
 describe('session-effort', () => {
   const TOOLS = ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status']

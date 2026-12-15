@@ -1,6 +1,7 @@
+import type { Quantity } from '#/capture/types'
 import { Small } from '#/components/ui'
 import { Field, Input, Label, Select } from '#/forms'
-import type { Quantity } from '#/capture/types'
+
 type QuantityFieldProps = {
   value: Quantity
   defaults: boolean

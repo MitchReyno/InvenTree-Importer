@@ -1,6 +1,8 @@
 import { screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
+
 import { render } from '#/test/render'
+
 import { AppMasthead } from './AppMasthead'
 
 const batchId = '10000000-0000-4000-8000-000000000001'

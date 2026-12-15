@@ -1,8 +1,9 @@
-import { act, render as renderUi, screen, waitFor, within } from '@testing-library/react'
-import type { ReactElement } from 'react'
-import userEvent from '@testing-library/user-event'
 import type { QueryClient } from '@tanstack/react-query'
+import { act, render as renderUi, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+
 import {
   Id,
   projectRecords,
@@ -12,12 +13,9 @@ import {
   type ManualWorkspaceDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
 import type { Client } from '#/capture/client'
-import type { ManualClient } from '#/manual/types'
-import type { ProcessingClient } from '#/processing/types'
-import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
-import { snapshots } from '#/queries/snapshots'
+import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import {
   ApiClientsProvider,
   BatchCommandsProvider,
@@ -25,7 +23,11 @@ import {
   RetainedPollIntervalContext,
   type ApiClients,
 } from '#/context'
-import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import type { ManualClient } from '#/manual/types'
+import type { ProcessingClient } from '#/processing/types'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
+import { snapshots } from '#/queries/snapshots'
 import { batchCommands } from '#/test/batch-commands'
 import {
   captureFrom,
@@ -36,6 +38,7 @@ import {
 } from '#/test/capture-history'
 import { deferred } from '#/test/deferred'
 import { fixtureHistory, fixtureScope, render } from '#/test/render'
+
 import { Batch } from './Batch'
 
 const batchId = '10000000-0000-4000-8000-000000000001'

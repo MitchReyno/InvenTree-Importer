@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import { insertIdentityBasis, selectFailingProposals } from './inputs.repository.ts'
 
 /**

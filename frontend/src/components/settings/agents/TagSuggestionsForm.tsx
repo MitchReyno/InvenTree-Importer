@@ -1,6 +1,8 @@
 import type { AgentSettingsDto } from '@invimport/contracts'
-import { SettingRow, Switch } from '#/components/ui'
+
 import { SettingsCard } from '#/components/settings/SettingsCard'
+import { SettingRow, Switch } from '#/components/ui'
+
 import { AgentAutosaveStatus } from './AgentAutosaveStatus'
 import { AgentSubsection } from './AgentSubsection'
 import type { FieldKey } from './settings-fields'

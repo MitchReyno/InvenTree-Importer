@@ -1,5 +1,6 @@
-import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { createHash } from 'node:crypto'
+
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 
 /** Marks the one requested-automation note; acceptance checks it before admitting tag suggestions. */

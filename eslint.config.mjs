@@ -1,16 +1,17 @@
-import globals from 'globals'
-import suites from './tooling/test-placement/suites.mjs'
 import reactHooks from 'eslint-plugin-react-hooks'
+import globals from 'globals'
 import tseslint from 'typescript-eslint'
+
+import dataLayerConfig from './tooling/eslint/data-layer.mjs'
 import readability from './tooling/eslint/readability.mjs'
 import typedRules from './tooling/eslint/typed-rules.mjs'
-import dataLayerConfig from './tooling/eslint/data-layer.mjs'
 import {
   intakeUnitFiles,
   intakeUnitRule,
   nodeUnitTestFiles,
   unitTestImportRule,
 } from './tooling/test-placement/eslint.mjs'
+import suites from './tooling/test-placement/suites.mjs'
 
 const frontendSources = ['frontend/src/**/*.{ts,tsx}']
 // Plain JavaScript run by Node: the dev launcher, its tests and other repository tools.

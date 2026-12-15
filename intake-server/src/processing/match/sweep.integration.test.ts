@@ -1,11 +1,14 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import pg from 'pg'
-import { processingFixture } from '#test/support/processing.ts'
+
 import { appendEvent } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
+import { processingFixture } from '#test/support/processing.ts'
+
 import { UI_EVENT_CHANNEL } from './sweep.ts'
 
 describe('Match sweep wake-ups', () => {

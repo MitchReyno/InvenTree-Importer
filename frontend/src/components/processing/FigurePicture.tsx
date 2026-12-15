@@ -1,7 +1,10 @@
 import styled from 'styled-components'
+
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
+
 import { figureAspect, figureStateText } from '#/processing/question-figures'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { FigureMarks } from './FigureMarks'
 import { useRetriedImage } from './useRetriedImage'
 

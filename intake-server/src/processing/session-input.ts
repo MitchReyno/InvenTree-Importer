@@ -9,9 +9,11 @@ import {
   type SealedMatchDto,
   type SessionInputDto,
 } from '@invimport/contracts'
-import type { BriefScope } from './brief.service.ts'
+
 import { automationIntentNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
+
+import type { BriefScope } from './brief.service.ts'
 import {
   decodeProcessingInput,
   fail,

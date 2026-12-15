@@ -1,12 +1,14 @@
 import { fork } from 'node:child_process'
+import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { once } from 'node:events'
-import { ExternalGate } from './ownership.service.ts'
-import type { TargetProfile } from '#/inventory/transport.ts'
-import type { StockSnapshot } from './authority.service.ts'
+
 import type { Level } from '#/events/catalogue.ts'
 import { parseLogLevel, writeWhole } from '#/events/log.ts'
+import type { TargetProfile } from '#/inventory/transport.ts'
+
+import type { StockSnapshot } from './authority.service.ts'
+import { ExternalGate } from './ownership.service.ts'
 
 export interface WorkerInput {
   databaseUrl: string

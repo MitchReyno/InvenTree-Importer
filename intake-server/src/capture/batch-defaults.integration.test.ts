@@ -1,24 +1,25 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type {
   CaptureSnapshotDto,
   CatalogueModelDto,
   CatalogueRecordDto,
 } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+
+import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
+import { createServer } from '#/api/server.ts'
+import type { CatalogueReader } from '#/capture/catalogue.ts'
+import { AUTO_TAGS_REQUESTED } from '#/capture/context-input.ts'
+import { grantCapture } from '#/capture/grants.ts'
+import { registerCapture } from '#/capture/routes.ts'
 import { database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
-import { createServer } from '#/api/server.ts'
-import { registerCapture } from '#/capture/routes.ts'
-import type { CatalogueReader } from '#/capture/catalogue.ts'
-import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
-import { AUTO_TAGS_REQUESTED } from '#/capture/context-input.ts'
 import { inputManifest } from '#/processing/model.ts'
 import { materialize } from '#/review/model.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('batch-defaults', () => {
   const records: Record<CatalogueModelDto, Map<string, CatalogueRecordDto>> = {

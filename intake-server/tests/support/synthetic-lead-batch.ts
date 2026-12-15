@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+
 import { conforms, validationIssues, type SessionInputDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
-import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
+
+import { BATCH_MEDIA_SCOPE, scopeMediaInputs } from '#/media/inputs.service.ts'
 
 /**
  * A batch the synthetic Examine lead works on, answering its tools and filling its inbox as the

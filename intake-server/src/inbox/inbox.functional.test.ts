@@ -1,12 +1,13 @@
-import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { after, before, describe, test } from 'node:test'
+
 import type { CaptureSnapshotDto, InboxListDto } from '@invimport/contracts'
-import { manualFixture } from '#test/support/manual.ts'
-import { seedAuthority } from '#test/support/database.ts'
+
 import { captureService } from '#/capture/capture.service.ts'
+import { seedAuthority } from '#test/support/database.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
+import { manualFixture } from '#test/support/manual.ts'
 
 describe('inbox', () => {
   const list = (value: unknown) => value as InboxListDto

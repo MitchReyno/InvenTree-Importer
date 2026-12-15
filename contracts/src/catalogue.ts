@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox'
-import { Id, PositivePk } from './scalars.ts'
+
 import { label, object } from './capture-primitives.ts'
+import { Id, PositivePk } from './scalars.ts'
 
 /**
  * Bounded read-only catalogue projections for searchable reference pickers. A result is an

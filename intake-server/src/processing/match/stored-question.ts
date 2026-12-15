@@ -1,6 +1,8 @@
-import { strictJson } from '@invimport/contracts/json'
 import { validate } from '@invimport/contracts'
+import { strictJson } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
+
 import type { MatchQuestionContent } from './questions.ts'
 import type { processingMatchQuestions } from './schema.ts'
 

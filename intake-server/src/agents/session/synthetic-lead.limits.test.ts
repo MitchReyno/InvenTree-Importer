@@ -1,7 +1,8 @@
 // The synthetic lead's lots too large for one identity, within the envelope limit.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
   batchView,
@@ -13,17 +14,16 @@ import {
   LOT_PAGE,
   lotId,
   page,
-  type Photo,
   pinned,
   removing,
   saved,
   scripted,
-  type ServerState,
   TOOL_FAILED,
   viewing,
   withCwd,
+  type Photo,
+  type ServerState,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.limits', () => {
   const notesOf = (photos: Photo[]) =>

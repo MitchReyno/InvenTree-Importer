@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+
 import { seeds } from '../support/seeds.ts'
 
 /** Load types a page makes from script rather than from markup. */

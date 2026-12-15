@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { notifyManager, useQueryClient, type Query } from '@tanstack/react-query'
+import { useCallback, useMemo, useSyncExternalStore } from 'react'
 
 export type DebugRead = {
   /** The read's resource path, e.g. `capture/<batch>`, without the server scope. */

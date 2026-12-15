@@ -1,11 +1,14 @@
-import type { PoolClient } from 'pg'
 import { and, eq, sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase } from './database.ts'
-import { events, idempotencyRecords, streams } from './schema.ts'
-import type { EventKind } from '#/live/topics.ts'
+
 import { sha256, verifyBytes } from '#/digest.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import type { EventKind } from '#/live/topics.ts'
+
+import { executeDatabaseQuery, queryDatabase } from './database.ts'
+import { events, idempotencyRecords, streams } from './schema.ts'
 
 export { sha256, verifyBytes } from '#/digest.ts'
 

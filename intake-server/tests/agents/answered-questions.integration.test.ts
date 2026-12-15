@@ -1,25 +1,27 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { describe, test } from 'node:test'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import {
   MAX_ANSWER_SUMMARY_BYTES,
   type ProcessingAnswerDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
+import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { transaction } from '#/db/database.ts'
+import { answerMemberBytes } from '#/processing/answer-summary.ts'
+import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
+import { sealed } from '#/processing/model.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { legacySessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
-import { sealed } from '#/processing/model.ts'
-import { transaction } from '#/db/database.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
-import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { answerMemberBytes } from '#/processing/answer-summary.ts'
-import { describe } from 'node:test'
 
 describe('answered-questions', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

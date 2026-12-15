@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
+
 import { strictJson } from '@invimport/contracts/json'
+
 import { responseObject, responsePk } from '#/execution/response.ts'
 
 /** What one scan of a run's own `bi1:` key proves (design D4). */

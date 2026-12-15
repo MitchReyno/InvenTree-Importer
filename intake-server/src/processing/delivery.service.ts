@@ -1,21 +1,23 @@
-import { processingHandler, runnerQualificationMatches } from '#/agents/profile.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { Pool } from 'pg'
+
+import { processingHandler, runnerQualificationMatches } from '#/agents/profile.ts'
+import type { SupervisorFence } from '#/agents/supervisor-fence.ts'
 import { transaction } from '#/db/database.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
+
+import { selectAttemptState, selectDispatchableCommands } from './attempt-state.repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
+import { selectLaneHeldByAttempt } from './lanes.repository.ts'
 import { acceptEnvelope } from './messages.service.ts'
+import { fail } from './model.ts'
 import {
   claimProcessingCommand,
   interruptProcessing,
   type RestrictedResearchRunner,
 } from './runner.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { fail } from './model.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
-import type { SupervisorFence } from '#/agents/supervisor-fence.ts'
-import { selectAttemptState, selectDispatchableCommands } from './attempt-state.repository.ts'
-import { selectLaneHeldByAttempt } from './lanes.repository.ts'
 
 /** Queued commands dispatched per pass. */
 const DISPATCH_BATCH_SIZE = 10

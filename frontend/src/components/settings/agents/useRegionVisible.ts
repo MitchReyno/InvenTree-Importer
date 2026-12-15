@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+
 import type { AgentSubsectionId } from '#/navigation/app-route'
+
 import { subsectionHeadingId } from './AgentSubsection'
 
 /**

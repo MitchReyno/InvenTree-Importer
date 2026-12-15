@@ -1,5 +1,6 @@
 import type { pageWidth } from '#/theme/generated/tokens'
 import { useMastheadStyle } from '#/theme/masthead-style'
+
 import { MastheadField } from './MastheadField'
 
 type MastheadBackdropProps = {

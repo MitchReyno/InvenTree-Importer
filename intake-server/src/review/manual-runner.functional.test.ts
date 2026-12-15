@@ -1,22 +1,24 @@
-import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { fork } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { after, before, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import type { ManualRunDto, ManualPreviewDto } from '@invimport/contracts'
+
+import { DBOSClient } from '@dbos-inc/dbos-sdk'
+
+import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { until } from '@invimport/test-kit/io'
-import { manualProcess } from '#test/support/manual-process.ts'
-import { manualFixture } from '#test/support/manual.ts'
-import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
+
 import { database } from '#/db/database.ts'
+import { ExternalGate } from '#/execution/ownership.service.ts'
 import { approvePreparation } from '#/review/approve-preparation.service.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
-import { ExternalGate } from '#/execution/ownership.service.ts'
-import { seedPartAttachment, PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
+import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
+import { manualProcess } from '#test/support/manual-process.ts'
+import { manualFixture } from '#test/support/manual.ts'
+import { PART_ATTACHMENT_PNG, seedPartAttachment } from '#test/support/part-attachment.ts'
 
 describe('manual-runner', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

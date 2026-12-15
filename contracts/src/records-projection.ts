@@ -1,34 +1,32 @@
-import { targetAgrees } from './match-target.ts'
-import type { CaptureSnapshotDto } from './capture.ts'
-import {
-  defaultLocationDraft,
-  resolveLotLocation,
-  type LotLocationGroups,
-} from './capture-location.ts'
 import {
   isDraftReference,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
   type DraftReferenceDto,
 } from './capture-catalogue.ts'
-import type { SourceAgreementDto, SourceKindDto } from './value-evidence.ts'
-import type { CatalogueProposalDto, ProcessingSnapshotDto } from './processing.ts'
+import {
+  defaultLocationDraft,
+  resolveLotLocation,
+  type LotLocationGroups,
+} from './capture-location.ts'
+import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
+import type { CaptureSnapshotDto } from './capture.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
+import { targetAgrees } from './match-target.ts'
 import type { BatchMatchDto } from './match.ts'
-import type { ResearchV1Dto } from './processing.ts'
+import type { CatalogueProposalDto, ProcessingSnapshotDto, ResearchV1Dto } from './processing.ts'
 import {
   existingPartFills,
-  existingTargets,
   existingPartUnsupported,
-  type FillConfirmation,
+  existingTargets,
   lotEstimate,
   lotProposedValues,
   partProposedValues,
   proposedLocations,
   researchCatalogue,
+  type FillConfirmation,
 } from './records-proposed.ts'
 import { stockRecordView } from './records-stock.ts'
-import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
 import {
   RECORD_TYPES,
   type BatchRecordDto,
@@ -36,6 +34,7 @@ import {
   type RecordDraftOfferDto,
   type RecordOriginDto,
 } from './records.ts'
+import type { SourceAgreementDto, SourceKindDto } from './value-evidence.ts'
 
 type Proposal = ProcessingSnapshotDto['jobs'][number]['proposals'][number]
 type Unsupported = NonNullable<BatchRecordDto['unsupported']>[number]

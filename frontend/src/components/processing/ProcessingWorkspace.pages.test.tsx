@@ -1,22 +1,22 @@
-import { sessionList } from '#/test/agent-sessions'
+import { onlineManager } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
-import { onlineManager } from '@tanstack/react-query'
+
 import {
   BUILT_IN_MODEL_CATALOG,
   validate,
   type AgentModelCatalogDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
-import { ProcessingWorkspace } from './ProcessingWorkspace'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
-import { createServerQueryClient } from '#/queries/client'
-import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider } from '#/context'
+import type { ProcessingClient } from '#/processing/types'
+import { createServerQueryClient } from '#/queries/client'
+import { sessionList } from '#/test/agent-sessions'
 import { agentSettings } from '#/test/agent-settings'
-import { H, at, proposal } from '#/test/session-history'
+import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
 import {
   attemptId,
   batch,
@@ -30,6 +30,9 @@ import {
   subjectId,
   waitingHistory,
 } from '#/test/processing-workspace'
+import { at, H, proposal } from '#/test/session-history'
+
+import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 afterEach(() => {
   onlineManager.setOnline(true)

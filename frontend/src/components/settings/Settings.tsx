@@ -1,8 +1,10 @@
 import { useEffect, type MouseEvent } from 'react'
 import styled from 'styled-components'
+
 import type { agentsClient } from '@invimport/contracts/client'
-import { Banner, SettingsNav, media, useMediaQuery, type SettingsSection } from '#/components/ui'
-import { space } from '#/theme/generated/tokens'
+
+import { Banner, media, SettingsNav, useMediaQuery, type SettingsSection } from '#/components/ui'
+import { useCachedBatchReads } from '#/header/useCachedBatchReads'
 import {
   AGENT_SUBSECTIONS,
   routeBatchId,
@@ -10,14 +12,15 @@ import {
   type SettingsSectionId,
 } from '#/navigation/app-route'
 import { settingsBack } from '#/navigation/settings-return'
-import { useCachedBatchReads } from '#/header/useCachedBatchReads'
+import { space } from '#/theme/generated/tokens'
+
+import { scrollToSubsection } from './agents/AgentSubsection'
+import { useSubsectionInView } from './agents/useSubsectionInView'
 import { AgentsSection } from './AgentsSection'
 import { AppearanceSection } from './AppearanceSection'
 import { BatchDefaultsSection } from './BatchDefaultsSection'
 import { DeveloperSection } from './DeveloperSection'
 import { InvenTreeSection } from './InvenTreeSection'
-import { scrollToSubsection } from './agents/AgentSubsection'
-import { useSubsectionInView } from './agents/useSubsectionInView'
 
 type Props = {
   section: SettingsSectionId

@@ -1,4 +1,5 @@
 import type { ReactZoomPanPinchRef } from 'react-zoom-pan-pinch'
+
 import type { Size } from './photo-frame'
 import {
   claimGesture,

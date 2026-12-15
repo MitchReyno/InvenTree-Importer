@@ -1,20 +1,23 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
 import { canonical } from '@invimport/contracts/json'
-import { isolatedDatabase, seedAuthority } from './database.ts'
-import { inventoryFake } from '../fixtures/inventory-fake.ts'
+
 import { transaction } from '#/db/database.ts'
+import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts'
 import {
   reserveApprovedStock,
   retainOriginalSource,
   type Reservation,
 } from '#/execution/authority.service.ts'
-import { CAPABILITY, EXECUTOR_BUILD, encodePlan, type StockPlan } from '#/execution/plan.ts'
-import { ExternalGate, WriterConnection, durableExclusive } from '#/execution/ownership.service.ts'
+import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
+import { CAPABILITY, encodePlan, EXECUTOR_BUILD, type StockPlan } from '#/execution/plan.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
-import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts'
+
+import { inventoryFake } from '../fixtures/inventory-fake.ts'
+import { isolatedDatabase, seedAuthority } from './database.ts'
 
 // Deliberately asymmetric literal source/contribution identities for independent wire assertions.
 export const ORIGINAL = '10000000-0000-4000-8000-000000000011'

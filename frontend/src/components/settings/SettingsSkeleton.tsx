@@ -1,6 +1,8 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import { Skeleton } from '#/components/ui'
+import { space } from '#/theme/generated/tokens'
+
 import { SettingsCard } from './SettingsCard'
 
 /** A settings card's rows in skeleton blocks, until the saved settings are read. */

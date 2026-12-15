@@ -1,10 +1,12 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
-import { deploymentDesignations, executorDeployments } from './schema.ts'
+
 import type { ExecutablePlan } from './media-plan.ts'
 import type { Designation } from './model.ts'
+import { deploymentDesignations, executorDeployments } from './schema.ts'
 
 export interface DeploymentRow {
   id: string

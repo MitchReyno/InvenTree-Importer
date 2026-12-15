@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
-import { S, sessionRow } from '#/test/agent-sessions'
+
 import { sessionPageHref } from '#/navigation/batch-route'
+import { S, sessionRow } from '#/test/agent-sessions'
+
 import { AgentSessionTable } from './AgentSessionTable'
 
 const names = {

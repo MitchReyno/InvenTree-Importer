@@ -1,20 +1,22 @@
-import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+
+import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
+
 import {
-  jobState,
   batchPaused,
   batchQuestions,
   batchStages,
-  stageLinkStep,
-  stageSearching,
+  jobState,
   mostPressing,
-  workPill,
-  workState,
   processingSegments,
   stageCountText,
+  stageLinkStep,
   stagePillWord,
   stageReason,
+  stageSearching,
   stageStatus,
+  workPill,
+  workState,
   type BatchCounts,
   type StageCounts,
 } from './workSegments'

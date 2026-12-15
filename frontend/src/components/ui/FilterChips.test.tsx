@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
+
 import { FilterChips } from './FilterChips'
 
 it('shows an unknown count as an ellipsis and says it is not counted yet', async () => {

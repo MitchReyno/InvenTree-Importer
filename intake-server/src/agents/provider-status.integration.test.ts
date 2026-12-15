@@ -1,18 +1,18 @@
-import type { PoolClient } from 'pg'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
+import type { PoolClient } from 'pg'
+
 import {
   validate,
   type ProviderSignInFailuresDto,
   type ProviderStatusDto,
 } from '@invimport/contracts'
-import { type Own, ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
+import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
+
 import { NativeSessionError, type ProviderErrorDto } from '#/agents/failure-model.ts'
 import {
   requestProviderStatus,
@@ -21,8 +21,10 @@ import {
   STATUS_REQUEST_CHANNEL,
 } from '#/agents/provider-status-channel.ts'
 import { readProviderStatus, workerStatusSource } from '#/agents/provider-status.ts'
+import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('provider-status', () => {
   const revision = '9f7a2b3c-1d4e-4f5a-8b6c-7d8e9f0a1b2c'

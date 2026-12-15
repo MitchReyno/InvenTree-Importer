@@ -3,8 +3,9 @@
 // egress, which the caller's `fetch` reaches through `NODE_USE_ENV_PROXY`.
 import { CatalogReadError, isProviderAnswer } from '#/agents/model-catalog/normalise.ts'
 import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
-import { CLAUDE_TOKEN_PATTERN } from './credential-command.ts'
 import type { EventLog } from '#/events/log.ts'
+
+import { CLAUDE_TOKEN_PATTERN } from './credential-command.ts'
 
 /**
  * `accepted` with the number of models the token lists; `refused` when Anthropic refuses it, or it

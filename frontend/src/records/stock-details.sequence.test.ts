@@ -1,23 +1,25 @@
+import { describe, expect, it } from 'vitest'
+
 import {
   LOT_STOCK_FIELDS,
-  STOCK_TAGS_MAX,
-  StockDetailError,
   lotStockSelections,
   planLotStockEdit,
   planStockDefaultsEdit,
   sameSelection,
+  STOCK_TAGS_MAX,
   stockDefaults,
+  StockDetailError,
   validate,
   type CaptureLotStockEditDto,
   type CaptureSnapshotDto,
   type CaptureStockDefaultsEditDto,
   type LotStockField,
 } from '@invimport/contracts'
-import { describe, expect, it } from 'vitest'
+
 import {
-  NO_STOCK_EDITS,
   editStock,
   keepStockEdit,
+  NO_STOCK_EDITS,
   settledStockEdits,
   stockChange,
   stockConflicts,

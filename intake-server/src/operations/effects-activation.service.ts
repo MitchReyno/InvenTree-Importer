@@ -1,24 +1,28 @@
-import { requireDrainComplete } from '#/agents/vm-drain.ts'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'
 import { dirname, join, sep } from 'node:path'
+
 import { Client, type Pool, type PoolClient } from 'pg'
+
 import { canonical, strictJson } from '@invimport/contracts/json'
+
+import { requireDrainComplete } from '#/agents/vm-drain.ts'
+import { requiredPrivileges, RUNTIME_ROLE } from '#/db/grant-plan.ts'
 import { requireGateWitnesses } from '#/execution/cutover-bind.service.ts'
-import { selectClaimRoots } from '#/execution/cutover.service.ts'
-import {
-  insertStageDeployment,
-  selectSameOriginListener,
-  selectEarlierDeployment,
-  selectRecordedDeployment,
-  type DeploymentRow,
-} from '#/execution/deployments.service.ts'
 import {
   boundClaimRoot,
   fenceEffectsCutover,
   targetCutover,
 } from '#/execution/cutover-policy.service.ts'
+import { selectClaimRoots } from '#/execution/cutover.service.ts'
+import {
+  insertStageDeployment,
+  selectEarlierDeployment,
+  selectRecordedDeployment,
+  selectSameOriginListener,
+  type DeploymentRow,
+} from '#/execution/deployments.service.ts'
 import {
   EFFECTS_CAPABILITY,
   RECORD_EFFECTS_CAPABILITY,
@@ -26,24 +30,24 @@ import {
   STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import {
-  type Activation,
   ExternalGate,
   publishExclusive,
   requireGateRoot,
+  type Activation,
 } from '#/execution/ownership.service.ts'
-import { RUNTIME_ROLE, requiredPrivileges } from '#/db/grant-plan.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
+import { switchManualEffectsDeployment } from '#/review/cutover.service.ts'
+import { manualGrantPlan } from '#/review/grants.ts'
+import { parseRunnerConfig, readRunnerConfig } from '#/review/runner-config.ts'
+import type { ManualRunnerConfig } from '#/review/runner.service.ts'
+
 import {
   lockActivationIdentity,
-  tryLockActivationIdentity,
   tryLockActivation,
+  tryLockActivationIdentity,
   unlockActivation,
 } from './activation-lock.repository.ts'
 import { readTargetContext } from './targets.repository.ts'
-import { manualGrantPlan } from '#/review/grants.ts'
-import { switchManualEffectsDeployment } from '#/review/cutover.service.ts'
-import type { ManualRunnerConfig } from '#/review/runner.service.ts'
-import { parseRunnerConfig, readRunnerConfig } from '#/review/runner-config.ts'
 
 /**
  * Whether this build can activate the stage effects deployment after drain admission.

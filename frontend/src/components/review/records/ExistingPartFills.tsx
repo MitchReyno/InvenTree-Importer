@@ -1,9 +1,12 @@
 import styled from 'styled-components'
+
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+
 import { Pill, Small } from '#/components/ui'
 import { color, radius, space, type } from '#/theme/generated/tokens'
-import { ParameterFillEditor } from './ParameterFillEditor'
+
 import type { Save } from './draft'
+import { ParameterFillEditor } from './ParameterFillEditor'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
 type ParameterFill = Fill & { lot_id: string; part_pk: string; template_pk: string }

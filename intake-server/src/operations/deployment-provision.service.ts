@@ -1,14 +1,14 @@
 // One-shot packaging entry point. Only this container receives both database secrets.
-import { database } from '#/db/database.ts'
-import { migrate } from '#/operations/migrate.service.ts'
-import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
-import { grantManual } from '#/review/grants.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProcessing } from '#/processing/grants.ts'
+import { database } from '#/db/database.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { grantFoundation } from '#/operations/grants.ts'
+import { migrate } from '#/operations/migrate.service.ts'
+import { grantProcessing } from '#/processing/grants.ts'
 import { readMountedSecret, rolePasswordSql } from '#/redaction/secrets.ts'
+import { grantManual } from '#/review/grants.ts'
 
 async function provision() {
   const apiPassword = await readMountedSecret('api_password', 'database password')

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { fork, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+
 import { errorRecord } from '#/events/error-record.ts'
 import { recordingLog } from '#/events/log.ts'
 import { reserveLocalDecoder } from '#/media/local-launcher.ts'
@@ -18,7 +19,6 @@ import {
   type StopReport,
 } from '#/media/stop-report.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('stop-report', () => {
   /** C0, DEL and C1 controls: none may reach the terminal raw in a summary line. */

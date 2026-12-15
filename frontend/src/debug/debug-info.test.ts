@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import { debugInfoText } from './debug-info'
 
 const now = Date.parse('2026-11-19T03:30:00Z')

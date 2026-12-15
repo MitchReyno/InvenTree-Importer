@@ -1,5 +1,6 @@
 import { readlink, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import { privateDirectory } from '#/agents/environment.ts'
 
 /**

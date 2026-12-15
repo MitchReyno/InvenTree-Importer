@@ -1,4 +1,5 @@
 import { ResearchReapPendingError } from '#/research/errors.ts'
+
 import { turnEndOf, type TurnEnd } from './turn-end.ts'
 
 export interface NativeTurnSteps {

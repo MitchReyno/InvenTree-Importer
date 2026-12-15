@@ -1,7 +1,10 @@
-import { MAX_ANSWER_SUMMARY_BYTES } from '@invimport/contracts'
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
+import { MAX_ANSWER_SUMMARY_BYTES } from '@invimport/contracts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { matchHolds } from './match/held.ts'
 import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from './model.ts'
 import {

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { test } from 'node:test'
+
 import type { PoolClient } from 'pg'
-import { assertMediaInputManifest } from '@invimport/contracts/media'
+
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+import { assertMediaInputManifest } from '@invimport/contracts/media'
+
 import {
   captureService,
   lockCaptureForInputs,
@@ -20,8 +23,8 @@ import { editMedia } from '#/media/edit.service.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import {
-  readMediaInputScopeResults,
   readMediaInputs,
+  readMediaInputScopeResults,
   readMediaInputScopes,
 } from '#/media/inputs.service.ts'
 import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
@@ -30,7 +33,6 @@ import {
   mediaScopeFixture,
   type ScopeEvidence,
 } from '#test/support/media-input-scopes.ts'
-import { describe } from 'node:test'
 
 describe('media-input-scopes', () => {
   // Independent published byte budget, not imported from the implementation guard.

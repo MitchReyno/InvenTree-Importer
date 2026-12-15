@@ -1,9 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { requireBoundedClosure } from '#/review/media-material.service.ts'
+import { describe, test } from 'node:test'
+
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
-import { describe } from 'node:test'
+import { requireBoundedClosure } from '#/review/media-material.service.ts'
 
 describe('record-media-closure', () => {
   function version(byteSize = '10'): MediaInputVersion {

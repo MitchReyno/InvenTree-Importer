@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 
 /** The development build's static badge, inside the server menu; the bar uses `DevModeButton`. */

@@ -1,13 +1,14 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
+
 import { MatchDecision, MatchOutcome } from './match-outcome.ts'
 import {
   IdentifierKind,
   QuestionStepId,
-  QuestionStepValue,
   QuestionSteps,
+  QuestionStepValue,
   QuestionTitle,
 } from './processing.ts'
+import { Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })

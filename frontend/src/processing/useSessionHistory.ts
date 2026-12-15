@@ -1,9 +1,11 @@
-import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { serverQueryKey, type ServerScope } from '#/queries/scope'
+import { useState } from 'react'
+
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
-import { appendOlderPage, mergeNewestPage, type HeldHistory } from './session-history'
+import { serverQueryKey, type ServerScope } from '#/queries/scope'
+
 import { nextHistoryOrder } from './pending-sends'
+import { appendOlderPage, mergeNewestPage, type HeldHistory } from './session-history'
 import type { ProcessingClient } from './types'
 
 type HistoryRead = NonNullable<ProcessingClient['history']>

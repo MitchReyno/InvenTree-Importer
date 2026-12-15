@@ -6,6 +6,7 @@ import {
   type Group,
   type Object3D,
 } from 'three'
+
 import type { OutlineKit } from './outline-kit'
 
 export const LEAD_RADIUS = 0.08

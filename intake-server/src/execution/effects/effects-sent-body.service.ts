@@ -1,16 +1,19 @@
 import type { Pool } from 'pg'
+
 import { canonical, strictJson } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
-import { selectSentCreateIntent } from './supported-journal.repository.ts'
+import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
+
 import {
   parameterModelType,
   supportedCreateBody,
   type SupportedCreateBody,
 } from './effects-body.service.ts'
-import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKind, type EffectStep } from './effects-step.ts'
+import { selectSentCreateIntent } from './supported-journal.repository.ts'
 
 /**
  * The body of the create a verified record came from, as journalled before it was sent: its digest

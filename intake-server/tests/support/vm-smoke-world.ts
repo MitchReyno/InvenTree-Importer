@@ -1,28 +1,32 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import type { Pool } from 'pg'
-import { connect, createServer, type Server, type Socket } from 'node:net'
 import { once } from 'node:events'
-import { performance } from 'node:perf_hooks'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { performance } from 'node:perf_hooks'
 import type { TestContext } from 'node:test'
-import { processingFixture } from './processing.ts'
-import { ownedResources } from '@invimport/test-kit/owned'
+
+import type { Pool } from 'pg'
+
 import { freePort } from '@invimport/test-kit/io'
-import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
-import { relayLaunches, type Launch } from './relay-launches.ts'
-import { lotSession } from './sessions.ts'
-import { singleProvider } from './agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+import { ownedResources } from '@invimport/test-kit/owned'
+
 import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   runSessionTurn,
   type SessionDriver,
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.ts'
+import { saveAgentSettings } from '#/agents/settings.ts'
 import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordinator.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+
+import { singleProvider } from './agent-settings.ts'
+import { processingFixture } from './processing.ts'
+import { relayLaunches, type Launch } from './relay-launches.ts'
+import { lotSession } from './sessions.ts'
+import { noGuestLeft, within, type Deadline } from './vm-smoke.ts'
 
 /** The coordinator's defaults (`TURN_TIMING` in `coordinator.ts`, not exported). */
 export const DEFAULT_TURN_TIMING: TurnTiming = {

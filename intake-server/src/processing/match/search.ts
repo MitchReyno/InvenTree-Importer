@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+
 import type {
   CaptureSnapshotDto,
   MatchCandidateDto,
@@ -10,15 +11,17 @@ import type {
   MatchReasonDto,
 } from '@invimport/contracts'
 import {
-  MAX_MATCH_CANDIDATES,
   MAX_MATCH_CANDIDATE_STOCK,
+  MAX_MATCH_CANDIDATES,
   MAX_MATCH_STOCK_LOCATIONS,
   validate,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
-import { proveCompleteList, type ListScope } from '#/inventory/complete-list.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { proveCompleteList, type ListScope } from '#/inventory/complete-list.ts'
+import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 import { PART_ATTACHMENT_MODEL, PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type {
   MatchCategory,
@@ -28,12 +31,12 @@ import type {
   MatchRecordResult,
 } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+
 import { identityProposals } from './identity.ts'
 import { companiesAgree, mpnKey, searchable, searchedKeys } from './keys.ts'
 import { competingLots, contributionApprovals, type ContributionApproval } from './local-reads.ts'
 import { verdictOf, type MatchResult } from './outcome.ts'
 import type { MatchRequest } from './state.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 
 /**
  * Rows one read returns, the transport's largest page. A key matching more can't be proved

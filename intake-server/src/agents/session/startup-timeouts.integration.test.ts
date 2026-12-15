@@ -1,23 +1,23 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
 import {
   interruptSession,
   runSessionTurn,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
 import { claimSessionSlot } from '#/agents/session/slots.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { describe } from 'node:test'
+import { transaction } from '#/db/database.ts'
 import { discardLog } from '#/events/log.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('startup-timeouts', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

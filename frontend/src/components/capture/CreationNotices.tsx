@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureCreationNoticeDto } from '@invimport/contracts'
+
 import { Banner, Button } from '#/components/ui'
+import { space } from '#/theme/generated/tokens'
 
 const FIELD = { location: 'default location', supplier: 'default supplier' } as const
 

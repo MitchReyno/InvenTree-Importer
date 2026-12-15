@@ -1,4 +1,5 @@
 import { BlockList, isIP } from 'node:net'
+
 import { vmToolProfile } from '#/processing/session-policy.ts'
 
 /** The guest egress accepts at most this many protected entries per turn. */

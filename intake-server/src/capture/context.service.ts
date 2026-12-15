@@ -1,12 +1,14 @@
 import type { PoolClient } from 'pg'
+
 import {
   validate,
   type CaptureContextRecordDto,
   type CaptureLotContextDto,
 } from '@invimport/contracts'
+
+import { fail } from './model.ts'
 import { selectCompanyMapping } from './observations.repository.ts'
 import { insertContext, selectLatestContexts } from './selections.repository.ts'
-import { fail } from './model.ts'
 
 interface ContextOwner {
   batchId: string

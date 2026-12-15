@@ -1,9 +1,12 @@
-import type { ProcessingQuestionDto } from '@invimport/contracts'
 import { and, eq, getTableColumns, inArray, notInArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
+import type { ProcessingQuestionDto } from '@invimport/contracts'
+
 import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
+
 import { jobColumns } from './attempt-state.repository.ts'
 import type {
   DeliveryRow,

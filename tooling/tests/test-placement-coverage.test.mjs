@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 // The guard's coverage table against the running Node: every function export of each watched
 // module is listed exactly once, and each one the guard acts on is wrapped. Run in a child, so

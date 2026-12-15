@@ -3,17 +3,19 @@
 import { once } from 'node:events'
 import { Duplex } from 'node:stream'
 import { connect } from 'node:tls'
-import { guestMemoryBytes } from './guest-memory.ts'
-import { serveGuestTurn } from './guest-turn.ts'
-import { pairing } from './pair.ts'
-import { startGuestProvider } from './provider-proxy.ts'
-import { TURN_POLICY_PATH } from './turn-policy.ts'
-import { TURN_CLAIMED_MARKER } from './turn-claimed.ts'
-import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
+
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 import type { EventLog } from '#/events/log.ts'
+
+import { guestMemoryBytes } from './guest-memory.ts'
+import { serveGuestTurn } from './guest-turn.ts'
+import { laneFromEnvironment, providerRoute } from './lane-binding.ts'
+import { pairing } from './pair.ts'
+import { startGuestProvider } from './provider-proxy.ts'
+import { TURN_CLAIMED_MARKER } from './turn-claimed.ts'
+import { TURN_POLICY_PATH } from './turn-policy.ts'
 
 /** Where the keeper binds its removal records into a probe's guest (`container-specs.mjs`). */
 const REMOVAL_RECORDS = '/run/keeper-runs'

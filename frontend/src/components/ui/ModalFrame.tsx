@@ -1,11 +1,13 @@
 import * as RadixDialog from '@radix-ui/react-dialog'
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
-import { color, radius, shadow, space, zIndex } from '#/theme/generated/tokens'
+
 import { ModalContainerContext } from '#/context/ModalContainerContext'
+import { color, radius, shadow, space, zIndex } from '#/theme/generated/tokens'
+
 import { dialogOpener } from './dialog-opener'
-import { hidePageBehind } from './page-behind-modal'
 import { motion } from './motion'
+import { hidePageBehind } from './page-behind-modal'
 import { WritesBlockedNotice } from './WritesBlockedNotice'
 
 type ModalFrameProps = {

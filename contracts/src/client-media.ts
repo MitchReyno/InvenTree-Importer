@@ -1,8 +1,8 @@
+import { successfulData } from './client-policy.ts'
+import { commandHeaders, typedClient } from './client-runtime.ts'
 import type { MediaEditDto } from './media.ts'
 import { isMediaLabel, isMediaSourceSize } from './media.ts'
 import { Revision } from './scalars.ts'
-import { successfulData } from './client-policy.ts'
-import { typedClient, commandHeaders } from './client-runtime.ts'
 
 function uploadHeaders(revision: string, label: string, bytes: Blob, key: string) {
   if (!(bytes instanceof Blob) || !isMediaSourceSize(bytes.size)) {

@@ -1,3 +1,5 @@
+import { expect, onTestFinished, test, vi } from 'vitest'
+
 import {
   CLIENT_LEVEL,
   CLIENT_LEVEL_HEADER,
@@ -6,14 +8,14 @@ import {
 } from '@invimport/contracts'
 import { captureClient, intakeClient, IntakeRequestError } from '@invimport/contracts/client'
 import {
-  clientOperation,
-  clientRoutes,
   bootstrapReply,
   captureSnapshot,
+  clientOperation,
+  clientRoutes,
   healthReply,
   TEST_IDS,
 } from '@invimport/contracts/testing'
-import { expect, onTestFinished, test, vi } from 'vitest'
+
 import { fail, fakeIntake, networkFailure, raw, updateRequired } from './fake-intake'
 
 const origin = 'http://intake.test'

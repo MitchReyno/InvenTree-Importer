@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
-import type { InboxWorkflowDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+
+import type { InboxWorkflowDto } from '@invimport/contracts'
+
 import { AddedBar, BatchState, evidenceLine, stageLine } from './batchState'
 
 const approved: InboxWorkflowDto = {

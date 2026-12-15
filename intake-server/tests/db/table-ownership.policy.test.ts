@@ -1,6 +1,7 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+
 import ownership from '../../../tooling/data-layer/ownership.cjs'
 
 // Best effort, not a proof: it does not see tests and scripts, SQL built at run time, the tables

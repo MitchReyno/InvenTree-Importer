@@ -1,12 +1,13 @@
 import { Mesh, MeshBasicMaterial, SpriteMaterial } from 'three'
 import { expect, test } from 'vitest'
+
 import type { DisplayState } from './part-model'
 import {
+  charactersAt,
   DISPLAY_MESSAGE,
   FOURTEEN_SEGMENT_FONT,
   NIXIE_FONT,
   SEVEN_SEGMENT_FONT,
-  charactersAt,
   updateDisplay,
 } from './parts/displays'
 

@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type {
-  CatalogueRecordDto,
   CaptureReferenceDraftDto,
   CaptureSettingsIntentDto,
+  CatalogueRecordDto,
 } from '@invimport/contracts'
-import type { Snapshot } from '#/capture/types'
+
 import { referenceLabel } from '#/capture/settings-model'
+import type { CaptureObserve, Snapshot } from '#/capture/types'
 import { useIntentTicket } from '#/capture/useIntentTicket'
 import type { useCatalogue } from '#/catalogue/useCatalogue'
 import { DisabledFeature, Small, Subheading } from '#/components/ui'
-import { SearchableReferencePicker, CheckboxLabel, Field, Input, Label } from '#/forms'
-import type { CaptureObserve } from '#/capture/types'
+import { CheckboxLabel, Field, Input, Label, SearchableReferencePicker } from '#/forms'
+import { space } from '#/theme/generated/tokens'
 
 type Supplier = CaptureSettingsIntentDto['supplier']
 type CompanyDraft = Extract<CaptureReferenceDraftDto, { kind: 'company' }>

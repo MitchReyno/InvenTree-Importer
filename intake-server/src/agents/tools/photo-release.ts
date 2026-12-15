@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { transaction } from '#/db/database.ts'
+
 import { appendSessionOutbox } from './outbox.ts'
 
 /**

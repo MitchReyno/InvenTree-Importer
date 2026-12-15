@@ -1,11 +1,12 @@
 import { database, transaction } from '#/db/database.ts'
-import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker, writeResult } from '#/events/interface-lines.ts'
+
 import { blobReferenced } from './blob-reference.service.ts'
+import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
 import { mediaRuntimeConfig } from './runtime-config.ts'
 import { readMediaStoreIdentity } from './store-identity.service.ts'
 import { prepareMediaTransaction } from './transaction.ts'
-import { runEntrypoint } from '#/events/entrypoint.ts'
-import { writeMarker, writeResult } from '#/events/interface-lines.ts'
 
 /** Explicit single-candidate maintenance. Never scans, unpins or deletes retained history. */
 async function main() {

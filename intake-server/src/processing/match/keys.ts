@@ -1,9 +1,9 @@
-import { MAX_MATCH_KEYS, isDraftReference } from '@invimport/contracts'
+import { isDraftReference, MAX_MATCH_KEYS } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ExamineIdentityV1Dto,
-  MatchKeyDto,
   IdentifierKindDto,
+  MatchKeyDto,
   MatchNoteDto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'

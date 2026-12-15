@@ -1,9 +1,19 @@
-import { prepareMediaTransaction } from './transaction.ts'
 import type { Pool } from 'pg'
+import sharp from 'sharp'
+
+import { validate, type SessionPhotoViewDto } from '@invimport/contracts'
+import { observationCropRevision, type MediaRenditionSize } from '@invimport/contracts/media'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
+
+import type { BlobStore } from './blob-store.service.ts'
 import { selectVersionDigest, selectVersionRemoved } from './evidence.repository.ts'
+import {
+  selectProposalImageRender,
+  selectQuestionFigureRender,
+} from './figure-renders.repository.ts'
 import {
   selectObservationRegion,
   selectPreview,
@@ -12,16 +22,9 @@ import {
   selectRendition,
   selectSessionPhotoView,
 } from './previews.repository.ts'
-import {
-  selectProposalImageRender,
-  selectQuestionFigureRender,
-} from './figure-renders.repository.ts'
-import { observationCropRevision, type MediaRenditionSize } from '@invimport/contracts/media'
-import type { BlobStore } from './blob-store.service.ts'
-import { validate, type SessionPhotoViewDto } from '@invimport/contracts'
-import sharp from 'sharp'
 import { regionCropCache } from './region-crops.ts'
 import { requirePresentVersion } from './removal.service.ts'
+import { prepareMediaTransaction } from './transaction.ts'
 
 /** Object authorization precedes every private-byte read; hashes are never capabilities. */
 export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobStore) {

@@ -1,10 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
-import { serverQueryKey } from '#/queries/scope'
+
 import { useServerScope, useWriteGate } from '#/context'
 import { useDraftHandle } from '#/lifecycle/useDraftHandle'
 import { isBoundaryBlock } from '#/lifecycle/write-gate'
+import { serverQueryKey } from '#/queries/scope'
+
 import { classifyCredentialFailure, notSentReason, refusalReason } from './credential-failure'
 
 type AgentsClient = ReturnType<typeof agentsClient>

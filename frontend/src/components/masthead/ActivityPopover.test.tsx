@@ -1,13 +1,16 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
+
 import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
+
 import { useServerScope } from '#/context'
+import type { AgentsRead } from '#/processing/types'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope, render } from '#/test/render'
-import type { AgentsRead } from '#/processing/types'
+
 import { ActivityPopover } from './ActivityPopover'
 
 type Session = HeaderWorkDto['active_sessions'][number]

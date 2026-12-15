@@ -1,6 +1,8 @@
 import { and, eq, isNotNull } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { processingDependencies, processingLanes } from './schema.ts'
 
 export function selectHeldLaneAttempts(client: PoolClient, actorId: string) {

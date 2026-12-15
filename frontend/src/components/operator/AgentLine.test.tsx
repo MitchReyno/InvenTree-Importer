@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
+
 import { AgentLine } from './AgentLine'
 
 it('names the step and its latest line, and opens that step in Processing', () => {

@@ -1,8 +1,11 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
+
 import { questionFigureImage, type QuestionFigureSize } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
+
 import { FigureThumbnails } from './FigureThumbnails'
 import { FigureTile } from './FigureTile'
 import { QuestionFigureDialog } from './QuestionFigureDialog'

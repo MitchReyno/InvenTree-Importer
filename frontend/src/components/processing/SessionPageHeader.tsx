@@ -1,10 +1,12 @@
 import { useId } from 'react'
 import styled from 'styled-components'
+
 import type { SessionHistoryDto } from '@invimport/contracts'
-import { DebugDetails, EventTime, Link, StatePill } from '#/components/ui'
-import { FAILED_SESSION_STATES } from '#/components/agents/SessionFailureDetails'
+
 import { RawOutputButton } from '#/components/agents/RawOutputButton'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
+import { FAILED_SESSION_STATES } from '#/components/agents/SessionFailureDetails'
+import { DebugDetails, EventTime, Link, StatePill } from '#/components/ui'
 import { attemptPill } from '#/header/workSegments'
 import { attemptsOldestFirst } from '#/processing/session-history'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'

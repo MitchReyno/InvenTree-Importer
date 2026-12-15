@@ -1,7 +1,10 @@
-import { providerRoute, type LaneRoute } from './lane-binding.ts'
 import { rename, writeFile } from 'node:fs/promises'
+
 import type { SessionInputDto } from '@invimport/contracts'
+
 import { vmToolProfile } from '#/processing/session-policy.ts'
+
+import { providerRoute, type LaneRoute } from './lane-binding.ts'
 import { MAX_PROTECTED_HOSTS, protectedEntry } from './protected-hosts.ts'
 
 /** Mounted read-write for the supervisor and read-only for the turn's egress proxy. */

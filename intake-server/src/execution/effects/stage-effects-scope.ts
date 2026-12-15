@@ -1,8 +1,10 @@
 import { validParameterFillValue } from '@invimport/contracts'
-import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { canonical } from '@invimport/contracts/json'
-import { id, pk } from '#/execution/plan.ts'
+
 import { validateEvidence, type MediaPlanEvidence } from '#/execution/media-plan.ts'
+import { id, pk } from '#/execution/plan.ts'
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
+
 import { logicalEffectKey, planRecord } from './effects-keys.ts'
 import type { EffectOperation } from './effects-plan.ts'
 

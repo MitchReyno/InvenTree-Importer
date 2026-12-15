@@ -1,6 +1,9 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import Fastify from 'fastify'
+import type { Pool } from 'pg'
+
 import {
   CLIENT_LEVEL_HEADER,
   HISTORY_HEADER,
@@ -8,12 +11,13 @@ import {
   UPDATE_REQUIRED_HEADER,
 } from '@invimport/contracts'
 import { intakeClient } from '@invimport/contracts/client'
-import type { Pool } from 'pg'
-import { createServer, installContracts } from './server.ts'
-import { registerProcessing } from '#/processing/routes.ts'
-import type { LockCapture } from '#/processing/capture.ts'
+
 import { devConfig, processingConfig } from '#/config.ts'
+import type { LockCapture } from '#/processing/capture.ts'
+import { registerProcessing } from '#/processing/routes.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
+
+import { createServer, installContracts } from './server.ts'
 
 describe('server', () => {
   const id = '00000000-0000-4000-8000-000000000001'

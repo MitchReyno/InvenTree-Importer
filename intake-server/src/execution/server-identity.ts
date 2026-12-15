@@ -1,6 +1,7 @@
-import { inventoryBody, responseObject } from './response.ts'
-import type { TargetBinding, inventoryTransport } from '#/inventory/transport.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import type { inventoryTransport, TargetBinding } from '#/inventory/transport.ts'
+
+import { inventoryBody, responseObject } from './response.ts'
 
 /** The identity reads designation and the runner make; nothing here can write. */
 type IdentityReads = Pick<

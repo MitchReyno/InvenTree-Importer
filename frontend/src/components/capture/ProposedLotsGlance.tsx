@@ -1,22 +1,23 @@
 import styled from 'styled-components'
-import { batchHref } from '#/navigation/batch-route'
-import { GLANCE_THUMB, type ProposedLot, type ProposedLotState } from '#/processing/proposed-lots'
-import { tileFit } from '#/media/photo-frame'
-import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
+
 import {
   AiMark,
   Button,
+  Count,
+  linkTouchArea,
+  media,
+  onWholeWindow,
+  PhotoStage,
+  Pill,
+  raisedOnField,
   Skeleton,
   Spinner,
-  Count,
-  Pill,
-  PhotoStage,
   type PillTone,
-  linkTouchArea,
-  raisedOnField,
-  onWholeWindow,
-  media,
 } from '#/components/ui'
+import { tileFit } from '#/media/photo-frame'
+import { batchHref } from '#/navigation/batch-route'
+import { GLANCE_THUMB, type ProposedLot, type ProposedLotState } from '#/processing/proposed-lots'
+import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 const STATE: Record<ProposedLotState, { tone: PillTone; word: string }> = {
   approved: { tone: 'ok', word: 'Approved' },

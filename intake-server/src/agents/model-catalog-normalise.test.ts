@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import {
   CatalogReadError,
-  isProviderAnswer,
   checkedCatalog,
   claudeApiModels,
   claudeCliModels,
   codexModels,
+  isProviderAnswer,
   openAiModelIds,
 } from '#/agents/model-catalog/normalise.ts'
 import { guestReader, type GuestCatalog } from '#/agents/model-catalog/readers.ts'
 import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import { guestCatalogAnswer } from '#/agents/shared-vm/model-catalog.ts'
-import { describe } from 'node:test'
 
 describe('model-catalog-normalise', () => {
   function fixture(name: string) {

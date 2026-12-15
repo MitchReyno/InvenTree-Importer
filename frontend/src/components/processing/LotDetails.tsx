@@ -1,4 +1,5 @@
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
+
 import { DetailLabel, DetailList } from './history-styles'
 import { ObservationReading } from './ObservationReading'
 

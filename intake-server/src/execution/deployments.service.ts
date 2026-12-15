@@ -1,7 +1,9 @@
 // Deployment reads and writes other modules make, on their own connection.
-export type { DeploymentRow } from './deployments.repository.ts'
+
 import { randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
+
 import * as repository from './deployments.repository.ts'
 import type { DeploymentRow } from './deployments.repository.ts'
 import type { Designation } from './designation.service.ts'
@@ -10,6 +12,8 @@ import {
   STAGE_EFFECTS_BUILD,
   STAGE_EFFECTS_CAPABILITY,
 } from './effects/effects-plan.ts'
+
+export type { DeploymentRow } from './deployments.repository.ts'
 
 const DESIGNATED_CONTINUITY = 'designated-inventree-1'
 

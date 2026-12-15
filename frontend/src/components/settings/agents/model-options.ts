@@ -1,6 +1,7 @@
 import type { GroupBase } from 'react-select'
+
 import type { AgentCatalogModelDto, AgentProviderId } from '@invimport/contracts'
-import { eventTimeText } from '#/components/ui'
+
 import {
   findModel,
   inSentence,
@@ -9,6 +10,8 @@ import {
   type CatalogViews,
   type ProviderCatalogView,
 } from '#/agents/model-catalog'
+import { eventTimeText } from '#/components/ui'
+
 import { MODEL_ID, PROVIDER_LABEL } from './provider-form'
 
 /** A provider and one of its models; the model may be an exact ID that isn't listed. */

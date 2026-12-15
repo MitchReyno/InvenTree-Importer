@@ -1,9 +1,10 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { hashKey, useQueryClient, type QueryKey } from '@tanstack/react-query'
-import { serverQueryKey } from '#/queries/scope'
-import { useIntakeConnection, useServerScope } from '#/context'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
+
 import { useNow } from '#/browser/useNow'
 import { useOnline } from '#/browser/useOnline'
+import { useIntakeConnection, useServerScope } from '#/context'
+import { serverQueryKey } from '#/queries/scope'
 
 /** Matches the header's connection freshness contract. */
 export const APPLICATION_FRESH_MS = 60_000

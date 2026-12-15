@@ -1,24 +1,30 @@
-import { evidencePreviews, evidenceVersion } from '#/media/reads.service.ts'
-import { lotRegrouped } from '#/processing/regroup.service.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
+
 import type {
   CaptureEditDto,
+  EvidenceReadingsDto,
   EvidenceRegionDto,
   LeadBatchViewDto,
   LotFormingConflictDto,
+  LotFormingOutcomeDto,
   ProposeLotArgsDto,
   RecordObservationArgsDto,
   RegroupArgsDto,
   RegroupMoveDto,
-  LotFormingOutcomeDto,
-  EvidenceReadingsDto,
 } from '@invimport/contracts'
 import { lotItemCount, validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
+
 import { lockMediaRevision } from '#/media/batches.service.ts'
+import { evidencePreviews, evidenceVersion } from '#/media/reads.service.ts'
 import { requirePresentVersion } from '#/media/removal.service.ts'
+import { sessionInputVersion } from '#/processing/reads.service.ts'
+import { lotRegrouped } from '#/processing/regroup.service.ts'
+
 import { selectBatchRevision } from './batch.repository.ts'
+import { lockCaptureForAgentWrite } from './capture.service.ts'
 import {
   clearBrokenSameItems,
   countEvidenceObservations,
@@ -56,15 +62,13 @@ import {
   setLotReexamine,
   updateFormedLot,
 } from './lots.repository.ts'
+import { fail, type CaptureBinding } from './model.ts'
 import {
   insertPart,
   insertSubject,
   relabelSubject,
   selectSubjectLabel,
 } from './subjects.repository.ts'
-import { lockCaptureForAgentWrite } from './capture.service.ts'
-import { fail, type CaptureBinding } from './model.ts'
-import { sessionInputVersion } from '#/processing/reads.service.ts'
 
 /** The Examine lead session writing on its batch. */
 export interface LeadWriter {

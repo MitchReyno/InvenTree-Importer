@@ -1,15 +1,17 @@
-import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { after, before, describe, test } from 'node:test'
+
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
+
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingProcess, processingCheckpoint } from '#test/support/processing-process.ts'
+
 import { interruptProcessing } from '#/processing/runner.service.ts'
-import { processingMediaFixture } from '#test/support/processing-media.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
+import { processingMediaFixture } from '#test/support/processing-media.ts'
+import { processingCheckpoint, processingProcess } from '#test/support/processing-process.ts'
 
 describe('processing-worker', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

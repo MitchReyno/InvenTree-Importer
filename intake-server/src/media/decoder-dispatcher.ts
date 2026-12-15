@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
+
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
-import { settled } from '#/events/settled.ts'
+
 import { discardLog, type EventLog } from '#/events/log.ts'
+import { settled } from '#/events/settled.ts'
 
 const limit = Math.max(MEDIA_LIMITS.sourceBytes, MEDIA_LIMITS.outputBytes) + 8192
 

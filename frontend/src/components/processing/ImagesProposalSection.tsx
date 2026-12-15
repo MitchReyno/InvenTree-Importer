@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import styled from 'styled-components'
+
 import type {
   MediaEditDto,
   MediaSnapshotDto,
@@ -10,14 +11,15 @@ import type {
   SessionInboxSubmissionDto,
 } from '@invimport/contracts'
 import { MEDIA_STOCK_IMAGES_MAX } from '@invimport/contracts'
+
 import {
   Banner,
+  media as breakpoints,
   Button,
   Link,
   Pill,
   Small,
   Subheading,
-  media as breakpoints,
 } from '#/components/ui'
 import { CheckboxLabel, Fieldset } from '#/forms'
 import { imagesCropImage, type MediaClient } from '#/media/types'
@@ -27,17 +29,18 @@ import { useReportDirty } from '#/navigation/useReportDirty'
 import { failureMessage, type CommandFailure } from '#/operator/command-failure'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
 import {
-  confirmRemovals,
   confirmedPlacement,
+  confirmRemovals,
   defaultChoices,
   redoMessage,
+  removalLine,
   selectImagesChange,
   tooManyStockImages,
   unseenChosen,
-  removalLine,
   type ImageChoices,
 } from '#/processing/images-review'
 import { color, space } from '#/theme/generated/tokens'
+
 import { ImagesCropCard, type CropControl } from './ImagesCropCard'
 import { ImagesRedoForm, type RedoDraft } from './ImagesRedoForm'
 

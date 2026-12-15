@@ -1,27 +1,29 @@
 // Edits to observations in Capture and Review, and what they make stale.
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
+import type { PoolClient } from 'pg'
+
 import {
   type BatchMatchDto,
   type SealedMatchDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { deliverablePayload } from '#/agents/tools/inbox.ts'
 import { transaction } from '#/db/database.ts'
+import { discardLog } from '#/events/log.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { deliverablePayload } from '#/agents/tools/inbox.ts'
-import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
-import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { currentBinding } from '#/processing/match/state.ts'
-import type { PoolClient } from 'pg'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
+import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
 import {
   citations,
   edit,
@@ -32,8 +34,7 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
+import { receiptAttempts, requeueLot, running } from '#test/support/stage-sessions.ts'
 
 describe('stage-outputs-stale-edits', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {

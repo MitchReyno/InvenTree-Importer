@@ -1,43 +1,43 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFile, mkdir, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { copyFile, mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { canonical } from '@invimport/contracts/json'
-import { CutoverBlockedError } from '#/execution/cutover.service.ts'
+
+import { transaction } from '#/db/database.ts'
+import { bindRetainedRunner } from '#/dev/retained-grants.ts'
+import type { DevState } from '#/dev/state.ts'
+import { executeRun, requireRunProfile } from '#/execution/apply.service.ts'
+import { loadRun, reserveApprovedStock, snapshot } from '#/execution/authority.service.ts'
+import { bindEarlierClaimLocation } from '#/execution/cutover-bind.service.ts'
 import {
   boundClaimRoot,
   fenceEffectsCutover,
   requireCutoverWriter,
   writerClaimHeld,
 } from '#/execution/cutover-policy.service.ts'
-import { transaction } from '#/db/database.ts'
-import { loadRun, reserveApprovedStock, snapshot } from '#/execution/authority.service.ts'
+import { CutoverBlockedError } from '#/execution/cutover.service.ts'
+import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts'
+import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
+import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
-import { bindEarlierClaimLocation } from '#/execution/cutover-bind.service.ts'
+import { readOnlyTransport, verifyEarlierRun } from '#/execution/verification-entry.service.ts'
+import { inventoryTransport } from '#/inventory/transport.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { upgradeRetainedApply } from '#/operations/retained-apply.service.ts'
-import { bindRetainedRunner } from '#/dev/retained-grants.ts'
-import type { DevState } from '#/dev/state.ts'
-import { isolatedDatabase, migrateBefore } from '#test/support/database.ts'
-import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
-import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
-import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import {
   bindManualClaimLocation,
   requireVerifyOnlySwitched,
   switchManualEffectsDeployment,
 } from '#/review/cutover.service.ts'
 import type { ManualRunnerConfig } from '#/review/runner.service.ts'
-import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.service.ts'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { executeRun, requireRunProfile } from '#/execution/apply.service.ts'
-import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
-import { seedReadyVersion } from '#test/support/stage-effects.ts'
-import { manualFixture } from '#test/support/manual.ts'
+import { isolatedDatabase, migrateBefore } from '#test/support/database.ts'
 import {
   approval,
   approved,
@@ -49,7 +49,8 @@ import {
   start,
   stockAttachment,
 } from '#test/support/effects-cutover.ts'
-import { describe } from 'node:test'
+import { manualFixture } from '#test/support/manual.ts'
+import { seedReadyVersion } from '#test/support/stage-effects.ts'
 
 describe('effects-cutover', () => {
   async function blockers(promise: Promise<unknown>) {

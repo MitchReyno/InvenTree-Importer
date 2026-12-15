@@ -1,8 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { randomUUID } from 'node:crypto'
 import {
   chmod,
   mkdir,
@@ -16,28 +14,31 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { promisify } from 'node:util'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { database, transaction } from '#/db/database.ts'
 import { reserveApprovedStock } from '#/execution/authority.service.ts'
+import { bindDesignatedProfile, requireDesignatedWriter } from '#/execution/designation.service.ts'
 import {
   buildFourthEffectsPlan,
   buildStageEffectsPlan,
 } from '#/execution/effects/stage-effects-plan.ts'
-import { contributionBarcode } from '#/execution/plan.ts'
 import { ExternalGate, publishExclusive } from '#/execution/ownership.service.ts'
-import { bindDesignatedProfile, requireDesignatedWriter } from '#/execution/designation.service.ts'
+import { contributionBarcode } from '#/execution/plan.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
+import { applyTarget } from '#/operations/apply-target.service.ts'
+import { designationRefusalLine } from '#/operations/designate-input.ts'
 import {
   designate,
   DesignationRefusal,
   type DesignationInput,
 } from '#/operations/designate.service.ts'
-import { designationRefusalLine } from '#/operations/designate-input.ts'
-import { applyTarget } from '#/operations/apply-target.service.ts'
 import { grantManual } from '#/review/grants.ts'
 import { executeManualDispatch, type ManualRunnerConfig } from '#/review/runner.service.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { describe } from 'node:test'
 
 describe('designation', () => {
   const LOCAL = 'http://127.0.0.1:4320'

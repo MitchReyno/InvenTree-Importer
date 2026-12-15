@@ -1,9 +1,13 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { validate, type MediaSnapshotDto } from '@invimport/contracts'
-import { materialize } from '#/review/model.ts'
-import { retainedQuestionSpec } from '#/processing/retained.service.ts'
+
+import { sha256 } from '#/db/authority.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
+import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
+import { processingInputIsCurrent } from '#/processing/authority.service.ts'
 import {
   inputManifest,
   mediaInputManifest,
@@ -11,12 +15,9 @@ import {
   sealed,
   unseal,
 } from '#/processing/model.ts'
-import { processingInputIsCurrent } from '#/processing/authority.service.ts'
-import { canonicalMedia } from '#/media/encoding.service.ts'
-import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
-import { sha256 } from '#/db/authority.ts'
-import { manualInputFixture, emptyProcessingMedia } from '#test/support/processing-input.ts'
-import { describe } from 'node:test'
+import { retainedQuestionSpec } from '#/processing/retained.service.ts'
+import { materialize } from '#/review/model.ts'
+import { emptyProcessingMedia, manualInputFixture } from '#test/support/processing-input.ts'
 
 describe('processing-model', () => {
   test('immutable manual input retains exact human values and explicit stage dependencies', () => {

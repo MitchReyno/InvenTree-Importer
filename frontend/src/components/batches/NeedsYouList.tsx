@@ -1,8 +1,10 @@
-import type { AttentionItemDto, BatchAttentionDto } from '@invimport/contracts'
 import styled from 'styled-components'
+
+import type { AttentionItemDto, BatchAttentionDto } from '@invimport/contracts'
+
+import { NeedsYou, type NeedsYouItem } from '#/components/ui'
 import { assumptionLine, questionKindLabel } from '#/processing/question-summary'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
-import { NeedsYou, type NeedsYouItem } from '#/components/ui'
 
 type Tab = AttentionItemDto['tab']
 type Group = AttentionItemDto['group']

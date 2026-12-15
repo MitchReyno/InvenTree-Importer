@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+
 import { rankReferences, type RankableReference } from './reference-rank'
 
 const records: RankableReference[] = [

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type { Pool, PoolClient } from 'pg'
+
 import { and, eq } from 'drizzle-orm'
-import { canonicalRecord } from '@invimport/contracts/json'
+import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type CaptureSnapshotDto,
@@ -10,18 +11,22 @@ import {
   type MatchBatchAnswerDto,
   type MatchPartCandidateDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
+import { canonicalRecord } from '@invimport/contracts/json'
+
 import {
   captureInTransaction,
   lockCaptureForOperatorCommand,
   type OperatorCommandScope,
 } from '#/capture/capture.service.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
+import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+
 import { identitySources } from './identity.ts'
 import { notesCurrent, questionAmendmentCurrent } from './modes.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
@@ -30,11 +35,11 @@ import { processingMatchAnswers, processingMatchQuestions } from './schema.ts'
 import {
   closeQuestion,
   lotsMedia,
-  settleOutcomeStages,
+  questionPinned,
   recordOutcome,
+  settleOutcomeStages,
   skippedStages,
   tellOutcome,
-  questionPinned,
 } from './settle.ts'
 import {
   adoptBinding,
@@ -46,7 +51,6 @@ import {
   searchPending,
   type MatchRow,
 } from './state.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
 
 export type QuestionRow = typeof processingMatchQuestions.$inferSelect

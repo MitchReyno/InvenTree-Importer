@@ -1,4 +1,5 @@
 import { write } from 'node:fs'
+
 import type { EventCode, FieldsOf } from '#/events/catalogue.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 

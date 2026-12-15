@@ -1,8 +1,25 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type { Pool, PoolClient } from 'pg'
+
 import { validate, type SessionHistoryDto, type SessionHistoryEntryDto } from '@invimport/contracts'
+
+import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
+import { retainSessionFailure } from '#/agents/failures.ts'
+import { deliverInstructions } from '#/agents/instructions.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { sessionTools } from '#/agents/tools/handlers.ts'
+import { readSessionHistory } from '#/agents/tools/history.ts'
+import { submitSessionInbox, type InboxSubmission } from '#/agents/tools/inbox.ts'
+import { appendSessionOutbox } from '#/agents/tools/outbox.ts'
+import { transaction } from '#/db/database.ts'
+import { discardLog } from '#/events/log.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { sealed } from '#/processing/model.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import {
   leadSession,
@@ -11,21 +28,6 @@ import {
   oneStepAsk,
   seedPhoto,
 } from '#test/support/sessions.ts'
-import { mediaEditor } from '#test/support/media-removal.ts'
-import { transaction } from '#/db/database.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { sealed } from '#/processing/model.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { submitSessionInbox, type InboxSubmission } from '#/agents/tools/inbox.ts'
-import { appendSessionOutbox } from '#/agents/tools/outbox.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
-import { deliverInstructions } from '#/agents/instructions.ts'
-import { retainSessionFailure } from '#/agents/failures.ts'
-import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { readSessionHistory } from '#/agents/tools/history.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 describe('session-history', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

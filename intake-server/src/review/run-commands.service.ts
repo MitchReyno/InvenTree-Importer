@@ -1,3 +1,18 @@
+import { randomUUID } from 'node:crypto'
+
+import type { Pool } from 'pg'
+
+import type { ManualRunDto } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
+
+import { fail } from '#/capture/model.ts'
+import { idempotent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
+import { cancelRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
+import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+
+import { lockedCapture, type ManualConfig } from './authority.service.ts'
 import {
   insertRecoveryCommand,
   insertRecoveryDispatch,
@@ -5,18 +20,7 @@ import {
   insertStartDispatch,
   selectCommandDispatch,
 } from './dispatches.repository.ts'
-import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { publishManualRun } from './events.service.ts'
-import { randomUUID } from 'node:crypto'
-import type { Pool } from 'pg'
-import { canonical } from '@invimport/contracts/json'
-import type { ManualRunDto } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { idempotent } from '#/db/authority.ts'
-import { fail } from '#/capture/model.ts'
-import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
-import { cancelRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
-import { lockedCapture, type ManualConfig } from './authority.service.ts'
 import { manualRunSnapshot, runIdentity } from './runs.service.ts'
 
 export async function runCommand(

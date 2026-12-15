@@ -1,15 +1,18 @@
 // Fixtures and mounts shared by the ProcessingWorkspace component tests.
 
 import { render } from '@testing-library/react'
+import { useState, useSyncExternalStore } from 'react'
 import { vi } from 'vitest'
+
 import { validate, type CaptureSnapshotDto, type ProcessingSnapshotDto } from '@invimport/contracts'
+
 import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { createDrawerRestore, type DrawerRestoreStore } from '#/processing/drawer-restore'
+import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import type { ProcessingClient } from '#/processing/types'
-import { useState, useSyncExternalStore } from 'react'
-import { createDrawerRestore, type DrawerRestoreStore } from '#/processing/drawer-restore'
+
 import { attemptHeader, history as sessionHistory } from './session-history'
 
 /** A session waiting on the operator, with nothing in its history yet. */

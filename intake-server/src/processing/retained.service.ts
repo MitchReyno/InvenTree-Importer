@@ -1,21 +1,23 @@
 import type { PoolClient } from 'pg'
+
 import {
   validate,
   webPageUrlAccepted,
-  type SessionInputDto,
+  type ProcessingEnvelopeDto,
+  type ProcessingInputDto,
+  type ProcessingProposalDto,
+  type ProcessingQuestionSpecDto,
   type RetainedSessionProposalDto,
   type SessionAskArgsDto,
   type SessionAskArgsV2Dto,
   type SessionEnvelopeDto,
-  type ProcessingEnvelopeDto,
-  type ProcessingQuestionSpecDto,
-  type ProcessingProposalDto,
-  type ProcessingInputDto,
+  type SessionInputDto,
 } from '@invimport/contracts'
-import { deliveredSourceCheck, proposalCitations, validateProposalSources } from './provenance.ts'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
-import { decodeProposal, decodeQuestionSpec, fail, unseal } from './model.ts'
+
 import { selectRetainedQuestion } from './attempts.repository.ts'
+import { decodeProposal, decodeQuestionSpec, fail, unseal } from './model.ts'
+import { deliveredSourceCheck, proposalCitations, validateProposalSources } from './provenance.ts'
 
 interface MessageSeal {
   attemptId: string

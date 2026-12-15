@@ -1,21 +1,22 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createServer } from '#/api/server.ts'
-import { registerCapture } from '#/capture/routes.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
-import { database, transaction } from '#/db/database.ts'
-import { verifyBytes } from '#/db/authority.ts'
+import { describe, test } from 'node:test'
+
 import {
   validate,
-  type CaptureSnapshotDto,
   type CaptureEditDto,
   type CaptureObservationDto,
+  type CaptureSnapshotDto,
 } from '@invimport/contracts'
+
+import { createServer } from '#/api/server.ts'
+import { grantCapture } from '#/capture/grants.ts'
+import { registerCapture } from '#/capture/routes.ts'
+import { verifyBytes } from '#/db/authority.ts'
+import { database, transaction } from '#/db/database.ts'
+import { grantFoundation } from '#/operations/grants.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('capture', () => {
   test('capture public HTTP/PG: distinct contributions, history, revisions, observations, defaults, restart and restricted authority', async () => {

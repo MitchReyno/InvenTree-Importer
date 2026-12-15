@@ -1,23 +1,26 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+
 import {
   specReferenceLabel,
   type BatchRecordDto,
-  type CaptureSnapshotDto,
   type CapturePartSpecDto,
+  type CaptureSnapshotDto,
   type CategoryReferenceDto,
 } from '@invimport/contracts'
-import { color, radius, space } from '#/theme/generated/tokens'
+
+import { referenceChoice } from '#/capture/editor-model'
 import { Button, Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import {
-  TOP_LEVEL,
   categoryChoices,
   manufacturerClash,
   offerChange,
   offerReuses,
+  TOP_LEVEL,
 } from '#/records/catalogue-drafts'
-import { referenceChoice } from '#/capture/editor-model'
+import { color, radius, space } from '#/theme/generated/tokens'
+
 import { useRecordSave, type Save } from './draft'
 
 type Offer = NonNullable<BatchRecordDto['draft_offers']>[number]

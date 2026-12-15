@@ -1,4 +1,5 @@
 import { Type } from '@sinclair/typebox'
+
 import { CaptureSnapshot } from '../capture.ts'
 import { Id } from '../scalars.ts'
 

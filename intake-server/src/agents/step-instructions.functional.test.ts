@@ -1,15 +1,16 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
+
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { guestTurn } from '#test/support/guest-turn.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { guestTurn } from '#test/support/guest-turn.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { describe } from 'node:test'
 
 describe('step-instructions', () => {
   const RESEARCH = 'Open the manufacturer’s own datasheet before any distributor page.'

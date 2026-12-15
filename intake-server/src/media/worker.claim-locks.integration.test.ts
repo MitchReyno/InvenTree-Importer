@@ -1,10 +1,12 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
 import { setTimeout } from 'node:timers/promises'
+
 import { manualFixture } from '#test/support/manual.ts'
 import { backendPid, release } from '#test/support/pg-locks.ts'
 import { withPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
+
 import { DECODER_BUILD } from './media.service.ts'
 import { processMediaCommand } from './worker.service.ts'
 

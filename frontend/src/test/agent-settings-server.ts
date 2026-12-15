@@ -1,6 +1,5 @@
 import { vi } from 'vitest'
-import { sessionList } from './agent-sessions'
-import { builtinModelCatalog } from './model-catalog'
+
 import type {
   AgentSessionListDto,
   AgentSettingsDto,
@@ -8,6 +7,9 @@ import type {
   AgentSettingsUpdateDto,
 } from '@invimport/contracts'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
+
+import { sessionList } from './agent-sessions'
+import { builtinModelCatalog } from './model-catalog'
 
 /** How the next save's answer reaches the browser. */
 export type SaveDelivery =

@@ -1,3 +1,28 @@
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+
+import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
+import { Pool, type PoolClient } from 'pg'
+
+import {
+  COMMAND_REQUEST_CHANNEL,
+  credentialCommandServer,
+  type WorkerCommandAnswer,
+} from '#/agents/credential-command-channel.ts'
+import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
+import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
+import {
+  recheckSettledCapacity,
+  requireFreeCapacity,
+  SETTLED_REAP_RECHECK_MS,
+  writeHeldCapacityChecked,
+  type HeldCapacityChecks,
+} from '#/agents/held-capacity.ts'
+import { deliverMissingInstructions } from '#/agents/instructions.ts'
+import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
+import { modelCatalogWorker, type ModelCatalogWorker } from '#/agents/model-catalog/worker.ts'
+import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import {
   RAW_OUTPUT_RETENTION,
   RAW_OUTPUT_STORE_DEADLINE_MS,
@@ -8,37 +33,45 @@ import {
   startRawOutputWriter,
   type RawOutputWriter,
 } from '#/agents/raw-output-storage.ts'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { readAgentSettings } from '#/agents/settings.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
-import { join } from 'node:path'
-import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
-import { Pool, type PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
+import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
+import { evidenceImageMode } from '#/agents/tools/handlers.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
-  DEFAULT_POOL_CONNECTIONS,
-  database,
-  prewarm,
-  relax,
-  restoreIdleExpiry,
-} from '#/db/database.ts'
-import { cutoverPhase, devConfig, processingConfig } from '#/config.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
-import {
+  admitSwitchedChild,
   DRAINED_PROFILE,
   drainFenceSet,
   drainProgressReporter,
   enterDrain,
-  refuseFenceWithoutDrain,
   parkStrandedAttempts,
-  admitSwitchedChild,
+  refuseFenceWithoutDrain,
 } from '#/agents/vm-drain.ts'
-import { compatibleSchema } from '#/operations/compatibility.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { cutoverPhase, devConfig, processingConfig } from '#/config.ts'
+import {
+  database,
+  DEFAULT_POOL_CONNECTIONS,
+  prewarm,
+  relax,
+  restoreIdleExpiry,
+} from '#/db/database.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import type { EventLog } from '#/events/log.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { compatibleSchema } from '#/operations/compatibility.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
-import { requireHandlerVersion } from '#/workers/delivery.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/identity-work.ts'
 import { processingApplication } from '#/processing/queue.ts'
 import {
   isSessionProfile,
@@ -46,51 +79,21 @@ import {
   sessionHandlerVersion,
   vmAgentProfile,
 } from '#/processing/session-policy.ts'
-import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/identity-work.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
-import {
-  writeHeldCapacityChecked,
-  recheckSettledCapacity,
-  requireFreeCapacity,
-  SETTLED_REAP_RECHECK_MS,
-  type HeldCapacityChecks,
-} from '#/agents/held-capacity.ts'
-import { evidenceImageMode } from '#/agents/tools/handlers.ts'
-import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
+import { requireHandlerVersion } from '#/workers/delivery.ts'
+
+import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
 import { drivingTurns } from './driving-turns.ts'
+import {
+  executeSessionCommand,
+  SESSION_RESUME_WORKFLOW,
+  wakePendingSessions,
+} from './session-execution.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
   syntheticSessionDriver,
   type SessionRunnerDeps,
 } from './session-runner.ts'
-import {
-  executeSessionCommand,
-  SESSION_RESUME_WORKFLOW,
-  wakePendingSessions,
-} from './session-execution.ts'
-import { deliverMissingInstructions } from '#/agents/instructions.ts'
-import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
-import {
-  COMMAND_REQUEST_CHANNEL,
-  credentialCommandServer,
-  type WorkerCommandAnswer,
-} from '#/agents/credential-command-channel.ts'
-import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
-import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { readAgentSettings } from '#/agents/settings.ts'
-import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
-import { modelCatalogWorker, type ModelCatalogWorker } from '#/agents/model-catalog/worker.ts'
-import type { EventLog } from '#/events/log.ts'
-import { runEntrypoint } from '#/events/entrypoint.ts'
-import { failureRun, type FailureRun } from '#/events/failure-run.ts'
-import { writeMarker } from '#/events/interface-lines.ts'
 
 /** The channel a refresh request notifies; the worker also checks for requests every pass. */
 const MODEL_CATALOG_CHANNEL = 'bench_model_catalog'

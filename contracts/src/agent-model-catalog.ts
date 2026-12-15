@@ -1,4 +1,5 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
+
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
 
 const object = <T extends TProperties>(properties: T) =>

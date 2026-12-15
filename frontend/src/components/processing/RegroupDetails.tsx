@@ -1,5 +1,7 @@
 import type { SessionHistoryDetailsDto, SessionHistoryEntryDto } from '@invimport/contracts'
+
 import { DebugDetails } from '#/components/ui'
+
 import { DetailList } from './history-styles'
 import { HistoryLink, type HistoryContext } from './HistoryLink'
 

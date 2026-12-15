@@ -1,5 +1,7 @@
-import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import { captureEditorChange, captureEditorDefaults } from './editor-model'
 
 const context = '40000000-0000-4000-8000-000000000004'

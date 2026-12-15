@@ -1,16 +1,18 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { color, typeVar } from '#/theme/generated/tokens'
+
 import { Button, IconButton, media, SettingsIcon, useMediaQuery } from '#/components/ui'
+import { HeaderObservationsProvider, useSharedHeaderObservations, useUpdateHealth } from '#/context'
+import { safeTargetNavigation, targetStatus } from '#/header/observations'
 import type { HeaderClient } from '#/header/types'
 import type { useHeaderObservations } from '#/header/useHeaderObservations'
-import { safeTargetNavigation, targetStatus } from '#/header/observations'
+import { color, typeVar } from '#/theme/generated/tokens'
+
 import { ActivityIndicator } from './ActivityIndicator'
-import { ConnectionDetails } from './ConnectionDetails'
 import { CheckConnectionButton } from './CheckConnectionButton'
+import { ConnectionDetails } from './ConnectionDetails'
 import { ConnectionStatus } from './ConnectionStatus'
 import { PhoneMenu } from './PhoneMenu'
-import { useUpdateHealth, HeaderObservationsProvider, useSharedHeaderObservations } from '#/context'
 
 interface Props {
   client: HeaderClient

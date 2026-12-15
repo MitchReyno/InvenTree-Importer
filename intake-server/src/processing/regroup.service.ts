@@ -1,12 +1,13 @@
-import { endUnclaimedStages } from './lot-work.service.ts'
 import type { PoolClient } from 'pg'
-import { SUCCESSOR_STAGES, supersedeJobAttempts } from './supersede.service.ts'
+
 import {
   lockQueuedSuccessorJobs,
   selectProposalsOnObservationSet,
 } from './attempt-state.repository.ts'
 import { selectJobsVisible, updateCancelledJob } from './jobs.repository.ts'
+import { endUnclaimedStages } from './lot-work.service.ts'
 import { insertRegroupedStale } from './proposal-staleness.repository.ts'
+import { SUCCESSOR_STAGES, supersedeJobAttempts } from './supersede.service.ts'
 
 /**
  * A lot's observation set changed. Caller holds the capture lock. Research and Images attempts

@@ -1,4 +1,5 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+
 import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 /**

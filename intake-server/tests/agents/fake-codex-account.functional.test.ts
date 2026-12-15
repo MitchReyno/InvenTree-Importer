@@ -1,6 +1,5 @@
 // The fake CLI's ChatGPT sign-in, which the VM smoke's Codex turn relies on: signed in only when
 // `CODEX_HOME/auth.json` holds ChatGPT tokens, as the real CLI requires.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -8,8 +7,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { describe, test } from 'node:test'
+
 import { FIXTURES } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('fake-codex-account', () => {
   const FAKE = join(FIXTURES, 'session-agent.cjs')

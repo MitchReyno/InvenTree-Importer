@@ -1,10 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
+import { describe, test } from 'node:test'
+
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { executedTuples, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
-import { RawOutputRecorder, type RawOutputProvider } from '#/agents/raw-output.ts'
+
 import {
   decodedFully,
   decodedWithStarts,
@@ -12,7 +13,7 @@ import {
   startOf,
   unescapeJson,
 } from '#/agents/raw-output-redaction.ts'
-import { describe } from 'node:test'
+import { RawOutputRecorder, type RawOutputProvider } from '#/agents/raw-output.ts'
 
 describe('raw-output-property', () => {
   /**

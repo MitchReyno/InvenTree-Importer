@@ -1,5 +1,7 @@
-import type { BatchAttentionDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+
+import type { BatchAttentionDto } from '@invimport/contracts'
+
 import { stepStatus, tabCount, type TabCountInput } from './tab-count'
 
 const none = {

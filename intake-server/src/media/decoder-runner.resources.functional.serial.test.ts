@@ -1,13 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
+
 import { decodeIsolated } from '#/media/decoder-runner.ts'
-import { describe } from 'node:test'
 
 describe('media-resources', () => {
   const run = promisify(execFile)

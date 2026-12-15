@@ -1,13 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { validate, type MatchLotDto, type MatchQuestionDto } from '@invimport/contracts'
+
 import {
   matchOwningStage,
   matchSettled,
   matchWork,
   type MatchWorkJob,
 } from '#/processing/match/work.ts'
-import { describe } from 'node:test'
 
 describe('work', () => {
   const lotA = '00000000-0000-4000-8000-0000000000a1'

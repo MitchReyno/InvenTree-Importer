@@ -1,6 +1,8 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { RefreshSignal, REFRESH_LINE_DELAY_MS } from '#/components/operations/RefreshSignal'
+
+import { REFRESH_LINE_DELAY_MS, RefreshSignal } from '#/components/operations/RefreshSignal'
+
 import { ReadState } from './ReadState'
 
 beforeEach(() => vi.useFakeTimers())

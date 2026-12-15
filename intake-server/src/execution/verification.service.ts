@@ -1,10 +1,13 @@
-import { resolvedStockOperation } from './effects/effects-output.service.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { Pool } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
-import { executorTransaction } from './transaction.ts'
+
 import { checkDeployment, lockRun } from './authority.service.ts'
+import { resolvedStockOperation } from './effects/effects-output.service.ts'
 import { inventoryBody, responseObject, responsePk, stockMatches } from './response.ts'
 import {
   insertStockReadIntent,
@@ -13,6 +16,7 @@ import {
   selectKnownStockAttempts,
   selectStockReadAttempts,
 } from './stock-journal.repository.ts'
+import { executorTransaction } from './transaction.ts'
 
 /** Explicit selected ORIGINAL confirmed-output read. No writable closure, barcode search,
  * guessed attribution, unknown-create adoption or replacement/replenishment permission.

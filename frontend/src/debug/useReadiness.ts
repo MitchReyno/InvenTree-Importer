@@ -1,9 +1,11 @@
 import { useMemo } from 'react'
+
 import { intakeClient } from '@invimport/contracts/client'
-import { serverQueryKey } from '#/queries/scope'
-import { useFreshRead } from '#/queries/useFreshRead'
+
 import { useServerScope, useWriteGate } from '#/context'
 import { sendToIntake } from '#/lifecycle/write-gate'
+import { serverQueryKey } from '#/queries/scope'
+import { useFreshRead } from '#/queries/useFreshRead'
 
 /** The local setup read; it runs only while `enabled`, so nothing is read until it is shown. */
 export function useReadiness(enabled: boolean) {

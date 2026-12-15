@@ -1,18 +1,18 @@
 import { canonical } from '@invimport/contracts/json'
 import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+
 import { sha256 } from '#/db/authority.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { partImageMultipart } from '#/execution/company-wire.ts'
-import { responseObject, responsePk } from '#/execution/response.ts'
-import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
   recordPartAttachmentAssessment,
   verifyPartAttachment,
 } from '#/execution/attachments/part-attachment-apply.service.ts'
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
-import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
-import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
+import { partImageMultipart } from '#/execution/company-wire.ts'
+import { responseObject, responsePk } from '#/execution/response.ts'
+import type { SupportedConflictReason } from '#/execution/schema.ts'
 import { proveCompleteList } from '#/inventory/complete-list.ts'
+import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 import {
   decodeMatchListPage,
   PART_ATTACHMENT_MODEL,
@@ -20,7 +20,9 @@ import {
   type MatchAttachment,
   type MatchParameter,
 } from '#/inventory/match-reads.ts'
+import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
+
 import { confirmedPartPk, parameterModelType } from './effects-body.service.ts'
 import {
   recordSupportedAssessment,
@@ -33,9 +35,9 @@ import { performSupportedRequest } from './effects-request.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import {
   DATASHEET_COMMENT,
-  STAGE_EFFECT_KINDS,
   gapsFillKey,
   partImageKey,
+  STAGE_EFFECT_KINDS,
   type DatasheetFill,
   type ParameterFill,
   type PartImageBinding,

@@ -1,24 +1,26 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import {
   validate,
   type CaptureSnapshotDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { render } from './test/render'
-import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
-import { BatchHeader } from './components/batches/BatchHeader'
-import { LotEvidence } from './components/operator/LotEvidence'
-import { IssuePanel } from './components/operator/IssuePanel'
-import { retiredLotIds } from './operator/review-model'
-import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
-import type { OperatorReviewClient } from './operator/types'
+
 import type { SettingsPorts } from './capture/types'
-import type { ProcessingClient } from './processing/types'
+import { BatchHeader } from './components/batches/BatchHeader'
+import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
+import { IssuePanel } from './components/operator/IssuePanel'
+import { LotEvidence } from './components/operator/LotEvidence'
+import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ApiClientsProvider, BatchCommandsProvider } from './context'
+import { retiredLotIds } from './operator/review-model'
+import type { OperatorReviewClient } from './operator/types'
+import type { ProcessingClient } from './processing/types'
 import { batchCommands } from './test/batch-commands'
+import { render } from './test/render'
 
 /** Capture names its unsaved settings for the batch's notice. */
 const settingsChange = { label: 'the batch settings', discard: expect.any(Function) }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+
 import { seeds } from '../support/seeds.ts'
 
 test('a reviewed lot is approved and added to the inventory', async ({ page }) => {

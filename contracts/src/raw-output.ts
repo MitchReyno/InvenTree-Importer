@@ -1,7 +1,8 @@
-import { Value } from '@sinclair/typebox/value'
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { CursorSequence, IsoTime, Revision } from './scalars.ts'
+import { Value } from '@sinclair/typebox/value'
+
 import { SessionState } from './processing.ts'
+import { CursorSequence, IsoTime, Revision } from './scalars.ts'
 
 /**
  * Stdout's limit in stored bytes. The recorder keeps a 64 KiB head and a 512 KiB tail; the limit

@@ -1,8 +1,20 @@
-import { withDecoderAdmission } from './decoder-admission.ts'
-import { prepareMediaTransaction } from './transaction.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import type { MediaDerivedRecipeDto } from '@invimport/contracts'
+import { MEDIA_TOOLCHAIN, type DecodedMedia } from '@invimport/media-decoder/protocol'
+
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { type CaptureBinding } from '#/capture/model.ts'
+import { appendEvent, sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+
+import { lockMediaRevision } from './batches.service.ts'
+import { lockBlob } from './blob-locks.service.ts'
+import { retainBlob } from './blob-reference.service.ts'
+import { BlobStore } from './blob-store.service.ts'
 import {
   deleteDeferral,
   insertClaim,
@@ -10,22 +22,14 @@ import {
   insertDeferral,
   lockNextClaimableDecodeCommand,
 } from './decode.repository.ts'
-import { insertVersion } from './evidence.repository.ts'
-import { insertPreview, insertRendition } from './previews.repository.ts'
-import { appendEvent, sha256 } from '#/db/authority.ts'
-import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { type CaptureBinding } from '#/capture/model.ts'
-import { BlobStore } from './blob-store.service.ts'
-import { lockBlob } from './blob-locks.service.ts'
-import { lockMediaRevision } from './batches.service.ts'
-import { retainBlob } from './blob-reference.service.ts'
+import { withDecoderAdmission } from './decoder-admission.ts'
 import { decodeIsolated, type DispatchOptions } from './decoder-runner.ts'
 import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { MEDIA_TOOLCHAIN, type DecodedMedia } from '@invimport/media-decoder/protocol'
+import { insertVersion } from './evidence.repository.ts'
 import { DECODER_BUILD } from './media.service.ts'
+import { insertPreview, insertRendition } from './previews.repository.ts'
 import { retainedDerivedRecipe } from './projection.ts'
+import { prepareMediaTransaction } from './transaction.ts'
 
 interface MediaCommand {
   id: string

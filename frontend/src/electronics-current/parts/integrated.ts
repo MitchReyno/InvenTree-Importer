@@ -1,4 +1,5 @@
 import { Group } from 'three'
+
 import { fills } from '#/electronics-current/finishes'
 import { createPart, type PartBuilder, type PartType } from '#/electronics-current/part-model'
 import { addDipLegs, at, box, cylinder, pick } from '#/electronics-current/shapes'

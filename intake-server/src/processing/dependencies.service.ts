@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import type { ProcessingConfig } from './attempts.service.ts'
 import { loadProcessingAuthority } from './authority.service.ts'
 import { MAX_JOBS_PER_BATCH } from './limits.ts'

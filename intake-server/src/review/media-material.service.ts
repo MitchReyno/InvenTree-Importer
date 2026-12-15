@@ -1,20 +1,23 @@
-import { mediaBatch } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
+
 import { lotLocationGroups, type CaptureSnapshotDto } from '@invimport/contracts'
+import type { MediaSnapshotDto } from '@invimport/contracts'
+
 import { CaptureError } from '#/capture/model.ts'
+import { loadReviewContext } from '#/capture/review-context.service.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
-import { mediaSnapshot } from '#/media/read.service.ts'
+import { currentImageSelections } from '#/media/image-selections.service.ts'
 import {
   scopeMediaInputs,
   type MediaInputs,
   type MediaInputVersion,
 } from '#/media/inputs.service.ts'
-import type { MediaSnapshotDto } from '@invimport/contracts'
-import { materialize, issue, type LotStageInputs, type ManualMaterial } from './model.ts'
-import { currentImageSelections } from '#/media/image-selections.service.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
+import { mediaBatch } from '#/media/reads.service.ts'
 import { fillConfirmations } from '#/records/fills.ts'
-import { loadReviewContext } from '#/capture/review-context.service.ts'
+
 import type { ManualConfig } from './authority.service.ts'
+import { issue, materialize, type LotStageInputs, type ManualMaterial } from './model.ts'
 
 const MAX_APPROVED_MEDIA_VERSIONS = 64
 const MAX_APPROVED_MEDIA_BYTES = 256n * 1024n * 1024n

@@ -1,12 +1,13 @@
 import type {
-  OperatorReviewDto,
+  CaptureBatchSettingsChangeDto,
   CaptureEditDto,
-  CaptureSnapshotDto,
   CaptureObservationDto,
+  CaptureSnapshotDto,
   InventoryModelDto,
+  MediaReceiptDto,
+  OperatorReviewDto,
 } from '@invimport/contracts'
 
-import type { CaptureBatchSettingsChangeDto, MediaReceiptDto } from '@invimport/contracts'
 import type { CatalogueClient } from '#/catalogue/types'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 

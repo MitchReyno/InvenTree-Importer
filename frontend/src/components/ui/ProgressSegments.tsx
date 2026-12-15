@@ -1,5 +1,7 @@
 import styled, { keyframes } from 'styled-components'
+
 import { color, duration, easing, space } from '#/theme/generated/tokens'
+
 import { media } from './media'
 import { WORK_STATE, type WorkState } from './StatePill'
 import { useMediaQuery } from './useMediaQuery'

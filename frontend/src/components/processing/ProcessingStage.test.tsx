@@ -1,7 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import type { ProcessingClient } from '#/processing/types'
 import { render } from '#/test/render'
+
 import { ProcessingStage } from './ProcessingStage'
 
 const workspace = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }))

@@ -1,17 +1,19 @@
 import { Client, type PoolClient, type QueryResult, type QueryResultRow } from 'pg'
+
 import {
   assertRawOutputCapture,
   jsonStringBytes,
   type RawOutputCaptureDto,
   type SessionStateDto,
 } from '@invimport/contracts'
-import type { RawOutputProvider } from '#/agents/raw-output.ts'
+
 import { rawOutputEvents, type RawOutputEvent } from '#/agents/raw-output-events.ts'
+import type { RawOutputProvider } from '#/agents/raw-output.ts'
 import { nextCaptureUnit } from '#/agents/raw-output.ts'
 import {
-  DEFAULT_POOL_CONNECTIONS,
   cancelRunningStatement,
   closeClient,
+  DEFAULT_POOL_CONNECTIONS,
   type ConnectionOptions,
 } from '#/db/database.ts'
 import { IntakeError } from '#/errors/intake-error.ts'

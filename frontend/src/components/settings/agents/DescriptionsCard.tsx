@@ -1,8 +1,9 @@
 import { useId, type ReactNode } from 'react'
 import styled from 'styled-components'
+
+import { SettingsCard } from '#/components/settings/SettingsCard'
 import { SettingRow, Switch } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
-import { SettingsCard } from '#/components/settings/SettingsCard'
 
 const NOT_USED = "Not available yet: agents don't follow these rules, and nothing here is stored."
 

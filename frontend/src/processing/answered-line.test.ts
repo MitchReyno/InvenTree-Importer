@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
+
 import type { SessionContinuationDto } from '@invimport/contracts'
+
 import {
   answered,
   choiceQuestion,
   fullAnswer,
-  quantityQuestion,
   Q,
+  quantityQuestion,
 } from '#/test/answered-questions'
-import { answeredLine, newestAnsweredFirst } from './answered-line'
+
 import { sentAnswerValues } from './answer-outcomes'
+import { answeredLine, newestAnsweredFirst } from './answered-line'
 
 const stage = 'Examine'
 const RUNNING: SessionContinuationDto = { action: 'running', needs: [] }

@@ -8,7 +8,15 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+
 import { createCanvas } from '@napi-rs/canvas'
+
+import {
+  questionView,
+  type ProcessingJobDto,
+  type ProcessingQuestionDto,
+  type ProcessingSnapshotDto,
+} from '@invimport/contracts'
 import {
   agentsClient,
   captureClient,
@@ -16,12 +24,7 @@ import {
   mediaClient,
   processingClient,
 } from '@invimport/contracts/client'
-import {
-  questionView,
-  type ProcessingJobDto,
-  type ProcessingQuestionDto,
-  type ProcessingSnapshotDto,
-} from '@invimport/contracts'
+
 import { chatHandled } from './chat.ts'
 import { readSessionTrace, retainedChatTime, type SessionTrace } from './trace.ts'
 

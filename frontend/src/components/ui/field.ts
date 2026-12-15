@@ -1,4 +1,5 @@
 import { css } from 'styled-components'
+
 import { color, radius, shadow, space } from '#/theme/generated/tokens'
 
 /** The masthead's dotted ground, as on the canvas. */

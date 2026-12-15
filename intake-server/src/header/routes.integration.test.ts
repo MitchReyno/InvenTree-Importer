@@ -1,11 +1,12 @@
-import { test } from 'node:test'
-import type { ConnectionStatusDto } from '@invimport/contracts'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
+import type { ConnectionStatusDto } from '@invimport/contracts'
+
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerHeader } from '#/header/routes.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 describe('header-routes', () => {
   const config = devConfig({

@@ -1,23 +1,25 @@
-import { useState } from 'react'
-import { Banner, Button } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
-import { serverQueryKey } from '#/queries/scope'
-import { useFreshRead } from '#/queries/useFreshRead'
-import { freshReads } from '#/queries/fresh-reads'
-import { RestructureDialog } from '#/components/operator/RestructureDialog'
-import type { CaptureEdit } from '#/capture/types'
+import { useState } from 'react'
 
-import { ReviewMap } from './ReviewMap'
-import { TellExamine } from './TellExamine'
-import { useDirtySources } from '#/operator/useDirtySources'
+import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+
+import type { CaptureEdit } from '#/capture/types'
+import { RestructureDialog } from '#/components/operator/RestructureDialog'
+import { Banner, Button } from '#/components/ui'
 import {
   useApiClients,
-  useServerScope,
   useBatchCommands,
   useReportRefreshing,
   useRetainedPollInterval,
+  useServerScope,
 } from '#/context'
+import { useDirtySources } from '#/operator/useDirtySources'
+import { freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
+import { useFreshRead } from '#/queries/useFreshRead'
+
+import { ReviewMap } from './ReviewMap'
+import { TellExamine } from './TellExamine'
 
 type Props = {
   batch: CaptureSnapshotDto

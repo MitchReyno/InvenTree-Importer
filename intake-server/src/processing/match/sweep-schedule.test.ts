@@ -1,9 +1,12 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { deferred, runs } from '@invimport/test-kit'
+
 import { recordingLog } from '#/events/log.ts'
-import { manualClock } from '#test/support/clocks.ts'
 import type { Clock } from '#/time/clock.ts'
+import { manualClock } from '#test/support/clocks.ts'
+
 import {
   MATCH_SWEEP_FALLBACK_MS as FALLBACK,
   MATCH_SWEEP_GAP_MS as GAP,

@@ -2,12 +2,14 @@
 // the unchanged terminal frame. The outcome never waits on it: each receiver latches the terminal
 // result first, then reads the trailer within a bound and checks it, or goes on without one.
 import type { Duplex } from 'node:stream'
+
 import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/contracts'
-import type { RawOutputSource } from '#/agents/raw-output.ts'
-import type { RawOutputProvider } from '#/agents/raw-output.ts'
-import { Frames, frameLimit, parseFrame } from './frames.ts'
+
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import type { RawOutputProvider, RawOutputSource } from '#/agents/raw-output.ts'
 import { nextCaptureUnit } from '#/agents/raw-output.ts'
+
+import { frameLimit, Frames, parseFrame } from './frames.ts'
 
 /** How long a receiver waits for the trailer after the terminal frame. */
 export const RAW_OUTPUT_TRAILER_WAIT_MS = 500

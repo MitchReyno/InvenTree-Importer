@@ -1,5 +1,6 @@
 import { useFormContext } from 'react-hook-form'
 import styled from 'styled-components'
+
 import {
   AGENT_INSTRUCTION_STAGES,
   AGENT_SETTINGS_STAGES,
@@ -7,9 +8,11 @@ import {
   type AgentProviderId,
   type AgentSettingsStage,
 } from '@invimport/contracts'
-import { Small } from '#/components/ui'
+
 import { effortLabel, modelName, type CatalogViews } from '#/agents/model-catalog'
+import { Small } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
+
 import { ModelEffortRow } from './ModelEffortRow'
 import { PROVIDER_LABEL, PROVIDERS, STAGE_LABEL, type ProviderFormValues } from './provider-form'
 import { StepInstructions } from './StepInstructions'

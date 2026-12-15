@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import {
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
@@ -8,32 +9,32 @@ import {
   type SessionContinuationWait,
   type SessionHistoryDto,
 } from '@invimport/contracts'
-import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
+import { executedTuples } from '@invimport/test-kit'
+
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { syntheticSessionDriver, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import {
-  SEED,
-  GROUP_CASES,
-  generator,
-  recordingScheduler,
-  captureRevision,
-  setArchived,
-  sessionState,
-  send,
-  scriptedRunner,
-  type Probe,
-  probe,
-  clearBatchSteps,
-  replace,
-  readContinuation,
   assertAgrees,
+  captureRevision,
+  clearBatchSteps,
+  generator,
+  GROUP_CASES,
   key,
+  probe,
+  readContinuation,
+  recordingScheduler,
+  replace,
+  scriptedRunner,
+  SEED,
+  send,
+  sessionState,
+  setArchived,
+  type Probe,
 } from '#test/support/continuation.ts'
-import { executedTuples } from '@invimport/test-kit'
-import { describe } from 'node:test'
+import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
 
 describe('session-continuation-groups', () => {
   /** Lot groups' continuations against their gates; see `../../../support/continuation.ts`. */

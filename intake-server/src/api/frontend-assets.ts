@@ -1,6 +1,8 @@
 import { join } from 'node:path'
+
 import fastifyStatic from '@fastify/static'
 import type { FastifyInstance } from 'fastify'
+
 import { servesOutside } from '#/inventory/credential-store.ts'
 
 /**

@@ -1,38 +1,39 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import type {
   AgentSettingsUpdateDto,
   BriefEntryDto,
   ProcessingInputV7Dto,
   SessionInputDto,
 } from '@invimport/contracts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { processingFixture } from '#test/support/processing.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { seedPhoto } from '#test/support/sessions.ts'
-import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
+
+import { setBatchPause } from '#/agents/pause.ts'
 import { openingText, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
+import { discardLog } from '#/events/log.ts'
 import { assembleBrief } from '#/processing/brief.service.ts'
-import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { queueLotWork } from '#/processing/lot-work.service.ts'
+import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { createSessionAttempt } from '#/processing/session-attempts.service.ts'
 import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionProfiles } from '#/processing/session-policy.ts'
-import { stagePacks } from '#/processing/stage-policy.service.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { queueLotWork } from '#/processing/lot-work.service.ts'
-import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
-import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
 import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
 
 describe('step-instructions', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

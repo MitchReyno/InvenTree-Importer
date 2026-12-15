@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+
 import { targetAgrees, type DecidedTarget, type ResolvedTarget } from '../../../src/match-target.ts'
 
 test('a lot’s resolved target agrees with its Match outcome by one rule', () => {

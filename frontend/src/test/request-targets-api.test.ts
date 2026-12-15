@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+
 import { requestTargetsApi } from './request-targets-api'
 
 const origin = 'http://intake.test'

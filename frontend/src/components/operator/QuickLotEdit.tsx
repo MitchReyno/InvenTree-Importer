@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { Small, Button } from '#/components/ui'
-import { ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
-import { useReportDirty } from '#/navigation/useReportDirty'
-import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
+
 import type { CaptureEdit } from '#/capture/types'
+import { Button, Small } from '#/components/ui'
+import { ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
+import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
+import { useReportDirty } from '#/navigation/useReportDirty'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 type Mode = 'inherit' | 'set' | 'unknown' | 'clear' | 'unset'

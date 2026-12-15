@@ -1,17 +1,20 @@
-import { requireDrainComplete } from '#/agents/vm-drain.ts'
 import { constants } from 'node:fs'
 import { access, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import type { Pool } from 'pg'
-import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+
+import { requireDrainComplete } from '#/agents/vm-drain.ts'
 import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.service.ts'
+import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { replaceDurably } from '#/execution/ownership.service.ts'
-import { bindManualClaimLocation } from '#/review/cutover.service.ts'
 import {
   activateEffectsDeployment,
   effectsRunnerConfigNames,
 } from '#/operations/effects-activation.service.ts'
+import { bindManualClaimLocation } from '#/review/cutover.service.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
+
 import { parseDevState, readDevState, type FakeDevState } from './state.ts'
 
 /**

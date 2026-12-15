@@ -1,13 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type { ResearchReceiptDto } from '@invimport/contracts'
-import type { ResearchReceiptRepository, ResearchSourceBody } from '#/research/receipts.ts'
-import { stagedEvidenceReader } from '#/research/evidence.ts'
+
 import { researchBroker } from '#/research/broker.ts'
 import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
+import { stagedEvidenceReader } from '#/research/evidence.ts'
+import type { ResearchReceiptRepository, ResearchSourceBody } from '#/research/receipts.ts'
 import { researchInputFixture } from '#test/support/research-input.ts'
-import { describe } from 'node:test'
 
 describe('research-broker', () => {
   function memoryReceipts() {

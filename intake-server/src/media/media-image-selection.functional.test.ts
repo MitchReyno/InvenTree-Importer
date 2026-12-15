@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import sharp from 'sharp'
-import { sha256Hex } from '@invimport/test-kit'
+
 import {
   validate,
   type CaptureSnapshotDto,
@@ -13,22 +14,23 @@ import {
   type MediaLitViewRecipeDto,
   type MediaSnapshotDto,
 } from '@invimport/contracts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
+import { sha256Hex } from '@invimport/test-kit'
+
 import { captureService } from '#/capture/capture.service.ts'
-import { mediaService } from '#/media/media.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { grantCaptureRead } from '#/capture/grants.ts'
+import { database, transaction } from '#/db/database.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { grantMedia } from '#/media/grants.ts'
 import { imageSelections } from '#/media/image-selections.service.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
-import { database, transaction } from '#/db/database.ts'
+import { mediaService } from '#/media/media.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { grantProjection } from '#/operations/grants.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
+import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
 import { installPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
-import { describe } from 'node:test'
 
 describe('media-image-selection', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

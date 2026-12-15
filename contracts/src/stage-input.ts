@@ -1,14 +1,15 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { Digest, Id, Revision } from './scalars.ts'
+
 import { AgentSelection } from './agent-selection.ts'
+import { SealedBrief } from './brief.ts'
+import { SealedMatch } from './match-outcome.ts'
 import {
   inputV6Scopes,
   inputV6Shared,
   ProcessingInputV2,
   type ProcessingInputV6Dto,
 } from './processing.ts'
-import { SealedBrief } from './brief.ts'
-import { SealedMatch } from './match-outcome.ts'
+import { Digest, Id, Revision } from './scalars.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })

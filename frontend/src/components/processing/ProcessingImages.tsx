@@ -1,24 +1,26 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
-import type { MediaClient } from '#/media/types'
-import { mediaDisplayLabels } from '#/media/identity-labels'
-import { serverQueryKey } from '#/queries/scope'
-import { useFreshRead } from '#/queries/useFreshRead'
-import { ProcessingImageCard } from './ProcessingImageCard'
+
 import {
+  Banner,
+  groundBehindOnField,
   Heading,
+  HelpButton,
   Link,
   Paragraph,
-  Banner,
-  HelpButton,
   ReadState,
-  groundBehindOnField,
 } from '#/components/ui'
-import type { DirtyReport } from '#/navigation/unsaved-changes'
-import { ProcessingImagesSkeleton } from './ProcessingImagesSkeleton'
-import { ImagesReview, type ImagesReviewClient } from './ImagesReview'
+import { useRetainedPollInterval, useServerScope } from '#/context'
+import { mediaDisplayLabels } from '#/media/identity-labels'
+import type { MediaClient } from '#/media/types'
 import { batchHref } from '#/navigation/batch-route'
-import { useServerScope, useRetainedPollInterval } from '#/context'
+import type { DirtyReport } from '#/navigation/unsaved-changes'
+import { serverQueryKey } from '#/queries/scope'
+import { useFreshRead } from '#/queries/useFreshRead'
+import { space } from '#/theme/generated/tokens'
+
+import { ImagesReview, type ImagesReviewClient } from './ImagesReview'
+import { ProcessingImageCard } from './ProcessingImageCard'
+import { ProcessingImagesSkeleton } from './ProcessingImagesSkeleton'
 
 type Props = {
   batchId: string

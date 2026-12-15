@@ -1,19 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto'
+
 import { transaction } from '#/db/database.ts'
-import { reserveApprovedStock, snapshot } from '#/execution/authority.service.ts'
 import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts'
-import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
-import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { contributionBarcode } from '#/execution/plan.ts'
-import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
-import type { SupportedRecoveryKind } from '#/execution/schema.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { reserveApprovedStock, snapshot } from '#/execution/authority.service.ts'
 import { decodeEffectsPlan, type EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
+import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import {
   buildFourthEffectsPlan,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
+import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
+import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
+import { contributionBarcode } from '#/execution/plan.ts'
+import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
+
 import { manualFixture } from './manual.ts'
 import { seedReadyVersion } from './stage-effects.ts'
 

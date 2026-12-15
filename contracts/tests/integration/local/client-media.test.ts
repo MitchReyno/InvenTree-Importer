@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { mediaClient, IntakeRequestError } from '../../../generated/client.ts'
+import { createServer } from 'node:http'
+import { test } from 'node:test'
+
+import { IntakeRequestError, mediaClient } from '../../../generated/client.ts'
 import { CLIENT_LEVEL, READ_LEVEL } from '../../../src/client-level.ts'
 import {
-  MEDIA_SOURCE_MAX_BYTES,
   isMediaLabel,
   isMediaSourceSize,
+  MEDIA_SOURCE_MAX_BYTES,
   type MediaReceiptDto,
   type MediaSnapshotDto,
 } from '../../../src/media.ts'

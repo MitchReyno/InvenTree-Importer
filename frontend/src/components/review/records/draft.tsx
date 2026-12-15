@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
+
 import type { CaptureEditDto, CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
+
+import { Button } from '#/components/ui'
+import { useRecordReload, useRecordSaving } from '#/context'
+import { useReportDirty } from '#/navigation/useReportDirty'
 import { refusal } from '#/records/model'
 import { color, space, typeVar } from '#/theme/generated/tokens'
-import { Button } from '#/components/ui'
-import { useReportDirty } from '#/navigation/useReportDirty'
-import { useRecordReload, useRecordSaving } from '#/context'
 
 export type Save = (change: CaptureEditDto['change']) => Promise<boolean>
 

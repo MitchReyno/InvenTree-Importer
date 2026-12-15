@@ -1,8 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
+
 import type { AgentSessionListDto } from '@invimport/contracts'
-import { serverQueryKey } from '#/queries/scope'
-import { useServerScope } from '#/context'
+
 import { Button } from '#/components/ui'
+import { useServerScope } from '#/context'
+import { serverQueryKey } from '#/queries/scope'
+
 import { PauseButton } from './PauseButton'
 
 type Props = {

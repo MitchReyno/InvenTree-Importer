@@ -2,20 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Controller, useForm } from 'react-hook-form'
 import styled from 'styled-components'
-import { color, size, space } from '#/theme/generated/tokens'
-import {
-  media,
-  AutosaveStatus,
-  EventTime,
-  type AutosaveState,
-  Heading,
-  Link,
-  Panel,
-  Small,
-  Banner,
-  Button,
-} from '#/components/ui'
-import { TextField, SharedTagsInput, Fieldset, Form, Input, Label, TextArea } from '#/forms'
+
 import {
   STOCK_DETAILS_APPLIED,
   stockDefaults,
@@ -25,17 +12,13 @@ import {
   type OperatorReviewDto,
   type StockDefaultField,
 } from '@invimport/contracts'
-import type {
-  CaptureObserve,
-  CaptureWorkspaceProps,
-  SettingsPorts,
-  Snapshot,
-} from '#/capture/types'
+
+import type { QueueState } from '#/capture/save-queue'
 import {
+  followedStockDefaults,
   referenceLabel,
   settingsChange,
   settingsValues,
-  followedStockDefaults,
   stockDefaultConflicts,
   stockDefaultFields,
   stockDefaultsProblem,
@@ -44,16 +27,36 @@ import {
   type SettingsPayload,
   type SettingsValues,
 } from '#/capture/settings-model'
-import type { QueueState } from '#/capture/save-queue'
+import type {
+  CaptureObserve,
+  CaptureWorkspaceProps,
+  SettingsPorts,
+  Snapshot,
+} from '#/capture/types'
 import { useSaveQueue } from '#/capture/useSaveQueue'
 import { useCatalogue } from '#/catalogue/useCatalogue'
+import {
+  AutosaveStatus,
+  Banner,
+  Button,
+  EventTime,
+  Heading,
+  Link,
+  media,
+  Panel,
+  Small,
+  type AutosaveState,
+} from '#/components/ui'
+import { Fieldset, Form, Input, Label, SharedTagsInput, TextArea, TextField } from '#/forms'
+import { batchHref } from '#/navigation/batch-route'
+import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
+import { supplierClash } from '#/records/catalogue-drafts'
+import { color, size, space } from '#/theme/generated/tokens'
+
 import { DefaultLocationField } from './DefaultLocationField'
 import { PurchaseOrderPreview } from './PurchaseOrderPreview'
 import { StockDefaults } from './StockDefaults'
 import { SupplierField, type LogoUpload } from './SupplierField'
-import { batchHref } from '#/navigation/batch-route'
-import { supplierClash } from '#/records/catalogue-drafts'
-import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
 
 type Props = Pick<CaptureWorkspaceProps, 'operatorReview'> & {
   observe: CaptureObserve

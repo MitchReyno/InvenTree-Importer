@@ -1,6 +1,7 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { render as renderUi, type RenderOptions } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
-import type { QueryClient } from '@tanstack/react-query'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import {
   ApiClientsProvider,
@@ -10,6 +11,7 @@ import {
   type BatchCommands,
 } from '#/context'
 import type { ServerScope } from '#/queries/scope'
+
 import { batchCommands } from './batch-commands'
 
 /** The database history a test server's bootstrap names. */

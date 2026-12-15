@@ -1,5 +1,6 @@
-import type { PoolClient } from 'pg'
 import { and, desc, eq } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import {
   validate,
   type MatchBindingDto,
@@ -7,9 +8,16 @@ import {
   type SealedMatchDto,
   type StageModeDto,
 } from '@invimport/contracts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
+import {
+  jobCurrentAttempt,
+  memberSealedBinding,
+  proposalMatches,
+} from '#/processing/reads.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+
 import { processingAttemptModes } from './schema.ts'
 import {
   currentBinding,
@@ -20,11 +28,6 @@ import {
   searchPending,
   type MatchRow,
 } from './state.ts'
-import {
-  memberSealedBinding,
-  jobCurrentAttempt,
-  proposalMatches,
-} from '#/processing/reads.service.ts'
 
 /** The mode an outcome sets for a stage, or none when it skips the stage or holds it. */
 export function stageModeOf(outcome: MatchOutcomeDto, stage: MatchStage): StageModeDto | undefined {

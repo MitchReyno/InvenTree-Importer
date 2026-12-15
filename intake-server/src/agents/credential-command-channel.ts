@@ -4,13 +4,18 @@
 // the Processing channel secret. The cleartext header is the associated data, so a sealed body
 // cannot be moved to another scope, request, dispatch key or deadline.
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
-import type { Notification, Pool, PoolClient } from 'pg'
-import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { setTimeout as delay } from 'node:timers/promises'
+
+import type { Notification, Pool, PoolClient } from 'pg'
+
+import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
+
 import {
   processingChannelConfigured,
   type ProcessingConfig,
 } from '#/processing/attempts.service.ts'
+
+import { notifyBefore, REPLY_MARGIN_MS } from './provider-status-channel.ts'
 import type { BridgeCommandAnswer } from './shared-vm/coordinator.ts'
 import {
   credentialCommand,
@@ -18,7 +23,6 @@ import {
   type CredentialCommand,
 } from './shared-vm/credential-command.ts'
 import type { StatusProvider } from './shared-vm/provider-status.ts'
-import { notifyBefore, REPLY_MARGIN_MS } from './provider-status-channel.ts'
 
 export const COMMAND_REQUEST_CHANNEL = 'bench_credential_command_request'
 export const COMMAND_REPLY_CHANNEL = 'bench_credential_command_reply'

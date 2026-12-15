@@ -1,12 +1,12 @@
-import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { partTransferKey, type PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
-import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
-import { describe } from 'node:test'
 
 describe('fourth-effects', () => {
   const image = (label: string) => Buffer.from(`synthetic stock photo ${label}`)

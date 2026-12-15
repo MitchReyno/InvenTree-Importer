@@ -1,15 +1,16 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { materialize, unresolvedWarnings } from '#/review/model.ts'
+
 import {
   EMPTY_REVIEW_CONTEXT,
   type CaptureReviewContext,
   type IssueDispositionRecord,
 } from '#/capture/review-context.service.ts'
-import { describe } from 'node:test'
+import { materialize, unresolvedWarnings } from '#/review/model.ts'
 
 describe('operator-review-model', () => {
   const context = randomUUID()

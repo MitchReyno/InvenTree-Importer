@@ -1,20 +1,21 @@
-import { Small, Button, SegmentedControl } from '#/components/ui'
-import { ChoicePicker, Fieldset, Form, Input, Label, TextArea } from '#/forms'
 import { Controller, useForm } from 'react-hook-form'
-import type { Snapshot } from '#/capture/types'
+
 import {
-  captureEditorDefaults,
   captureEditorChange,
+  captureEditorDefaults,
   type CaptureEditorValues,
 } from '#/capture/editor-model'
+import type { CaptureEdit, Snapshot } from '#/capture/types'
+import { Button, SegmentedControl, Small } from '#/components/ui'
+import { useBatchCommands } from '#/context'
+import { ChoicePicker, Fieldset, Form, Input, Label, TextArea } from '#/forms'
+
+import { AssignedLocationField } from './AssignedLocationField'
 import { CaptureContextFields } from './CaptureContextFields'
 import { CaptureContextSummary } from './CaptureContextSummary'
 import { PartCreationFields } from './PartCreationFields'
 import { QuantityField } from './QuantityField'
-import { AssignedLocationField } from './AssignedLocationField'
 import { ReferenceField } from './ReferenceField'
-import type { CaptureEdit } from '#/capture/types'
-import { useBatchCommands } from '#/context'
 
 type EditorProps = {
   batch: Snapshot

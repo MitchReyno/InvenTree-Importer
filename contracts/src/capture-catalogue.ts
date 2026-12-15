@@ -1,7 +1,8 @@
 import { Type, type Static } from '@sinclair/typebox'
-import { Id, Revision } from './scalars.ts'
+
 import { object } from './capture-primitives.ts'
 import { InventoryPartSpec, mappedReference, type InventoryPartSpecDto } from './effects.ts'
+import { Id, Revision } from './scalars.ts'
 
 /**
  * Catalogue records a batch asks to create: categories, parameter templates, links from a

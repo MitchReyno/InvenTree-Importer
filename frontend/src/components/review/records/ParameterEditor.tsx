@@ -3,14 +3,16 @@ import {
   parameterNamesDraft,
   referenceKey,
   specReferenceLabel,
-  type CaptureSnapshotDto,
   type CapturePartSpecDto,
+  type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { linkChoices, templateChoices } from '#/records/catalogue-drafts'
+
 import { Button } from '#/components/ui'
-import { ChoicePicker, Input, Label } from '#/forms'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
+import { ChoicePicker, Input, Label } from '#/forms'
+import { linkChoices, templateChoices } from '#/records/catalogue-drafts'
+
+import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
 

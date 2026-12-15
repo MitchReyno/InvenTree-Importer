@@ -1,21 +1,28 @@
-import { holdInGroups } from '#/processing/lot-groups.service.ts'
 import { randomUUID } from 'node:crypto'
-import type { Pool, PoolClient } from 'pg'
+
 import { and, eq, isNull } from 'drizzle-orm'
-import { canonicalRecord } from '@invimport/contracts/json'
+import type { Pool, PoolClient } from 'pg'
+
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchOutcomeDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { appendEvent, sha256 } from '#/db/authority.ts'
+import { canonicalRecord } from '@invimport/contracts/json'
+
+import { contextBatchIds } from '#/capture/batch.service.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { CaptureError } from '#/capture/model.ts'
+import { appendEvent, sha256 } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
+import { holdInGroups } from '#/processing/lot-groups.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { CaptureError } from '#/capture/model.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
+
+import { earliestRetryInMs } from './match.repository.ts'
+import { questionAmendmentCurrent } from './modes.ts'
 import {
   coveredOf,
   IDENTIFY_MODES,
@@ -26,7 +33,6 @@ import {
   type MatchStanding,
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
-import { questionAmendmentCurrent } from './modes.ts'
 import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.ts'
 import {
   processingMatches,
@@ -35,21 +41,19 @@ import {
   processingMatchSearches,
 } from './schema.ts'
 import {
-  requestKeysDigest,
-  outcomePinned,
   currentBinding,
   currentOutcome,
   decodeIdentity,
-  latestOutcome,
-  sameBinding,
   decodeRequest,
+  latestOutcome,
   lockMatch,
+  outcomePinned,
+  requestKeysDigest,
+  sameBinding,
   type MatchRequest,
   type MatchRow,
 } from './state.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
-import { earliestRetryInMs } from './match.repository.ts'
-import { contextBatchIds } from '#/capture/batch.service.ts'
 
 /** Runs a request's reads, outside any transaction. */
 export type MatchSearch = (request: MatchRequest) => Promise<MatchResult>

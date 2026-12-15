@@ -1,8 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { captureRead } from '#/capture/read.ts'
 import { recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 describe('capture-read', () => {
   test('capture read accepts only exact identity and bounded complete data; no absence from failed reads', async () => {

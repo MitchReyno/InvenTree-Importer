@@ -1,12 +1,16 @@
-import { transaction } from '#/db/database.ts'
-import { insertReview } from './reviews.repository.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { Pool } from 'pg'
+
 import type { ManualScopeDto } from '@invimport/contracts'
-import { idempotent, appendEvent } from '#/db/authority.ts'
+
 import { fail } from '#/capture/model.ts'
+import { appendEvent, idempotent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+
 import type { ManualConfig } from './authority.service.ts'
-import { commandScope, normalizedScope, checkedSelection } from './selection.service.ts'
+import { insertReview } from './reviews.repository.ts'
+import { checkedSelection, commandScope, normalizedScope } from './selection.service.ts'
 
 export async function markReviewed(
   pool: Pool,

@@ -2,20 +2,20 @@
 // the durable thread store over the thread paths of the fixed `CODEX_HOME`, so replacing the
 // sign-in version, and deleting the old one, leaves every thread resumable. Here a symbolic link
 // stands in for the keeper's bind mount (`container-specs.mjs` `versionMounts`).
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmod, readFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { describe, test, type TestContext } from 'node:test'
+
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import { FIXTURES } from '#test/support/paths.ts'
 import { controlledProxy } from '#test/support/vm-hops.ts'
-import { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
-import { laneManifest, laneTurn, laneContext } from '#test/support/vm-lanes.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import { describe } from 'node:test'
+import { laneContext, laneManifest, laneTurn } from '#test/support/vm-lanes.ts'
 
 describe('shared-vm-codex-threads', () => {
   const FAKE = join(FIXTURES, 'session-agent.cjs')

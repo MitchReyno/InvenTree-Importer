@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
+
 import type { CaptureBinding } from '#/capture/model.ts'
+
 import { versionRemovedSql } from './removals.repository.ts'
 
 /** Joined read: a question figure's render, under the job's batch and actor. */

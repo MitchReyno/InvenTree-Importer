@@ -5,13 +5,14 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmod, chown, mkdir, open, readFile, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
 import { createServer } from 'node:net'
+import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
+
 import { dockerCommand, endOrphanCalls, fixedCommand } from './docker.mjs'
-import { serviceLog } from './service-log.mjs'
 import { Journal } from './journal.mjs'
 import { KeeperError, TurnKeeper } from './keeper.mjs'
+import { serviceLog } from './service-log.mjs'
 
 /** No request is longer than a start's few fields; a longer line isn't a launcher's. */
 const MAX_REQUEST_CHARS = 4096

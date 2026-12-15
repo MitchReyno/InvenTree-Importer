@@ -1,16 +1,19 @@
-import { StrictMode } from 'react'
-import { IntakeRequestError, processingClient } from '@invimport/contracts/client'
-import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
-import { act, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
+
+import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
+import { IntakeRequestError, processingClient } from '@invimport/contracts/client'
+
 import { WriteGateContext } from '#/context'
 import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { createWriteGate, HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { clearPending, hasPendingMessages, pendingMessage } from '#/processing/pending-messages'
 import { clearPendingSends, hasAnyPendingSend } from '#/processing/pending-sends'
-import { createWriteGate, HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
+
 import { SessionChatPanel as SessionChat } from './SessionChatPanel'
 
 afterEach(() => {

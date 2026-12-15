@@ -1,7 +1,8 @@
 import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
+
 import type { WorkState } from '#/components/ui'
+
 import {
-  type BatchCounts,
   batchStages,
   batchStepCounts,
   capitalised,
@@ -9,10 +10,11 @@ import {
   PLANNED,
   PLANNED_STEP,
   processingSegments,
+  workState,
+  type BatchCounts,
   type Stage,
   type StageCause,
   type StageStep,
-  workState,
 } from './workSegments'
 
 type WorkItem = HeaderWorkDto['work'][number]

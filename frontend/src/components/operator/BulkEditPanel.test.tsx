@@ -1,9 +1,12 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, OperatorImpactDto } from '@invimport/contracts'
+
 import type { OperatorReviewClient } from '#/operator/types'
 import { render } from '#/test/render'
+
 import { BulkEditPanel } from './BulkEditPanel'
 
 const lots = [

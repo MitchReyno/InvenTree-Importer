@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import { createElectronicsCurrent } from '#/electronics-current/scene'
 import { mastheadMotionController } from '#/theme/masthead-motion'
 import { mastheadStyleController } from '#/theme/masthead-style'
+
 import { Masthead } from './Masthead'
 
 vi.mock('#/electronics-current/scene', () => ({ createElectronicsCurrent: vi.fn() }))

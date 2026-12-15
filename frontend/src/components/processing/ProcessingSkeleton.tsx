@@ -1,7 +1,9 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import { Skeleton } from '#/components/ui'
 import type { ProcessingView } from '#/processing/types'
+import { space } from '#/theme/generated/tokens'
+
 import { Card } from './ProcessingParts'
 
 /** Processing's layout in skeleton blocks, until its first read lands. */

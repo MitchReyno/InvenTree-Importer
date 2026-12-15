@@ -1,4 +1,5 @@
 import type { CaptureSnapshotDto, MediaEvidenceDto, MediaSnapshotDto } from '@invimport/contracts'
+
 import { fail } from '#/capture/model.ts'
 
 /** Completed versions consume one slot; only explicit non-publishing outcomes release a reservation. */

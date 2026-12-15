@@ -1,12 +1,15 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import sharp from 'sharp'
-import { sha256Hex } from '@invimport/test-kit'
+
 import {
   expectedRenditionSizes,
   MEDIA_TOOLCHAIN,
   renditionDimensions,
 } from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
+
 import { decode, LimitError, rendered, renderRetained } from '../../../src/decode.ts'
 import type { DecodeInput } from '../../../src/decoder-protocol.ts'
 

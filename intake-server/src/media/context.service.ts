@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
+
 import type { MediaSnapshotDto } from '@invimport/contracts'
+
 import { latestInstructions } from '#/capture/review-context.service.ts'
+
 import {
   insertEvidenceNote,
   selectLatestEvidenceNotes,

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { sha256 } from '#/digest.ts'
 
 export function insertIssuePage(client: PoolClient, id: string, batchId: string, bytes: Buffer) {

@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { validate, type SessionHistoryDto, type SessionHistoryEntryDto } from '@invimport/contracts'
+
 import {
   readSessionTrace,
   retainedChatTime,
 } from '../../scripts/native-session-qualification/trace.ts'
-import { describe } from 'node:test'
 
 describe('qualification-trace', () => {
   const job = '30000000-0000-4000-8000-000000000003'

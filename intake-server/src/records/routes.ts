@@ -1,5 +1,5 @@
-import { IntakeError } from '#/errors/intake-error.ts'
 import type { FastifyInstance } from 'fastify'
+
 import {
   schemas,
   type BatchRecordDto,
@@ -7,11 +7,13 @@ import {
   type RecordExistingLookupRequestDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
+
 import { readModelError } from '#/api/errors.ts'
 import { pathId } from '#/api/request.ts'
-import { bootstrap, type DevConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
+import { bootstrap, type DevConfig } from '#/config.ts'
 import { routeIdContext } from '#/errors/foreign.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 function resolveMappedRecords(
   projection: BatchRecordsDto,

@@ -1,33 +1,37 @@
+import { createHmac, randomUUID } from 'node:crypto'
+
+import type { PoolClient } from 'pg'
+
+import type { AgentSettingsDto, ProcessingInputDto, SealedMatchDto } from '@invimport/contracts'
+import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
+
+import { nativeProfileId } from '#/agents/policy.ts'
+import { resolveSelection } from '#/agents/resolve-selection.ts'
+import { readAgentSettings } from '#/agents/settings.ts'
+import type { CaptureBinding } from '#/capture/model.ts'
+import { insertAttemptCommand } from '#/db/command.repository.ts'
+import { insertOutbox } from '#/db/outbox.repository.ts'
+import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
+
+import { insertAttempt, insertNativeSession } from './attempts.repository.ts'
+import { insertInput } from './inputs.repository.ts'
+import { insertDependency } from './lanes.repository.ts'
+import { MAX_PROCESSING_SNAPSHOT_BYTES, MIN_CHANNEL_SECRET_BYTES } from './limits.ts'
+import {
+  fail,
+  mediaInputManifest,
+  mediaProfileId,
+  nativeInputManifest,
+  researchInputManifest,
+  researchProfileId,
+  sealed,
+  type SelectedProcessingProfile,
+  type Stage,
+} from './model.ts'
 import { processingProfiles } from './policy.ts'
 import { createSessionAttempt } from './session-attempts.service.ts'
 import { isSessionProfile } from './session-policy.ts'
 import type { SessionInputVersion } from './stage-policy.service.ts'
-import type { AgentSettingsDto, ProcessingInputDto, SealedMatchDto } from '@invimport/contracts'
-import { readAgentSettings } from '#/agents/settings.ts'
-import { resolveSelection } from '#/agents/resolve-selection.ts'
-import { nativeProfileId } from '#/agents/policy.ts'
-import { randomUUID, createHmac } from 'node:crypto'
-import type { PoolClient } from 'pg'
-import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
-import type { CaptureBinding } from '#/capture/model.ts'
-import { MIN_CHANNEL_SECRET_BYTES, MAX_PROCESSING_SNAPSHOT_BYTES } from './limits.ts'
-import {
-  fail,
-  mediaInputManifest,
-  nativeInputManifest,
-  mediaProfileId,
-  researchProfileId,
-  researchInputManifest,
-  sealed,
-  type Stage,
-  type SelectedProcessingProfile,
-} from './model.ts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import { insertInput } from './inputs.repository.ts'
-import { insertAttemptCommand } from '#/db/command.repository.ts'
-import { insertAttempt, insertNativeSession } from './attempts.repository.ts'
-import { insertDependency } from './lanes.repository.ts'
-import { insertOutbox } from '#/db/outbox.repository.ts'
 
 export interface ProcessingConfig extends CaptureBinding {
   /** Separate private runner-channel root, never a target/provider credential or DTO. */

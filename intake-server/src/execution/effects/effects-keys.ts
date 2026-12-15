@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+
 import { canonical } from '@invimport/contracts/json'
 
 /** A stable UUID-shaped key for one logical effect of a subject. */

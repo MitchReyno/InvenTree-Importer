@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import styled from 'styled-components'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { space } from '#/theme/generated/tokens'
+
+import type { CaptureEdit } from '#/capture/types'
 import { Button, HelpButton, VisuallyHidden } from '#/components/ui'
 import { Label, TextArea } from '#/forms'
-import type { CaptureEdit } from '#/capture/types'
 import { useReportDirty } from '#/navigation/useReportDirty'
+import { space } from '#/theme/generated/tokens'
 
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]
 

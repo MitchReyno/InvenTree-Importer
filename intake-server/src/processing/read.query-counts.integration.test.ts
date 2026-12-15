@@ -1,16 +1,21 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type { PoolClient } from 'pg'
+
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
+import { processingHeaderWork } from '#/header/processing.ts'
 import {
   inboxProcessing,
   processingActivity,
   processingSnapshot,
   processingSummary,
 } from '#/processing/read.service.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import {
   activeSubjectJobs,
   countStageWork,
@@ -18,10 +23,7 @@ import {
   liveLotIds,
   retiredLotIds,
 } from '#/processing/steps.ts'
-import { processingHeaderWork } from '#/header/processing.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
-import { describe } from 'node:test'
 
 describe('server-read-optimizations', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

@@ -1,8 +1,11 @@
 import type { RefObject } from 'react'
 import styled from 'styled-components'
+
 import type { SessionHistoryBriefDto } from '@invimport/contracts'
+
 import { Button } from '#/components/ui'
 import { color, space } from '#/theme/generated/tokens'
+
 import { BriefContent } from './BriefContent'
 
 /** An opened brief: its entries once read, a failed read with its retry, or the read under way. */

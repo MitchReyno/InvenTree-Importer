@@ -1,5 +1,5 @@
-import { toolPage, type ToolPageRow } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
+
 import type { MediaLitViewRecipeDto, ValidationIssue } from '@invimport/contracts'
 import { DECODER_LABEL_MAX_CHARACTERS, viewLayout } from '@invimport/contracts/media'
 import type {
@@ -10,8 +10,11 @@ import type {
   PreviewInput,
   PreviewResult,
 } from '@invimport/media-decoder/protocol'
-import { gridIsolated, logoMatchIsolated, previewIsolated } from '#/media/decoder-runner.ts'
+
 import { withWaitingAdmission } from '#/media/decoder-admission.ts'
+import { gridIsolated, logoMatchIsolated, previewIsolated } from '#/media/decoder-runner.ts'
+import { toolPage, type ToolPageRow } from '#/media/reads.service.ts'
+
 import { ToolRefusal } from './refusal.ts'
 
 /**

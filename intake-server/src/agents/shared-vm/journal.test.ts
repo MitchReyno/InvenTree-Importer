@@ -1,11 +1,11 @@
-import { once, EventEmitter } from 'node:events'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { EventEmitter, once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { journalTurn } from '#/agents/shared-vm/journal.ts'
-import { describe } from 'node:test'
 
 describe('journal', () => {
   test('an exact redelivery after a lost completion ACK returns the recorded outcome', async (t) => {

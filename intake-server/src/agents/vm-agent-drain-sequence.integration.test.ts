@@ -1,41 +1,43 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test, type TestContext } from 'node:test'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
+import { ownedResources } from '@invimport/test-kit/owned'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
 import { setBatchPause } from '#/agents/pause.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { promptedInbox } from '#test/support/opening-prompt.ts'
-import { closeWithin, type SessionDriver } from '#/agents/session/session-runner.ts'
-import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
 import {
   SESSION_RESUME_WORKFLOW,
   wakeCandidates,
   wakePendingSessions,
 } from '#/agents/session/session-execution.ts'
+import { closeWithin, type SessionDriver } from '#/agents/session/session-runner.ts'
+import { queuedAhead } from '#/agents/session/slots.ts'
+import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { parkStrandedAttempts, requireDrainComplete, setDrainFence } from '#/agents/vm-drain.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { CaptureError } from '#/capture/model.ts'
+import { transaction } from '#/db/database.ts'
+import { discardLog } from '#/events/log.ts'
+import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
+import { ProcessingError } from '#/processing/model.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
+import { promptedInbox } from '#test/support/opening-prompt.ts'
 import {
   ScriptedScheduler,
   steppedClock,
   type ScheduledWorkflow,
 } from '#test/support/session-scheduler.ts'
-import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { ProcessingError } from '#/processing/model.ts'
-import { CaptureError } from '#/capture/model.ts'
-import { transaction } from '#/db/database.ts'
-import { ownedResources } from '@invimport/test-kit/owned'
-import { queuedAhead } from '#/agents/session/slots.ts'
-import { parkStrandedAttempts, requireDrainComplete, setDrainFence } from '#/agents/vm-drain.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
 
 describe('vm-agent-drain-sequence', () => {
   /**

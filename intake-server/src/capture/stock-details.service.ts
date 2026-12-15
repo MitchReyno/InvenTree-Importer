@@ -1,13 +1,14 @@
 import type { PoolClient } from 'pg'
+
 import {
   LOT_STOCK_FIELDS,
-  StockDetailError,
   lotStockSelections,
   planLotStockEdit,
   planStockDefaultsEdit,
   sameSelection,
   stockCurrencyRefusal,
   stockDefaults,
+  StockDetailError,
   type CaptureLotStockDto,
   type CaptureLotStockEditDto,
   type CaptureStockDefaultsEditDto,
@@ -16,6 +17,7 @@ import {
   type StockDefaultField,
   type StockEditPlan,
 } from '@invimport/contracts'
+
 import { fail } from './model.ts'
 import type { StockSelectionField } from './schema.ts'
 import { insertSelection, selectLatestStockSelections } from './selections.repository.ts'

@@ -1,45 +1,48 @@
-import { discardLog, type EventLog } from '#/events/log.ts'
-import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type ManualPreviewDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+import { canonical, canonicalRecord } from '@invimport/contracts/json'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
-import { canonical, canonicalRecord } from '@invimport/contracts/json'
-import { stockSourceHistory } from '#/execution/source.service.ts'
+import {
+  templateLabels as captureTemplateLabels,
+  observationLabels,
+} from '#/capture/reads.service.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
-import { deploymentBinding, currentReviews, type ManualConfig } from './authority.service.ts'
-import { issue } from './model.ts'
-import { redactRuns } from './run-access.service.ts'
+import { transaction } from '#/db/database.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import { stockSourceHistory } from '#/execution/source.service.ts'
+import { labelBatchEvidence } from '#/media/reads.service.ts'
+import { operatorReview } from '#/operator-review/projection.service.ts'
+
+import { approvePreparation } from './approve-preparation.service.ts'
+import { currentReviews, deploymentBinding, type ManualConfig } from './authority.service.ts'
+import { markReviewed } from './mark-reviewed.service.ts'
+import type { MatchGateDeps } from './match-gate.service.ts'
 import { materializeWithMedia } from './media-material.service.ts'
-import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
+import { issue } from './model.ts'
+import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import {
   accountsForPlan,
   preparationTree,
   type TreeNames,
   type UntickedLot,
 } from './preparation-tree.ts'
-import { operatorReview } from '#/operator-review/projection.service.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
-import { approvePreparation } from './approve-preparation.service.ts'
-import type { MatchGateDeps } from './match-gate.service.ts'
-import { markReviewed } from './mark-reviewed.service.ts'
-import { prepareSelection } from './prepare-selection.service.ts'
-import { warningIssues } from './selection.service.ts'
-import { runCommand } from './run-commands.service.ts'
-import { labelBatchEvidence } from '#/media/reads.service.ts'
-import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparations.repository.ts'
-import {
-  observationLabels,
-  templateLabels as captureTemplateLabels,
-} from '#/capture/reads.service.ts'
+import { prepareSelection } from './prepare-selection.service.ts'
+import { redactRuns } from './run-access.service.ts'
+import { runCommand } from './run-commands.service.ts'
+import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
+import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
+import { warningIssues } from './selection.service.ts'
 
 /**
  * The names a `/3` plan keeps only as keys: its Part images' and datasheets' evidence labels, and

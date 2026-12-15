@@ -1,12 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { transaction } from '#/db/database.ts'
+import { describe, test } from 'node:test'
+
 import { CaptureError } from '#/capture/model.ts'
 import { recordDisposition, recordInstruction } from '#/capture/operator-commands.service.ts'
 import { latestInstructions, loadReviewContext } from '#/capture/review-context.service.ts'
-import { describe } from 'node:test'
+import { transaction } from '#/db/database.ts'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('drizzle-capture-review', () => {
   const ABOVE_SAFE_INTEGER = '9007199254740993'

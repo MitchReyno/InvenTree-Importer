@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+
 import { validate, type CaptureSnapshotDto, type MediaReceiptDto } from '@invimport/contracts'
-import type { manualFixture } from './manual.ts'
-import { mediaService } from '#/media/media.service.ts'
+
 import { editMedia } from '#/media/edit.service.ts'
+import { mediaService } from '#/media/media.service.ts'
+
+import type { manualFixture } from './manual.ts'
 import { decodeQueuedMedia } from './media-decode.ts'
 
 export const PART_ATTACHMENT_PNG = Buffer.from(

@@ -1,17 +1,19 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, desc, eq } from 'drizzle-orm'
-import { sha256 } from '#/digest.ts'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import type { AttachmentWire } from '#/inventory/transport.ts'
+import { sha256 } from '#/digest.ts'
+import type { JournalResponse } from '#/execution/journal-response.ts'
+import type { AttachmentOperation } from '#/execution/media-plan.ts'
 import {
-  executorAttachments,
+  executorAttachmentEffects,
   executorAttachmentIntents,
   executorAttachmentResults,
-  executorAttachmentEffects,
+  executorAttachments,
   executorAttachmentVerifications,
 } from '#/execution/schema.ts'
-import type { AttachmentOperation } from '#/execution/media-plan.ts'
-import type { JournalResponse } from '#/execution/journal-response.ts'
+import type { AttachmentWire } from '#/inventory/transport.ts'
+
 import type { AttachmentJournalContext, AttachmentRequestKind, AttachmentResult } from './model.ts'
 
 type JournalScope = Pick<AttachmentJournalContext, 'runId' | 'operation'>

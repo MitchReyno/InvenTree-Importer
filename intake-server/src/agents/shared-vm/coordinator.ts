@@ -1,20 +1,39 @@
+import { once } from 'node:events'
+import { createServer as createTcpServer, type Socket } from 'node:net'
+import { setTimeout as delay } from 'node:timers/promises'
+import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
+
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
+import type { SessionDriver, SessionDriverContext } from '#/agents/session/session-runner.ts'
+import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { settled } from '#/events/settled.ts'
+import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+
+import {
+  COMMAND_FRAME_LIMIT,
+  COMMAND_PROTOCOL,
+  commandAnswer,
+  LEGACY_COMMAND_PROTOCOL,
+  type CredentialCommand,
+  type GuestCommandAnswer,
+} from './credential-command.ts'
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence-release.ts'
 import { evidenceRequest } from './evidence-request.ts'
-import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
-import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
-import { setTimeout as delay } from 'node:timers/promises'
-import { createServer as createTcpServer, type Socket } from 'node:net'
-import { once } from 'node:events'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import type { SessionDriver, SessionDriverContext } from '#/agents/session/session-runner.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
 import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
-import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
-import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
+import {
+  commandCredential,
+  isVersionId,
+  laneBinding,
+  providerRoute,
+  turnCredential,
+  type LaneBinding,
+  type LaneSelector,
+} from './lane-binding.ts'
 import {
   LaneOffers,
   laneStart,
@@ -25,27 +44,14 @@ import {
   peerKey,
 } from './lane-offers.ts'
 import {
-  isVersionId,
-  laneBinding,
-  providerRoute,
-  commandCredential,
-  turnCredential,
-  type LaneBinding,
-  type LaneSelector,
-} from './lane-binding.ts'
-import { StartupGate } from './startup-gate.ts'
-import {
-  launchFields,
-  newGuestLaunch,
-  newSampleId,
-  startedBy,
-  timingEvent,
-  type GuestAsker,
-  type GuestLaunch,
-} from './turn-timing.ts'
-import { reportedMemory, vmTurnCapacity } from './turn-capacity.ts'
+  CATALOG_FRAME_BYTES,
+  CATALOG_PROTOCOL,
+  CATALOG_READ_MS,
+  guestCatalogAnswer,
+  LEGACY_CATALOG_PROTOCOL,
+  type GuestCatalogAnswer,
+} from './model-catalog.ts'
 import { pairing } from './pair.ts'
-import { settled } from '#/events/settled.ts'
 import {
   guestProviderStatus,
   LEGACY_STATUS_PROTOCOL,
@@ -55,22 +61,19 @@ import {
   type GuestProviderStatus,
   type StatusProvider,
 } from './provider-status.ts'
+import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
+import { StartupGate } from './startup-gate.ts'
+import { reportedMemory, vmTurnCapacity } from './turn-capacity.ts'
+import { dropReporter, readFinalFrame, readProbeAnswer, turnEndError } from './turn-end.ts'
 import {
-  COMMAND_FRAME_LIMIT,
-  COMMAND_PROTOCOL,
-  commandAnswer,
-  LEGACY_COMMAND_PROTOCOL,
-  type CredentialCommand,
-  type GuestCommandAnswer,
-} from './credential-command.ts'
-import {
-  CATALOG_FRAME_BYTES,
-  CATALOG_PROTOCOL,
-  CATALOG_READ_MS,
-  guestCatalogAnswer,
-  LEGACY_CATALOG_PROTOCOL,
-  type GuestCatalogAnswer,
-} from './model-catalog.ts'
+  launchFields,
+  newGuestLaunch,
+  newSampleId,
+  startedBy,
+  timingEvent,
+  type GuestAsker,
+  type GuestLaunch,
+} from './turn-timing.ts'
 
 export interface SessionBridgeOptions {
   /** Where the bridge's records go; none are kept by default. */

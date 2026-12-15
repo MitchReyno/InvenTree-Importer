@@ -1,6 +1,7 @@
 import { factKey, type BriefView } from '#/processing/brief-view'
-import { BriefFactRow } from './BriefFactRow'
+
 import { BriefHeading, BriefMuted, BriefRow, BriefRows, BriefSection, Yours } from './brief-styles'
+import { BriefFactRow } from './BriefFactRow'
 
 const HEADING = 'Your facts'
 

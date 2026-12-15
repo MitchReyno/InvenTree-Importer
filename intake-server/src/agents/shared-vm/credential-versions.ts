@@ -1,4 +1,3 @@
-import { registerSecret } from '#/redaction/secrets.ts'
 // One kind of credential version in the guest (design decision 3): its versions, each a directory
 // created whole and never changed, and the kind's `store.json`, which names the default with the
 // store's epoch and generation, and records the intent of a multi-step change before its first
@@ -6,9 +5,11 @@ import { registerSecret } from '#/redaction/secrets.ts'
 // keeper reads only `default` from `store.json`.
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import { IntakeError } from '#/errors/intake-error.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
 
 /** A kind refuses more versions than this, so a stalled clean-up shows as a refusal. */
 export const MAX_VERSIONS_PER_KIND = 32

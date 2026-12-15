@@ -1,14 +1,17 @@
 import { useState } from 'react'
+
 import {
   isDraftReference,
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { companiesFor, partName, referenceTo, specOf } from '#/records/model'
-import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue-drafts'
+
 import { Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
+import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue-drafts'
+import { companiesFor, partName, referenceTo, specOf } from '#/records/model'
+
 import { CompanyDecision } from './CompanyDecision'
 import { SaveRow, useRecordSave, type Save } from './draft'
 

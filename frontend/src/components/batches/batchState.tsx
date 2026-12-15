@@ -1,8 +1,10 @@
+import styled from 'styled-components'
+
 import type { InboxWorkflowDto } from '@invimport/contracts'
 import type { CaptureList } from '@invimport/contracts/api'
-import styled from 'styled-components'
-import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import { Pill } from '#/components/ui'
+import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 
 /** A batch as the Batches list reads it, with its saved workflow counts when present. */
 export type InboxBatch = CaptureList['batches'][number] & { workflow?: InboxWorkflowDto }

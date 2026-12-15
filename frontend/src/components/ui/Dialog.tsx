@@ -1,6 +1,8 @@
 import { useId, type ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { space, type } from '#/theme/generated/tokens'
+
 import { Button } from './Button'
 import { ModalFrame, ModalTitle } from './ModalFrame'
 

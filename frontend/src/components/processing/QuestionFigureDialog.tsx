@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import styled from 'styled-components'
+
 import {
   Button,
   ChevronLeftIcon,
@@ -15,8 +16,8 @@ import {
   VisuallyHidden,
   type PanZoomHandle,
 } from '#/components/ui'
-import type { QuestionFigureSize } from '#/media/types'
 import type { Size } from '#/media/photo-frame'
+import type { QuestionFigureSize } from '#/media/types'
 import { useKeyedState } from '#/media/useKeyedState'
 import { pixelBox } from '#/media/zoom'
 import { batchHref } from '#/navigation/batch-route'
@@ -32,6 +33,7 @@ import {
   type,
   typeVar,
 } from '#/theme/generated/tokens'
+
 import { FigurePicture } from './FigurePicture'
 import { FigureThumbnails } from './FigureThumbnails'
 import { FigureWholePage } from './FigureWholePage'

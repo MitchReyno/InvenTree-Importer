@@ -1,8 +1,9 @@
 import { useDraggable } from '@dnd-kit/react'
 import type { CSSProperties, ReactNode } from 'react'
 import styled from 'styled-components'
-import { color, opacity, radius, size, space } from '#/theme/generated/tokens'
+
 import { media } from '#/components/ui'
+import { color, opacity, radius, size, space } from '#/theme/generated/tokens'
 
 type Props = {
   evidenceId: string

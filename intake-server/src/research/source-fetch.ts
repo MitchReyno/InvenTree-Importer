@@ -1,11 +1,12 @@
 import { request as httpRequest, type RequestOptions } from 'node:http'
-import { request as httpsRequest } from 'node:https'
 import type { IncomingMessage } from 'node:http'
-import type { SourceResolver, SourcePolicy, PinnedSource } from './source-policy.ts'
-import { pinSourceDestination } from './source-policy.ts'
-import { assertResearchActive, ResearchError, refuseResearch } from './errors.ts'
-import { MAX_RESEARCH_REQUEST_MS, MAX_RESEARCH_SOURCE_BYTES } from './limits.ts'
+import { request as httpsRequest } from 'node:https'
+
 import { awaitResearchResult } from './abort.ts'
+import { assertResearchActive, refuseResearch, ResearchError } from './errors.ts'
+import { MAX_RESEARCH_REQUEST_MS, MAX_RESEARCH_SOURCE_BYTES } from './limits.ts'
+import type { PinnedSource, SourcePolicy, SourceResolver } from './source-policy.ts'
+import { pinSourceDestination } from './source-policy.ts'
 
 export interface FetchedSource {
   url: string

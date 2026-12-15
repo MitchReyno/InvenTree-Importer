@@ -4,8 +4,8 @@ import {
   access,
   mkdir,
   mkdtemp,
-  readFile,
   readdir,
+  readFile,
   realpath,
   rm,
   stat,
@@ -13,8 +13,10 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import pg from 'pg'
+
 import {
   ensureLocalWriter,
   localRoleName,
@@ -26,7 +28,6 @@ import type { LocalDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.service.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { describe } from 'node:test'
 
 describe('dev-local-writer', () => {
   const LOCAL = 'http://127.0.0.1:4320'

@@ -1,6 +1,8 @@
 import styled from 'styled-components'
+
 import type { SessionLot } from '#/processing/source'
 import { color, space, type } from '#/theme/generated/tokens'
+
 import { LotStatusPill } from './LotStatusPill'
 
 type Props = {

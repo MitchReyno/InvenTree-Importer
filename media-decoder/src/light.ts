@@ -1,5 +1,7 @@
 import sharp from 'sharp'
+
 import type { MediaViewLightDto } from '@invimport/contracts/media'
+
 import { roundHalfEven } from './rounding.ts'
 import type { RawRgb } from './view-pixels.ts'
 

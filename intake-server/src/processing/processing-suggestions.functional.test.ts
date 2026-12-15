@@ -1,15 +1,16 @@
-import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { after, before, describe, test } from 'node:test'
+
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '#test/support/processing.ts'
-import { processingMediaFixture } from '#test/support/processing-media.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
-import { executeProcessingCommand } from '#/processing/delivery.service.ts'
-import { syntheticDevelopmentRunner } from '#/dev/synthetic-runner.ts'
+
 import { automationNoteId } from '#/capture/context-input.ts'
+import { syntheticDevelopmentRunner } from '#/dev/synthetic-runner.ts'
+import { executeProcessingCommand } from '#/processing/delivery.service.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
+import { processingMediaFixture } from '#test/support/processing-media.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('processing-suggestions', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

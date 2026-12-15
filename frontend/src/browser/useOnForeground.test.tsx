@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+
 import { useOnForeground } from './useOnForeground'
 
 test('runs the latest callback on focus, reconnection and visibility', () => {

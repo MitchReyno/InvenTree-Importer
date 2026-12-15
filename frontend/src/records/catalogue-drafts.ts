@@ -1,17 +1,17 @@
 import {
   CATALOGUE_NAME_MAX_CHARACTERS,
-  TEMPLATE_UNITS_MAX_CHARACTERS,
   catalogueDraftTwin,
   companyDraftKey,
   isDraftReference,
   sameReference,
   sameValue,
   specReferenceLabel,
+  TEMPLATE_UNITS_MAX_CHARACTERS,
   type CaptureCatalogueDraftRecordDto,
   type CaptureEditDto,
+  type CapturePartSpecDto,
   type CaptureReferenceDraftDto,
   type CaptureSnapshotDto,
-  type CapturePartSpecDto,
   type CatalogueDraftDto,
   type CatalogueDraftShape,
   type CatalogueDraftUpdateDto,
@@ -21,7 +21,9 @@ import {
   type RecordDraftOfferDto,
   type TemplateReferenceDto,
 } from '@invimport/contracts'
+
 import { referenceChoice } from '#/capture/editor-model'
+
 import { mappingsFor, observed, partTemplates, referenceTo } from './model'
 
 type Draft = CaptureCatalogueDraftRecordDto

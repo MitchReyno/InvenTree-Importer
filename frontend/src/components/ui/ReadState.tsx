@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import type { FreshPhase } from '#/queries/useFreshRead'
+
 import { useReportRefreshing } from '#/context/RefreshSignalContext'
+import type { FreshPhase } from '#/queries/useFreshRead'
+
 import { VisuallyHidden } from './VisuallyHidden'
 
 type Props = {

@@ -1,4 +1,5 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
+
 import { CursorSequence, Digest, Id, PositivePk, Revision } from './scalars.ts'
 
 const object = <T extends TProperties>(properties: T) =>

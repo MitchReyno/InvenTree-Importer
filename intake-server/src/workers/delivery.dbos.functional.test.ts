@@ -1,16 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+
 import { canonical } from '@invimport/contracts/json'
 import { until } from '@invimport/test-kit/io'
+
 import { sha256 } from '#/db/authority.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('dbos', () => {
   async function stop(child: ChildProcess, signal: NodeJS.Signals) {

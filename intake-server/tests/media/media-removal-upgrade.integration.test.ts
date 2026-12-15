@@ -1,13 +1,13 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { describe, test } from 'node:test'
+
 import { transaction } from '#/db/database.ts'
-import { migrate } from '#/operations/migrate.service.ts'
-import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
-import { describe } from 'node:test'
+import { compatibleSchema } from '#/operations/compatibility.service.ts'
+import { migrate } from '#/operations/migrate.service.ts'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('media-removal-upgrade', () => {
   const REMOVAL_MIGRATION = '0031_media_evidence_removal.sql'

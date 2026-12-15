@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { developmentTarget, developmentCredential, developmentStateRoot } from '#/dev/target.ts'
-import { describe } from 'node:test'
+import { describe, test } from 'node:test'
+
+import { developmentCredential, developmentStateRoot, developmentTarget } from '#/dev/target.ts'
 
 describe('target', () => {
   const scope = { serverId: 'd'.repeat(32) }

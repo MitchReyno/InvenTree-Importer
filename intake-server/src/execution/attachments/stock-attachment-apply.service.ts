@@ -1,6 +1,4 @@
-import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import type {
   SupportedJournalContext,
   SupportedRecovery,
@@ -13,7 +11,10 @@ import {
   type SupportedState,
 } from '#/execution/effects/effects-state.service.ts'
 import { stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
+import type { inventoryTransport } from '#/inventory/transport.ts'
+
 import {
   parentCheckDue,
   recordPartAttachmentAssessment,

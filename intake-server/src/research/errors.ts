@@ -1,4 +1,5 @@
 import { IntakeError } from '#/errors/intake-error.ts'
+
 export type ResearchErrorCode =
   | 'research_request_invalid'
   | 'research_tool_refused'

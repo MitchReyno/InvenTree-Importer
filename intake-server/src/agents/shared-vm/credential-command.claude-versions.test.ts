@@ -1,17 +1,17 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
+import type { TokenCheck } from '#/agents/shared-vm/claude-token-check.ts'
 import {
   claudeVersionRunner,
   credentialCommand,
   guestCommandAnswer,
   type RetireClient,
 } from '#/agents/shared-vm/credential-command.ts'
-import type { TokenCheck } from '#/agents/shared-vm/claude-token-check.ts'
-import { describe } from 'node:test'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 
 describe('shared-vm-claude-versions-command', () => {
   const token = 'sk-ant-oat01-versions-command-sentinel'

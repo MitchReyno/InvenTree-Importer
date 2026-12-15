@@ -1,8 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { recordGone } from '#/execution/response.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
-import { describe } from 'node:test'
 
 describe('response', () => {
   function bytes(body: unknown) {

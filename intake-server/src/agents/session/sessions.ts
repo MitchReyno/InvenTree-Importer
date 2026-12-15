@@ -1,5 +1,6 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import {
   MAX_EARLIER_ATTEMPTS,
   validate,
@@ -13,26 +14,28 @@ import {
   type ProcessingStateDto,
   type SessionStateDto,
 } from '@invimport/contracts'
+
+import { latestSessionFailures } from '#/agents/failures.ts'
+import { pausedAmong, pausedBatchIds } from '#/agents/pause.ts'
+import { agentSessions } from '#/agents/schema.ts'
+import { runsOn, sealedWeb } from '#/agents/tools/history.ts'
+import { latestStatuses } from '#/agents/tools/outbox.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { batchTitles, subjectDisplay } from '#/capture/reads.service.ts'
+import { captureBatches } from '#/capture/schema.ts'
+import { appendEvent } from '#/db/authority.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
-import { appendEvent } from '#/db/authority.ts'
-import { processingAttempts } from '#/processing/schema.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail, mediaProfileId } from '#/processing/model.ts'
-import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
-import { latestStatuses } from '#/agents/tools/outbox.ts'
-import { runsOn, sealedWeb } from '#/agents/tools/history.ts'
-import { latestSessionFailures } from '#/agents/failures.ts'
-import { agentSessions } from '#/agents/schema.ts'
-import { isSessionProfile } from '#/processing/session-policy.ts'
-import { pausedAmong, pausedBatchIds } from '#/agents/pause.ts'
-import { heldGroupLots, readSessionLots } from './session-lots.ts'
-import { readContinuations, viewKey } from './continuation.ts'
-import { batchTitles, subjectDisplay } from '#/capture/reads.service.ts'
 import { batchSessionSummaries } from '#/processing/reads.service.ts'
+import { processingAttempts } from '#/processing/schema.ts'
+import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
+import { isSessionProfile } from '#/processing/session-policy.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
+
+import { readContinuations, viewKey } from './continuation.ts'
+import { heldGroupLots, readSessionLots } from './session-lots.ts'
 
 /**
  * One row per job in the caller's account, its newest session attempt first, with each chip's

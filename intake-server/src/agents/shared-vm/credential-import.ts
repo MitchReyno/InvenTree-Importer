@@ -4,8 +4,9 @@
 // remove (`pending: import`); a start that finds that record finishes the removal and never
 // decides again, so the import's own cleanup is never read as a removal on an older release.
 import { existsSync } from 'node:fs'
-import { copyFile, cp, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, cp, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import { credentialStore, readClaudeToken } from './claude-credential.ts'
 import type { RetireClient } from './credential-command.ts'
 import { contentHash, type VersionStore } from './credential-versions.ts'

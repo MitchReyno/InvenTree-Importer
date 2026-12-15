@@ -1,26 +1,26 @@
 // The synthetic lead's /6 estimates around a removed photo and its Undo.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
-  PHOTO,
-  type Photo,
-  type Reply,
-  TOOL_FAILED,
   batchView,
   deliveredNotice,
   leadInput,
   legacyNotice,
   lotId,
+  PHOTO,
   pinned,
   removing,
   saved,
   scripted,
+  TOOL_FAILED,
   viewing,
   withCwd,
+  type Photo,
+  type Reply,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.estimates', () => {
   test('a /6 estimate stopped by a removed fallback note is sent with its identity after Undo', async () => {

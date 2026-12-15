@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { findTest, caseSelector } from './decoder-selector.ts'
+
 import { killProcessGroup } from '../support/process-group.ts'
+import { caseSelector, findTest } from './decoder-selector.ts'
 
 /** Bounds the whole check, including both runs' PostgreSQL setup on a loaded host. */
 const OUTER_BOUND_MS = 10 * 60_000

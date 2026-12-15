@@ -1,11 +1,14 @@
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
+
 import { schemas } from '@invimport/contracts'
+
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { webAccess } from '#/processing/session-policy.ts'
+
+import { applyTarget, type ApplyTargetView } from './apply-target.service.ts'
 import { compatibleSchema } from './compatibility.service.ts'
 import { readTargetAuthority } from './readiness.service.ts'
-import { applyTarget, type ApplyTargetView } from './apply-target.service.ts'
 
 export function registerReadiness(
   app: FastifyInstance,

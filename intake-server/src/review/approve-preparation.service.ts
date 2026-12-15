@@ -1,42 +1,46 @@
-import { transaction } from '#/db/database.ts'
-import {
-  insertManualApproval,
-  insertManualRun,
-  selectApprovalRun,
-  selectApprovalCount,
-  selectPreparationApproval,
-} from './runs.repository.ts'
-import { selectedPartTransfers } from './part-attachments.service.ts'
-import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
-import { idempotent, appendEvent } from '#/db/authority.ts'
+
 import { fail } from '#/capture/model.ts'
+import { appendEvent, idempotent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import { loadRun, reserveApprovedStock } from '#/execution/authority.service.ts'
+import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { removedVersionIds } from '#/media/removal.service.ts'
-import { preparedPlan } from './media-plan.ts'
+
 import {
-  lockedCapture,
+  currentReviews,
   deploymentBinding,
   historyIssues,
-  currentReviews,
+  isEffectsBinding,
+  lockedCapture,
   requireReviews,
   type ManualConfig,
-  isEffectsBinding,
 } from './authority.service.ts'
-import { materializeWithMedia } from './media-material.service.ts'
-import { retainedPreparation } from './runs.service.ts'
-import { commandScope, warningIssues } from './selection.service.ts'
+import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
 import {
   requireMatchValidations,
   requireTargetsAgree,
   type MatchGateDeps,
 } from './match-gate.service.ts'
+import { materializeWithMedia } from './media-material.service.ts'
+import { preparedPlan } from './media-plan.ts'
+import { selectedPartTransfers } from './part-attachments.service.ts'
+import {
+  insertManualApproval,
+  insertManualRun,
+  selectApprovalCount,
+  selectApprovalRun,
+  selectPreparationApproval,
+} from './runs.repository.ts'
+import { retainedPreparation } from './runs.service.ts'
+import { commandScope, warningIssues } from './selection.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
-import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 
 /**
  * Removed evidence can't be approved. Checked before the plan is materialized again, which would

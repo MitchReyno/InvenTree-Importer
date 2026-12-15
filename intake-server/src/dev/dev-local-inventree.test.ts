@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { readLocalInventree, readLocalWriter } from '#/dev/local-inventree.ts'
 import { readDevState } from '#/dev/state.ts'
-import { describe } from 'node:test'
 
 describe('dev-local-inventree', () => {
   const token = (letter: string) => `inv-${letter.repeat(40)}-20261106`

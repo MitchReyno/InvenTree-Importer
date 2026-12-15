@@ -1,6 +1,8 @@
 import { and, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import type { StoredAnswerRow } from './model.ts'
 import {
   processingAnswers,

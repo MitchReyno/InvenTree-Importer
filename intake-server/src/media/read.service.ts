@@ -1,28 +1,31 @@
-import { activeMediaGroups, enrichMediaNotes } from './context.service.ts'
-import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
+
 import { validate, type MediaRemovalImpactDto, type MediaSnapshotDto } from '@invimport/contracts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
+import { loadReviewContext } from '#/capture/review-context.service.ts'
+
 import { selectMediaRevision } from './batches.repository.ts'
+import { activeMediaGroups, enrichMediaNotes } from './context.service.ts'
+import { selectBatchDerivations } from './decode.repository.ts'
 import {
   selectBatchEvidence,
   selectBatchVersions,
   selectObservationLinks,
   selectOriginalMediaTypes,
 } from './evidence.repository.ts'
-import { selectBatchPreviews, selectFirstThumbnail } from './previews.repository.ts'
 import {
   selectLatestAttachmentSelections,
   selectLatestLinks,
   selectMembershipRows,
 } from './groups.repository.ts'
-import { selectBatchDerivations } from './decode.repository.ts'
 import { selectApprovalTimes, selectEvidenceApprovalPins } from './pins.repository.ts'
+import { selectBatchPreviews, selectFirstThumbnail } from './previews.repository.ts'
 import { projectMediaSnapshot, type MediaRows } from './projection.ts'
-import { currentRemovals } from './removal.service.ts'
 import { combinedRemovalImpact, removalImpacts } from './removal-impact.ts'
-import { loadReviewContext } from '#/capture/review-context.service.ts'
+import { currentRemovals } from './removal.service.ts'
+import { prepareMediaTransaction } from './transaction.ts'
 
 async function readMediaRows(client: PoolClient, batchId: string): Promise<MediaRows> {
   const revision = await selectMediaRevision(client, batchId)

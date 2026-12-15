@@ -1,23 +1,25 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import sharp from 'sharp'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+
+import { captureService } from '#/capture/capture.service.ts'
+import { grantCaptureRead } from '#/capture/grants.ts'
+import { database } from '#/db/database.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import { captureService } from '#/capture/capture.service.ts'
 import { mediaService } from '#/media/media.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { processMediaCommand } from '#/media/worker.service.ts'
-import { database } from '#/db/database.ts'
+import { grantProjection } from '#/operations/grants.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { standInDispatcher } from '#test/support/stand-in-dispatcher.ts'
-import { describe } from 'node:test'
 
 describe('media-busy-decoder', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

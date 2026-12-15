@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react'
+
 import type { MatchAnswerDto, MatchQuestionDto } from '@invimport/contracts'
+
 import {
   matchAnswerInput,
   matchAnswerRefusal,
   matchQuestionView,
   matchStanding,
 } from '#/processing/match-question'
+
 import { MatchQuestionDetails } from './MatchQuestionDetails'
 import { SteppedAnswerForm } from './SteppedAnswerForm'
 

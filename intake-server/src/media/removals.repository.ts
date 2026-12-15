@@ -1,6 +1,8 @@
-import type { PoolClient } from 'pg'
 import { asc, desc, eq } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { mediaEvidenceRemovals } from './schema.ts'
 
 /**

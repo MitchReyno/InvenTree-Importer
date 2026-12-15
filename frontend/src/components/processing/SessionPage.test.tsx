@@ -1,10 +1,8 @@
+import { onlineManager } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { clearPending } from '#/processing/pending-messages'
-import { clearUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
-import { onlineManager } from '@tanstack/react-query'
-import { IntakeRequestError } from '@invimport/contracts/client'
+
 import {
   validate,
   type CaptureSnapshotDto,
@@ -12,18 +10,23 @@ import {
   type SessionContinuationDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { clearUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { clearPending } from '#/processing/pending-messages'
+import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import type { ProcessingClient } from '#/processing/types'
+import { ALL_HELD } from '#/test/continuation'
 import { setDebugMode } from '#/test/debug-mode'
 import { deferred } from '#/test/deferred'
 import {
-  H,
   at,
   attemptHeader,
   briefRef,
   chat,
+  H,
   history,
   historyBrief,
   input,
@@ -34,7 +37,7 @@ import {
   reply,
   status,
 } from '#/test/session-history'
-import { ALL_HELD } from '#/test/continuation'
+
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 const scope: ServerScope = {

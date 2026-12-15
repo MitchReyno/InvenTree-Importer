@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, readFile, writeFile, access, realpath } from 'node:fs/promises'
+import { access, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import WebSocket from 'ws'
+import { fileURLToPath } from 'node:url'
+
 import sharp from 'sharp'
+import WebSocket from 'ws'
+
 import { HISTORY_HEADER, LIVE_PROTOCOL } from '@invimport/contracts'
 import { freePort, until } from '@invimport/test-kit/io'
-import { processingCheckpoint } from '#test/support/processing-process.ts'
+
 import { database } from '#/db/database.ts'
-import { provisionLegacyDevApi } from '#test/support/dev-legacy.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
+import { provisionLegacyDevApi } from '#test/support/dev-legacy.ts'
+import { processingCheckpoint } from '#test/support/processing-process.ts'
 
 describe('dev-stack', () => {
   const repository = fileURLToPath(new URL('../../../', import.meta.url))

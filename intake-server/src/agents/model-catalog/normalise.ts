@@ -7,6 +7,7 @@ import {
   type AgentCatalogFailure,
   type AgentCatalogModelDto,
 } from '@invimport/contracts'
+
 import { IntakeError, type IntakeErrorOptions } from '#/errors/intake-error.ts'
 
 /** A read that failed, with the fixed code the table keeps; never the provider's text. */

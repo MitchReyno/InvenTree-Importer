@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
   boolean,
   customType,
@@ -8,7 +9,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'
-import { sql } from 'drizzle-orm'
+
 import type { MediaVersionDto } from '@invimport/contracts'
 import type { MediaRenditionSize } from '@invimport/contracts/media'
 

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+
 import type { Pool, PoolClient, QueryResult } from 'pg'
 
 /** What a route answers: rows, or a full result; throw to fail the query. */

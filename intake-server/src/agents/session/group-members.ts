@@ -1,5 +1,7 @@
 import type { PoolClient } from 'pg'
+
 import type { SessionGroupLotDto } from '@invimport/contracts'
+
 import { fail } from '#/processing/model.ts'
 import { lotGroupMembers } from '#/processing/reads.service.ts'
 

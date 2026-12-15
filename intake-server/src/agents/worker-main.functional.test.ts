@@ -1,19 +1,19 @@
-import { processingMediaFixture } from '#test/support/processing-media.ts'
-import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { after, before, describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '#test/support/processing.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { listAgentSessions } from '#/agents/session/sessions.ts'
+import { fileURLToPath } from 'node:url'
+
 import { nativeProfileId } from '#/agents/policy.ts'
+import { listAgentSessions } from '#/agents/session/sessions.ts'
+import { saveAgentSettings } from '#/agents/settings.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
+import { processingMediaFixture } from '#test/support/processing-media.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('agents', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

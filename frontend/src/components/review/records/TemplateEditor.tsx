@@ -5,6 +5,9 @@ import {
   specReferenceLabel,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
+
+import { Small } from '#/components/ui'
+import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
 import {
   mappingsFor,
   observed,
@@ -13,8 +16,7 @@ import {
   referenceTo,
   specOf,
 } from '#/records/model'
-import { Small } from '#/components/ui'
-import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
+
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Props = {

@@ -1,8 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { tagKey } from '@invimport/contracts'
+
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
-import { describe } from 'node:test'
 
 describe('tags', () => {
   test('the shared Review tag key matches the inventory adapter duplicate policy', () => {

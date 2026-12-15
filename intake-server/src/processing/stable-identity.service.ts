@@ -1,10 +1,28 @@
 import type { PoolClient } from 'pg'
-import { drainFenced } from '#/agents/vm-drain.ts'
+
 import type {
   CaptureSnapshotDto,
   RetainedSessionProposalDto,
   RevisionChangeDto,
 } from '@invimport/contracts'
+
+import { resolveSelection } from '#/agents/resolve-selection.ts'
+import { readAgentSettings } from '#/agents/settings.ts'
+import { drainFenced } from '#/agents/vm-drain.ts'
+import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+
+import {
+  advisoryLockIdentityBasis,
+  lockLotStageJobSession,
+  selectAgentSlot,
+  selectFreshJobProposals,
+  selectOtherLotIdentities,
+  selectProposalOwners,
+  selectProposalsBuiltOn,
+  selectStableLotIdentity,
+} from './attempt-currentness.repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
 import {
   cascadeAll,
   notifyRevision,
@@ -12,36 +30,21 @@ import {
   type RevisionContext,
 } from './currentness.service.ts'
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
 import { checkJobCapacity, queueJob, supersedeJobAttempts } from './job-queue.service.ts'
+import { selectFreshSuccessorStages } from './jobs.repository.ts'
 import { correctedIdentity, correctionStands } from './match/correction.ts'
-import { lockMatch, requestSearch } from './match/state.ts'
 import { searchKeysOf } from './match/identity.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
-import { SUCCESSOR_STAGES } from './supersede.service.ts'
-import { isSessionProfile } from './session-policy.ts'
-import { batchInputVersion, configuredInputVersion } from './stage-policy.service.ts'
-import { readAgentSettings } from '#/agents/settings.ts'
-import { resolveSelection } from '#/agents/resolve-selection.ts'
-import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
+import { lockMatch, requestSearch } from './match/state.ts'
+import { reservedMediaFor, reserveProcessingMedia } from './media.service.ts'
 import {
   insertBrokenPinsStale,
   insertRegroupedStale,
   insertSuccessorStale,
 } from './proposal-staleness.repository.ts'
-import {
-  lockLotStageJobSession,
-  selectAgentSlot,
-  selectProposalOwners,
-  selectProposalsBuiltOn,
-  advisoryLockIdentityBasis,
-  selectOtherLotIdentities,
-  selectFreshJobProposals,
-  selectStableLotIdentity,
-} from './attempt-currentness.repository.ts'
 import { selectProposalAttemptId } from './proposals.repository.ts'
-import { selectFreshSuccessorStages } from './jobs.repository.ts'
+import { isSessionProfile } from './session-policy.ts'
+import { batchInputVersion, configuredInputVersion } from './stage-policy.service.ts'
+import { SUCCESSOR_STAGES } from './supersede.service.ts'
 
 export { SUCCESSOR_STAGES } from './supersede.service.ts'
 

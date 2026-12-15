@@ -1,14 +1,16 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
 import { Type } from '@sinclair/typebox'
+
 import {
   LIVE_PROTOCOL,
   projectRecords,
   validate,
   type CaptureSnapshotDto,
-  type ProcessingSnapshotDto,
   type ProcessingJobDto,
+  type ProcessingSnapshotDto,
 } from '../../../src/index.ts'
 import {
   batchRecords,
@@ -21,11 +23,11 @@ import {
   continuationFor,
   continued,
   healthReply,
+  jobsProblem,
   liveChanged,
   liveReady,
   nextCapture,
   nextProcessing,
-  jobsProblem,
   processingJob,
   processingProblem,
   processingSnapshot,

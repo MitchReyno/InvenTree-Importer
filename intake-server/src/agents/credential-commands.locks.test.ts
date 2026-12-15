@@ -1,10 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { fakePool } from '@invimport/test-kit/fake-pool'
+
 import { commandLocks } from '#/agents/credential-commands.ts'
 import type { CommandScope } from '#/db/authority.ts'
-import { describe } from 'node:test'
 
 describe('credential-command-locks', () => {
   /** A lock pool whose unlock can fail; each client is one lock session. */

@@ -1,4 +1,3 @@
-import { assertMediaLitViewRecipe, assertMediaRecipe } from '@invimport/contracts/media'
 import type {
   MediaDerivedRecipeDto,
   MediaEvidenceDto,
@@ -7,6 +6,8 @@ import type {
   MediaVersionDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+import { assertMediaLitViewRecipe, assertMediaRecipe } from '@invimport/contracts/media'
+
 import { verifyBytes } from '#/db/authority.ts'
 
 export interface VersionRow {

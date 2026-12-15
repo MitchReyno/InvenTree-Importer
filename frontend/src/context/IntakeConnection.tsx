@@ -7,9 +7,12 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+
 import { intakeClient } from '@invimport/contracts/client'
+
 import { useOnForeground } from '#/browser/useOnForeground'
 import { HistoryChanged, sendToIntake } from '#/lifecycle/write-gate'
+
 import { useUpdateHealth } from './LiveUpdatesContext'
 
 type Contact = 'checking' | 'connected' | 'degraded' | 'disconnected'

@@ -1,7 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
+
 import type { ApplyTargetDto } from '@invimport/contracts'
-import { loadDesignation } from '#/execution/designation.service.ts'
+
 import { selectTargetDeployment } from '#/execution/deployments.service.ts'
+import { loadDesignation } from '#/execution/designation.service.ts'
 
 /** Where approvals write, as readiness and connection status report it. Holds no secret. */
 export interface ApplyTargetView {

@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
-import { color, radius, ring, size, space, typeVar } from '#/theme/generated/tokens'
-import { media } from './media'
-import { Skeleton } from './Loading'
-import { linkTouchArea } from './primitives'
+
 import type { ImageAttributes } from '#/media/images'
+import { color, radius, ring, size, space, typeVar } from '#/theme/generated/tokens'
+
+import { Skeleton } from './Loading'
+import { media } from './media'
 import { photoFocusRing } from './photo-focus'
+import { linkTouchArea } from './primitives'
 
 /** Capture's justified rows: the target preview height, and how far a row may stretch it. */
 export const EVIDENCE_ROW = { height: 160, compactHeight: 150, maxStretch: 1.5 } as const

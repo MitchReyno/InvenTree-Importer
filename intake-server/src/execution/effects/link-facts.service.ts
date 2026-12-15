@@ -1,9 +1,10 @@
 import type { Pool, PoolClient } from 'pg'
-import { selectLinkReceipts } from './supported-assessments.repository.ts'
-import { selectLinkIntents } from './supported-journal.repository.ts'
+
 import type { EffectsPlan } from './effects-plan.ts'
 import type { LinkFacts } from './link-recovery.ts'
 import { itemBarcodeHash, itemReadSpecification, keyHash } from './stock-scan.ts'
+import { selectLinkReceipts } from './supported-assessments.repository.ts'
+import { selectLinkIntents } from './supported-journal.repository.ts'
 
 /**
  * Each `/4` link's recovery facts, read from its journal in `sequence` order (design D4, "Link

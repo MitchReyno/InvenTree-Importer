@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import styled from 'styled-components'
+
 import type { QuestionView, QuestionViewStep } from '@invimport/contracts'
+
 import { Banner, Button, DebugDetails, QuestionCard, Small } from '#/components/ui'
 import { Fieldset } from '#/forms'
-import { color, space, typeVar } from '#/theme/generated/tokens'
-import { ANSWER_NOT_CONFIRMED, stepAnswerText } from '#/processing/question-summary'
 import { canSendNew, standingWarning, type QuestionStanding } from '#/processing/question-standing'
+import { ANSWER_NOT_CONFIRMED, stepAnswerText } from '#/processing/question-summary'
 import {
   draftStarted,
   emptyDraft,
@@ -15,6 +16,8 @@ import {
   type StepDraft,
   type SteppedFields,
 } from '#/processing/stepped-answer'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { StepInput } from './StepInput'
 
 /**

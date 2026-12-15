@@ -1,22 +1,22 @@
-import { setTimeout as delay } from 'node:timers/promises'
-import { barrier } from '#test/support/test-barrier.ts'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { Agent, request } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+
+import { recordingLog } from '#/events/log.ts'
+import { reservedLauncher, withWaitingAdmission } from '#/media/decoder-admission.ts'
+import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import {
   DecoderDispatcherBusyError,
   reserveDispatcher,
   type DecoderWork,
 } from '#/media/dispatcher-client.ts'
-import { reservedLauncher, withWaitingAdmission } from '#/media/decoder-admission.ts'
-import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { Agent, request } from 'node:http'
-import { test } from 'node:test'
-import type { AddressInfo } from 'node:net'
-import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
-import { recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { barrier } from '#test/support/test-barrier.ts'
 
 describe('decoder-admission', () => {
   const image = `sha256:${'a'.repeat(64)}`

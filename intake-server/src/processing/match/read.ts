@@ -1,6 +1,6 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, desc, eq, inArray, ne } from 'drizzle-orm'
-import { strictJson } from '@invimport/contracts/json'
+import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type BatchMatchDto,
@@ -10,11 +10,14 @@ import {
   type MatchLotDto,
   type MatchQuestionDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { sha256 } from '#/db/authority.ts'
+import { strictJson } from '@invimport/contracts/json'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { sha256 } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
+
 import { identityProposals, mergeIdentity } from './identity.ts'
 import { searchable } from './keys.ts'
 import type { MatchResult } from './outcome.ts'

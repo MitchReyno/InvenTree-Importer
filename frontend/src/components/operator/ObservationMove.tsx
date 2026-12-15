@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
+import type { CaptureEdit } from '#/capture/types'
 import { Button } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
-import type { CaptureEdit } from '#/capture/types'
+import { space } from '#/theme/generated/tokens'
 
 interface Props {
   batch: CaptureSnapshotDto

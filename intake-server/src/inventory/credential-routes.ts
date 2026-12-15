@@ -1,16 +1,19 @@
-import { IntakeError } from '#/errors/intake-error.ts'
 import type { FastifyInstance } from 'fastify'
+
 import {
   MAX_INVENTORY_TOKEN_LENGTH,
   schemas,
   type InventoryCredentialDto,
   type InventoryCredentialReplaceDto,
 } from '@invimport/contracts'
+
 import { readModelError } from '#/api/errors.ts'
-import { fail } from '#/capture/model.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
+import { fail } from '#/capture/model.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
+
 import { deleteCredential, saveCredential, SecretStoreError } from './credential-store.ts'
 import type { ReadTarget } from './read-target.ts'
 

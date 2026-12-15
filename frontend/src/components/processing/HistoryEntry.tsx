@@ -1,11 +1,14 @@
 import styled from 'styled-components'
+
 import type { SessionHistoryEntryDto } from '@invimport/contracts'
+
 import { EventTime } from '#/components/ui'
 import { color, space, typeVar } from '#/theme/generated/tokens'
-import { HistoryEntryDetails, hasDetails } from './HistoryEntryDetails'
+
+import { HistoryDetails, HistoryLine, HistoryText, HistoryTime } from './history-row-styles'
+import { hasDetails, HistoryEntryDetails } from './HistoryEntryDetails'
 import type { HistoryContext } from './HistoryLink'
 import { HistoryLinks } from './HistoryLinks'
-import { HistoryDetails, HistoryLine, HistoryText, HistoryTime } from './history-row-styles'
 
 /**
  * One entry: a line, or native `<details>` that expands to its details and links. An input says

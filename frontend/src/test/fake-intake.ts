@@ -1,4 +1,5 @@
-import { strictJson } from '@invimport/contracts/json'
+import { onTestFinished } from 'vitest'
+
 import {
   CLIENT_LEVEL,
   CLIENT_LEVEL_HEADER,
@@ -8,6 +9,7 @@ import {
   validationIssues,
   type BootstrapDto,
 } from '@invimport/contracts'
+import { strictJson } from '@invimport/contracts/json'
 import {
   bootstrapProblem,
   bootstrapReply,
@@ -19,7 +21,6 @@ import {
   TEST_IDS,
   type ContractName,
 } from '@invimport/contracts/testing'
-import { onTestFinished } from 'vitest'
 
 /**
  * A contract-checked stand-in for the intake server at the client's `fetch` seam. Every routed

@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
+
 import { ESLint } from 'eslint'
 import tseslint from 'typescript-eslint'
-import { PACKAGES, checkPackages } from '../test-placement/check.cjs'
+
+import { checkPackages, PACKAGES } from '../test-placement/check.cjs'
 import { intakeAppAssemblyRule, intakeUnitRule } from '../test-placement/eslint.mjs'
 import rules from '../test-placement/intake-rules.cjs'
 

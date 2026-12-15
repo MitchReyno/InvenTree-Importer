@@ -1,12 +1,13 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { CONTINUATION_VECTORS, type ContinuationVectorView } from '@invimport/contracts/testing'
+
 import {
   decideContinuation,
   type ContinuationFacts,
   type ContinuationGates,
 } from '#/agents/session/continuation.ts'
-import { describe } from 'node:test'
 
 describe('continuation', () => {
   /**

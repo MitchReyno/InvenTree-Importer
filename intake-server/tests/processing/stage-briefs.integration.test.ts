@@ -1,48 +1,22 @@
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
-import { seedPhoto } from '#test/support/sessions.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import type {
   BriefEntryDto,
+  CaptureSnapshotDto,
   MediaEditDto,
   MediaSnapshotDto,
-  CaptureSnapshotDto,
   ProcessingInputV7Dto,
   SessionBriefDto,
   SessionBriefPageDto,
   SessionInputDto,
 } from '@invimport/contracts'
-import {
-  formedBatch,
-  photoWithNote,
-  settleMatch,
-  type Fixture,
-} from '#test/support/lot-pipeline.ts'
-import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { editMedia } from '#/media/edit.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
-import { issueSessionCapability, resolveSessionCapability } from '#/agents/tools/capability.ts'
-import { lockInboxBatch, pendingSessionInbox, readSessionInbox } from '#/agents/tools/inbox.ts'
+import { canonicalRecord } from '@invimport/contracts/json'
+
 import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
-import { readBriefPage, retainBriefView, stagePrincipal } from '#/agents/tools/brief-read.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { decodeSessionInput, briefScope } from '#/processing/session-input.ts'
-import { assembleBrief } from '#/processing/brief.service.ts'
-import {
-  BRIEF_OPENING_MAX_BYTES,
-  BRIEF_VIEWS_PER_ATTEMPT,
-  briefDigest,
-  keepCurrentView,
-  keptCurrentView,
-  pageToken,
-} from '#/processing/brief-pages.service.ts'
-import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
 import {
   closeWithin,
   openingManifest,
@@ -53,9 +27,37 @@ import {
   type SessionDriver,
   type SessionDriverContext,
 } from '#/agents/session/session-runner.ts'
-import { canonicalRecord } from '@invimport/contracts/json'
-import { describe } from 'node:test'
+import { readBriefPage, retainBriefView, stagePrincipal } from '#/agents/tools/brief-read.ts'
+import { issueSessionCapability, resolveSessionCapability } from '#/agents/tools/capability.ts'
+import { lockInboxBatch, pendingSessionInbox, readSessionInbox } from '#/agents/tools/inbox.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
 import { discardLog } from '#/events/log.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { grantMedia } from '#/media/grants.ts'
+import {
+  BRIEF_OPENING_MAX_BYTES,
+  BRIEF_VIEWS_PER_ATTEMPT,
+  briefDigest,
+  keepCurrentView,
+  keptCurrentView,
+  pageToken,
+} from '#/processing/brief-pages.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
+import { assembleBrief } from '#/processing/brief.service.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
+import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
+import {
+  formedBatch,
+  photoWithNote,
+  settleMatch,
+  type Fixture,
+} from '#test/support/lot-pipeline.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
+import { receiptAttempts } from '#test/support/stage-sessions.ts'
 
 describe('stage-briefs', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

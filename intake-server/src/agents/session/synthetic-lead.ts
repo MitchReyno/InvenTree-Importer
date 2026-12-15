@@ -1,8 +1,11 @@
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import { Quantity, type SessionInputDto } from '@invimport/contracts'
-import { decodeMediaInputs } from '#/media/input-manifest.ts'
+
 import { sha256 } from '#/digest.ts'
+import { decodeMediaInputs } from '#/media/input-manifest.ts'
+
 import {
   LeadCheckpoint,
   lotOf,

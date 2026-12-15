@@ -1,37 +1,39 @@
 // What a Processing stage may publish, and the typed outputs it stores.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+
+import type { PoolClient } from 'pg'
+
 import { projectRecords, type SealedMatchDto } from '@invimport/contracts'
-import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { sessionTools } from '#/agents/tools/handlers.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
 import { transaction } from '#/db/database.ts'
+import { discardLog } from '#/events/log.ts'
+import { lockBlob } from '#/media/blob-locks.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import { lockBlob } from '#/media/blob-locks.service.ts'
 import { currentBinding } from '#/processing/match/state.ts'
-import type { PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
 import {
-  Result,
   citations,
   edit,
   inputOf,
   researchOutput,
+  Result,
   result,
   snapshotOf,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
+import { requeueLot, running } from '#test/support/stage-sessions.ts'
 
 describe('stage-outputs-publication', () => {
   /** Waits until some other backend is blocked on a lock the holder's connection holds. */

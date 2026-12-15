@@ -1,44 +1,47 @@
-import { queueLotWork } from './lot-work.service.ts'
-import type { MatchStage } from './match-outcome.ts'
 import type { Pool, PoolClient } from 'pg'
+
 import { validate, type SealedMatchDto, type SessionReplacementDto } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { appendEvent, idempotent } from '#/db/authority.ts'
-import { lockCaptureForInputs } from '#/capture/capture.service.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
-import { commandScope, lockLane } from './scope.service.ts'
-import { fail } from './model.ts'
-import { isSessionProfile } from './session-policy.ts'
-import { batchInputVersion } from './stage-policy.service.ts'
-import {
-  createSessionAttempt,
-  prepareSessionAttempt,
-  refuseWhileDraining,
-} from './session-attempts.service.ts'
-import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
-import { matchGate } from './match/gate.ts'
-import { effectiveMatch, restartIdentity } from './match/modes.ts'
-import { supersedeJobAttempts } from './supersede.service.ts'
-import {
-  replaceableSession,
-  preclaimRestartRefusal,
-  jobsHoldingSlots,
-  pinnedProposals,
-  sealedMatch,
-  subjectRetired,
-} from './start-fresh-eligibility.service.ts'
+
 import { instructNewSession } from '#/agents/instructions.ts'
+import { lockCaptureForInputs } from '#/capture/capture.service.ts'
+import { appendEvent, idempotent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+
+import type { ProcessingConfig } from './attempts.service.ts'
+import { selectInputManifest } from './inputs.repository.ts'
 import { insertLotRestart } from './lot-groups.repository.ts'
 import {
   lockJobQueueState,
   selectJobSubjectStage,
   updateJobQueuedAttempt,
 } from './lot-jobs.repository.ts'
+import { queueLotWork } from './lot-work.service.ts'
+import type { MatchStage } from './match-outcome.ts'
+import { matchGate } from './match/gate.ts'
+import { effectiveMatch, restartIdentity } from './match/modes.ts'
+import { reservedMediaFor, reserveProcessingMedia } from './media.service.ts'
+import { fail } from './model.ts'
+import { commandScope, lockLane } from './scope.service.ts'
 import { lockJobAndSessionAttempt } from './session-attempts.repository.ts'
-import { selectInputManifest } from './inputs.repository.ts'
+import {
+  createSessionAttempt,
+  prepareSessionAttempt,
+  refuseWhileDraining,
+} from './session-attempts.service.ts'
+import { isSessionProfile } from './session-policy.ts'
+import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
+import { batchInputVersion } from './stage-policy.service.ts'
+import {
+  jobsHoldingSlots,
+  pinnedProposals,
+  preclaimRestartRefusal,
+  replaceableSession,
+  sealedMatch,
+  subjectRetired,
+} from './start-fresh-eligibility.service.ts'
+import { supersedeJobAttempts } from './supersede.service.ts'
 
 /** The next group claims and seals the restarted lot under a fresh queue generation. */
 async function restartLot(

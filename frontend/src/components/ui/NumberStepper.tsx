@@ -1,5 +1,7 @@
 import styled from 'styled-components'
+
 import { color, opacity, radius, size, space, typeVar } from '#/theme/generated/tokens'
+
 import { Small } from './primitives'
 
 type NumberStepperProps = {

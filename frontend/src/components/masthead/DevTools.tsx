@@ -1,10 +1,11 @@
 import styled from 'styled-components'
-import { color, space, type } from '#/theme/generated/tokens'
-import { Button, Switch } from '#/components/ui'
+
 import { DevToolActions } from '#/components/operations/DevToolActions'
 import { LocalSetup } from '#/components/operations/LocalSetup'
+import { Button, Switch } from '#/components/ui'
 import { useDebugMode } from '#/debug/debug-mode'
 import { useReadiness } from '#/debug/useReadiness'
+import { color, space, type } from '#/theme/generated/tokens'
 
 /** Mounted only while the popover is open, so local setup is read only then. */
 export function DevTools({ onNavigate }: { onNavigate: () => void }) {

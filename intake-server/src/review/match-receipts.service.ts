@@ -1,9 +1,12 @@
 import type { PoolClient } from 'pg'
+
 import { canonicalRecord } from '@invimport/contracts/json'
-import { sha256 } from '#/db/authority.ts'
+
 import { fail } from '#/capture/model.ts'
-import type { MatchReadReceipt } from './model.ts'
+import { sha256 } from '#/db/authority.ts'
+
 import { selectListReadReceipts, selectValidationManifest } from './match-validations.repository.ts'
+import type { MatchReadReceipt } from './model.ts'
 
 export type { MatchReadReceipt }
 

@@ -1,4 +1,3 @@
-import { canonicalRecord } from '@invimport/contracts/json'
 import type {
   DecidedTarget,
   MatchCandidateDto,
@@ -12,6 +11,8 @@ import type {
   MatchQuestionNoteDto,
 } from '@invimport/contracts'
 import { RESEARCH_GAP_FIELDS, validate } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
+
 import { searchable } from './keys.ts'
 
 /** What one settled search found, retained with its request. */

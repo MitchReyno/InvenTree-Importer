@@ -1,12 +1,15 @@
 import { screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
+
 import type {
   ProcessingStateDto,
   SessionContinuationDto,
   SessionStateDto,
 } from '@invimport/contracts'
+
 import { render } from '#/test/render'
 import { attemptHeader, history } from '#/test/session-history'
+
 import { SessionPageHeader } from './SessionPageHeader'
 
 // Written out by hand: an interrupted session continues on a message, so it never reads Failed,

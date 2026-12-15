@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import styled from 'styled-components'
-import { color, radius, ring, space, typeVar } from '#/theme/generated/tokens'
+
 import { Button, Spinner } from '#/components/ui'
 import type { UploadItem, UploadQueue } from '#/media/useUploadQueue'
+import { color, radius, ring, space, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
   item: UploadItem

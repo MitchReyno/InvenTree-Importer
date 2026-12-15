@@ -1,15 +1,16 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ownedResources } from '@invimport/test-kit/owned'
-import { provisionStageRunnerConnections } from '#/dev/connection-limit.ts'
-import { until } from '@invimport/test-kit/io'
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+import { until } from '@invimport/test-kit/io'
+import { ownedResources } from '@invimport/test-kit/owned'
+
+import { provisionStageRunnerConnections } from '#/dev/connection-limit.ts'
 import type { EffectsActivation } from '#/operations/effects-activation.service.ts'
-import { manualProcess } from '#test/support/manual-process.ts'
 import { approved, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
-import { describe } from 'node:test'
+import { manualProcess } from '#test/support/manual-process.ts'
 
 describe('effects-activation', () => {
   test(

@@ -1,14 +1,18 @@
-import { bindMediaStore } from './store-binding.ts'
-import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
-import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, realpath, unlink } from 'node:fs/promises'
-import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
+
 import type { PoolClient } from 'pg'
+
+import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
+
+import { IntakeError } from '#/errors/intake-error.ts'
+
 import { checkedDigest } from './blob-digest.ts'
 import { lockBlob } from './blob-locks.service.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
+import { bindMediaStore } from './store-binding.ts'
 
 /** Bytes on disk that no longer match their digest: a positive, permanent mismatch. */
 export class BlobCorruptError extends IntakeError {

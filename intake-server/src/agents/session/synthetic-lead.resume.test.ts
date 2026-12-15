@@ -1,17 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
-  OVERLONG_MARKING,
-  REFERENCE,
   leadBatch,
   leadInput,
   leadTurn,
+  OVERLONG_MARKING,
   pinnedId,
+  REFERENCE,
   type BatchOptions,
   type BatchSnapshot,
   type Call,
@@ -19,7 +20,6 @@ import {
   type Photo,
   type Reply,
 } from '#test/support/synthetic-lead-batch.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.resume', () => {
   type Checkpoint = Record<string, unknown>

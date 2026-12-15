@@ -1,7 +1,9 @@
 import type { PoolClient } from 'pg'
+
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
-import { selectQuestionFigures } from './question-details.repository.ts'
+
 import { FigureRow } from './model.ts'
+import { selectQuestionFigures } from './question-details.repository.ts'
 
 type FigureState = Pick<
   ProcessingQuestionFigureDto,

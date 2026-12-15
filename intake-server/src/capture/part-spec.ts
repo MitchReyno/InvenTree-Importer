@@ -1,4 +1,3 @@
-import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import {
   CatalogueDraftError,
   checkPartSpecDrafts,
@@ -8,7 +7,9 @@ import {
   type CaptureObservationDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
+
 import { IntakeError } from '#/errors/intake-error.ts'
+import { approvedTagNamesValid } from '#/inventory/tags.ts'
 
 export class PartSpecError extends IntakeError {
   constructor(public readonly code: string) {

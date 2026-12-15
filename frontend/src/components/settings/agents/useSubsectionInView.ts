@@ -1,5 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from 'react'
+
 import type { AgentSubsectionId } from '#/navigation/app-route'
+
 import { subsectionHeadingId } from './AgentSubsection'
 
 /** The reading line sits this far down the window; the heading last above it is being read. */

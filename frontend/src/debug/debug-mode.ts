@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+
 import { readPreference, writePreference, type PreferenceStorage } from '#/theme/device-preference'
 
 /** Debug mode shows IDs, revisions, hashes and raw states; it is stored on this device only. */

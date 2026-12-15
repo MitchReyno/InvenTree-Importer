@@ -1,22 +1,24 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { sessionPageHref, batchHref } from '#/navigation/batch-route'
-import type { ProcessingSource, SourceSession, WorkStep } from '#/processing/source'
-import type { StepSummary } from '#/processing/lot-steps'
-import { color, space, type } from '#/theme/generated/tokens'
+
+import type { MoreSessions } from '#/components/agents/LoadMore'
 import {
+  groundBehindOnField,
+  HelpButton,
   linkTouchArea,
   onField,
-  groundBehindOnField,
   PageStack,
-  HelpButton,
   StatePill,
   type WorkState,
 } from '#/components/ui'
+import { batchHref, sessionPageHref } from '#/navigation/batch-route'
+import type { StepSummary } from '#/processing/lot-steps'
+import type { ProcessingSource, SourceSession, WorkStep } from '#/processing/source'
+import { color, space, type } from '#/theme/generated/tokens'
+
 import { Card, CardTitle, Muted, QuestionRows } from './ProcessingParts'
-import { SessionRows } from './SessionRows'
 import type { OpenSession, RowRecovery } from './SessionRowItem'
-import type { MoreSessions } from '#/components/agents/LoadMore'
+import { SessionRows } from './SessionRows'
 
 type Props = {
   batchId: string

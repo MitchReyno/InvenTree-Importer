@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+
 import { readPreference, writePreference, type PreferenceStorage } from './device-preference'
 
 /** Where the electronics current lives: in the bar, behind the whole window, or fading down. */

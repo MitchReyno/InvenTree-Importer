@@ -1,15 +1,18 @@
 import type { PoolClient } from 'pg'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
+import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
+
+import { selectCurrentDependents, selectDependentSubjectIds } from './attempt-state.repository.ts'
 import { createAttempt, type ProcessingConfig } from './attempts.service.ts'
 import { supersedeJobAttempts } from './job-queue.service.ts'
+import { updateJobContinuationAttempt } from './jobs.repository.ts'
+import { selectAttemptDependencies } from './lanes.repository.ts'
 import { MAX_JOBS_PER_BATCH } from './limits.ts'
+import { reservedMediaFor } from './media.service.ts'
 import { fail } from './model.ts'
 import { lockProcessingAttempt, requireLotJob } from './state.service.ts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import { reservedMediaFor } from './media.service.ts'
-import { selectDependentSubjectIds, selectCurrentDependents } from './attempt-state.repository.ts'
-import { selectAttemptDependencies } from './lanes.repository.ts'
-import { updateJobContinuationAttempt } from './jobs.repository.ts'
 
 /** Rebuild the retained downstream closure after an answer; old dependency IDs never redirect. */
 export async function continueDependentJobs(

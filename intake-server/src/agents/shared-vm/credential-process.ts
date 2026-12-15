@@ -1,25 +1,27 @@
-import { keyRunner, keyCatalogReader, catalogByMethod, sweepIncompleteKeys } from './api-key.ts'
-import { isKeyCommand } from './credential-command.ts'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import type { Server } from 'node:net'
+import { dirname, join } from 'node:path'
 
+import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
+
+import { discardLog, type EventLog } from '#/events/log.ts'
+
+import { catalogByMethod, keyCatalogReader, keyRunner, sweepIncompleteKeys } from './api-key.ts'
+import { checkClaudeToken } from './claude-token-check.ts'
 import { CodexAccount } from './codex-login.ts'
-import { claudeStatusReader, codexStatusReader, startStatusService } from './credential-status.ts'
+import { codexCatalogReader, startCatalogService } from './credential-catalog.ts'
 import {
   claudeVersionRunner,
   codexCommandRunner,
+  isKeyCommand,
   startCommandService,
   type RetireClient,
 } from './credential-command.ts'
-import { VersionStore } from './credential-versions.ts'
-import { checkClaudeToken } from './claude-token-check.ts'
 import type { KeeperRetry } from './credential-intent.ts'
 import { prepareClaude, prepareCodex } from './credential-start.ts'
-import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { codexCatalogReader, startCatalogService } from './credential-catalog.ts'
+import { claudeStatusReader, codexStatusReader, startStatusService } from './credential-status.ts'
+import { VersionStore } from './credential-versions.ts'
 import type { StatusProvider } from './provider-status.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
 
 /**
  * A token check's own deadline: inside the worker's command budget, with room for the answer to

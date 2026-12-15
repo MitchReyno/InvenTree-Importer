@@ -1,9 +1,10 @@
-import { FilterChips } from '#/components/ui'
 import type { OperatorReviewDto } from '@invimport/contracts'
+
+import { FilterChips } from '#/components/ui'
 import {
   FILTER_LABELS,
-  REVIEW_FILTERS,
   matchesFilter,
+  REVIEW_FILTERS,
   type LotIds,
   type ReviewFilter,
 } from '#/operator/review-model'

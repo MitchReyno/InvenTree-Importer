@@ -1,9 +1,12 @@
 import { act, render, screen, within } from '@testing-library/react'
-import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { stubIntersectionObserver, stubPhoneViewport } from '#/test/viewport'
-import { BatchHeader } from './BatchHeader'
+
+import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
+
 import { CompactStatusContext } from '#/context'
+import { stubIntersectionObserver, stubPhoneViewport } from '#/test/viewport'
+
+import { BatchHeader } from './BatchHeader'
 
 const noSteps = {
   examine: {

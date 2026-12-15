@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import { Skeleton } from '#/components/ui'
+import { space } from '#/theme/generated/tokens'
 
 /** A session's steps and chat in skeleton blocks, until its history is read. */
 export function SessionSkeleton() {

@@ -1,22 +1,26 @@
 import type { Pool, PoolClient } from 'pg'
-import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+
 import {
   validate,
   type CaptureEditDto,
   type CaptureSnapshotDto,
-  type MatchCheckDto,
   type MatchBindingDto,
+  type MatchCheckDto,
   type MatchIdentityDto,
   type MatchKeyDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+
 import { lockCaptureForInputs } from '#/capture/capture.service.ts'
+import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { streamHeads } from '#/db/stream.repository.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
+import { batchInputVersion } from '#/processing/stage-policy.service.ts'
+
 import { choiceChanged, chosenPartPk, recordOperatorChoice, recordOwnParts } from './choice.ts'
 import {
   correctedIdentity,
@@ -24,13 +28,12 @@ import {
   followCorrections,
   recordIdentityCorrections,
 } from './correction.ts'
-import { keysOfIdentity, searchKeysOf } from './identity.ts'
-import { questionAmendmentCurrent } from './modes.ts'
-import { operatorKeys, operatorLot } from './keys.ts'
-import type { MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
+import { keysOfIdentity, searchKeysOf } from './identity.ts'
+import { operatorKeys, operatorLot } from './keys.ts'
 import { driftedLots } from './match.repository.ts'
-import { streamHeads } from '#/db/stream.repository.ts'
+import { questionAmendmentCurrent } from './modes.ts'
+import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { openMatchQuestion, standingOf } from './settle.ts'
 import {

@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+
 import type {
   AgentSettingsDto,
   BatchActivityDto,
@@ -8,14 +9,16 @@ import type {
   InboxListDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { deferred } from '#/test/deferred'
-import { fixtureScope, render } from '#/test/render'
-import { agentSettings } from '#/test/agent-settings'
-import { S, sessionList, sessionRow } from '#/test/agent-sessions'
-import { Batches } from './Batches'
+
 import { AgentSessions } from '#/components/agents/AgentSessions'
 import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
 import type { ProcessingClient } from '#/processing/types'
+import { S, sessionList, sessionRow } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
+import { deferred } from '#/test/deferred'
+import { fixtureScope, render } from '#/test/render'
+
+import { Batches } from './Batches'
 
 const batchOneId = '10000000-0000-4000-8000-000000000001'
 const batchTwoId = '10000000-0000-4000-8000-000000000002'

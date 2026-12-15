@@ -1,7 +1,8 @@
 import type { PoolClient } from 'pg'
+
 import { selectDeploymentWithTarget } from './deployments.repository.ts'
-import type { StockDeployment } from './source.service.ts'
 import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from './media-plan.ts'
+import type { StockDeployment } from './source.service.ts'
 
 export interface MediaDeployment extends Omit<StockDeployment, 'build' | 'capability'> {
   build: typeof MEDIA_EXECUTOR_BUILD

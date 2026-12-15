@@ -1,8 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type { CaptureObservationDto } from '@invimport/contracts'
+
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
-import { describe } from 'node:test'
 
 describe('vocabulary', () => {
   const context = '7c3e1d04-92ab-4f6e-b81d-000000000001'

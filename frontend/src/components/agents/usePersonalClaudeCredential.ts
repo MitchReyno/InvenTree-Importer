@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+
 import type { agentsClient } from '@invimport/contracts/client'
+
 import { useWriteGate } from '#/context'
 import { useDraftHandle } from '#/lifecycle/useDraftHandle'
 import { isBoundaryBlock } from '#/lifecycle/write-gate'
+
 import {
   classifyCredentialFailure,
   notSentReason,

@@ -1,21 +1,26 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import type { ManualIssueDto } from '@invimport/contracts'
+import { targetAgrees } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
-import { sha256, verifyBytes } from '#/db/authority.ts'
+
 import { fail } from '#/capture/model.ts'
+import { sha256, verifyBytes } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import type { PartBinding } from '#/execution/effects/effects-plan.ts'
+import { proveCompleteList } from '#/inventory/complete-list.ts'
 import type {
   MatchListResult,
   MatchReader,
   MatchRecordResult,
   MatchRowsByKind,
 } from '#/inventory/match-reads.ts'
-import type { MatchListKind, MatchListOperation } from '#/inventory/transport.ts'
-import { proveCompleteList } from '#/inventory/complete-list.ts'
 import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
+import type { MatchListKind, MatchListOperation } from '#/inventory/transport.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
+import { decidedTarget } from '#/processing/match/outcome.ts'
 import {
   pinnedValidationRefusal,
   validationFindings,
@@ -25,13 +30,9 @@ import {
   type ValidationSearch,
   type ValidationStanding,
 } from '#/processing/match/validation.ts'
-import { issue, type ManualMaterial } from './model.ts'
-import { resolvedTarget } from './resolved-target.ts'
-import type { PartBinding } from '#/execution/effects/effects-plan.ts'
-import { decidedTarget } from '#/processing/match/outcome.ts'
-import { targetAgrees } from '@invimport/contracts'
-import { redactRuns } from './run-access.service.ts'
-import type { ConfirmedFillReader, StageFacts } from './stage-plan.service.ts'
+import { batchInputVersion } from '#/processing/stage-policy.service.ts'
+
+import type { ManualConfig } from './authority.service.ts'
 import { matchReadDigest, type MatchReadReceipt } from './match-receipts.service.ts'
 import {
   insertListReadIntent,
@@ -40,7 +41,10 @@ import {
   insertMatchValidation,
   selectMatchValidations,
 } from './match-validations.repository.ts'
-import type { ManualConfig } from './authority.service.ts'
+import { issue, type ManualMaterial } from './model.ts'
+import { resolvedTarget } from './resolved-target.ts'
+import { redactRuns } from './run-access.service.ts'
+import type { ConfirmedFillReader, StageFacts } from './stage-plan.service.ts'
 
 /** What preparation and approval need to apply Match's gate: absent in a manual-only setup. */
 export interface MatchGateDeps {

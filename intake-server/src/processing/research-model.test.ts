@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { validate } from '@invimport/contracts'
-import { mediaInputManifest, researchInputManifest, sealed } from '#/processing/model.ts'
+
 import { processingInputIsCurrent } from '#/processing/authority.service.ts'
+import { mediaInputManifest, researchInputManifest, sealed } from '#/processing/model.ts'
 import { processingProfiles } from '#/processing/policy.ts'
-import { manualInputFixture, emptyProcessingMedia } from '#test/support/processing-input.ts'
-import { describe } from 'node:test'
+import { emptyProcessingMedia, manualInputFixture } from '#test/support/processing-input.ts'
 
 describe('research-model', () => {
   test('restricted input is additive and seals canonical admitted URLs without changing metadata-only input', () => {

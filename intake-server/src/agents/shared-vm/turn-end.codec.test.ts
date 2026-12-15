@@ -2,14 +2,15 @@
 // what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.functional.test.ts.
 // Rows marked `produced` cite the code that sends that error or frame today; `injected` rows are
 // input no current sender produces (a newer or forged peer, or a mutated error).
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import {
+  dropReporter,
   finalFrame,
   probeAnswer,
-  dropReporter,
   readFinalFrame,
   readProbeAnswer,
   readWorkerFrame,
@@ -20,7 +21,6 @@ import {
   type FieldDrop,
   type TurnEnd,
 } from '#/agents/shared-vm/turn-end.ts'
-import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 
 describe('shared-vm-turn-end-codec', () => {

@@ -1,21 +1,23 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import {
   HISTORY_HEADER,
   type AgentSessionListDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { legacySessionQuestion, lotSession, oneStepAsk } from '#test/support/sessions.ts'
-import { sealed } from '#/processing/model.ts'
-import { transaction } from '#/db/database.ts'
+
 import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { transaction } from '#/db/database.ts'
+import { sealed } from '#/processing/model.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
+import { legacySessionQuestion, lotSession, oneStepAsk } from '#test/support/sessions.ts'
 
 describe('session-tools', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

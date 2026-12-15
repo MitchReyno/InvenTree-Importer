@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import {
   validate,
   type BatchRecordsDto,
@@ -11,8 +12,8 @@ import {
   type RecordChangeDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
+
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 describe('record-edits', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

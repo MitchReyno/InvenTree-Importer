@@ -1,10 +1,12 @@
-import { Banner, Small, Button } from '#/components/ui'
-import { Form, Label, TextArea } from '#/forms'
 import { useForm } from 'react-hook-form'
+
 import type { CaptureSnapshotDto, OperatorIssueDto } from '@invimport/contracts'
+
+import { Banner, Button, Small } from '#/components/ui'
+import { Form, Label, TextArea } from '#/forms'
+import { useReportDirty } from '#/navigation/useReportDirty'
 import type { OperatorReviewClient } from '#/operator/types'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
-import { useReportDirty } from '#/navigation/useReportDirty'
 
 const MAX_REASON_LENGTH = 1024
 

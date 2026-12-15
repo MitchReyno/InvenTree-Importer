@@ -1,11 +1,14 @@
 import styled from 'styled-components'
+
 import type { BatchActivityEntryDto } from '@invimport/contracts'
+
 import { Button, EventTime, Small } from '#/components/ui'
 import { processingStepFor } from '#/navigation/batch-route'
+import { activityHeadline } from '#/processing/activity-words'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import { ActivitySubject } from './ActivitySubject'
 import { Muted, STEP_LABEL } from './ProcessingParts'
-import { activityHeadline } from '#/processing/activity-words'
 
 type Props = {
   batchId: string

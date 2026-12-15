@@ -1,36 +1,38 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
+
+import type { MediaEvidenceDto, MediaSnapshotDto } from '@invimport/contracts'
+
+import { useDevicePixelRatio } from '#/browser/useDevicePixelRatio'
+import { MediaNoteSummary } from '#/components/media/MediaNoteSummary'
 import {
-  media,
-  Small,
   Button,
   DebugDetails,
+  media,
   PanZoomStage,
   PhotoBackdrop,
   photoFocusRing,
-  type PanZoomHandle,
+  Small,
   VisuallyHidden,
+  type PanZoomHandle,
 } from '#/components/ui'
 import { ChoicePicker, Label, Select } from '#/forms'
-import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
-import type { MediaEvidenceDto, MediaSnapshotDto } from '@invimport/contracts'
-import {
-  evidenceFromHash,
-  withEvidence,
-  type EvidenceSelection,
-} from '#/operator/evidence-location'
-import { fullPreview, needsFullResolution, previewImage } from '#/media/images'
 import {
   mediaDisplayLabels,
   mediaIdentityLabels,
   type MediaIdentityLabels,
 } from '#/media/identity-labels'
-import { MediaNoteSummary } from '#/components/media/MediaNoteSummary'
-import { batchHref } from '#/navigation/batch-route'
-import { useDevicePixelRatio } from '#/browser/useDevicePixelRatio'
+import { fullPreview, needsFullResolution, previewImage } from '#/media/images'
 import { pageShape, STRIP_MIN_STAGE, viewerFit, type Size } from '#/media/photo-frame'
-import { pixelBox, requestZoom } from '#/media/zoom'
 import { useKeyedState } from '#/media/useKeyedState'
+import { pixelBox, requestZoom } from '#/media/zoom'
+import { batchHref } from '#/navigation/batch-route'
+import {
+  evidenceFromHash,
+  withEvidence,
+  type EvidenceSelection,
+} from '#/operator/evidence-location'
+import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 
 /** The narrowest viewer that places a rail beside a portrait page rather than below it. */
 const RAIL_BESIDE_MIN_WIDTH = 560

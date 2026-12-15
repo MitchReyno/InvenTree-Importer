@@ -1,5 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
+
 import type { Pool } from 'pg'
+
 import { nativeAttemptState } from '#/processing/reads.service.ts'
 
 /** Poll durable cancellation at a bounded rate; database uncertainty stops new native work. */

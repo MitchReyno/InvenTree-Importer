@@ -1,10 +1,11 @@
 import { canonical } from '@invimport/contracts/json'
-import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
+
 import {
   logicalEffectKey,
   type EffectOperation,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 
 export interface PartTransfer {
   artifactKey: string

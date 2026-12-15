@@ -1,4 +1,3 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn as spawnReal } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -6,11 +5,13 @@ import { EventEmitter } from 'node:events'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { performance } from 'node:perf_hooks'
 import { Writable } from 'node:stream'
+import { describe, test, type TestContext } from 'node:test'
+
+import { executedTuples, runs } from '@invimport/test-kit'
+
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
 import type { ChildOutputTap } from '#/agents/raw-output.ts'
 import { AgentChild as ParentAgentChild } from '#test/support/parent-agent-child.ts'
-import { executedTuples, runs } from '@invimport/test-kit'
-import { describe } from 'node:test'
 
 describe('child-differential', () => {
   /**

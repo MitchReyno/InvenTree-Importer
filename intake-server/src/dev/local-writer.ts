@@ -1,15 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { access, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+
 import type { Pool } from 'pg'
-import { LOCAL_DESIGNATED_ORIGIN } from '#/inventory/transport.ts'
-import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+
 import { selectDesignatedDeployment } from '#/execution/deployments.service.ts'
+import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { LOCAL_DESIGNATED_ORIGIN } from '#/inventory/transport.ts'
 import { designate } from '#/operations/designate.service.ts'
 import { refreshApplyGrants } from '#/operations/retained-apply.service.ts'
-import { grantManual } from '#/review/grants.ts'
 import { generatePassword, rolePasswordSql } from '#/redaction/secrets.ts'
+import { grantManual } from '#/review/grants.ts'
 import type { ManualRunnerConfig } from '#/review/runner.service.ts'
+
 import { localRunnerConfigPath, type LocalDevState, type LocalWriterState } from './state.ts'
 
 /** The label approvals name the local stack by. */

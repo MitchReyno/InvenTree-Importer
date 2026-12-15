@@ -1,14 +1,16 @@
 import { onlineManager, QueryObserver, type QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { deferred } from '#/test/deferred'
+
 import { HistoryChanged, UnqualifiedHistory, WritesBlocked } from '#/lifecycle/write-gate'
+import { deferred } from '#/test/deferred'
+
 import { createServerQueryClient } from './client'
 import { cancelVerified, freshReads, readReplacingCancels } from './fresh-reads'
 import {
-  REPLACED_READ_WAIT_MS,
-  REPLACEMENT_START_MS,
   ReadAbandoned,
   ReadUnavailable,
+  REPLACED_READ_WAIT_MS,
+  REPLACEMENT_START_MS,
 } from './replaced-reads'
 
 const scopeKey = ['intake', 'fixture']

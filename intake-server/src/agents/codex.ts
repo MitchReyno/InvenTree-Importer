@@ -1,11 +1,13 @@
-import { NativeSessionError } from './failure-model.ts'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import type { AgentSelectionDto } from '@invimport/contracts'
+
 import { AgentChild, record } from './child.ts'
 import type { NativeAgentHost } from './environment.ts'
-import { NativeAgentResult, decodeNativeResult } from './result.ts'
-import type { NativePrompt, NativeProgress } from './types.ts'
+import { NativeSessionError } from './failure-model.ts'
+import { decodeNativeResult, NativeAgentResult } from './result.ts'
+import type { NativeProgress, NativePrompt } from './types.ts'
 
 export const CODEX_CONFIG: Record<string, unknown> = {
   approval_policy: 'never',

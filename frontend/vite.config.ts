@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Connect, Plugin } from 'vite'
+
 import react from '@vitejs/plugin-react'
+import type { Connect, Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
 
 const frontend = fileURLToPath(new URL('.', import.meta.url))

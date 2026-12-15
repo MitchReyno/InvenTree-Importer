@@ -1,17 +1,17 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { once } from 'node:events'
-import { connect, createServer, type TLSSocket } from 'node:tls'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { GUEST_LANE } from '#test/support/vm-hops.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { connect, createServer, type TLSSocket } from 'node:tls'
+
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { describe } from 'node:test'
+import { pairing } from '#/agents/shared-vm/pair.ts'
+import { GUEST_LANE } from '#test/support/vm-hops.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
 
 describe('shared-vm-guest-claim', () => {
   test('the guest reports its claim once the first packet has arrived, not before', async (t) => {

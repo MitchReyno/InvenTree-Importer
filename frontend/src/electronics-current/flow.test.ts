@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest'
+
 import {
   FLOW_SPEED,
-  SEPARATION_RADIUS,
-  STIR_RADIUS_PX,
   flowTarget,
   relaxTowards,
   separate,
+  SEPARATION_RADIUS,
+  STIR_RADIUS_PX,
   stirFalloff,
   type FlowBody,
 } from './flow'

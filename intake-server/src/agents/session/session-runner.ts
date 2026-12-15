@@ -1,16 +1,64 @@
-import { failureCauseCode, NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { retainSessionFailure } from '#/agents/failures.ts'
+import { join } from 'node:path'
+
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import type {
   AgentSelectionDto,
+  ProcessingInputV7Dto,
   RawOutputCaptureDto,
   SessionFailureDto,
+  SessionInputDto,
+  SessionStateDto,
 } from '@invimport/contracts'
-import { RawOutputSink } from '#/agents/raw-output.ts'
+
+import { privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
+import { failureCauseCode, NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
+import { retainSessionFailure } from '#/agents/failures.ts'
 import type { RawOutputWriter } from '#/agents/raw-output-storage.ts'
-import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
-import { claimGate } from './claim-gate.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
+import { RawOutputSink } from '#/agents/raw-output.ts'
+import { agentBatchPauses, agentSessionInbox, agentSessions, agentSlots } from '#/agents/schema.ts'
+import {
+  requireSupervisorFence,
+  SupervisorLockLostError,
+  type SupervisorFence,
+} from '#/agents/supervisor-fence.ts'
+import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
+import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
+import {
+  acknowledgeSessionInbox,
+  deliverableInboxItem,
+  deliverablePayload,
+  lockInboxBatch,
+  pendingSessionInbox,
+  releaseInboxItems,
+} from '#/agents/tools/inbox.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
+import {
+  drainFenced,
+  parkSession,
+  sessionParked,
+  withholdTurnInbox,
+  type ParkReason,
+} from '#/agents/vm-drain.ts'
+import { evidenceNotes } from '#/capture/context-input.ts'
+import {
+  batchStream,
+  lockBatchArchivedShared,
+  lockBatchArchivedSharedForSend,
+  lockBatchRowShared,
+} from '#/capture/reads.service.ts'
+import { captureBatches } from '#/capture/schema.ts'
+import { appendEvent, sha256 } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { commands } from '#/db/schema.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventKind } from '#/live/topics.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { openingBrief, pageToken } from '#/processing/brief-pages.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
 import { supersedeJobAttempts } from '#/processing/job-queue.service.ts'
 import {
   LIVE_ATTEMPT_STATES,
@@ -19,13 +67,38 @@ import {
   sessionLineageFor,
   type LotGroup,
 } from '#/processing/lot-groups.service.ts'
+import { matchGate } from '#/processing/match/gate.ts'
+import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
+import { fail } from '#/processing/model.ts'
+import {
+  attemptJobId,
+  jobOpenQuestion,
+  jobsForShareNoWait,
+  lineageForShareNoWait,
+  readStageInstructions,
+  watchedAttemptState,
+} from '#/processing/reads.service.ts'
+import {
+  processingAttempts,
+  processingInputs,
+  processingProfileRecords,
+} from '#/processing/schema.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { webAccess } from '#/processing/session-policy.ts'
+import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
+import { expectedToolProfile } from '#/processing/stage-policy.service.ts'
+import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.service.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+
+import { claimGate } from './claim-gate.ts'
+import { groupBrief, type LotOpeningInput } from './group-opening.ts'
 import {
   claimGroupLots,
-  retainHeldLotWaits,
   groupLive,
   groupOpenQuestions,
   lockGroupJobs,
   memberWork,
+  retainHeldLotWaits,
   type MemberWork,
 } from './group-turn.ts'
 import {
@@ -33,97 +106,30 @@ import {
   deliveryLineages,
   GroupDeliveries,
   groupPendingInbox,
+  nextGroupDelivery,
   resumeOwed,
   resumeWithdrawn,
-  nextGroupDelivery,
   turnOwed,
 } from './lot-delivery.ts'
-import { groupBrief, type LotOpeningInput } from './group-opening.ts'
-import { join } from 'node:path'
-import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
-import type { Pool, PoolClient } from 'pg'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import type { ProcessingInputV7Dto, SessionInputDto, SessionStateDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { appendEvent, sha256 } from '#/db/authority.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import type { EventKind } from '#/live/topics.ts'
-import { captureBatches } from '#/capture/schema.ts'
-import { commands } from '#/db/schema.ts'
-import {
-  drainFenced,
-  parkSession,
-  sessionParked,
-  withholdTurnInbox,
-  type ParkReason,
-} from '#/agents/vm-drain.ts'
-import {
-  processingAttempts,
-  processingInputs,
-  processingProfileRecords,
-} from '#/processing/schema.ts'
-import { lockProcessingAttempt, transitionAttempt } from '#/processing/state.service.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { webAccess } from '#/processing/session-policy.ts'
-import { expectedToolProfile } from '#/processing/stage-policy.service.ts'
-import { openingBrief, pageToken } from '#/processing/brief-pages.service.ts'
-import { fail } from '#/processing/model.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
-import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import { agentBatchPauses, agentSessionInbox, agentSessions, agentSlots } from '#/agents/schema.ts'
-import { privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
-import { recordSentEffort, recordSessionProgress } from './sessions.ts'
-import {
-  requireSupervisorFence,
-  SupervisorLockLostError,
-  type SupervisorFence,
-} from '#/agents/supervisor-fence.ts'
-import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
-import {
-  acknowledgeSessionInbox,
-  deliverableInboxItem,
-  lockInboxBatch,
-  pendingSessionInbox,
-  releaseInboxItems,
-  deliverablePayload,
-} from '#/agents/tools/inbox.ts'
-import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
-import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
-import { syntheticTurn } from './synthetic-turn.ts'
-import { nativeDriver } from './turn-runtime.ts'
-import {
-  claimSessionSlot,
-  recordSlotTurn,
-  recordTurnChild,
-  requireTurnOwned,
-  SlotLockBusy,
-  releaseSessionSlot,
-  TurnAttemptNotRunning,
-  type TurnChild,
-} from './slots.ts'
 import {
   SessionCapacityUnavailable,
   SessionResumeUnavailable,
   type SessionTurn,
 } from './session-adapters.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { recordSentEffort, recordSessionProgress } from './sessions.ts'
+import {
+  claimSessionSlot,
+  recordSlotTurn,
+  recordTurnChild,
+  releaseSessionSlot,
+  requireTurnOwned,
+  SlotLockBusy,
+  TurnAttemptNotRunning,
+  type TurnChild,
+} from './slots.ts'
+import { syntheticTurn } from './synthetic-turn.ts'
+import { nativeDriver } from './turn-runtime.ts'
 import { workerRuns } from './worker-profiles.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import {
-  batchStream,
-  lockBatchArchivedShared,
-  lockBatchArchivedSharedForSend,
-  lockBatchRowShared,
-} from '#/capture/reads.service.ts'
-import {
-  attemptJobId,
-  watchedAttemptState,
-  jobsForShareNoWait,
-  jobOpenQuestion,
-  readStageInstructions,
-  lineageForShareNoWait,
-} from '#/processing/reads.service.ts'
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 /**

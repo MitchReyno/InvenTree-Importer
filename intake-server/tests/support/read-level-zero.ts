@@ -1,4 +1,5 @@
 import { Ajv2020 } from 'ajv/dist/2020.js'
+
 import { schemas, validInt64 } from '@invimport/contracts'
 
 type Read =

@@ -1,5 +1,7 @@
 import sharp from 'sharp'
+
 import { regionTrigonometry, type ViewLayout } from '@invimport/contracts/media'
+
 import { MEDIA_LIMITS } from './decoder-protocol.ts'
 import { sampleRotatedWindow, type RotatedWindow } from './rotated-region.ts'
 

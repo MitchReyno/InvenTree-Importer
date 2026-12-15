@@ -1,8 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ChildProcess, spawn } from 'node:child_process'
+import { describe, test } from 'node:test'
+
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
-import { describe } from 'node:test'
 
 describe('owned-resources', () => {
   /** Resolves after pending callbacks and promise jobs have had a turn. */

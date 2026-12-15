@@ -1,10 +1,8 @@
-import { sessionList, sessionRow } from '#/test/agent-sessions'
-import { sessionPageHref } from '#/navigation/batch-route'
+import { onlineManager } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
-import { IntakeRequestError } from '@invimport/contracts/client'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
-import { onlineManager } from '@tanstack/react-query'
+
 import {
   validate,
   type CaptureSnapshotDto,
@@ -12,14 +10,16 @@ import {
   type ProcessingSnapshotDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
-import { ProcessingWorkspace } from './ProcessingWorkspace'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { ApiClientsProvider } from '#/context'
+import { sessionPageHref } from '#/navigation/batch-route'
+import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
-import type { ProcessingClient } from '#/processing/types'
-import { ApiClientsProvider } from '#/context'
+import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { agentSettings } from '#/test/agent-settings'
-import { attemptHeader, history as sessionHistory, input } from '#/test/session-history'
 import {
   attemptId,
   batch,
@@ -35,6 +35,9 @@ import {
   subjectId,
   waitingHistory,
 } from '#/test/processing-workspace'
+import { attemptHeader, input, history as sessionHistory } from '#/test/session-history'
+
+import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 afterEach(() => {
   onlineManager.setOnline(true)

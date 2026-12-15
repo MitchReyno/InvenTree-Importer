@@ -1,22 +1,24 @@
 import styled from 'styled-components'
-import { color, size, space, typeVar } from '#/theme/generated/tokens'
+
 import type {
   CaptureSnapshotDto,
   MediaSnapshotDto,
   OperatorLotDto,
   OperatorReviewDto,
 } from '@invimport/contracts'
+
 import { display } from '#/capture/display'
+import { DataTable, Pill, Small, type DataColumn, type DataRow } from '#/components/ui'
+import { partFacts } from '#/operator/part-facts'
 import {
-  PROVENANCE_LABELS,
   blockingIssues,
   lotLocationFact,
   lotProvenance,
   openWarnings,
+  PROVENANCE_LABELS,
   type Provenance,
 } from '#/operator/review-model'
-import { partFacts } from '#/operator/part-facts'
-import { Pill, Small, DataTable, type DataColumn, type DataRow } from '#/components/ui'
+import { color, size, space, typeVar } from '#/theme/generated/tokens'
 
 export interface ReviewTableProps {
   batch: CaptureSnapshotDto

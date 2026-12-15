@@ -1,5 +1,6 @@
-import { useCallback, useSyncExternalStore } from 'react'
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import { useCallback, useSyncExternalStore } from 'react'
+
 import { freshReads } from './fresh-reads'
 
 /** How current a tracked read must be: `shown` allows a refresh in flight; `settled` does not. */

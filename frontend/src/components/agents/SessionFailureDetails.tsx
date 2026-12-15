@@ -1,12 +1,15 @@
-import styled from 'styled-components'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
-import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useId, useState } from 'react'
+import styled from 'styled-components'
+
 import type { SessionFailureDto, SessionFailureSummaryDto } from '@invimport/contracts'
-import { serverQueryKey } from '#/queries/scope'
+
 import { Button, DebugDetails, Link, Spinner } from '#/components/ui'
 import { useServerScope } from '#/context'
 import { useDebugMode } from '#/debug/debug-mode'
+import { serverQueryKey } from '#/queries/scope'
+import { color, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { FailureSummary } from './FailureSummary'
 
 /** Reads a failure's details; `jobId` is the lot whose view of the session its recovery is for. */

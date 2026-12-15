@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode, useState } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import { ChoicePicker, type PickerChoice } from './ChoicePicker'
 
 const lots: PickerChoice[] = [

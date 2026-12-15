@@ -1,9 +1,12 @@
-import type { PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
+import type { MatchLotDto, MatchQuestionDto, MatchWorkDto } from '@invimport/contracts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { answerRefusal } from './answers.ts'
 import { processingMatches, processingMatchQuestions } from './schema.ts'
-import type { MatchLotDto, MatchQuestionDto, MatchWorkDto } from '@invimport/contracts'
 
 /** The stages a lot's Match work can belong to. */
 export type MatchOwningStage = 'examine' | 'research'

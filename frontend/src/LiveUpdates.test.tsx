@@ -1,18 +1,20 @@
-import { useState } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+
 import { LIVE_PROTOCOL, LIVE_TOPICS, validate, type ProviderStatusDto } from '@invimport/contracts'
-import { ServerStateProvider } from './components/query/ServerStateProvider'
-import { createServerQueryClient } from './queries/client'
-import { serverQueryKey } from './queries/scope'
-import { fixtureScope } from './test/render'
+
+import { useProviderStatus, type ProviderStatusState } from './components/agents/useProviderStatus'
 import { LiveUpdates } from './components/operations/LiveUpdates'
+import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { useRetainedPollInterval, useUpdateHealth, WriteGateContext } from './context'
 import { createWriteGate } from './lifecycle/write-gate'
-import { useFreshRead } from './queries/useFreshRead'
+import { createServerQueryClient } from './queries/client'
 import { freshReads } from './queries/fresh-reads'
-import { useProviderStatus, type ProviderStatusState } from './components/agents/useProviderStatus'
+import { serverQueryKey } from './queries/scope'
+import { useFreshRead } from './queries/useFreshRead'
+import { fixtureScope } from './test/render'
 
 class Socket {
   static instances: Socket[] = []

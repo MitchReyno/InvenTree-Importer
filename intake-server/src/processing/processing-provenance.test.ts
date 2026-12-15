@@ -1,10 +1,13 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { validate, type MediaInputManifestDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { canonicalMedia } from '#/media/encoding.service.ts'
+
+import { AUTOMATION_NOTE_TEXT, automationNoteId } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
+import { canonicalMedia } from '#/media/encoding.service.ts'
 import {
   inputManifest,
   mediaInputManifest,
@@ -12,9 +15,7 @@ import {
   sealed,
 } from '#/processing/model.ts'
 import { catalogueSources, validateProposalSources } from '#/processing/provenance.ts'
-import { AUTOMATION_NOTE_TEXT, automationNoteId } from '#/capture/context-input.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
-import { describe } from 'node:test'
 
 describe('processing-provenance', () => {
   /** Descriptor fixture only; no decoder, media bytes, model or provider is invoked. */

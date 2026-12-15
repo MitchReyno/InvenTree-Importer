@@ -1,5 +1,6 @@
-import type { PoolClient } from 'pg'
 import { sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 
 export interface TransactionIdentity {

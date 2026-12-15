@@ -1,5 +1,6 @@
 import { escapeIdentifier, type Pool, type PoolClient } from 'pg'
-import { lockedSession, LOCK_WAIT_MS, TEMPLATE_LOCK } from './database.ts'
+
+import { LOCK_WAIT_MS, lockedSession, TEMPLATE_LOCK } from './database.ts'
 
 const SWEEP_LOCK = "hashtextextended('bench-intake-test-sweep',0)"
 

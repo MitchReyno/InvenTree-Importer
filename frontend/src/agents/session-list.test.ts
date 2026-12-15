@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
+
 import { S, sessionList, sessionRow } from '#/test/agent-sessions'
+
 import { mergedRows } from './session-list'
 
 const rows = (pages: Parameters<typeof mergedRows>[0]) =>

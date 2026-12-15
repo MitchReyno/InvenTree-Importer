@@ -1,4 +1,3 @@
-import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_QUERY_MAX_CHARACTERS,
@@ -10,11 +9,14 @@ import {
   type CatalogueSearchDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import type { ListOperation, ReadOperation } from '#/inventory/transport.ts'
-import { readBoundedBody } from './bounded-body.ts'
+
 import { storableText } from '#/db/storable-text.ts'
-import { fail } from './model.ts'
 import { IntakeError, type ErrorContext } from '#/errors/intake-error.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import type { ListOperation, ReadOperation } from '#/inventory/transport.ts'
+
+import { readBoundedBody } from './bounded-body.ts'
+import { fail } from './model.ts'
 
 export type { ListOperation }
 

@@ -1,11 +1,23 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { verifyBytes } from '#/db/authority.ts'
 import {
-  retainPartTransfers,
   requirePartTransfers,
+  retainPartTransfers,
 } from '#/execution/attachments/part-attachment-index.service.ts'
 import { selectPriorPartRunPlan, selectRunPlan } from '#/execution/runs.repository.ts'
+
+import {
+  companyCreateKey,
+  decodeEffectsPlan,
+  locationCreateKey,
+  logicalEffectKey,
+  type EffectsPlan,
+  type RecordPrior,
+} from './effects-plan.ts'
+import { supportedStates } from './effects-state.service.ts'
 import {
   insertPartIdentity,
   insertRecordIdentity,
@@ -17,15 +29,6 @@ import {
   selectSupportedOperations,
 } from './identities.repository.ts'
 import { selectMatchingAssessment } from './supported-assessments.repository.ts'
-import { supportedStates } from './effects-state.service.ts'
-import {
-  companyCreateKey,
-  decodeEffectsPlan,
-  locationCreateKey,
-  logicalEffectKey,
-  type EffectsPlan,
-  type RecordPrior,
-} from './effects-plan.ts'
 
 export function indexedSupportedOperations(plan: EffectsPlan) {
   return [

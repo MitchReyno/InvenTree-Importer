@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
+
 import {
   schemas,
   type BulkEditDto,
@@ -7,16 +8,18 @@ import {
   type IssueDispositionDto,
   type RestructureDto,
 } from '@invimport/contracts'
-import { pathId, commandKey } from '#/api/request.ts'
+
+import { deliverInstructions } from '#/agents/instructions.ts'
+import { commandKey, pathId } from '#/api/request.ts'
+import { CaptureError, fail } from '#/capture/model.ts'
 import { bootstrap } from '#/config.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
-import { CaptureError, fail } from '#/capture/model.ts'
-import type { ManualConfig } from '#/review/authority.service.ts'
-import { operatorReviewService } from './operator-review.service.ts'
-import { deliverInstructions } from '#/agents/instructions.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
+
+import { operatorReviewService } from './operator-review.service.ts'
 
 function safeError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
   if (error instanceof CommandPayloadConflict) {

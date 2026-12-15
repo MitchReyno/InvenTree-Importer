@@ -1,8 +1,8 @@
 import {
   specReferenceLabel,
   type BatchRecordDto,
-  type CaptureSnapshotDto,
   type CapturePartSpecDto,
+  type CaptureSnapshotDto,
   type RecordOriginDto,
 } from '@invimport/contracts'
 

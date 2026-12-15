@@ -1,7 +1,10 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+
 import { validate, type BatchActivityEntryDto } from '@invimport/contracts'
-import { H, agent, at, input, observation, proposal, question } from '#/test/session-history'
+
+import { agent, at, H, input, observation, proposal, question } from '#/test/session-history'
+
 import { RecentActivity } from './RecentActivity'
 
 type Entry = BatchActivityEntryDto['entry']

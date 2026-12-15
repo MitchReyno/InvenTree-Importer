@@ -1,7 +1,8 @@
 import js from '@eslint/js'
-import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
+import globals from 'globals'
 import tseslint from 'typescript-eslint'
+
 import readability from '../tooling/eslint/readability.mjs'
 import typedRules from '../tooling/eslint/typed-rules.mjs'
 import { frontendUnitTestFiles, unitTestImportRule } from '../tooling/test-placement/eslint.mjs'

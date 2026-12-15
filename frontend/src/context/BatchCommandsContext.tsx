@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
+
 import type { CaptureEdit, CaptureObserve } from '#/capture/types'
 
 /** The open batch's capture commands, owned by `Batch`. */

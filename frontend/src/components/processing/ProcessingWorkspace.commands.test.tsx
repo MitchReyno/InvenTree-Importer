@@ -1,18 +1,19 @@
-import { sessionList } from '#/test/agent-sessions'
+import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
-import { setDebugMode } from '#/test/debug-mode'
-import { onlineManager, type QueryClient } from '@tanstack/react-query'
-import { cancelVerified, freshReads } from '#/queries/fresh-reads'
+
 import { validate, type ProcessingSnapshotDto } from '@invimport/contracts'
-import { ProcessingWorkspace } from './ProcessingWorkspace'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
-import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
-import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider } from '#/context'
+import type { ProcessingClient } from '#/processing/types'
+import { createServerQueryClient } from '#/queries/client'
+import { cancelVerified, freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
+import { sessionList } from '#/test/agent-sessions'
 import { agentSettings } from '#/test/agent-settings'
+import { setDebugMode } from '#/test/debug-mode'
 import {
   attemptId,
   batch,
@@ -26,6 +27,8 @@ import {
   snapshot,
   subjectId,
 } from '#/test/processing-workspace'
+
+import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 /** A `/1` question's spec, which these fixtures all carry. */
 function legacySpec(question: ProcessingSnapshotDto['jobs'][number]['questions'][number]) {

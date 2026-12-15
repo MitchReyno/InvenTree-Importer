@@ -1,8 +1,10 @@
-import type { PoolClient } from 'pg'
 import { and, asc, eq, isNotNull, notExists, or } from 'drizzle-orm'
-import { captureBatches } from '#/capture/schema.ts'
+import type { PoolClient } from 'pg'
+
 import type { CaptureBinding } from '#/capture/model.ts'
+import { captureBatches } from '#/capture/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import {
   mediaDecodeClaims,
   mediaDecodeCommands,

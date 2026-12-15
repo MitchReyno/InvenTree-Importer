@@ -1,7 +1,9 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import { DEBUG_STORAGE_KEY, debugModeController } from '#/debug/debug-mode'
 import { render } from '#/test/render'
+
 import { DeveloperSection } from './DeveloperSection'
 
 const readiness = {

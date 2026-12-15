@@ -1,8 +1,10 @@
 import styled from 'styled-components'
-import { color, size, space } from '#/theme/generated/tokens'
+
+import type { CaptureSnapshotDto, MediaEvidenceDto } from '@invimport/contracts'
+
 import { media, Small } from '#/components/ui'
 import type { EditMedia } from '#/media/types'
-import type { CaptureSnapshotDto, MediaEvidenceDto } from '@invimport/contracts'
+import { color, size, space } from '#/theme/generated/tokens'
 
 interface Props {
   batch: CaptureSnapshotDto

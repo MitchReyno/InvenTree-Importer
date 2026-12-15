@@ -1,6 +1,8 @@
 import { Mesh, Sprite } from 'three'
 import { afterEach, expect, test } from 'vitest'
+
 import { PART_WEIGHTS, partBuilders, pickPartType } from './catalogue'
+import { CLEAR_GLASS_OPACITY, fills } from './finishes'
 import {
   createOutlineKit,
   GLASS_RENDER_ORDER,
@@ -9,7 +11,6 @@ import {
   LIT_NUMERAL_RENDER_ORDER,
   type OutlineKit,
 } from './outline-kit'
-import { CLEAR_GLASS_OPACITY, fills } from './finishes'
 import type { PartType } from './part-model'
 import { box } from './shapes'
 

@@ -1,27 +1,39 @@
-import { cutoverPhase } from '#/config.ts'
-import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
-import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.service.ts'
-import { migrateDevEffects } from './effects-migration.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, writeFile, access } from 'node:fs/promises'
+import { access, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { manualFixture } from '../../tests/support/manual.ts'
+
 import type { Pool } from 'pg'
-import { database } from '#/db/database.ts'
+
+import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
+import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
+import { cutoverPhase } from '#/config.ts'
+import { database } from '#/db/database.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import type { EventLog } from '#/events/log.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.service.ts'
+import { grantFoundation, grantProjection } from '#/operations/grants.ts'
+import { migrate } from '#/operations/migrate.service.ts'
+import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
+import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
+import { grantManual } from '#/review/grants.ts'
+
+import { manualFixture } from '../../tests/support/manual.ts'
+import { ensureAgentWriter } from './agent-writer.ts'
 import {
   provisionStageRunnerConnections,
   raiseConnectionLimit,
   WEB_CONNECTION_LIMIT,
 } from './connection-limit.ts'
-import { migrate } from '#/operations/migrate.service.ts'
-import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
-import type { EventLog } from '#/events/log.ts'
-import { runEntrypoint } from '#/events/entrypoint.ts'
-import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
+import { migrateDevEffects } from './effects-migration.ts'
+import { readLocalInventree, readLocalWriter } from './local-inventree.ts'
+import { removeLocalRunnerConfig, saveDevState, startLocalWriter } from './local-writer.ts'
+import { developmentAdmin, serverIdentity } from './pg-identity.ts'
+import { readonlyState } from './readonly-setup.ts'
+import { bindRetainedRunner, grantRetainedRunner } from './retained-grants.ts'
+import { reownProcessingRows } from './scheduler-owner.ts'
+import { setupRefusal } from './setup-refusal.ts'
 import {
   assertStateServer,
   readDevState,
@@ -30,18 +42,7 @@ import {
   type FakeDevState,
   type LocalDevState,
 } from './state.ts'
-import { reownProcessingRows } from './scheduler-owner.ts'
-import { developmentAdmin, serverIdentity } from './pg-identity.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
-import { readonlyState } from './readonly-setup.ts'
-import { readLocalInventree, readLocalWriter } from './local-inventree.ts'
-import { removeLocalRunnerConfig, saveDevState, startLocalWriter } from './local-writer.ts'
-import { setupRefusal } from './setup-refusal.ts'
-import { ensureAgentWriter } from './agent-writer.ts'
-import { bindRetainedRunner, grantRetainedRunner } from './retained-grants.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
-import { grantManual } from '#/review/grants.ts'
 
 function adminUrl() {
   return developmentAdmin(process.env)

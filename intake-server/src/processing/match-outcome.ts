@@ -1,4 +1,5 @@
 import type { MatchBindingDto, MatchOutcomeDto, SealedMatchDto } from '@invimport/contracts'
+
 import { fail, type Stage } from './model.ts'
 
 /** The lot stages a `/7` input is sealed for; Match never queues Inventory. */

@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, test } from 'vitest'
+
 import { debugModeController } from '#/debug/debug-mode'
+
 import { DebugDetails } from './DebugDetails'
 import { DebugPanel } from './DebugPanel'
 

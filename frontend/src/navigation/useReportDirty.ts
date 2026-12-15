@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+
 import { reportDirty, type DirtyReport, type UnsavedChange } from './unsaved-changes'
 
 const NONE: readonly UnsavedChange[] = []

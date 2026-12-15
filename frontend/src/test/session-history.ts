@@ -1,7 +1,7 @@
 import {
   validate,
-  type CatalogueProposalDto,
   type BriefEntryDto,
+  type CatalogueProposalDto,
   type SessionHistoryAttemptDto,
   type SessionHistoryBriefDto,
   type SessionHistoryBriefRefDto,

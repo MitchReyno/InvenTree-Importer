@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { createServer } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, readFile, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+
 import { HISTORY_HEADER } from '@invimport/contracts'
 import { freePort, until } from '@invimport/test-kit/io'
+
 import { database } from '#/db/database.ts'
-import { processingCheckpoint } from '#test/support/processing-process.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
+import { processingCheckpoint } from '#test/support/processing-process.ts'
 
 describe('dev-environment', () => {
   const repository = fileURLToPath(new URL('../../../', import.meta.url))

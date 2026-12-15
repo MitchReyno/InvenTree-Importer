@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
-import { useDirtySources } from '#/operator/useDirtySources'
+
+import { BulkBar, Button } from '#/components/ui'
+import { useBatchCommands } from '#/context'
 import { blockingIssues, openWarnings } from '#/operator/review-model'
 import type { OperatorReviewClient } from '#/operator/types'
-import { BulkBar, Button } from '#/components/ui'
+import { useDirtySources } from '#/operator/useDirtySources'
+import { space } from '#/theme/generated/tokens'
+
 import { BulkEditPanel } from './BulkEditPanel'
 import { RestructureDialog } from './RestructureDialog'
 import { ReviewTable, type ReviewTableProps } from './ReviewTable'
-import { useBatchCommands } from '#/context'
 
 const MAX_MERGE_LOTS = 10
 

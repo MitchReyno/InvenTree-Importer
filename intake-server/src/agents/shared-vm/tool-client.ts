@@ -1,13 +1,15 @@
-import type { TurnCredential } from './lane-binding.ts'
-import { evidenceRequest } from './evidence-request.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
-import { dropReporter, readWorkerFrame, turnEndError } from './turn-end.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { connect } from 'node:net'
 import { once } from 'node:events'
-import { guestEvidenceReplyLimit, Frames } from './frames.ts'
+import { connect } from 'node:net'
+
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+
+import { evidenceRequest } from './evidence-request.ts'
+import { Frames, guestEvidenceReplyLimit } from './frames.ts'
+import type { TurnCredential } from './lane-binding.ts'
 import type { nativeTurn } from './native-turn.ts'
 import { awaitTrailer, RAW_OUTPUT_FIELD, remainingMs, trailerSource } from './raw-output-trailer.ts'
+import { dropReporter, readWorkerFrame, turnEndError } from './turn-end.ts'
 
 /** Whether this image's tool worker and supervisor were launched to negotiate the trailer. */
 export function rawOutputHandshake(env: NodeJS.ProcessEnv = process.env) {

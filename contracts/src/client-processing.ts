@@ -1,12 +1,12 @@
+import { successfulData } from './client-policy.ts'
+import { commandHeaders, typedClient } from './client-runtime.ts'
+import type { MatchAnswerDto, MatchBatchAnswerDto, MatchCheckDto } from './match.ts'
 import type {
-  ProcessingStartDto,
-  ProcessingCancellationDto,
   ProcessingAnswerDto,
+  ProcessingCancellationDto,
+  ProcessingStartDto,
 } from './processing.ts'
 import type { SessionInboxSubmissionDto, SessionReplacementDto } from './sessions.ts'
-import type { MatchAnswerDto, MatchBatchAnswerDto, MatchCheckDto } from './match.ts'
-import { successfulData } from './client-policy.ts'
-import { typedClient, commandHeaders } from './client-runtime.ts'
 
 /** Application commands only; private runner capabilities never enter the client. */
 export function processingClient(

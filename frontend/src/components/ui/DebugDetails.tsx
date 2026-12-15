@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { useDebugMode } from '#/debug/debug-mode'
 import { color, radius, space, type } from '#/theme/generated/tokens'
+
 import { DebugRows, type DebugRow } from './DebugRows'
 
 type DebugDetailsProps = {

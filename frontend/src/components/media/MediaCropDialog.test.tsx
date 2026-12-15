@@ -1,9 +1,12 @@
-import { render } from '#/test/render'
 import { act, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import type { MediaEditDto, MediaSnapshotDto, MediaVersionDto } from '@invimport/contracts'
+
+import { render } from '#/test/render'
+
 import { MediaCropDialog } from './MediaCropDialog'
 
 const version: MediaVersionDto = {

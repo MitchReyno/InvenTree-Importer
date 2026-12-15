@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react'
 import styled, { css } from 'styled-components'
-import { mastheadMotionController } from '#/theme/masthead-motion'
+
 import { media } from '#/components/ui'
 import type { CurrentLayout, ElectronicsCurrentController } from '#/electronics-current/scene'
 import type { ThemeId } from '#/theme/generated/tokens'
+import { mastheadMotionController } from '#/theme/masthead-motion'
+
 import { barGapMask, compactBarGapMask } from './current-masks'
 
 // three.js r163+ renders through WebGL 2 only. Detect it before loading the

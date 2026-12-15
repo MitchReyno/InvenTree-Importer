@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+
 import {
   validate,
   type CaptureSnapshotDto,
@@ -7,11 +8,13 @@ import {
   type SessionGroupLotDto,
   type SessionStateDto,
 } from '@invimport/contracts'
-import { WORK_STATE } from '#/components/ui'
-import { lotStepWord, lotSteps, stepSummary } from '#/processing/lot-steps'
-import { lotStatus, retainedJobsSource } from '#/processing/source'
 import { continuationFor } from '@invimport/contracts/testing'
-import { H, at, attemptHeader, history } from '#/test/session-history'
+
+import { WORK_STATE } from '#/components/ui'
+import { lotSteps, lotStepWord, stepSummary } from '#/processing/lot-steps'
+import { lotStatus, retainedJobsSource } from '#/processing/source'
+import { at, attemptHeader, H, history } from '#/test/session-history'
+
 import { LotStatusPill } from './LotStatusPill'
 import { ProcessingJobCard } from './ProcessingJobCard'
 import { SessionDrawerHeader } from './SessionDrawerHeader'

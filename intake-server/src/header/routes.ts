@@ -1,16 +1,19 @@
-import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance } from 'fastify'
+
 import {
   schemas,
   type ConnectionStatusDto,
   type HeaderWorkDto,
   type HeaderWorkQueryDto,
 } from '@invimport/contracts'
+
 import { readModelError } from '#/api/errors.ts'
-import { bootstrap, type DevConfig } from '#/config.ts'
-import { connectionStatus, type ConnectionStatusReader } from './connection.ts'
+import { forReadLevel } from '#/api/read-level.ts'
 import { fail } from '#/capture/model.ts'
+import { bootstrap, type DevConfig } from '#/config.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+
+import { connectionStatus, type ConnectionStatusReader } from './connection.ts'
 
 /** Older clients validate a closed response schema. Only callers opting in receive the root observation. */
 function formatObservation(result: ConnectionStatusDto, format: unknown) {

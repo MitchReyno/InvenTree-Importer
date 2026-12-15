@@ -2,6 +2,7 @@ import websocket from '@fastify/websocket'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import type { WebSocket } from 'ws'
+
 import {
   LIVE_PROTOCOL,
   validate,
@@ -10,13 +11,15 @@ import {
   type LiveSubscribeDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { requestRecorder } from '#/events/request-recorder.ts'
-import { projectHeads } from './projection.ts'
-import { PROJECTION_DEADLINE_MS, ProjectionAborted, projectionGate } from './projection-gate.ts'
+
 import { sendLiveFrame } from './frames.ts'
+import { PROJECTION_DEADLINE_MS, ProjectionAborted, projectionGate } from './projection-gate.ts'
+import { projectHeads } from './projection.ts'
 
 const MAX_CONNECTIONS = 8
 const READ_INTERVAL_MS = 1000

@@ -1,18 +1,19 @@
 import { useRef, useState } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type {
-  CatalogueRecordDto,
   CaptureDefaultLocationSettingDto,
   CaptureReferenceDraftDto,
+  CatalogueRecordDto,
 } from '@invimport/contracts'
-import type { Snapshot } from '#/capture/types'
+
 import { referenceLabel } from '#/capture/settings-model'
+import type { CaptureObserve, Snapshot } from '#/capture/types'
 import { useIntentTicket } from '#/capture/useIntentTicket'
 import type { useCatalogue } from '#/catalogue/useCatalogue'
-import { Small, Subheading, Button } from '#/components/ui'
-import { SearchableReferencePicker, Field, Input, Label } from '#/forms'
-import type { CaptureObserve } from '#/capture/types'
+import { Button, Small, Subheading } from '#/components/ui'
+import { Field, Input, Label, SearchableReferencePicker } from '#/forms'
+import { space } from '#/theme/generated/tokens'
 
 type LocationDraft = Extract<CaptureReferenceDraftDto, { kind: 'location' }>
 type Catalogue = ReturnType<typeof useCatalogue>

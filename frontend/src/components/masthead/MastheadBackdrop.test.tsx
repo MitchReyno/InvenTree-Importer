@@ -1,8 +1,10 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import { createElectronicsCurrent } from '#/electronics-current/scene'
 import { mastheadStyleController, type MastheadStyle } from '#/theme/masthead-style'
+
 import { Masthead } from './Masthead'
 import { MastheadBackdrop } from './MastheadBackdrop'
 

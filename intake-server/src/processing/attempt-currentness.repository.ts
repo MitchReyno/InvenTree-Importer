@@ -1,7 +1,9 @@
 import { and, eq, notExists, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
+
 import { agentSessions, agentSlots } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import {
   processingAttempts,
   processingJobs,

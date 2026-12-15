@@ -1,8 +1,10 @@
 // The synthetic lead when Review removes a photo, and after Undo restores it.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
+import type { Call } from '#test/support/synthetic-lead-batch.ts'
 import {
   batchView,
   citedIn,
@@ -14,20 +16,18 @@ import {
   lotId,
   noteIdOf,
   page,
-  type Photo,
   PHOTO,
   pinned,
   removing,
-  type Reply,
   saved,
   scripted,
   STALE,
   TOOL_FAILED,
   viewing,
   withCwd,
+  type Photo,
+  type Reply,
 } from '#test/support/synthetic-lead-world.ts'
-import type { Call } from '#test/support/synthetic-lead-batch.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.removal', () => {
   /** Gives each accepted proposal an id, kept by the lot it is for. */

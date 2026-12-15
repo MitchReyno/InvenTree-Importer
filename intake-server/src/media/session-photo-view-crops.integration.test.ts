@@ -1,21 +1,22 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import sharp from 'sharp'
-import { processingFixture } from '#test/support/processing.ts'
-import { leadSession, lotSession, nextSessionAttempt, seedPhoto } from '#test/support/sessions.ts'
-import { mediaEditor } from '#test/support/media-removal.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { mediaContent } from '#/media/content.service.ts'
-import { transaction } from '#/db/database.ts'
+
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { sessionTools, type SessionToolContext } from '#/agents/tools/handlers.ts'
 import { appendSessionOutbox } from '#/agents/tools/outbox.ts'
-import { describe } from 'node:test'
+import { transaction } from '#/db/database.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { mediaContent } from '#/media/content.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { leadSession, lotSession, nextSessionAttempt, seedPhoto } from '#test/support/sessions.ts'
 
 describe('session-photo-view-crops', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

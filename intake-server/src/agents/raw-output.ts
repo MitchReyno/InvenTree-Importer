@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks'
 import { setImmediate as nextTask } from 'node:timers/promises'
-import { strictJson } from '@invimport/contracts/json'
+
 import {
   assertRawOutputCapture,
   storedPrefixEnd,
@@ -8,6 +8,8 @@ import {
   storedTextBytes,
   type RawOutputCaptureDto,
 } from '@invimport/contracts'
+import { strictJson } from '@invimport/contracts/json'
+
 import {
   frameText,
   sizeMarker,

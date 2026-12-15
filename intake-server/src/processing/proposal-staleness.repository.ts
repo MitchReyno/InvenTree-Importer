@@ -1,5 +1,7 @@
 import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import type { StaleReason } from './model.ts'
 import { processingProposalStale } from './schema.ts'
 

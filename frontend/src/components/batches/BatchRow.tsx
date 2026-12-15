@@ -1,9 +1,11 @@
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
+import { hoverTransition, media, RelativeTime, Skeleton } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
-import { media, hoverTransition, RelativeTime, Skeleton } from '#/components/ui'
-import { BatchThumbnail } from './BatchThumbnail'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { AddedBar, BatchState, evidenceLine, stageLine, type InboxBatch } from './batchState'
+import { BatchThumbnail } from './BatchThumbnail'
 
 /** One batch in the list: its photo, title, lots and last activity, and its state. */
 export function BatchRow({

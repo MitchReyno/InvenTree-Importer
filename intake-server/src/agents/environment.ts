@@ -1,7 +1,9 @@
-import { NativeSessionError } from './failure-model.ts'
-import { isAbsolute, join, resolve } from 'node:path'
 import { lstat, mkdir } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
+
 import type { AgentSelectionDto } from '@invimport/contracts'
+
+import { NativeSessionError } from './failure-model.ts'
 
 export interface NativeAgentHost {
   codexExecutable: string

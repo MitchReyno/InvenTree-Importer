@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react'
-import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
+
 import type { AgentSettingsDto, AgentSettingsUpdateDto } from '@invimport/contracts'
-import { HistoryChanged } from '#/lifecycle/write-gate'
+import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
+
 import { useMountedRef } from '#/lifecycle/useMountedRef'
+import { HistoryChanged } from '#/lifecycle/write-gate'
+
 import type { SaveQueue } from './save-queue'
 
 export type SaveState =

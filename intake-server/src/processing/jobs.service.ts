@@ -1,29 +1,32 @@
-import { isSessionProfile } from './session-policy.ts'
-import { awaitingFirstExamine } from './examine-evidence.service.ts'
-import { leadInputVersion, configuredInputVersion } from './stage-policy.service.ts'
 import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
-  type ProcessingStartDto,
   type ProcessingCancellationDto,
+  type ProcessingStartDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { appendEvent, idempotent } from '#/db/authority.ts'
+
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
+import { appendEvent, idempotent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
+
+import { updateCancelledAttempt } from './attempts.repository.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
+import { awaitingFirstExamine } from './examine-evidence.service.ts'
 import { checkJobCapacity, queueJob, supersedeJobAttempts } from './job-queue.service.ts'
+import { lockBatchJob, updateCancelledJob } from './jobs.repository.ts'
 import { lotGroupOf } from './lot-groups.service.ts'
 import { endUnclaimedLot, leaveGroup } from './lot-work.service.ts'
-import { successorsCurrent } from './stable-identity.service.ts'
 import { startMatchedStages } from './match/start.ts'
-import { refuseWhileDraining } from './session-attempts.service.ts'
+import { reservedMediaFor, reserveProcessingMedia } from './media.service.ts'
 import { fail, stageOrder } from './model.ts'
 import { commandScope, lockLane } from './scope.service.ts'
+import { refuseWhileDraining } from './session-attempts.service.ts'
+import { isSessionProfile } from './session-policy.ts'
+import { successorsCurrent } from './stable-identity.service.ts'
+import { configuredInputVersion, leadInputVersion } from './stage-policy.service.ts'
 import { canCancelProcessingAttempt, lockProcessingAttempt } from './state.service.ts'
-import { lockBatchJob, updateCancelledJob } from './jobs.repository.ts'
-import { updateCancelledAttempt } from './attempts.repository.ts'
 
 async function lockedSnapshot(
   client: PoolClient,

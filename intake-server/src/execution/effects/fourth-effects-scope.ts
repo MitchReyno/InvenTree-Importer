@@ -1,6 +1,7 @@
 import type { AttachmentOperation } from '#/execution/media-plan.ts'
-import type { EffectsPlan } from './effects-plan.ts'
+
 import { logicalEffectKey } from './effects-keys.ts'
+import type { EffectsPlan } from './effects-plan.ts'
 
 /** The two steps `bench-effects-plan/4` derives from each stock line and its attachments. */
 export type FourthEffectKind = 'link_stock_barcode' | 'stock_attachment'

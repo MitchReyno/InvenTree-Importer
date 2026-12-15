@@ -1,25 +1,25 @@
-import { test, type TestContext } from 'node:test'
-import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { connect as connectNet } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
 import { createServer as createTlsServer, type TLSSocket } from 'node:tls'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { Frames } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
+
 import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import { claudeCatalogReader } from '#/agents/shared-vm/credential-catalog.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
 import {
   CATALOG_FRAME_BYTES,
   CATALOG_PROTOCOL,
   serveModelCatalog,
   type GuestCatalogReader,
 } from '#/agents/shared-vm/model-catalog.ts'
-import { describe } from 'node:test'
+import { pairing } from '#/agents/shared-vm/pair.ts'
+import { recordingLog, type EventLog } from '#/events/log.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
 
 describe('shared-vm-claude-catalog', () => {
   const token = 'sk-ant-oat01-claude-catalog-sentinel_value'

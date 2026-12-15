@@ -1,19 +1,20 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import {
   MAX_ANSWER_SUMMARY_BYTES,
   questionView,
   type ProcessingQuestionDto,
 } from '@invimport/contracts'
+
 import {
-  answerMemberBytes,
   answeredValues,
+  answerMemberBytes,
   budgetAnswers,
   compactAnswerSummary,
   fullAnswerSummary,
   type BudgetedAnswer,
 } from '#/processing/answer-summary.ts'
-import { describe } from 'node:test'
 
 describe('answer-summary', () => {
   const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`

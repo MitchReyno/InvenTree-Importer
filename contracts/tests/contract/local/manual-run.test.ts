@@ -1,5 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import { validate } from '../../../src/index.ts'
 
 const id = '00000000-0000-4000-8000-000000000001'

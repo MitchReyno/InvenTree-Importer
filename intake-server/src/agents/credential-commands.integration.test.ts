@@ -1,11 +1,8 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '#test/support/processing.ts'
-import { database } from '#/db/database.ts'
-import { ProcessingError } from '#/processing/model.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+
 import {
   COMMAND_REPLY_CHANNEL,
   COMMAND_REQUEST_CHANNEL,
@@ -22,9 +19,12 @@ import {
   readClaudeCredential,
   type CredentialCommandContext,
 } from '#/agents/credential-commands.ts'
-import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
+import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+import { database } from '#/db/database.ts'
+import { ProcessingError } from '#/processing/model.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('credential-commands', () => {
   const token = 'sk-ant-oat01-pg-credential-sentinel-token'

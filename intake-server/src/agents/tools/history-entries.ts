@@ -1,9 +1,10 @@
-import { batchVersionDigests, evidenceNotes, versionLabels } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
+
 import {
   questionView,
   type CaptureSnapshotDto,
-  type SessionInputDto,
+  type RegroupMoveDto,
+  type RetainedSessionProposalDto,
   type SessionAnswerPayloadDto,
   type SessionAskArgsDto,
   type SessionAskArgsV2Dto,
@@ -11,19 +12,20 @@ import {
   type SessionHistoryEntryDto,
   type SessionHistoryLinkDto,
   type SessionInboxItemDto,
+  type SessionInputDto,
   type SessionOutboxItemDto,
-  type RetainedSessionProposalDto,
-  type RegroupMoveDto,
 } from '@invimport/contracts'
-import { fail } from '#/processing/model.ts'
-import { answerEffects } from '#/processing/answer-summary.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.service.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { removedEvidenceIds } from '#/media/removal.service.ts'
-import { proposalCitations, type ProposalCitation } from '#/processing/provenance.ts'
+
 import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
+import { batchVersionDigests, evidenceNotes, versionLabels } from '#/media/reads.service.ts'
+import { removedEvidenceIds } from '#/media/removal.service.ts'
+import { answerEffects } from '#/processing/answer-summary.ts'
+import { fail } from '#/processing/model.ts'
+import { proposalCitations, type ProposalCitation } from '#/processing/provenance.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { batchQuestionsById } from '#/processing/reads.service.ts'
+import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 
 /** The session job a history page belongs to. */
 export interface HistoryJob {

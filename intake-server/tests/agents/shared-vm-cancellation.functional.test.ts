@@ -1,17 +1,19 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '../support/processing.ts'
+
 import { ownedResources } from '@invimport/test-kit/owned'
-import { lotSession } from '../support/sessions.ts'
+
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
-import { singleProvider } from '../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
+
+import { singleProvider } from '../support/agent-settings.ts'
+import { processingFixture } from '../support/processing.ts'
+import { lotSession } from '../support/sessions.ts'
 
 describe('shared-vm-cancellation', () => {
   test(

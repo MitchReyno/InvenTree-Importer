@@ -2,15 +2,17 @@ import {
   referenceKey,
   specReferenceLabel,
   type BatchRecordDto,
-  type CaptureSnapshotDto,
   type CapturePartSpecDto,
+  type CaptureSnapshotDto,
 } from '@invimport/contracts'
+
 import { Banner, Button, Link, Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
 import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
+
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
-import { ParameterEditor, NewParameter } from './ParameterEditor'
+import { NewParameter, ParameterEditor } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
 import { SourcingEditor } from './SourcingEditor'
 

@@ -1,5 +1,5 @@
-import { space } from '#/theme/generated/tokens'
 import { Skeleton } from '#/components/ui'
+import { space } from '#/theme/generated/tokens'
 
 /** A Map column's cards in skeleton blocks, until the evidence is read. */
 export function ReviewMapSkeleton() {

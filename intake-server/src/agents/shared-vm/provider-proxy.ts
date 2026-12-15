@@ -1,5 +1,6 @@
-import { connect, createServer } from 'node:net'
 import { once } from 'node:events'
+import { connect, createServer } from 'node:net'
+
 import { guestProvider } from './lane-binding.ts'
 
 /** Bind the API-only listener to the same loopback endpoint Node fetch uses.

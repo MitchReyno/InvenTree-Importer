@@ -1,11 +1,11 @@
+import { successfulData } from './client-policy.ts'
+import { commandHeaders, typedClient } from './client-runtime.ts'
 import type {
   BulkEditDto,
   InstructionEditDto,
   IssueDispositionDto,
   RestructureDto,
 } from './operator-review.ts'
-import { successfulData } from './client-policy.ts'
-import { typedClient, commandHeaders } from './client-runtime.ts'
 
 /** Operator review reads and revision-bound commands; previews commit nothing. */
 export function operatorReviewClient(

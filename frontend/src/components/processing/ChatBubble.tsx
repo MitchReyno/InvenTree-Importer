@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { EventTime } from '#/components/ui'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 

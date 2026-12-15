@@ -1,27 +1,27 @@
 // Every multi-step credential change records its intent first (design decision 3). Each change
 // here is stopped after its Nth step, for every N, then the management process "restarts": new
 // store and account objects run the same start-up the process runs, and the invariants are checked.
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
-import { VersionStore, contentHash } from '#/agents/shared-vm/credential-versions.ts'
-import { importLegacyClaude, importLegacyCodex } from '#/agents/shared-vm/credential-import.ts'
-import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
-import type { CredentialProcessPaths } from '#/agents/shared-vm/credential-process.ts'
-import { prepareClaude, prepareCodex } from '#/agents/shared-vm/credential-start.ts'
 import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
 import {
   claudeVersionRunner,
   legacyRevision,
   type RetireClient,
 } from '#/agents/shared-vm/credential-command.ts'
+import { importLegacyClaude, importLegacyCodex } from '#/agents/shared-vm/credential-import.ts'
 import type { KeeperRetry } from '#/agents/shared-vm/credential-intent.ts'
+import type { CredentialProcessPaths } from '#/agents/shared-vm/credential-process.ts'
+import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
+import { prepareClaude, prepareCodex } from '#/agents/shared-vm/credential-start.ts'
+import { contentHash, VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-credential-intent', () => {
   const loginId = 'be8d5568-670e-4618-a98a-557c7c7862d0'

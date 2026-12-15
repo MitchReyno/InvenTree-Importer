@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+
 import { strictJson } from '@invimport/contracts/json'
 import {
   assertMediaGridOutputHeader,
@@ -11,10 +12,10 @@ import {
   MEDIA_DECODER_HEADER_MAX_BYTES,
   renditionDimensions,
   viewLayout,
-  type MediaOutputPageDto,
-  type MediaOutputRenditionDto,
   type MediaGridOutputHeaderDto,
   type MediaLogoMatchOutputHeaderDto,
+  type MediaOutputPageDto,
+  type MediaOutputRenditionDto,
   type MediaPreviewOutputHeaderDto,
   type MediaViewOutputHeaderDto,
 } from '@invimport/contracts/media'
@@ -33,6 +34,7 @@ import {
   type ViewInput,
   type ViewResult,
 } from '@invimport/media-decoder/protocol'
+
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 
 function decodedPage(page: MediaOutputPageDto, bytes: Buffer, expectedPage: number): DecodedPage {

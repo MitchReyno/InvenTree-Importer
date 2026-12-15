@@ -1,34 +1,37 @@
-import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
+
 import {
   Id,
   schemas,
-  type ProcessingStartDto,
   type ProcessingAnswerDto,
   type ProcessingCancellationDto,
+  type ProcessingStartDto,
   type SessionInboxSubmissionDto,
   type SessionReplacementDto,
 } from '@invimport/contracts'
-import { commandKey } from '#/api/request.ts'
-import { replaceSession } from './session-replacement.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { readSessionBrief, readSessionHistory } from '#/agents/tools/history.ts'
+
 import { readBatchActivity } from '#/agents/tools/activity.ts'
-import { readImagesReview } from './images-review.service.ts'
-import type { LockCapture } from './capture.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { processingService } from './processing.service.ts'
-import { registerMatchRoutes } from './match/routes.ts'
+import { readSessionBrief, readSessionHistory } from '#/agents/tools/history.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import {
-  outdatedWrite,
   markUpdateRequired,
+  outdatedWrite,
   replaysReceipts,
   UPDATE_REQUIRED_MESSAGE,
 } from '#/api/client-level.ts'
-import { fail, ProcessingError } from './model.ts'
+import { forReadLevel } from '#/api/read-level.ts'
+import { commandKey } from '#/api/request.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
+
+import type { ProcessingConfig } from './attempts.service.ts'
+import type { LockCapture } from './capture.ts'
+import { readImagesReview } from './images-review.service.ts'
+import { registerMatchRoutes } from './match/routes.ts'
+import { fail, ProcessingError } from './model.ts'
+import { processingService } from './processing.service.ts'
+import { replaceSession } from './session-replacement.service.ts'
 
 function id(request: FastifyRequest, field = 'id') {
   const value = (request.params as Record<string, string>)[field]

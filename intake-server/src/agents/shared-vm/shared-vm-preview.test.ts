@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { syncBuiltinESMExports } from 'node:module'
 import fs, { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { sha256Hex } from '@invimport/test-kit'
+
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
-import { stagePreview } from '#/agents/shared-vm/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import { describe } from 'node:test'
+import { stagePreview } from '#/agents/shared-vm/stage-evidence.ts'
 
 describe('shared-vm-preview', () => {
   test('a duplicate argument cannot hide a reflected guest key from the proxy', async (t) => {

@@ -1,9 +1,14 @@
 // The session worker's model catalogue schedule: when each provider's list is read, and how a
 // read is published under the sign-in it belongs to.
-import type { Pool } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
+
+import type { Pool } from 'pg'
+
 import type { CaptureBinding } from '#/capture/model.ts'
+import { keyedFailureRun } from '#/events/failure-run.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
+
 import { CatalogReadError, isProviderAnswer } from './normalise.ts'
 import type { CatalogAuthentication, CatalogProvider, CatalogReader } from './readers.ts'
 import {
@@ -18,8 +23,6 @@ import {
   type CatalogKey,
   type CatalogRow,
 } from './store.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { keyedFailureRun } from '#/events/failure-run.ts'
 
 /** How often a fenced reader's sign-in generation is checked: the stated detection window. */
 export const CATALOG_GENERATION_POLL_MS = 60_000

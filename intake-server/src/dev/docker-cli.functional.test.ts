@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import {
   dockerDaemonDown,
   dockerNotRunning,
@@ -10,7 +11,6 @@ import {
   requireDockerDaemon,
   runner,
 } from '#/dev/docker-cli.ts'
-import { describe } from 'node:test'
 
 describe('docker-cli', () => {
   const STOPPED =

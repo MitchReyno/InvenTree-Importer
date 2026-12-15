@@ -10,6 +10,7 @@ import {
   Vector2,
   Vector3,
 } from 'three'
+
 import { CLEAR_GLASS_OPACITY, fills, PLASTIC_FILLS } from '#/electronics-current/finishes'
 import type { OutlineKit } from '#/electronics-current/outline-kit'
 import {

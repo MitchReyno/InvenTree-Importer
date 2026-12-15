@@ -1,14 +1,17 @@
-import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { setTimeout as delay } from 'node:timers/promises'
+
+import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
+
 import { database } from '#/db/database.ts'
-import {
-  executeProcessingCommand,
-  dispatchProcessingCommands,
-} from '#/processing/delivery.service.ts'
-import { processingApplication } from '#/processing/queue.ts'
-import { readDevState, schedulerUrl } from './state.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
+import {
+  dispatchProcessingCommands,
+  executeProcessingCommand,
+} from '#/processing/delivery.service.ts'
+import { processingApplication } from '#/processing/queue.ts'
+
+import { readDevState, schedulerUrl } from './state.ts'
 import { syntheticDevelopmentRunner } from './synthetic-runner.ts'
 
 async function main() {

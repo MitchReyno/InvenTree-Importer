@@ -1,12 +1,15 @@
 import styled from 'styled-components'
+
 import type { SessionHistoryDto } from '@invimport/contracts'
-import { EventTime, Link, StatePill } from '#/components/ui'
+
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
+import { EventTime, Link, StatePill } from '#/components/ui'
 import { attemptPill } from '#/header/workSegments'
 import { modelName } from '#/processing/model-name'
 import { attemptsOldestFirst, earlierAttemptsOf } from '#/processing/session-history'
 import type { SessionLot } from '#/processing/source'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { SessionLots } from './SessionLots'
 
 type Metadata = SessionHistoryDto['session']

@@ -1,7 +1,9 @@
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
-import { DebugDetails, Heading, HelpButton, Panel, Small, Pill } from '#/components/ui'
+
+import { DebugDetails, Heading, HelpButton, Panel, Pill, Small } from '#/components/ui'
+import { color, radius, space } from '#/theme/generated/tokens'
 
 interface Props {
   batch: CaptureSnapshotDto

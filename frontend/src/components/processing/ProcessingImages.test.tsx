@@ -1,22 +1,25 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi, type Mock } from 'vitest'
-import { fixtureScope, render } from '#/test/render'
-import { serverQueryKey } from '#/queries/scope'
-import { deferred } from '#/test/deferred'
-import { createServerQueryClient } from '#/queries/client'
-import { ProcessingImages } from './ProcessingImages'
-import { IntakeRequestError } from '@invimport/contracts/client'
-import { WriteGateContext } from '#/context'
-import { createWriteGate } from '#/lifecycle/write-gate'
+
 import type {
   MediaLitViewRecipeDto,
   MediaSnapshotDto,
   ProcessingImageCropDto,
   ProcessingImagesReviewDto,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
 import type { MediaClient } from '#/media/types'
 import type { ProcessingClient } from '#/processing/types'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
+import { deferred } from '#/test/deferred'
+import { fixtureScope, render } from '#/test/render'
+
+import { ProcessingImages } from './ProcessingImages'
 
 type EditMock = Mock<MediaClient['edit']>
 type ChatMock = Mock<NonNullable<ProcessingClient['chat']>>

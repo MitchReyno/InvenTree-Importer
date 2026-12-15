@@ -1,8 +1,11 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { listedOptions, pickOption, picker, searchAndPick } from '#/test/picker'
 import { expect, it, vi } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
+import { listedOptions, picker, pickOption, searchAndPick } from '#/test/picker'
+
 import { ObservationMove } from './ObservationMove'
 import { restructureChange } from './RestructureDialog'
 

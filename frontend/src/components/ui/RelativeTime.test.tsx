@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { RelativeTime, localTime, relativeTime } from './RelativeTime'
+
+import { localTime, RelativeTime, relativeTime } from './RelativeTime'
 
 const now = Date.parse('2026-11-07T12:00:00Z')
 

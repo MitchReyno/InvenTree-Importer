@@ -1,12 +1,13 @@
 import styled from 'styled-components'
-import { EventTime, Link, Small, WORK_STATE } from '#/components/ui'
-import { workState } from '#/header/workSegments'
+
 import {
   earlierAttemptsLabel,
   failureHeadline,
   NEEDS_RECOVERY,
   type EarlierAttempt,
 } from '#/agents/session-list'
+import { EventTime, Link, Small, WORK_STATE } from '#/components/ui'
+import { workState } from '#/header/workSegments'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 
 type Props = {

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import type { SessionBriefDto } from '@invimport/contracts'
+
 import { groupBrief } from '#/agents/session/group-opening.ts'
-import { briefPages, BRIEF_OPENING_MAX_BYTES, sealBrief } from '#/processing/brief-pages.service.ts'
-import { describe } from 'node:test'
+import { BRIEF_OPENING_MAX_BYTES, briefPages, sealBrief } from '#/processing/brief-pages.service.ts'
 
 describe('group-opening', () => {
   test('a full group shares the opening budget and each overflow points to its own sealed lot', () => {

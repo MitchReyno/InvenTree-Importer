@@ -1,5 +1,6 @@
 // Records the attachment journal's service and repositories share.
 import type { Pool } from 'pg'
+
 import type { AttachmentOperation } from '#/execution/media-plan.ts'
 
 export type AttachmentRequestKind =

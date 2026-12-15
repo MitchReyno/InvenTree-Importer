@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import { Button, Pill, Small } from '#/components/ui'
+import { color, radius, space } from '#/theme/generated/tokens'
 
 type Props = {
   role: 'manufacturer' | 'supplier'

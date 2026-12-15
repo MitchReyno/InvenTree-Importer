@@ -1,18 +1,20 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { Agent, request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
+import { describe, test } from 'node:test'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
+
 import { schemas } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { transaction } from '#/db/database.ts'
+import { until } from '@invimport/test-kit/io'
+
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { describe } from 'node:test'
-import { Agent, request as httpRequest } from 'node:http'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
-import { until } from '@invimport/test-kit/io'
+import { transaction } from '#/db/database.ts'
 import { recordingLog } from '#/events/log.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('session-tool-refusal', () => {
   // The Ajv copy the contracts package compiles with, reached from that package.

@@ -1,52 +1,41 @@
 import type { PoolClient } from 'pg'
-import { canonicalRecord } from '@invimport/contracts/json'
+
 import {
   validate,
   type CaptureSnapshotDto,
+  type ProcessingActivityDto,
   type ProcessingJobDto,
-  type StartFreshEligibilityDto,
   type ProcessingQuestionDto,
+  type ProcessingQuestionFigureDto,
   type ProcessingQuestionV1Dto,
   type ProcessingQuestionV2Dto,
-  type ProcessingQuestionFigureDto,
-  type QuestionFigureDto,
   type ProcessingSnapshotDto,
   type ProcessingStateDto,
-  type ProcessingActivityDto,
+  type QuestionFigureDto,
+  type StartFreshEligibilityDto,
 } from '@invimport/contracts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { readProcessingMediaScopes } from './media.service.ts'
-import { fail } from './model.ts'
-import {
-  MAX_JOB_RESULTS,
-  MAX_JOBS_PER_BATCH,
-  MAX_PROCESSING_SNAPSHOT_BYTES,
-  MIN_CHANNEL_SECRET_BYTES,
-  MAX_ACTIVITY_BATCHES,
-} from './limits.ts'
-import {
-  isSessionMessage,
-  retainedQuestionSpec,
-  retainedProposalValue,
-  retainedSessionProposal,
-  retainedSessionQuestion,
-  type BatchMediaVersion,
-  type RetainedQuestionSeal,
-} from './retained.service.ts'
-import { decodeJobInput, isSessionInput } from './session-input.ts'
-import { batchVersionBlobs } from '#/media/reads.service.ts'
-import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
-import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
-import { latestStatuses } from '#/agents/tools/outbox.ts'
-import { verifyRetainedResearchSources } from './research-sources.service.ts'
-import { canCancelProcessingAttempt } from './state.service.ts'
-import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
+import { canonicalRecord } from '@invimport/contracts/json'
+
 import { pausedAmong } from '#/agents/pause.ts'
-import { batchInputVersion } from './stage-policy.service.ts'
-import { answeredQuestionFacts } from './answered-questions.service.ts'
+import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
+import { latestStatuses } from '#/agents/tools/outbox.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { batchVersionBlobs } from '#/media/reads.service.ts'
+
 import { budgetAnswers } from './answer-summary.ts'
-import { questionFigureStatesForQuestions, type FigureStates } from './question-figures.service.ts'
+import { answeredQuestionFacts } from './answered-questions.service.ts'
+import { selectEarlierSessionCounts } from './attempt-lots.repository.ts'
+import {
+  selectActiveBatchIds,
+  selectCurrentProposalsByJob,
+  selectInterruptedSessionStates,
+  selectOwnedAttemptJob,
+  selectProposalCurrentnessFacts,
+  selectProposalsMovedOnMatch,
+  selectQuestionsByJob,
+  selectSessionStates,
+} from './attempts.repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
 import { onBrokenBasis } from './identity-basis.service.ts'
 import {
   currentJobState,
@@ -60,21 +49,34 @@ import {
   type InputCurrency,
   type SelectedJob,
 } from './job-state.service.ts'
-import {
-  selectOwnedAttemptJob,
-  selectProposalsMovedOnMatch,
-  selectActiveBatchIds,
-  selectProposalCurrentnessFacts,
-  selectCurrentProposalsByJob,
-  selectQuestionsByJob,
-  selectInterruptedSessionStates,
-  selectSessionStates,
-} from './attempts.repository.ts'
-import { selectActorLanes } from './lanes.repository.ts'
 import { selectAnyBatchJob } from './jobs.repository.ts'
-import { selectEarlierSessionCounts } from './attempt-lots.repository.ts'
+import { selectActorLanes } from './lanes.repository.ts'
+import {
+  MAX_ACTIVITY_BATCHES,
+  MAX_JOB_RESULTS,
+  MAX_JOBS_PER_BATCH,
+  MAX_PROCESSING_SNAPSHOT_BYTES,
+  MIN_CHANNEL_SECRET_BYTES,
+} from './limits.ts'
+import { readProcessingMediaScopes } from './media.service.ts'
+import { Currentness, fail, ProposalCurrentnessFacts } from './model.ts'
+import { questionFigureStatesForQuestions, type FigureStates } from './question-figures.service.ts'
 import { selectAttemptOpenCounts } from './questions.repository.ts'
-import { Currentness, ProposalCurrentnessFacts } from './model.ts'
+import { verifyRetainedResearchSources } from './research-sources.service.ts'
+import {
+  isSessionMessage,
+  retainedProposalValue,
+  retainedQuestionSpec,
+  retainedSessionProposal,
+  retainedSessionQuestion,
+  type BatchMediaVersion,
+  type RetainedQuestionSeal,
+} from './retained.service.ts'
+import { decodeJobInput, isSessionInput } from './session-input.ts'
+import { batchInputVersion } from './stage-policy.service.ts'
+import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
+import { canCancelProcessingAttempt } from './state.service.ts'
+import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 
 const JOB_BATCH_CHUNK_SIZE = 50
 

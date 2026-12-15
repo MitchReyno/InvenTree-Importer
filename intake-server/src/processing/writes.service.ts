@@ -1,5 +1,6 @@
-import { updateAttemptLastSequence } from './attempts.repository.ts'
 import type { PoolClient } from 'pg'
+
+import { updateAttemptLastSequence } from './attempts.repository.ts'
 import { updateReadyJobWaiting } from './lot-jobs.repository.ts'
 import { insertSessionMessage } from './messages.repository.ts'
 import { insertSupersededStale } from './proposal-staleness.repository.ts'

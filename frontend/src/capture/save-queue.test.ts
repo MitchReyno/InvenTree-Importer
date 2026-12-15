@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import { IntakeRequestError } from '@invimport/contracts/client'
+
 import { SaveQueue, type LaneSpec } from './save-queue'
 
 type Sent = { lane: string; payload: string; revision: string; key: string }

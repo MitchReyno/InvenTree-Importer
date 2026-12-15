@@ -4,11 +4,14 @@ import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
-import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
-import { sessionManifest } from './session-manifest.ts'
+
+import { RawOutputSink } from '#/agents/raw-output.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
+
 import { evidenceRequest } from './evidence-request.ts'
-import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
+import { Frames, guestEvidenceReplyLimit, protocol } from './frames.ts'
 import {
   commandDigest,
   journalTurn,
@@ -16,22 +19,21 @@ import {
   writeNewDurably,
   type TurnOutcome,
 } from './journal.ts'
-import { nativeTurnOutcome } from './native-outcome.ts'
-import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
-import { RawOutputSink } from '#/agents/raw-output.ts'
-import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
-import { nativeTurn } from './native-turn.ts'
-import { providerRoute } from './lane-binding.ts'
-import { isolatedToolTurnAt, TOOL_WORKER_SOCKET } from './tool-client.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
 import {
   commandCredential,
+  providerRoute,
   sameCredential,
   turnCredential,
   type LaneBinding,
   type TurnCredential,
 } from './lane-binding.ts'
+import { nativeTurnOutcome } from './native-outcome.ts'
+import { nativeTurn } from './native-turn.ts'
+import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
+import { sessionManifest } from './session-manifest.ts'
+import { isolatedToolTurnAt, TOOL_WORKER_SOCKET } from './tool-client.ts'
+import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
+import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 

@@ -1,11 +1,12 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { Id, Digest, Revision, PositivePk, Quantity, CursorSequence, IsoTime } from './scalars.ts'
+
 import {
   MAX_SUPPORTED_EFFECTS,
   PartOutput,
   SupportedEffectPreview,
   SupportedEffectResult,
 } from './effects.ts'
+import { CursorSequence, Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })

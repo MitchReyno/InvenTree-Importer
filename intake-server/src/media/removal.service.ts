@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
+
 import type { MediaSnapshotDto } from '@invimport/contracts'
+
 import { fail, type CaptureBinding } from '#/capture/model.ts'
+
+import { selectNoteIds, selectVersionEvidence } from './evidence.repository.ts'
 import {
   insertRemoval,
   selectCurrentRemovals,
   selectRemovedVersions,
 } from './removals.repository.ts'
-import { selectNoteIds, selectVersionEvidence } from './evidence.repository.ts'
 
 export interface RemovalState {
   evidenceId: string

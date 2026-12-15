@@ -1,4 +1,4 @@
-import { nativeInstructions, nativeInstructionDigest } from '#/agents/policy.ts'
+import { nativeInstructionDigest, nativeInstructions } from '#/agents/policy.ts'
 import { sha256 } from '#/db/authority.ts'
 
 export const instructionVersion = 'restricted-synthetic/1'

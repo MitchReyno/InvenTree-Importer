@@ -1,60 +1,59 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
+import { getTableConfig } from 'drizzle-orm/pg-core'
+
 import {
-  executorAttachmentIntents,
-  executorAttachmentResults,
-  executorAttachmentEffects,
-  executorAttachmentVerifications,
-} from '#/execution/schema.ts'
-import {
-  manualPrepareCommands,
-  manualReadIntents,
-  manualReadResults,
-  manualPreparationReviews,
-  manualPrepareOutcomes,
-  manualRuns,
-  manualDispatches,
-} from '#/review/schema.ts'
-import {
-  captureSources,
-  captureParts,
+  captureBatches,
+  captureEditPublications,
   captureLots,
   captureNotes,
-  captureSelections,
+  captureObservations,
+  captureParts,
   captureRevisions,
-  captureEditPublications,
+  captureSelections,
+  captureSources,
+  captureSubjects,
 } from '#/capture/schema.ts'
-import { test } from 'node:test'
-import assert from 'node:assert/strict'
-import { getTableConfig } from 'drizzle-orm/pg-core'
-import { targets, streams } from '#/db/schema.ts'
-import { captureObservations, captureBatches, captureSubjects } from '#/capture/schema.ts'
+import { streams, targets } from '#/db/schema.ts'
 import {
-  executorDeployments,
   deploymentDesignations,
-  executorSources,
-  executorGuards,
   executorApprovals,
-  executorRuns,
-  executorOperations,
-  executorCancels,
-  executorRecoveries,
-  executorIntents,
-  executorResults,
-  executorEffects,
-  executorVerifications,
-  executorAttachments,
+  executorAttachmentEffects,
+  executorAttachmentIntents,
   executorAttachmentRecoveries,
+  executorAttachmentResults,
+  executorAttachments,
+  executorAttachmentVerifications,
+  executorCancels,
+  executorDeployments,
+  executorEffects,
+  executorGuards,
+  executorIntents,
+  executorOperations,
+  executorRecoveries,
+  executorResults,
+  executorRuns,
+  executorSources,
+  executorVerifications,
 } from '#/execution/schema.ts'
+import { stockDeployment } from '#/execution/source.service.ts'
 import {
-  manualReviews,
-  manualPreparations,
   manualApprovals,
+  manualDispatches,
   manualPreparationLots,
   manualPreparationMedia,
+  manualPreparationReviews,
+  manualPreparations,
+  manualPrepareCommands,
+  manualPrepareOutcomes,
+  manualReadIntents,
+  manualReadResults,
+  manualReviews,
+  manualRuns,
 } from '#/review/schema.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { stockDeployment } from '#/execution/source.service.ts'
-import { describe } from 'node:test'
 
 describe('drizzle-phase-two', () => {
   test('domain driver mappings match the migrated PostgreSQL columns, keys and defaults', async () => {

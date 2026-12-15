@@ -8,11 +8,12 @@ import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Writable } from 'node:stream'
-import { fileURLToPath } from 'node:url'
 import { after, before, describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { decodeIsolated } from '#/media/decoder-runner.ts'
+import { fileURLToPath } from 'node:url'
+
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
+import { decodeIsolated } from '#/media/decoder-runner.ts'
 import { requestDecode, reserveDispatcher, type DecoderWork } from '#/media/dispatcher-client.ts'
 import {
   HOST_DECODER_LIMITS,
@@ -22,8 +23,8 @@ import {
 } from '#test/support/decoder-child.ts'
 import {
   completeSummary,
-  decodeSummary,
   decoderSamples,
+  decodeSummary,
   type DecoderRequest,
 } from '#test/support/decoder-samples.ts'
 import {

@@ -1,5 +1,7 @@
 import { performance } from 'node:perf_hooks'
+
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+
 import type { Level } from './catalogue.ts'
 import type { EventLog } from './log.ts'
 

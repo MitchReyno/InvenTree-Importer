@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react'
 import { useFormContext } from 'react-hook-form'
 import styled from 'styled-components'
+
 import type { AgentProviderId } from '@invimport/contracts'
+
+import { catalogLine, type CatalogViews } from '#/agents/model-catalog'
+import type { ProviderCardStatus } from '#/components/agents/useProviderStatus'
 import {
   Button,
   EventTime,
@@ -14,8 +18,7 @@ import {
   VisuallyHidden,
 } from '#/components/ui'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
-import type { ProviderCardStatus } from '#/components/agents/useProviderStatus'
-import { catalogLine, type CatalogViews } from '#/agents/model-catalog'
+
 import { ModelEffortRow } from './ModelEffortRow'
 import { PROVIDER_LABEL, type ProviderFormValues } from './provider-form'
 import { SignInHelp } from './SignInHelp'

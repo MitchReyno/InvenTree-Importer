@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { color, radius } from '#/theme/generated/tokens'
+
 import type { InboxWorkflowDto } from '@invimport/contracts'
+
 import { mediaResource } from '#/media/types'
+import { color, radius } from '#/theme/generated/tokens'
 
 export function BatchThumbnail({
   batchId,

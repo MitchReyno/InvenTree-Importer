@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import {
   ALLOCATION,
-  PG,
   composeFile,
   developmentAdmin,
+  PG,
   readServerState,
   serverIdentity,
   sharedServerAdmin,
 } from '#/dev/pg-identity.ts'
-import { developmentStateRoot } from '#/dev/target.ts'
 import { assertStateServer } from '#/dev/state.ts'
-import { describe } from 'node:test'
+import { developmentStateRoot } from '#/dev/target.ts'
 
 describe('dev-pg-identity', () => {
   const state = {

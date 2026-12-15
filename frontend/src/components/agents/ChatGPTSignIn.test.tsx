@@ -1,12 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { focusManager, type QueryClient } from '@tanstack/react-query'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+
 import { HISTORY_HEADER } from '@invimport/contracts'
 import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
+
+import { BoundaryHandoffContext, WriteGateContext } from '#/context'
+import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { createServerQueryClient } from '#/queries/client'
-import { render } from '#/test/render'
-import { deferred } from '#/test/deferred'
 import {
   apiError,
   codexEnded,
@@ -17,9 +20,9 @@ import {
   loginId,
   sentCalls,
 } from '#/test/credential-api'
-import { BoundaryHandoffContext, WriteGateContext } from '#/context'
-import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
-import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
+import { deferred } from '#/test/deferred'
+import { render } from '#/test/render'
+
 import { ChatGPTSignIn } from './ChatGPTSignIn'
 import { POLL_MS, resetCodexQueue } from './useChatGPTSignIn'
 

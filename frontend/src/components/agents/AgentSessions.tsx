@@ -1,6 +1,7 @@
-import { useState } from 'react'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import styled from 'styled-components'
+
 import {
   AGENT_SESSION_FILTERS,
   type AgentSessionDto,
@@ -8,35 +9,37 @@ import {
   type AgentSessionListDto,
   type AgentSettingsDto,
 } from '@invimport/contracts'
+
+import { rawOutputReader } from '#/agents/raw-output'
+import { FILTER_LABELS, NOTHING_MATCHES, plural, type SessionListRead } from '#/agents/session-list'
+import { useSessionList } from '#/agents/useSessionList'
+import {
+  AiMark,
+  Banner,
+  Button,
+  FilterChips,
+  HelpButton,
+  linkTouchArea,
+  onField,
+  PageStack,
+  Pill,
+  raisedOnField,
+  ReadState,
+  Skeleton,
+} from '#/components/ui'
+import { useRetainedPollInterval, useServerScope } from '#/context'
 import { batchHref } from '#/navigation/batch-route'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
-import {
-  AiMark,
-  linkTouchArea,
-  Banner,
-  Button,
-  FilterChips,
-  Pill,
-  onField,
-  raisedOnField,
-  PageStack,
-  ReadState,
-  Skeleton,
-  HelpButton,
-} from '#/components/ui'
-import { FILTER_LABELS, NOTHING_MATCHES, plural, type SessionListRead } from '#/agents/session-list'
-import { useSessionList } from '#/agents/useSessionList'
-import { PauseButton } from './PauseButton'
-import { PauseAllAgents } from './PauseAllAgents'
-import { AgentsSkeleton } from './AgentsSkeleton'
+
 import { AgentSessionTable } from './AgentSessionTable'
+import { AgentsSkeleton } from './AgentsSkeleton'
 import { LoadMore } from './LoadMore'
-import type { FailureLoader } from './SessionFailureDetails'
+import { PauseAllAgents } from './PauseAllAgents'
+import { PauseButton } from './PauseButton'
 import type { RawOutputReader } from './RawOutputDialog'
-import { rawOutputReader } from '#/agents/raw-output'
-import { useServerScope, useRetainedPollInterval } from '#/context'
+import type { FailureLoader } from './SessionFailureDetails'
 
 export type BatchNames = {
   title: string

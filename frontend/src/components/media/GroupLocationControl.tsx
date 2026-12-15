@@ -1,8 +1,10 @@
 import { useState } from 'react'
+
 import type { CaptureAssignedLocationChangeDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { AssignedLocationField } from '#/components/capture/AssignedLocationField'
-import { Small, Button } from '#/components/ui'
+
 import type { CaptureEdit } from '#/capture/types'
+import { AssignedLocationField } from '#/components/capture/AssignedLocationField'
+import { Button, Small } from '#/components/ui'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 
 interface Props {

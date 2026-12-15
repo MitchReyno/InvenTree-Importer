@@ -1,7 +1,9 @@
 import styled from 'styled-components'
-import { color, radius } from '#/theme/generated/tokens'
+
 import type { ImageAttributes } from '#/media/images'
 import { chipFrame } from '#/media/photo-frame'
+import { color, radius } from '#/theme/generated/tokens'
+
 import { PhotoStage } from './PhotoStage'
 
 /** Chip heights beside readings: Examine's denser list, and Review's observation lists. */

@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
+
 import { useHashRoute } from './useHashRoute'
 
 afterEach(() => {

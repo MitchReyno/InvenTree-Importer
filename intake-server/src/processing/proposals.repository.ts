@@ -1,8 +1,11 @@
 import { eq, sql } from 'drizzle-orm'
-import type { MatchBindingDto } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
+
+import type { MatchBindingDto } from '@invimport/contracts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { versionRemovedSql } from '#/media/removals.repository.ts'
+
 import type { CropRow } from './model.ts'
 import { processingProposals } from './schema.ts'
 

@@ -1,47 +1,48 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import pg from 'pg'
-import { realpath } from 'node:fs/promises'
-import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { isolatedDatabase } from '#test/support/database.ts'
-import { ownedPgTools, testPostgresContainer } from '#test/support/pg-tools.ts'
-import { legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
-import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import {
-  runSessionTurn,
-  type SessionDriver,
-  type SessionRunnerDeps,
-} from '#/agents/session/session-runner.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
-import { SUPERVISOR_FENCE_SEED, supervisorFenceName } from '#/agents/supervisor-fence.ts'
-import {
-  SessionCapacityUnavailable,
-  SessionResumeUnavailable,
-} from '#/agents/session/session-adapters.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
-import { RawOutputRecorder } from '#/agents/raw-output.ts'
+import { promisify } from 'node:util'
+
+import pg from 'pg'
+
+import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { executedTuples, seedsFrom } from '@invimport/test-kit'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import {
   PROCESSING_CONNECTION_LIMIT,
   rawOutputConnectionAvailable,
   rawOutputRetentionAllowed,
   retainRawOutput,
-  SWEEP_LOCK_WAIT_MS,
   startRawOutputSweep,
   startRawOutputWriter,
+  SWEEP_LOCK_WAIT_MS,
   sweepRawOutput,
 } from '#/agents/raw-output-storage.ts'
-import { describe } from 'node:test'
+import { RawOutputRecorder } from '#/agents/raw-output.ts'
+import {
+  SessionCapacityUnavailable,
+  SessionResumeUnavailable,
+} from '#/agents/session/session-adapters.ts'
+import {
+  runSessionTurn,
+  type SessionDriver,
+  type SessionRunnerDeps,
+} from '#/agents/session/session-runner.ts'
+import { SUPERVISOR_FENCE_SEED, supervisorFenceName } from '#/agents/supervisor-fence.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
 import { recordingLog } from '#/events/log.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+import { isolatedDatabase } from '#test/support/database.ts'
+import { ownedPgTools, testPostgresContainer } from '#test/support/pg-tools.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
 
 describe('raw-output-storage', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

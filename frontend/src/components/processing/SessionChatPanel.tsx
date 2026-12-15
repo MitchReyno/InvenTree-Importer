@@ -1,22 +1,23 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { IntakeRequestError } from '@invimport/contracts/client'
-import { space } from '#/theme/generated/tokens'
+
 import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { Button, Paragraph, SessionChat, Small } from '#/components/ui'
 import { useWriteGate, useWritesBlocked } from '#/context'
 import {
   HistoryChanged,
-  WritesBlocked,
   isBoundaryBlock,
+  WritesBlocked,
   type WriteGate,
 } from '#/lifecycle/write-gate'
-import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
-import { editPending, pendingMessage, usePendingMessage } from '#/processing/pending-messages'
 import {
   continuationEnded,
   continuationNeedsSaying,
   continuationNote,
 } from '#/processing/continuation'
+import { editPending, pendingMessage, usePendingMessage } from '#/processing/pending-messages'
 import {
   dropPendingSend,
   hasPendingSend,
@@ -28,6 +29,7 @@ import {
   type PendingSend,
   type PendingSendSession,
 } from '#/processing/pending-sends'
+import { space } from '#/theme/generated/tokens'
 
 interface Props {
   /** Identifies the session, so a send in flight or unconfirmed survives leaving and returning. */

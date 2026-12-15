@@ -1,7 +1,9 @@
 import styled from 'styled-components'
-import type { SourceSession } from '#/processing/source'
+
 import { LoadMore, type MoreSessions } from '#/components/agents/LoadMore'
+import type { SourceSession } from '#/processing/source'
 import { color, space } from '#/theme/generated/tokens'
+
 import { SessionRowItem, type OpenSession, type RowRecovery } from './SessionRowItem'
 
 /** Processing's sessions, one row per session, each opening its drawer. */

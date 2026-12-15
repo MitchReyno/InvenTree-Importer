@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+
 import type {
   SessionHistoryDetailsDto,
   SessionHistoryEntryDto,
@@ -6,8 +7,10 @@ import type {
   SourceAgreementDto,
   SourceKindDto,
 } from '@invimport/contracts'
+
 import { KeyValue, SourceChip, type KeyValueRow } from '#/components/ui'
 import { evidenceWords } from '#/operator/value-evidence'
+
 import { DetailLabel, DetailList } from './history-styles'
 import { HistoryLink, type HistoryContext } from './HistoryLink'
 import { ProcessingSources } from './ProcessingSources'

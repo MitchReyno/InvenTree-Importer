@@ -1,14 +1,16 @@
 import styled, { css } from 'styled-components'
+
 import { motion } from '#/components/ui'
+import type { PendingSend } from '#/processing/pending-sends'
 import {
   railMarks,
   shownUnder,
-  type RailMark,
   type ConversationFilter,
   type ConversationItem,
+  type RailMark,
 } from '#/processing/session-history'
 import { color, radius, space, zIndex } from '#/theme/generated/tokens'
-import type { PendingSend } from '#/processing/pending-sends'
+
 import { ChatBubble } from './ChatBubble'
 import { ConversationRow, type ConversationRowProps } from './ConversationRow'
 

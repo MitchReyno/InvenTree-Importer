@@ -1,15 +1,16 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { strictJson } from '@invimport/contracts/json'
+
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
+import { strictJson } from '@invimport/contracts/json'
+
+import { nativeProfileId } from '#/agents/policy.ts'
+import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
@@ -17,19 +18,19 @@ import {
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.ts'
 import { recordTurnChild } from '#/agents/session/slots.ts'
-import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
+import { saveAgentSettings } from '#/agents/settings.ts'
 import { requireSupervisorFence } from '#/agents/supervisor-fence.ts'
 import {
   acquireAgentSupervisor,
   lockAgentSupervisor,
   type SupervisorLock,
 } from '#/agents/worker.ts'
-import { claimProcessingCommand } from '#/processing/runner.service.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { nativeProfileId } from '#/agents/policy.ts'
-import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
+import { startProcessing } from '#/processing/jobs.service.ts'
+import { claimProcessingCommand } from '#/processing/runner.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('supervisor-fence', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

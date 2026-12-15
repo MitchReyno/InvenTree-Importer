@@ -1,38 +1,39 @@
-import { test, type TestContext } from 'node:test'
-import { recordingLog, type EventLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { once } from 'node:events'
-import { connect as connectNet, type Socket } from 'node:net'
-import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { connect as connectNet, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
+
 import { freePort } from '@invimport/test-kit/io'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
-import { Frames } from '#/agents/shared-vm/frames.ts'
-import { startSessionBridge, type BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
-import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+
 import { MAX_SESSION_SLOTS } from '#/agents/session/slots.ts'
 import {
   credentialStore,
   readClaudeStatus,
   readClaudeToken,
 } from '#/agents/shared-vm/claude-credential.ts'
-import { claudeStatusReader, codexStatusReader } from '#/agents/shared-vm/credential-status.ts'
+import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
+import { startSessionBridge, type BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { legacyRevision } from '#/agents/shared-vm/credential-command.ts'
+import { claudeStatusReader, codexStatusReader } from '#/agents/shared-vm/credential-status.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
 import {
   LEGACY_STATUS_PROTOCOL,
-  STATUS_PROTOCOL,
   serveProviderStatus,
+  STATUS_PROTOCOL,
   type StatusReader,
 } from '#/agents/shared-vm/provider-status.ts'
-import { describe } from 'node:test'
+import { recordingLog, type EventLog } from '#/events/log.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
 
 describe('shared-vm-provider-status', () => {
   const loginId = 'be8d5568-670e-4618-a98a-557c7c7862d0'

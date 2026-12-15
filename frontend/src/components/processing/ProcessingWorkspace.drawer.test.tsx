@@ -1,14 +1,15 @@
+import { onlineManager } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { clearPending } from '#/processing/pending-messages'
-import { onlineManager } from '@tanstack/react-query'
+
 import { validate, type ProcessingSnapshotDto } from '@invimport/contracts'
-import { ProcessingWorkspace } from './ProcessingWorkspace'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { clearPending } from '#/processing/pending-messages'
+import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { snapshots } from '#/queries/snapshots'
-import type { ProcessingClient } from '#/processing/types'
 import {
   attemptId,
   batch,
@@ -24,6 +25,8 @@ import {
   subjectId,
   waitingHistory,
 } from '#/test/processing-workspace'
+
+import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 afterEach(() => {
   onlineManager.setOnline(true)

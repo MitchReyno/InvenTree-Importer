@@ -1,15 +1,18 @@
 import type { Pool, PoolClient } from 'pg'
-import { switchEffectsDeployment } from '#/execution/cutover.service.ts'
+
+import { strictJson } from '@invimport/contracts/json'
+
+import { verifyBytes } from '#/db/authority.ts'
+import { loadRun } from '#/execution/authority.service.ts'
 import { bindEarlierClaimLocation } from '#/execution/cutover-bind.service.ts'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+import { switchEffectsDeployment } from '#/execution/cutover.service.ts'
 import { selectDeploymentBuild } from '#/execution/deployments.service.ts'
+import { verificationOnlySelection } from '#/execution/verification-entry.service.ts'
+
+import { selectLatestTargetDispatches, shareTargetDispatches } from './dispatches.repository.ts'
 import { readRunnerConfig } from './runner-config.ts'
 import type { ManualRunnerConfig } from './runner.service.ts'
-import { loadRun } from '#/execution/authority.service.ts'
-import { verificationOnlySelection } from '#/execution/verification-entry.service.ts'
-import { verifyBytes } from '#/db/authority.ts'
-import { strictJson } from '@invimport/contracts/json'
-import { selectLatestTargetDispatches, shareTargetDispatches } from './dispatches.repository.ts'
 
 /**
  * Runs of the target whose latest manual dispatch could still write: running, or queued with

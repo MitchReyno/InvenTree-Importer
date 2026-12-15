@@ -1,12 +1,13 @@
-import { startCredentialProcess } from './credential-process.ts'
-import { providerProxy, startManagementProxy } from './provider-proxy.ts'
-import { STATUS_SOCKET } from './provider-status.ts'
-import { COMMAND_SOCKET } from './credential-command.ts'
-import { CATALOG_SOCKET } from './model-catalog.ts'
-import { keeperRetireClient } from './keeper-retire.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
+
+import { COMMAND_SOCKET } from './credential-command.ts'
+import { startCredentialProcess } from './credential-process.ts'
+import { keeperRetireClient } from './keeper-retire.ts'
+import { CATALOG_SOCKET } from './model-catalog.ts'
+import { providerProxy, startManagementProxy } from './provider-proxy.ts'
+import { STATUS_SOCKET } from './provider-status.ts'
 
 async function main(log: EventLog) {
   rawOutputEvents.attach(log)

@@ -1,23 +1,26 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
+
+import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+
+import type { CaptureEdit } from '#/capture/types'
 import {
-  VisuallyHidden,
-  media,
   Banner,
   Button,
   HelpButton,
+  media,
   PageStack,
   Pill,
   raisedOnField,
   Skeleton,
+  VisuallyHidden,
 } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
-import { ReviewMapSkeleton } from './ReviewMapSkeleton'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
-import { RegionStage } from './RegionStage'
 import { reviewMap, type MapEdge } from '#/operator/review-map'
 import { color, radius, size, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
-import type { CaptureEdit } from '#/capture/types'
+
+import { RegionStage } from './RegionStage'
+import { ReviewMapSkeleton } from './ReviewMapSkeleton'
 
 type Props = {
   batch: CaptureSnapshotDto

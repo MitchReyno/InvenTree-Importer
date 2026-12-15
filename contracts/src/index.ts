@@ -1,60 +1,75 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { copyValidationIssues } from './validation-issues.ts'
-import { sharedValidationSchemas } from './validation-schemas.ts'
-export type { ValidationIssue } from './validation-issues.ts'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
+
+import { modelCatalogSchemas } from './agent-model-catalog.ts'
+import { agentSchemas } from './agents.ts'
+import { attentionSchemas } from './attention.ts'
+import { batchDefaultsSchemas } from './batch-defaults.ts'
+import { briefSchemas } from './brief.ts'
+import { captureSchemas } from './capture.ts'
+import { catalogueSchemas } from './catalogue.ts'
+import { effectsSchemas } from './effects.ts'
+import { evidenceObservationSchemas } from './evidence-observations.ts'
+import { headerSchemas } from './header.ts'
+import { imagesReviewSchemas } from './images-review.ts'
+import { liveSchemas } from './live.ts'
+import { manualSchemas } from './manual.ts'
+import { matchOutcomeSchemas } from './match-outcome.ts'
+import { matchSchemas } from './match.ts'
+import { mediaSchemas } from './media.ts'
+import { operatorReviewSchemas } from './operator-review.ts'
+import { preparationTreeSchemas } from './preparation-tree.ts'
+import { processingSchemas, QuestionStepId } from './processing.ts'
+import { rawOutputSchemas } from './raw-output.ts'
+import { recordSchemas } from './records.ts'
+import { researchSchemas } from './research.ts'
 import {
-  Id,
-  Revision,
   CursorSequence,
   Digest,
+  Id,
   PositivePk,
   Quantity,
+  Revision,
   validInt64,
 } from './scalars.ts'
-import { effectsSchemas } from './effects.ts'
-export * from './effects.ts'
-import { headerSchemas } from './header.ts'
-export * from './header.ts'
-import { attentionSchemas } from './attention.ts'
-export * from './attention.ts'
-import { captureSchemas } from './capture.ts'
-import { recordSchemas } from './records.ts'
-import { catalogueSchemas } from './catalogue.ts'
-import { manualSchemas } from './manual.ts'
-import { preparationTreeSchemas } from './preparation-tree.ts'
-export * from './preparation-tree.ts'
-import { mediaSchemas } from './media.ts'
-import { processingSchemas, QuestionStepId } from './processing.ts'
-import { operatorReviewSchemas } from './operator-review.ts'
-import { researchSchemas } from './research.ts'
-import { agentSchemas } from './agents.ts'
-export * from './agents.ts'
-import { modelCatalogSchemas } from './agent-model-catalog.ts'
-export * from './agent-model-catalog.ts'
-import { batchDefaultsSchemas } from './batch-defaults.ts'
-export * from './batch-defaults.ts'
-import { liveSchemas } from './live.ts'
 import { sessionFailureSchemas } from './session-failures.ts'
+import { sessionSchemas } from './sessions.ts'
+import { stageInputSchemas } from './stage-input.ts'
+import { copyValidationIssues } from './validation-issues.ts'
+import { sharedValidationSchemas } from './validation-schemas.ts'
+
+export type { ValidationIssue } from './validation-issues.ts'
+
+export * from './effects.ts'
+
+export * from './header.ts'
+
+export * from './attention.ts'
+
+export * from './preparation-tree.ts'
+
+export * from './agents.ts'
+
+export * from './agent-model-catalog.ts'
+
+export * from './batch-defaults.ts'
+
 export * from './session-failures.ts'
 export * from './session-failure-text.ts'
 export * from './start-fresh-refusals.ts'
 export * from './session-continuation.ts'
 export * from './raw-output.ts'
-import { rawOutputSchemas } from './raw-output.ts'
-import { sessionSchemas } from './sessions.ts'
-import { evidenceObservationSchemas } from './evidence-observations.ts'
-import { briefSchemas } from './brief.ts'
+
 export * from './brief.ts'
 export * from './step-instructions.ts'
-import { stageInputSchemas } from './stage-input.ts'
+
 export * from './stage-input.ts'
-import { matchOutcomeSchemas } from './match-outcome.ts'
+
 export * from './match-outcome.ts'
-import { matchSchemas } from './match.ts'
+
 export * from './match.ts'
 export * from './match-target.ts'
-import { imagesReviewSchemas } from './images-review.ts'
+
 export * from './images-review.ts'
 export * from './evidence-observations.ts'
 export * from './sessions.ts'

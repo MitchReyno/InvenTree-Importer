@@ -1,18 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { closeSync, openSync, read, write, writeFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+
 import {
   RAW_OUTPUT_EVENT_CAPACITY,
   RawOutputEvents,
   type EventWriter,
 } from '#/agents/raw-output-events.ts'
 import { MAX_STRING_CHARS, recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 describe('raw-output-events', () => {
   /** A writer that holds each write until the test lets it finish. */

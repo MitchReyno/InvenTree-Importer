@@ -1,11 +1,14 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import { IntakeRequestError } from '@invimport/contracts/client'
+
 import { validate, type ProcessingQuestionV2Dto, type QuestionStepDto } from '@invimport/contracts'
-import { render } from '#/test/render'
-import { figure } from '#/test/question-figures'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
 import { questionFigureImage } from '#/media/types'
+import { figure } from '#/test/question-figures'
+import { render } from '#/test/render'
+
 import { QuestionAnswer } from './QuestionAnswer'
 
 const questionId = 'e0000000-0000-4000-8000-000000000002'

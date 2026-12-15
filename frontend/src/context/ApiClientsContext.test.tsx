@@ -1,7 +1,9 @@
 import { renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { expect, test } from 'vitest'
+
 import type { MediaClient } from '#/media/types'
+
 import { ApiClientsProvider, useApiClients } from './ApiClientsContext'
 
 test('outside a provider every feature client is unavailable', () => {

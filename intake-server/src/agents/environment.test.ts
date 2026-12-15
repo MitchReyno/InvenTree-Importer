@@ -1,7 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nativeAgentHost, agentEnvironment } from '#/agents/environment.ts'
-import { describe } from 'node:test'
+import { describe, test } from 'node:test'
+
+import { agentEnvironment, nativeAgentHost } from '#/agents/environment.ts'
 
 describe('environment', () => {
   test('only an explicitly selected guest Claude subscription gets the setup token', () => {

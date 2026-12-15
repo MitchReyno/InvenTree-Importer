@@ -1,9 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { ClaudeEndedBeforeAdmission } from '#/agents/session/claude-session-admission.ts'
 import { cliEndedBeforeInit } from '#/agents/session/session-adapters.ts'
-import { describe } from 'node:test'
 
 describe('session-resume-ended', () => {
   test('every form a CLI ending before init can take is recognised', () => {

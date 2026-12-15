@@ -1,25 +1,28 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
-import { database } from '#/db/database.ts'
+
 import { devConfig, processingConfig } from '#/config.ts'
-import { compatibleSchema } from '#/operations/compatibility.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { database } from '#/db/database.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import type { EventLog } from '#/events/log.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import {
   dispatchProcessingCommands,
   executeProcessingCommand,
 } from '#/processing/delivery.service.ts'
-import { requireHandlerVersion } from '#/workers/delivery.ts'
 import { processingApplication } from '#/processing/queue.ts'
+import { requireHandlerVersion } from '#/workers/delivery.ts'
+
 import { nativeAgentHost, privateDirectory } from './environment.ts'
-import { nativeProfileId, nativeHandlerVersion } from './policy.ts'
+import { requireFreeCapacity, writeHeldCapacityChecked } from './held-capacity.ts'
+import { nativeHandlerVersion, nativeProfileId } from './policy.ts'
 import { nativeAgentRunner } from './runner.ts'
 import { lockAgentSupervisor } from './worker.ts'
-import { requireFreeCapacity, writeHeldCapacityChecked } from './held-capacity.ts'
-import { runEntrypoint } from '#/events/entrypoint.ts'
-import { writeMarker } from '#/events/interface-lines.ts'
-import type { EventLog } from '#/events/log.ts'
 
 function localDatabaseUrl(value: string | undefined) {
   if (!value) {

@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
+
 import { AiMark } from './AiMark'
 
 test('the mark is hidden from assistive technology; the label names the agent', () => {

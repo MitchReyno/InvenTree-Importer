@@ -1,41 +1,45 @@
-import { cameraPhotos, recordPublicationTimes } from './media-load-fixtures.ts'
-// Explicit disposable workload. Invoke once per profile so each run gets fresh database and RSS counters.
-import { decoderResources } from './decoder-resources.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm, realpath } from 'node:fs/promises'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { createServer as httpServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { createServer as httpServer } from 'node:http'
+import { pathToFileURL } from 'node:url'
+
 import sharp from 'sharp'
+
 import type { CaptureSnapshotDto, MediaReceiptDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
+
 import { createServer } from '#/api/server.ts'
+import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
 import { registerCapture } from '#/capture/routes.ts'
-import { registerMediaRoutes } from '#/media/routes.ts'
 import { database, transaction } from '#/db/database.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { processMediaCommand } from '#/media/worker.service.ts'
+import { discardLog } from '#/events/log.ts'
 import { scopedConnectionStatus } from '#/header/binding.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
 import { drainMedia } from '#/media/drain.ts'
-import { discardLog } from '#/events/log.ts'
+import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
 import {
   enqueueFigureRenders,
   renderFigureStep,
   sweepFigureRenders,
 } from '#/media/figure-renders.service.ts'
-import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
 import { grantMedia } from '#/media/grants.ts'
+import { registerMediaRoutes } from '#/media/routes.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { processMediaCommand } from '#/media/worker.service.ts'
 import { grantFoundation, grantProjection } from '#/operations/grants.ts'
-import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
-import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+
 import { clientLevel } from '../support/client-level.ts'
+import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+// Explicit disposable workload. Invoke once per profile so each run gets fresh database and RSS counters.
+import { decoderResources } from './decoder-resources.ts'
+import { cameraPhotos, recordPublicationTimes } from './media-load-fixtures.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 assert.match(image ?? '', /^sha256:[a-f0-9]{64}$/)

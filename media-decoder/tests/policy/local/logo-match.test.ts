@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+
 import { LOGO_SET_DIRECTORY } from '../../../src/logo-match.ts'
 
 const SKILL_DATA = new URL(

@@ -1,7 +1,9 @@
 import { useId, type ReactNode } from 'react'
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { TextArea } from '#/forms/inputs'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { DisabledFeature } from './DisabledFeature'
 
 /** InvenTree's description limits: 500 for companies, 250 for every other record that has one. */

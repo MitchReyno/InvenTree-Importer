@@ -1,7 +1,9 @@
-import type { PoolClient } from 'pg'
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { PoolClient } from 'pg'
+
 import { captureEvidenceObservations, captureLotEvidenceObservations } from '#/capture/schema.ts'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import type { RetainedVersion } from './pins.repository.ts'
 import { versionRemovedSql } from './removals.repository.ts'
 import {

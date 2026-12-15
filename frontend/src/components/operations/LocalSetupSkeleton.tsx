@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import { Skeleton } from '#/components/ui'
+import { space } from '#/theme/generated/tokens'
 
 /** Local setup's facts in skeleton blocks, until the setup is read. */
 export function LocalSetupSkeleton() {

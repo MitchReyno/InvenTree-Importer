@@ -1,8 +1,10 @@
 import styled from 'styled-components'
-import type { useReadiness } from '#/debug/useReadiness'
+
 import { Button, Paragraph, ReadState, Spinner } from '#/components/ui'
-import { LocalSetupSkeleton } from './LocalSetupSkeleton'
+import type { useReadiness } from '#/debug/useReadiness'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+
+import { LocalSetupSkeleton } from './LocalSetupSkeleton'
 
 type LocalSetupProps = {
   readiness: ReturnType<typeof useReadiness>

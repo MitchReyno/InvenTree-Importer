@@ -1,7 +1,10 @@
-import { removedBatchVersions } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
+
 import type { BriefEntryDto } from '@invimport/contracts'
+
+import { removedBatchVersions } from '#/media/reads.service.ts'
 import { removedEvidenceAndNotes } from '#/media/removal.service.ts'
+
 import { selectObservationsOnRemovedMedia } from './inputs.repository.ts'
 
 /** What of the batch's removed evidence an entry may name: items, versions, notes, observations. */

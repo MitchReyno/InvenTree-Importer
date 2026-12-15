@@ -1,15 +1,16 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+import { setTimeout } from 'node:timers/promises'
+
 import { validate, type ManualPreviewDto, type MediaSnapshotDto } from '@invimport/contracts'
+
+import { CaptureError } from '#/capture/model.ts'
+import { transaction } from '#/db/database.ts'
+import { mediaContent } from '#/media/content.service.ts'
+import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.service.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { mediaEditor, seedStoredPhoto } from '#test/support/media-removal.ts'
-import { mediaContent } from '#/media/content.service.ts'
-import { CaptureError } from '#/capture/model.ts'
-import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.service.ts'
-import { transaction } from '#/db/database.ts'
-import { setTimeout } from 'node:timers/promises'
-import { describe } from 'node:test'
 
 describe('media-removal', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

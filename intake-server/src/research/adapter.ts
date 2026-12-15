@@ -1,19 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { canonical } from '@invimport/contracts/json'
+
 import {
   validate,
   type ProcessingEnvelopeDto,
   type ProcessingProposalV3Dto,
   type ProcessingQuestionSpecDto,
 } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
+
 import type { ResearchInput, RestrictedResearchRunner } from '#/processing/runner.service.ts'
-import type { ResearchBrokerFactory, ResearchToolBroker } from './broker.ts'
+
 import { awaitResearchResult } from './abort.ts'
+import type { ResearchBrokerFactory, ResearchToolBroker } from './broker.ts'
 import {
-  ResearchError,
-  ResearchReapPendingError,
   assertResearchActive,
   refuseResearch,
+  ResearchError,
+  ResearchReapPendingError,
 } from './errors.ts'
 import {
   MAX_RESEARCH_FRAME_BYTES,
@@ -22,8 +25,8 @@ import {
 } from './limits.ts'
 import {
   initializationRequest,
-  MAX_RESEARCH_PROTOCOL_FRAMES,
   isResearchBrokerTool,
+  MAX_RESEARCH_PROTOCOL_FRAMES,
   protocolIdentity,
   protocolKeys,
   protocolRecord,

@@ -1,71 +1,60 @@
-import {
-  evidenceDescription,
-  evidenceVersionSource,
-  versionDigests,
-  versionPreviewPages,
-} from '#/media/reads.service.ts'
-import { channelToken } from '#/processing/attempts.service.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import { and, eq, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+import sharp from 'sharp'
+
 import {
+  conforms,
   Id,
   MAX_ANSWER_SUMMARY_BYTES,
-  conforms,
   validate,
   validationIssues,
+  webPageUrlAccepted,
+  type ProcessingInputV7Dto,
   type ProcessingMediaSourceDto,
+  type ProcessingRelianceDto,
+  type ProcessingSourceDto,
   type ProposeLotArgsDto,
   type RecordObservationArgsDto,
   type RegroupArgsDto,
-  type ProcessingSourceDto,
-  type SessionPhotoViewDto,
-  type SessionProposalDto,
-  type WebPageSourceDto,
-  type ProcessingRelianceDto,
   type RetainedSessionProposalDto,
   type SealedMatchDto,
   type SessionAskArgsV2Dto,
-  type SessionStageAskArgsDto,
-  type SessionStageProposeArgsDto,
-  type SessionReadBriefBatchArgsDto,
-  type SessionReadLotArgsDto,
-  type SessionReadInboxArgsDto,
-  type SessionReadGuideArgsDto,
-  type SessionReadVocabularyArgsDto,
   type SessionFetchEvidenceArgsDto,
   type SessionInspectRegionArgsDto,
   type SessionMatchLogoArgsDto,
+  type SessionPhotoViewDto,
   type SessionPreviewImagesArgsDto,
+  type SessionProposalDto,
   type SessionProposeImagesArgsDto,
-  type SessionToolImageDto,
-  type ProcessingInputV7Dto,
+  type SessionReadBriefBatchArgsDto,
+  type SessionReadGuideArgsDto,
+  type SessionReadInboxArgsDto,
+  type SessionReadLotArgsDto,
+  type SessionReadVocabularyArgsDto,
+  type SessionStageAskArgsDto,
+  type SessionStageProposeArgsDto,
   type SessionToolErrorDto,
+  type SessionToolImageDto,
   type SessionToolResultDto,
-  webPageUrlAccepted,
+  type WebPageSourceDto,
 } from '@invimport/contracts'
+import { MEDIA_PREVIEW_MAX_BYTES, PREVIEW_MAX_PAGES } from '@invimport/contracts/media'
+
+import { agentSessionOutbox, agentSessions } from '#/agents/schema.ts'
+import { memberWork } from '#/agents/session/group-turn.ts'
 import {
-  cancelRunningStatement,
-  executeDatabaseQuery,
-  queryDatabase,
-  transaction,
-} from '#/db/database.ts'
-import { notCurrent, recordIdentityBasis } from '#/processing/identity-basis.service.ts'
-import {
-  builtOn,
-  earlierIdentities,
-  lotRetired,
-  onLeadIdentity,
-  pinnedIdentityCurrent,
-  reliedObservationSet,
-} from '#/processing/stable-identity.service.ts'
-import { appendEvent } from '#/db/authority.ts'
+  deliveryLineages,
+  groupPendingInbox,
+  readGroupInbox,
+} from '#/agents/session/lot-delivery.ts'
+import { turnInboxWithheld } from '#/agents/vm-drain.ts'
 import {
   lockCaptureForAgentWrite,
   lockCaptureForInputSettlement,
 } from '#/capture/capture.service.ts'
-import { CaptureError } from '#/capture/model.ts'
 import {
   leadBatchView,
   proposeLot,
@@ -74,77 +63,7 @@ import {
   regroup,
   type LotFormingResult,
 } from '#/capture/evidence-observations.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { ProcessingError, sealed } from '#/processing/model.ts'
-import { MAX_JOB_RESULTS, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { deliveredSourceCheck, proposalCitations } from '#/processing/provenance.ts'
-import { storableText } from '#/db/storable-text.ts'
-import { lockProcessingAttempt } from '#/processing/state.service.ts'
-import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
-import { sha256 } from '#/db/authority.ts'
-import {
-  capabilityDigest,
-  principalForLot,
-  resolveSessionCapability,
-  type SessionPrincipal,
-} from './capability.ts'
-import { refuse, ToolRefusal } from './refusal.ts'
-import { stageOutputRefusal } from './stage-outputs.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { recordIdentityWork } from '#/processing/match/identity-work.ts'
-import {
-  effectiveMatch,
-  markModesContinued,
-  reliesOnMovedOutcome,
-} from '#/processing/match/modes.ts'
-import { readMatch } from '#/processing/match/state.ts'
-import type { MatchStage } from '#/processing/match-outcome.ts'
-import {
-  coveringQuestion,
-  questionSubject,
-  storeQuestionBasis,
-  type QuestionBasis,
-} from './question-dedupe.ts'
-import { releasedPages } from './photo-release.ts'
-import { readBriefPage, retainBriefView, stagePrincipal, type BriefRead } from './brief-read.ts'
-import { readGuide, readVocabulary } from './stage-reads.ts'
-import { agentSessionOutbox, agentSessions } from '#/agents/schema.ts'
-import { appendSessionOutbox, lastStatusAt } from './outbox.ts'
-import sharp from 'sharp'
-import { regionCropCache } from '#/media/region-crops.ts'
-import { lockInboxBatch, pendingSessionInbox, readSessionInbox, sessionInboxItem } from './inbox.ts'
-import { turnInboxWithheld } from '#/agents/vm-drain.ts'
-import { memberWork } from '#/agents/session/group-turn.ts'
-import {
-  deliveryLineages,
-  groupPendingInbox,
-  readGroupInbox,
-} from '#/agents/session/lot-delivery.ts'
-import { stepRefusal, subjectRefusal } from './question-checks.ts'
-import { resolveFigures, type ResolvedFigure } from './figures.ts'
-import {
-  enqueueFigureRenders,
-  figureRecipeDigest,
-  MAX_PENDING_PREVIEWS,
-  pendingPreviewCount,
-  previewRenders,
-  type PreviewRow,
-} from '#/media/figure-renders.service.ts'
-import { removedVersionIds } from '#/media/removal.service.ts'
-import { versionRemovedSql } from '#/media/removals.repository.ts'
-import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
-import { MEDIA_PREVIEW_MAX_BYTES, PREVIEW_MAX_PAGES } from '@invimport/contracts/media'
-import {
-  lotEvidenceIds,
-  namedToolPage,
-  recipePages,
-  requireDecoderLabel,
-  requireRegionInPage,
-  type DeliverableVersion,
-  type SessionImageOperations,
-  type ToolPage,
-} from './image-tools.ts'
+import { CaptureError } from '#/capture/model.ts'
 import {
   activeLotMember,
   activeNamedMembers,
@@ -156,30 +75,118 @@ import {
   movedLot,
   observationInBatch,
 } from '#/capture/reads.service.ts'
+import { appendEvent, sha256 } from '#/db/authority.ts'
 import {
-  proposalJobId,
-  batchResultBytes,
+  cancelRunningStatement,
+  executeDatabaseQuery,
+  queryDatabase,
+  transaction,
+} from '#/db/database.ts'
+import { storableText } from '#/db/storable-text.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
+import { DecoderDispatcherBusyError } from '#/media/dispatcher-client.ts'
+import {
+  enqueueFigureRenders,
+  figureRecipeDigest,
+  MAX_PENDING_PREVIEWS,
+  pendingPreviewCount,
+  previewRenders,
+  type PreviewRow,
+} from '#/media/figure-renders.service.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import {
+  evidenceDescription,
+  evidenceVersionSource,
+  versionDigests,
+  versionPreviewPages,
+} from '#/media/reads.service.ts'
+import { regionCropCache } from '#/media/region-crops.ts'
+import { removedVersionIds } from '#/media/removal.service.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
+import { channelToken } from '#/processing/attempts.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { notCurrent, recordIdentityBasis } from '#/processing/identity-basis.service.ts'
+import { replacedNoteSql } from '#/processing/inputs.repository.ts'
+import { MAX_JOB_RESULTS, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
+import type { MatchStage } from '#/processing/match-outcome.ts'
+import { matchGate } from '#/processing/match/gate.ts'
+import { recordIdentityWork } from '#/processing/match/identity-work.ts'
+import {
+  effectiveMatch,
+  markModesContinued,
+  reliesOnMovedOutcome,
+} from '#/processing/match/modes.ts'
+import { readMatch } from '#/processing/match/state.ts'
+import {
+  FIGURE_PROJECTION_BYTES,
+  ProcessingError,
+  RESULT_PROJECTION_BYTES,
+  sealed,
+} from '#/processing/model.ts'
+import { deliveredSourceCheck, proposalCitations } from '#/processing/provenance.ts'
+import {
   attemptLastSequence,
-  runningCurrentAttempt,
-  currentMember,
   attemptProposalCount,
+  batchResultBytes,
+  currentMember,
   jobQuestionCount,
-  proposalStaleRow,
   jobQuestionForUpdate,
+  proposalJobId,
+  proposalStaleRow,
+  runningCurrentAttempt,
 } from '#/processing/reads.service.ts'
 import {
-  addSessionMessage,
+  builtOn,
+  earlierIdentities,
+  lotRetired,
+  onLeadIdentity,
+  pinnedIdentityCurrent,
+  reliedObservationSet,
+} from '#/processing/stable-identity.service.ts'
+import { lockProcessingAttempt } from '#/processing/state.service.ts'
+import {
   addProposal,
   addProposalImage,
   addProposalMatch,
-  addQuestionFigure,
   addQuestion,
+  addQuestionFigure,
   addQuestionReplacement,
-  setSessionLastSequence,
+  addSessionMessage,
   setQuestionState,
+  setSessionLastSequence,
 } from '#/processing/writes.service.ts'
-import { replacedNoteSql } from '#/processing/inputs.repository.ts'
-import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from '#/processing/model.ts'
+
+import { readBriefPage, retainBriefView, stagePrincipal, type BriefRead } from './brief-read.ts'
+import {
+  capabilityDigest,
+  principalForLot,
+  resolveSessionCapability,
+  type SessionPrincipal,
+} from './capability.ts'
+import { resolveFigures, type ResolvedFigure } from './figures.ts'
+import {
+  lotEvidenceIds,
+  namedToolPage,
+  recipePages,
+  requireDecoderLabel,
+  requireRegionInPage,
+  type DeliverableVersion,
+  type SessionImageOperations,
+  type ToolPage,
+} from './image-tools.ts'
+import { lockInboxBatch, pendingSessionInbox, readSessionInbox, sessionInboxItem } from './inbox.ts'
+import { appendSessionOutbox, lastStatusAt } from './outbox.ts'
+import { releasedPages } from './photo-release.ts'
+import { stepRefusal, subjectRefusal } from './question-checks.ts'
+import {
+  coveringQuestion,
+  questionSubject,
+  storeQuestionBasis,
+  type QuestionBasis,
+} from './question-dedupe.ts'
+import { refuse, ToolRefusal } from './refusal.ts'
+import { stageOutputRefusal } from './stage-outputs.ts'
+import { readGuide, readVocabulary } from './stage-reads.ts'
 
 export const SESSION_IMAGE_BUDGET_BYTES = 8 * 1024 * 1024
 

@@ -1,29 +1,32 @@
+import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { setDebugMode } from '#/test/debug-mode'
+
 import type { BatchAttentionDto, ConnectionStatusDto, HeaderWorkDto } from '@invimport/contracts'
-import { render, fixtureScope } from '#/test/render'
-import { stubPhoneViewport } from '#/test/viewport'
-import { freshReads } from '#/queries/fresh-reads'
-import { deferred } from '#/test/deferred'
-import { serverQueryKey } from '#/queries/scope'
-import { createServerQueryClient } from '#/queries/client'
+import { LIVE_PROTOCOL } from '@invimport/contracts'
+
+import { LiveUpdates } from '#/components/operations/LiveUpdates'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { eventTimeText } from '#/components/ui'
-import { IntakeConnectionProvider } from '#/context'
-import { HeaderStatus } from './HeaderStatus'
-import { LiveUpdates } from '#/components/operations/LiveUpdates'
-import { LIVE_PROTOCOL } from '@invimport/contracts'
-import type { HeaderClient } from '#/header/types'
 import {
   HeaderObservationsProvider,
+  IntakeConnectionProvider,
   RetainedPollIntervalContext,
   UpdateHealthContext,
 } from '#/context'
 import { HEADER_FRESH_MS, OCCUPANCY_VERIFY_MS } from '#/header/observations'
+import type { HeaderClient } from '#/header/types'
 import { useHeaderObservations } from '#/header/useHeaderObservations'
+import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
+import { setDebugMode } from '#/test/debug-mode'
+import { deferred } from '#/test/deferred'
+import { fixtureScope, render } from '#/test/render'
+import { stubPhoneViewport } from '#/test/viewport'
+
+import { HeaderStatus } from './HeaderStatus'
 
 const scope = {
   actor_id: fixtureScope.actorId,

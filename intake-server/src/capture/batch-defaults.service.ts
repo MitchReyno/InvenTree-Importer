@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+
 import {
   validate,
   type BatchDefaultRecordDto,
@@ -8,7 +9,9 @@ import {
   type CatalogueModelDto,
   type CatalogueRecordDto,
 } from '@invimport/contracts'
+
 import { transaction } from '#/db/database.ts'
+
 import type { CatalogueReader, CatalogueRecordLookup } from './catalogue.ts'
 import { fail, type CaptureBinding as Binding } from './model.ts'
 import {

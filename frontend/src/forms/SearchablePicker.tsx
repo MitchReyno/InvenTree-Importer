@@ -6,6 +6,10 @@ import Select, {
   type StylesConfig,
 } from 'react-select'
 import styled from 'styled-components'
+
+import { media } from '#/components/ui/media'
+import { Small } from '#/components/ui/primitives'
+import { visuallyHidden } from '#/components/ui/VisuallyHidden'
 import {
   color,
   duration,
@@ -17,9 +21,7 @@ import {
   typeVar,
   zIndex,
 } from '#/theme/generated/tokens'
-import { Small } from '#/components/ui/primitives'
-import { visuallyHidden } from '#/components/ui/VisuallyHidden'
-import { media } from '#/components/ui/media'
+
 import { DescribedInput } from './DescribedInput'
 import { Label } from './inputs'
 

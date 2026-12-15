@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
+
 import type {
   BatchMatchDto,
   CaptureObservationDto,
@@ -11,10 +12,11 @@ import type {
   MatchQuestionDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
 import type { MatchReader } from '#/inventory/match-reads.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
-import { systemClock } from '#/time/clock.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import {
@@ -22,11 +24,10 @@ import {
   validationSearch,
   type ValidationStanding,
 } from '#/processing/match/validation.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { journalledReader } from '#/review/match-gate.service.ts'
+import { systemClock } from '#/time/clock.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 describe('match-validation', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

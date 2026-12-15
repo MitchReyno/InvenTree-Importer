@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
+
 import type { TreeItem } from '#/changes/model'
-import { STATE_LABELS, changeLines } from '#/changes/model'
-import { RecordStatePill, Button, Pill, TreeView, parentIds, type TreeNode } from '#/components/ui'
+import { changeLines, STATE_LABELS } from '#/changes/model'
+import { Button, parentIds, Pill, RecordStatePill, TreeView, type TreeNode } from '#/components/ui'
 import { CheckboxLabel } from '#/forms'
 import { space } from '#/theme/generated/tokens'
 

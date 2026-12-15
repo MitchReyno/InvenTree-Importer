@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
+
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
+
+import { belowCondition, EVIDENCE_ROW, EvidenceTile, type PreviewState } from '#/components/ui'
 import { previewImage, shownVersion } from '#/media/images'
 import { CAPTURE_MIN_RATIO, stripTile } from '#/media/photo-frame'
-import { belowCondition, EVIDENCE_ROW, EvidenceTile, type PreviewState } from '#/components/ui'
 import { breakpoint } from '#/theme/generated/tokens'
 
 type EvidenceFileTileProps = {

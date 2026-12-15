@@ -1,48 +1,50 @@
 import type { Pool, PoolClient } from 'pg'
+
 import type { CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
 import { MEDIA_INPUT_MAX_VERSIONS, validate } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
-import { appendEvent } from '#/db/authority.ts'
-import { lockCaptureForInputs } from '#/capture/capture.service.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import { MediaInputUnavailableError } from '#/media/input-errors.ts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import { lotsPerSession, readAgentSettings } from '#/agents/settings.ts'
+
 import { resolveSelection } from '#/agents/resolve-selection.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
-import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
-import { ProcessingError, processingSubjectScope } from './model.ts'
-import { sealedMatchFor } from './match-outcome.ts'
-import { matchGate } from './match/gate.ts'
-import { pinsOf } from './match/queue.ts'
-import { decodeIdentity, lockMatch, sameBinding } from './match/state.ts'
-import { pinnedIdentityCurrent } from './stable-identity.service.ts'
-import { configuredInputVersion } from './stage-policy.service.ts'
-import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
-import {
-  createLotGroupAttempt,
-  prepareSessionAttempt,
-  type GroupMemberInput,
-} from './session-attempts.service.ts'
-import { endUnclaimedLot, settleFailedGroup } from './lot-work.service.ts'
+import { lotsPerSession, readAgentSettings } from '#/agents/settings.ts'
+import { lockCaptureForInputs } from '#/capture/capture.service.ts'
+import { appendEvent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import type { EventLog } from '#/events/log.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
+import type { EventLog } from '#/events/log.ts'
+import { MediaInputUnavailableError } from '#/media/input-errors.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
+import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+
+import {
+  selectClaimableJobs,
+  selectFailedGroups,
+  selectLatestMemberInput,
+} from './attempts.repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
 import {
   lockUnclaimedJobs,
   selectAnyUnclaimedJob,
   selectUnclaimedBatchStages,
   tryLockLotClaim,
 } from './lot-jobs.repository.ts'
+import { endUnclaimedLot, settleFailedGroup } from './lot-work.service.ts'
+import { sealedMatchFor } from './match-outcome.ts'
+import { matchGate } from './match/gate.ts'
+import { pinsOf } from './match/queue.ts'
+import { decodeIdentity, lockMatch, sameBinding } from './match/state.ts'
+import { reservedMediaFor, reserveProcessingMedia } from './media.service.ts'
+import { ProcessingError, processingSubjectScope, QueuedLot, type LotGroupStage } from './model.ts'
 import {
-  selectLatestMemberInput,
-  selectClaimableJobs,
-  selectFailedGroups,
-} from './attempts.repository.ts'
-import { type LotGroupStage, QueuedLot } from './model.ts'
+  createLotGroupAttempt,
+  prepareSessionAttempt,
+  type GroupMemberInput,
+} from './session-attempts.service.ts'
+import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
+import { pinnedIdentityCurrent } from './stable-identity.service.ts'
+import { configuredInputVersion } from './stage-policy.service.ts'
 
 /** A claim pass, or one batch stage's claim in it, failed; the next pass retries it. */
 export class LotClaimFailed extends IntakeError {

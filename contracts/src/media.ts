@@ -1,7 +1,8 @@
-import { unicodeText } from './unicode-text.ts'
-import { Value } from '@sinclair/typebox/value'
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
+import { Value } from '@sinclair/typebox/value'
+
 import { Digest, Id, Revision } from './scalars.ts'
+import { unicodeText } from './unicode-text.ts'
 
 export const MEDIA_SOURCE_MAX_BYTES = 20 * 1024 * 1024
 const MEDIA_LABEL_MAX_CODE_POINTS = 256

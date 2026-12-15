@@ -1,10 +1,10 @@
-import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isolatedDatabase } from '#test/support/database.ts'
-import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
-import { inventoryTransport } from '#/inventory/transport.ts'
+import { after, before, describe, test } from 'node:test'
+
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
-import { describe } from 'node:test'
+import { inventoryTransport } from '#/inventory/transport.ts'
+import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
+import { isolatedDatabase } from '#test/support/database.ts'
 
 describe('inventory-match-fake', () => {
   const BINDING = { targetId: 'target-match-pg', contextId: 'context-match-pg' }

@@ -1,23 +1,25 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import sharp from 'sharp'
+
 import { validate, type CaptureSnapshotDto, type MediaReceiptDto } from '@invimport/contracts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { mediaService } from '#/media/media.service.ts'
-import { editMedia } from '#/media/edit.service.ts'
+
+import { createServer } from '#/api/server.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { createServer } from '#/api/server.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { mediaService } from '#/media/media.service.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('operator-media-retirement', () => {
   function captureValue(value: unknown): CaptureSnapshotDto {

@@ -1,12 +1,14 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+
 import {
   HISTORY_HEADER,
   validate,
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
 import App from './App'
 import { fixtureHistory, fixtureScope, render } from './test/render'
 

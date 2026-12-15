@@ -1,23 +1,26 @@
-import { activeMediaGroups } from '#/media/context.service.ts'
 import type { PoolClient } from 'pg'
+
 import type {
-  CaptureLotContextDto,
   BulkEditDto,
+  CaptureLotContextDto,
   InstructionEditDto,
   OperatorImpactDto,
   RestructureDto,
 } from '@invimport/contracts'
+
+import { activeMediaGroups } from '#/media/context.service.ts'
+
 import type { OperatorCommandScope } from './capture.service.ts'
-import { fail } from './model.ts'
 import {
   activeObservationIds,
   markLotEdited,
   moveObservationsByOperator,
 } from './evidence-observations.service.ts'
-import { carriedStock } from './stock-details.service.ts'
 import { insertDisposition, insertInstruction } from './instructions.repository.ts'
 import { deleteSuggestedMemberships } from './lot-evidence.repository.ts'
 import { insertLineage, insertRetirement } from './lot-history.repository.ts'
+import { fail } from './model.ts'
+import { carriedStock } from './stock-details.service.ts'
 
 type RestructureChange = RestructureDto['change']
 type SplitLot = Extract<RestructureChange, { kind: 'split_lot' }>

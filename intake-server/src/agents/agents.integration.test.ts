@@ -1,20 +1,21 @@
-import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
+import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '#test/support/processing.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { readAgentSettings, saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
-import { listAgentSessions } from '#/agents/session/sessions.ts'
-import { claimProcessingCommand, acceptEnvelope } from '#/processing/runner.service.ts'
-import { acquireAgentSupervisor } from '#/agents/worker.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
+
 import { nativeProfileId } from '#/agents/policy.ts'
 import { stageNativePrompt } from '#/agents/prompt.ts'
+import { listAgentSessions } from '#/agents/session/sessions.ts'
+import { readAgentSettings, saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
+import { acquireAgentSupervisor } from '#/agents/worker.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
 import type { BlobStore } from '#/media/blob-store.service.ts'
-import { describe } from 'node:test'
+import { startProcessing } from '#/processing/jobs.service.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('agents', () => {
   const first = {

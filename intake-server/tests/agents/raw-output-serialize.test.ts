@@ -1,12 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import {
   jsonStringBytes,
   storedPrefixEnd,
   storedSuffixStart,
   storedTextBytes,
 } from '@invimport/contracts'
-import { describe } from 'node:test'
 
 describe('raw-output-serialize', () => {
   /** A seeded generator, so a failure names the input that caused it. */

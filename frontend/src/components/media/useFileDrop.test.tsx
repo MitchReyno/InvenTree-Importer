@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+
 import { useFileDrop } from './useFileDrop'
 
 function Target({ withTile, onFiles }: { withTile: boolean; onFiles: (files: File[]) => void }) {

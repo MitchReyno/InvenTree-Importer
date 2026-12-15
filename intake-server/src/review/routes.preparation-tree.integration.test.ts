@@ -1,14 +1,15 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type {
   CaptureObservationDto,
   CaptureSnapshotDto,
   ManualPreviewDto,
   PreparationTreeDto,
 } from '@invimport/contracts'
+
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 describe('preparation-tree', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

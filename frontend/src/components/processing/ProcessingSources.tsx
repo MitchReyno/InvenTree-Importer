@@ -1,7 +1,10 @@
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import type { ProcessingProposalDto, WebPageSourceDto } from '@invimport/contracts'
+
 import { DebugDetails, SourceChip } from '#/components/ui'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { WebPageLink } from './WebPageLink'
 
 type SourceItem = { key: string; text: string; id: string; evidenceId?: string }

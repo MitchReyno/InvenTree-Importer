@@ -1,17 +1,20 @@
 import { useState } from 'react'
-import { Banner, Panel, Paragraph, Small, Button } from '#/components/ui'
-import { useConfirmation } from '#/context'
-import { ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
 import { Controller, useForm } from 'react-hook-form'
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import type { BulkEditDto, CaptureSnapshotDto, OperatorImpactDto } from '@invimport/contracts'
-import type { OperatorReviewClient } from '#/operator/types'
-import { classifyFailure, failureMessage } from '#/operator/command-failure'
-import { useRetainedCommand } from '#/operator/useRetainedCommand'
-import { ImpactSummary } from './ImpactSummary'
+
+import { Banner, Button, Panel, Paragraph, Small } from '#/components/ui'
+import { useConfirmation } from '#/context'
+import { ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
+import { classifyFailure, failureMessage } from '#/operator/command-failure'
+import type { OperatorReviewClient } from '#/operator/types'
 import { useDraftGeneration } from '#/operator/useDraftGeneration'
+import { useRetainedCommand } from '#/operator/useRetainedCommand'
+import { color, radius, space } from '#/theme/generated/tokens'
+
+import { ImpactSummary } from './ImpactSummary'
 
 const QUANTITY_PATTERN = /^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\.[0-9]{0,5}[1-9])?$/
 

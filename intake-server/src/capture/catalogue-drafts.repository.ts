@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
+
 import { asc, desc, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { captureCatalogueDraftIdentities, captureCatalogueDrafts } from './schema.ts'
 
 /** The latest version of each catalogue draft, retired ones included. */

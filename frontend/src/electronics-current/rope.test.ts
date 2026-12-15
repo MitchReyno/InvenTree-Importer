@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+
 import type { Vec3 } from './flow'
 import { createRope, stepRope, type Rope, type RopeNudge } from './rope'
 

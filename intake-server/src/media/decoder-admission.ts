@@ -1,11 +1,12 @@
-import { reserveLocalDecoder } from './local-launcher.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import {
   DecoderDispatcherBusyError,
   reserveDispatcher,
   type DecoderWork,
 } from './dispatcher-client.ts'
+import { reserveLocalDecoder } from './local-launcher.ts'
 
 const active = new AsyncLocalStorage<{
   image: string

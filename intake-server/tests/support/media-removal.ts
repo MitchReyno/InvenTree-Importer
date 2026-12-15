@@ -1,12 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
+
 import type { Pool } from 'pg'
 import sharp from 'sharp'
+
 import type { MediaEditDto, MediaSnapshotDto } from '@invimport/contracts'
+
+import { CaptureError, type CaptureBinding } from '#/capture/model.ts'
 import { transaction } from '#/db/database.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { operatorMediaSnapshot } from '#/media/read.service.ts'
-import { CaptureError, type CaptureBinding } from '#/capture/model.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
 
 /** A small distinct PNG and its half-size preview; `seed` changes the colour, so the bytes differ. */
 export async function photoBytes(seed: number) {

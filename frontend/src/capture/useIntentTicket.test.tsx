@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { expect, test } from 'vitest'
+
 import { useIntentTicket } from './useIntentTicket'
 
 test('only the newest ticket of a mounted field may apply its result', () => {

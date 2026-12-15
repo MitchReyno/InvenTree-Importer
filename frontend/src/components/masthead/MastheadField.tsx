@@ -1,6 +1,8 @@
 import styled from 'styled-components'
+
 import { dottedGround, media } from '#/components/ui'
 import { pageWidth } from '#/theme/generated/tokens'
+
 import { barGapMask, compactBarGapMask } from './current-masks'
 import { ElectronicsCurrent } from './ElectronicsCurrent'
 

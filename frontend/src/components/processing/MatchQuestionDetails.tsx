@@ -1,9 +1,12 @@
 import styled from 'styled-components'
+
 import type { MatchQuestionDto } from '@invimport/contracts'
+
 import { Link } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import { contributionWords } from '#/processing/match-view'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { MatchCandidate } from './MatchCandidate'
 
 const NOTE_STAGE = { examine: 'Examine', research: 'Research' } as const

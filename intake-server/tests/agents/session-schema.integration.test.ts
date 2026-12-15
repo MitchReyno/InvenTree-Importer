@@ -1,15 +1,16 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
+import { describe, test } from 'node:test'
+
 import type { PoolClient } from 'pg'
-import { processingFixture } from '#test/support/processing.ts'
-import { isolatedDatabase } from '#test/support/database.ts'
-import { sealed } from '#/processing/model.ts'
+
+import { devConfig, processingConfig } from '#/config.ts'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
-import { devConfig, processingConfig } from '#/config.ts'
-import { describe } from 'node:test'
+import { sealed } from '#/processing/model.ts'
+import { isolatedDatabase } from '#test/support/database.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('session-schema', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

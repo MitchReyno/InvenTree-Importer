@@ -1,10 +1,13 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import type { Pool } from 'pg'
+
 import { loggedErrorLine } from '#test/support/logs.ts'
+
 import { ensureAgentWriter } from './agent-writer.ts'
 
 describe('agent-writer', () => {

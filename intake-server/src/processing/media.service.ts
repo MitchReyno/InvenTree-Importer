@@ -1,19 +1,22 @@
 import type { PoolClient } from 'pg'
+
 import type {
   CaptureSnapshotDto,
   ProcessingBlockerDto,
   ProcessingInputDto,
 } from '@invimport/contracts'
-import type { CaptureBinding } from '#/capture/model.ts'
 import { canonical } from '@invimport/contracts/json'
+
+import type { CaptureBinding } from '#/capture/model.ts'
+import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
+import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import {
-  readMediaInputScopeResults,
   decodeMediaInputs,
+  readMediaInputScopeResults,
   type MediaInputs,
 } from '#/media/inputs.service.ts'
 import { lockMediaInputScopes, type LockedMediaInputs } from '#/media/locked-inputs.service.ts'
-import { readCommandMediaInputs } from '#/media/command-inputs.service.ts'
-import { MediaInputUnavailableError } from '#/media/input-errors.ts'
+
 import { fail, processingSubjectScope } from './model.ts'
 
 export type ProcessingMediaAvailability =

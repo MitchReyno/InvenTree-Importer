@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { batchIdsInContext } from './batch.repository.ts'
 
 /** The batches a processing actor works on in its target and context. */

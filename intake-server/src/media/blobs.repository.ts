@@ -1,6 +1,8 @@
-import type { Pool, PoolClient } from 'pg'
 import { eq, sql } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { mediaBlobs } from './schema.ts'
 
 /** Takes a blob's transaction advisory lock by its key. */

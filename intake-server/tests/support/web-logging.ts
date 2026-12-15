@@ -1,9 +1,12 @@
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
+
 import type { FastifyInstance } from 'fastify'
+
 import { createServer, LISTEN_TEXT } from '#/api/server.ts'
 import { devConfig, type DevConfig } from '#/config.ts'
 import { recordingLog, type RecordingLog } from '#/events/log.ts'
+
 import { clientLevel } from './client-level.ts'
 
 /** A configured web API with a recording logger; `extend` adds routes before it listens. */

@@ -1,28 +1,31 @@
 import styled from 'styled-components'
+
 import type {
   CaptureSnapshotDto,
   MediaSnapshotDto,
   OperatorLotDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
+import { ProcessingSources } from '#/components/processing/ProcessingSources'
 import {
   HelpButton,
+  localTime,
   Paragraph,
+  Pill,
   ReadState,
   Skeleton,
   Small,
   Subheading,
-  Pill,
-  localTime,
 } from '#/components/ui'
-import { Field } from '#/forms'
-import { color, space, type } from '#/theme/generated/tokens'
-import { mediaDisplayLabels } from '#/media/identity-labels'
-import { EvidenceViewer } from './EvidenceViewer'
-import { ProcessingSources } from '#/components/processing/ProcessingSources'
-import { ProcessingSuggestions } from './ProcessingSuggestions'
-import { LotObservations } from './LotObservations'
 import { useBatchCommands } from '#/context'
+import { Field } from '#/forms'
+import { mediaDisplayLabels } from '#/media/identity-labels'
+import { color, space, type } from '#/theme/generated/tokens'
+
+import { EvidenceViewer } from './EvidenceViewer'
+import { LotObservations } from './LotObservations'
+import { ProcessingSuggestions } from './ProcessingSuggestions'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 type Part = CaptureSnapshotDto['parts'][number]

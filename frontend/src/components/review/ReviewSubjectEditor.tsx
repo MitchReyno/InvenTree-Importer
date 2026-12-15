@@ -1,13 +1,13 @@
 import { useCallback, useRef } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { MediaEditDto } from '@invimport/contracts'
-import type { Snapshot } from '#/capture/types'
-import type { MediaClient } from '#/media/types'
-import { useEvidenceWorkspace } from '#/media/useEvidenceWorkspace'
+
+import type { CaptureEdit, Snapshot } from '#/capture/types'
 import { CaptureEditor } from '#/components/capture/CaptureEditor'
 import { SubjectAttachmentChoice } from '#/components/media/SubjectAttachmentChoice'
 import {
+  Button,
   DebugDetails,
   Heading,
   HeadingRow,
@@ -16,10 +16,11 @@ import {
   ReadState,
   Skeleton,
   Small,
-  Button,
 } from '#/components/ui'
 import { useApiClients, useBatchCommands } from '#/context'
-import type { CaptureEdit } from '#/capture/types'
+import type { MediaClient } from '#/media/types'
+import { useEvidenceWorkspace } from '#/media/useEvidenceWorkspace'
+import { space } from '#/theme/generated/tokens'
 
 export const ADD_LOT = 'add_lot'
 export const ADD_PART = 'add_part'

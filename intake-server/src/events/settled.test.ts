@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
 import { describe, test } from 'node:test'
+
 import { settled } from './settled.ts'
 
 describe('settled', () => {

@@ -1,9 +1,12 @@
 import styled from 'styled-components'
+
 import type { BriefEntryDto } from '@invimport/contracts'
+
 import { readingText, type BriefObservationRow } from '#/processing/brief-view'
-import { BriefCorrection } from './BriefCorrection'
 import { space } from '#/theme/generated/tokens'
+
 import { BriefHeading, BriefRow, BriefRows, BriefSection, Reading } from './brief-styles'
+import { BriefCorrection } from './BriefCorrection'
 
 type Correction = Extract<BriefEntryDto, { kind: 'correction' }>
 

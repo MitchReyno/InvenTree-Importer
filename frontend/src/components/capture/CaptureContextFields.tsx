@@ -1,9 +1,10 @@
 import { useState } from 'react'
+
 import type { CaptureLotContextDto } from '@invimport/contracts'
-import type { Snapshot } from '#/capture/types'
-import { Small, Button } from '#/components/ui'
+
+import type { CaptureObserve, Snapshot } from '#/capture/types'
+import { Button, Small } from '#/components/ui'
 import { ChoicePicker, Field, Input, Label, Select, TextArea } from '#/forms'
-import type { CaptureObserve } from '#/capture/types'
 
 type Props = {
   value: CaptureLotContextDto

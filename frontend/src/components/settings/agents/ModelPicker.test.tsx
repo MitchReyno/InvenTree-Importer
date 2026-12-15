@@ -2,7 +2,9 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import { BUILT_IN_MODEL_CATALOG, type AgentModelCatalogDto } from '@invimport/contracts'
+
 import { catalogViews } from '#/agents/model-catalog'
 import { eventTimeText } from '#/components/ui'
 import {
@@ -13,6 +15,7 @@ import {
   modelCatalog,
   providerCatalog,
 } from '#/test/model-catalog'
+
 import { ModelPicker } from './ModelPicker'
 
 type Props = Parameters<typeof ModelPicker>[0]

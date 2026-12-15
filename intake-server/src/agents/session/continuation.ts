@@ -1,5 +1,8 @@
+import { and, eq, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
+
 import type {
+  CaptureSnapshotDto,
   ProcessingStateDto,
   SessionContinuationDto,
   SessionContinuationStep,
@@ -7,24 +10,24 @@ import type {
   SessionStateDto,
   StartFreshEligibilityDto,
   StartFreshRefusal,
-  CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
-import { and, eq, sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { inboxRefusal } from '#/agents/tools/inbox.ts'
+
 import { agentSessions } from '#/agents/schema.ts'
+import { inboxRefusal } from '#/agents/tools/inbox.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
+import { attemptInput } from '#/processing/reads.service.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
+
 import { claimGate } from './claim-gate.ts'
 import { groupMembers, type GroupMember } from './group-members.ts'
 import { lookAtPin, memberBlock, memberClaim, memberWork } from './group-turn.ts'
 import { deliveryLineages, resumeOwed, resumeWithdrawn } from './lot-delivery.ts'
-import { attemptInput } from '#/processing/reads.service.ts'
 
 /**
  * Where the viewing job stands with the attempt: it is the job's current attempt, a newer attempt

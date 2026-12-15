@@ -1,8 +1,10 @@
-import type { Pool, PoolClient } from 'pg'
 import { eq } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { effectsCutovers, effectsSwitches, runRetirements } from './schema.ts'
+
 import type { ExecutablePlan } from './media-plan.ts'
+import { effectsCutovers, effectsSwitches, runRetirements } from './schema.ts'
 
 export function selectTargetCutover(client: Pool | PoolClient, targetId: string) {
   return executeDatabaseQuery(

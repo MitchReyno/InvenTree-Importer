@@ -3,8 +3,8 @@ import { useServerScope, useUpdateHealth, type UpdateHealth } from '#/context'
 import { useDebugReads, type DebugRead } from '#/debug/useDebugReads'
 import { useCachedBatchReads } from '#/header/useCachedBatchReads'
 import { serverQueryKey } from '#/queries/scope'
-import { useCachedData } from '#/queries/useCachedData'
 import { snapshots } from '#/queries/snapshots'
+import { useCachedData } from '#/queries/useCachedData'
 
 type PageDebugPanelProps = {
   /** The hash route without `#`; empty for Batches. */

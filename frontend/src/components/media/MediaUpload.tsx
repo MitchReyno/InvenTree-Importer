@@ -1,11 +1,12 @@
 import { useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
-import { Button, Dialog, Small } from '#/components/ui'
+
 import { isAndroid } from '#/browser/platform'
 import { CaptureActions } from '#/components/capture/CaptureActions'
+import { Button, Dialog, Small } from '#/components/ui'
 import type { UploadKind, UploadQueue } from '#/media/useUploadQueue'
+import { space } from '#/theme/generated/tokens'
 
 export type EvidenceUploadHandle = {
   choose: (kind: UploadKind, groupId?: string) => void

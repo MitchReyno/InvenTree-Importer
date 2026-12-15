@@ -1,15 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import styled from 'styled-components'
-import { IntakeRequestError } from '@invimport/contracts/client'
+
 import {
   InventoryCredentialReplace,
   MAX_INVENTORY_TOKEN_LENGTH,
   type ConnectionStatusDto,
   type InventoryCredentialDto,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { CheckConnectionButton } from '#/components/masthead/CheckConnectionButton'
 import { Banner, Button, SettingRow, Small, type BannerTone } from '#/components/ui'
 import { TextField } from '#/forms'
-import { CheckConnectionButton } from '#/components/masthead/CheckConnectionButton'
 import type { useHeaderObservations } from '#/header/useHeaderObservations'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { color, space, typeVar } from '#/theme/generated/tokens'

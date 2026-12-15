@@ -1,24 +1,26 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { connect } from 'node:net'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import pg from 'pg'
-import WebSocket from 'ws'
 import type { Pool } from 'pg'
+import WebSocket from 'ws'
+
 import { LIVE_PROTOCOL } from '@invimport/contracts'
+
+import { registerFrontendAssets } from '#/api/frontend-assets.ts'
+import { registerAttention } from '#/attention/routes.ts'
 import { fail } from '#/capture/model.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { recordingLog } from '#/events/log.ts'
 import { targetHealthReport } from '#/header/binding.ts'
 import { registerLive } from '#/live/routes.ts'
-import { registerFrontendAssets } from '#/api/frontend-assets.ts'
-import { registerAttention } from '#/attention/routes.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 import { loggedServer, until } from '#test/support/web-logging.ts'
-import { describe } from 'node:test'
 
 describe('web-logging', () => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/

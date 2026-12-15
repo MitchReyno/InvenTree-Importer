@@ -1,6 +1,8 @@
 import { useId } from 'react'
 import styled from 'styled-components'
+
 import { VIEW_MARK_UNITS, type MediaViewMarkDto } from '@invimport/contracts'
+
 import { color, font } from '#/theme/generated/tokens'
 
 type Props = {

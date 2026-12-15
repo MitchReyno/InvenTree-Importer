@@ -1,9 +1,12 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { render } from '#/test/render'
+
 import { listedOptions, picker } from '#/test/picker'
+import { render } from '#/test/render'
+
 import { RecordDetail } from './RecordDetail'
 
 const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`

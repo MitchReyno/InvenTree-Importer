@@ -1,8 +1,10 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { OperatorLotDto } from '@invimport/contracts'
-import { blockingIssues, dismissedWarnings, openWarnings } from '#/operator/review-model'
+
 import { Pill } from '#/components/ui'
+import { blockingIssues, dismissedWarnings, openWarnings } from '#/operator/review-model'
+import { space } from '#/theme/generated/tokens'
 
 /** Compact lot state for queue rows and table cells. */
 export function LotStatusChips({ lot }: { lot: OperatorLotDto }) {

@@ -1,7 +1,9 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
+
 import generator from './generate-tokens.cjs'
 
 const { renderCss, renderTs, staleOutputs, writeOutputs, TOKENS_PATH } = generator

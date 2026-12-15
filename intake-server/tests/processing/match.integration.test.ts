@@ -1,35 +1,46 @@
-import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
-import { deferred } from '@invimport/test-kit'
-import { check, fc } from '@invimport/test-kit/sequence'
-import { seedPhoto } from '#test/support/sessions.ts'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { failOnWarnings } from '#test/support/logs.ts'
-import { cancelProcessing } from '#/processing/jobs.service.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
+import type { Pool, PoolClient, QueryResult } from 'pg'
+
 import type {
   BatchAttentionDto,
   BatchMatchDto,
   CaptureSnapshotDto,
   MatchQuestionDto,
 } from '@invimport/contracts'
-import { inventoryTransport } from '#/inventory/transport.ts'
+import { deferred } from '@invimport/test-kit'
+import { until } from '@invimport/test-kit/io'
+import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
+import { check, fc } from '@invimport/test-kit/sequence'
+
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.ts'
+import { claimSessionSlot } from '#/agents/session/slots.ts'
+import { saveAgentSettings } from '#/agents/settings.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { database, transaction } from '#/db/database.ts'
+import { discardLog, recordingLog, type EventLog, type RecordingLog } from '#/events/log.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
+import { inventoryTransport } from '#/inventory/transport.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { cancelProcessing } from '#/processing/jobs.service.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { matchGate } from '#/processing/match/gate.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import {
+  MatchDeferFailed,
   settleInTransaction,
   settlePendingSearches,
-  MatchDeferFailed,
   type MatchOutcome,
   type MatchSearch,
 } from '#/processing/match/settle.ts'
+import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
+import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
 import {
   MATCH_SWEEP_APPLICATION,
   MATCH_SWEEP_CONNECTIONS,
@@ -38,30 +49,21 @@ import {
   UI_EVENT_CHANNEL,
   type SweepOptions,
 } from '#/processing/match/sweep.ts'
-import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
-import { fastClock } from '#test/support/clocks.ts'
-import { until } from '@invimport/test-kit/io'
-import { recordingLog, type RecordingLog, discardLog, type EventLog } from '#/events/log.ts'
-import type { Pool, PoolClient, QueryResult } from 'pg'
-import { matchGate } from '#/processing/match/gate.ts'
-import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
-import { database, transaction } from '#/db/database.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { processingFixture } from '#test/support/processing.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { fastClock } from '#test/support/clocks.ts'
+import { failOnWarnings } from '#test/support/logs.ts'
 import {
   formedBatch,
   photoWithNote,
   settleMatch,
   type Fixture,
 } from '#test/support/lot-pipeline.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
 import { call, requeueLot, running, withClients } from '#test/support/stage-sessions.ts'
-import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.ts'
-import { claimSessionSlot } from '#/agents/session/slots.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { describe } from 'node:test'
 
 describe('match', () => {
   const MPN = 'RC0603FR-0710KL'

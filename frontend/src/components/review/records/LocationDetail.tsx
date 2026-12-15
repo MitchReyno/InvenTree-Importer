@@ -1,12 +1,13 @@
+import type { UseQueryResult } from '@tanstack/react-query'
 import { useId } from 'react'
 import styled from 'styled-components'
-import type { UseQueryResult } from '@tanstack/react-query'
+
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
-import type { ExistingValuesState } from '#/records/useBatchRecords'
+
 import { DisabledFeature, Link, Skeleton, Small } from '#/components/ui'
 import { Label, Select } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
@@ -18,7 +19,9 @@ import {
   locationUseText,
   stockQuantityText,
 } from '#/records/locations'
+import type { ExistingValuesState } from '#/records/useBatchRecords'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { AskControl } from './AskControl'
 
 const TYPE_NOT_READ =

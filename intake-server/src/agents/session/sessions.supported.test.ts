@@ -1,9 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { sessionsSupported } from '#/agents/session/sessions.ts'
 import { mediaProfileId } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
-import { describe } from 'node:test'
 
 describe('agent-sessions-supported', () => {
   test('the session list says whether the configured profile runs agent sessions', () => {

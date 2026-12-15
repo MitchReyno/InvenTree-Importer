@@ -1,26 +1,30 @@
 import { createHmac } from 'node:crypto'
-import type { Pool, PoolClient } from 'pg'
+
 import { and, asc, count, eq, gt, not, sql } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import type { SessionInboxItemDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+
 import { agentSessionInbox } from '#/agents/schema.ts'
 import {
-  acknowledgeSessionInbox,
-  type InboxAcknowledgement,
   ackedSeq,
+  acknowledgeSessionInbox,
   deliverableInboxItem,
   deliverablePayload,
   INBOX_READ_LIMIT,
   pendingSessionInbox,
   releaseInboxItems,
+  type InboxAcknowledgement,
 } from '#/agents/tools/inbox.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
-import { continuationOwed, owedModes } from '#/processing/match/modes.ts'
-import type { LotGroup } from '#/processing/lot-groups.service.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
+import type { LotGroup } from '#/processing/lot-groups.service.ts'
+import { continuationOwed, owedModes } from '#/processing/match/modes.ts'
+import { anyFreshProposal, jobSubject } from '#/processing/reads.service.ts'
+
 import { memberRunnable, memberWork } from './group-turn.ts'
-import { jobSubject, anyFreshProposal } from '#/processing/reads.service.ts'
 
 /**
  * Delivery to a lot group's session (Mitch's decision, 2026-12-01): which lineages its turns read

@@ -1,5 +1,7 @@
 import { validate } from '@invimport/contracts'
+
 import { APP_BUILD } from '#/build'
+
 import { serverScopeIdentity, type ServerScope } from './scope'
 import { SNAPSHOT_KINDS, type SnapshotData, type SnapshotKind } from './snapshot-projections'
 

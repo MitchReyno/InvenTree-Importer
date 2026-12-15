@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+
 import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
+
 import { ProcessingImagesProposal } from '../../../src/images-review.ts'
 import { validate } from '../../../src/index.ts'
 import { SessionHistory } from '../../../src/sessions.ts'

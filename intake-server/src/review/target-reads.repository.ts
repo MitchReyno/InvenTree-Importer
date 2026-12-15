@@ -1,10 +1,13 @@
-import type { PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
+import type { InventoryModelDto } from '@invimport/contracts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
-import type { JournalResponse } from '#/execution/journal-response.ts'
 import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
-import type { InventoryModelDto } from '@invimport/contracts'
+import type { JournalResponse } from '#/execution/journal-response.ts'
+
 import {
   manualReadIntents,
   manualReadResults,

@@ -1,11 +1,26 @@
-import { withDecoderAdmission } from './decoder-admission.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
-import { sha256 } from '#/db/authority.ts'
-import { transaction } from '#/db/database.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
-import { prepareMediaTransaction } from './transaction.ts'
+import { sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import {
+  failureRun,
+  keyedFailureRun,
+  type FailureRun,
+  type KeyedFailureRun,
+} from '#/events/failure-run.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+
+import { lockMediaRevision } from './batches.service.ts'
+import { lockBlob } from './blob-locks.service.ts'
+import { retainBlob } from './blob-reference.service.ts'
+import { BlobCorruptError, BlobStore } from './blob-store.service.ts'
+import { withDecoderAdmission } from './decoder-admission.ts'
+import { renderIsolated } from './decoder-runner.ts'
+import { insertRenditionIfAbsent } from './previews.repository.ts'
 import { BACKOFF_MS, CLAIM_EXPIRY_MS, MAX_ATTEMPTS } from './rendition-backfill-policy.ts'
 import {
   countPreviewBackfills,
@@ -18,20 +33,8 @@ import {
   settleBackfillClaim,
   type BackfillCandidate,
 } from './rendition-backfill.repository.ts'
-import { insertRenditionIfAbsent } from './previews.repository.ts'
-import { BlobCorruptError, BlobStore } from './blob-store.service.ts'
-import { lockBlob } from './blob-locks.service.ts'
-import { retainBlob } from './blob-reference.service.ts'
-import { lockMediaRevision } from './batches.service.ts'
-import { renderIsolated } from './decoder-runner.ts'
+import { prepareMediaTransaction } from './transaction.ts'
 import { processMediaCommand } from './worker.service.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import {
-  failureRun,
-  keyedFailureRun,
-  type FailureRun,
-  type KeyedFailureRun,
-} from '#/events/failure-run.ts'
 
 export type BackfillOutcome = 'completed' | 'skipped_mismatch' | 'interrupted'
 

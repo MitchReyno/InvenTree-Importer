@@ -1,6 +1,7 @@
 // The credential command routes. They use the same Origin and CSRF gate as every other command
 // (`api/server.ts`); the dialogs need no management key.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+
 import {
   CREDENTIAL_COMMAND_BUDGET_MS,
   CREDENTIAL_SOCKET_MARGIN_MS,
@@ -9,15 +10,16 @@ import {
   type CodexSignInCommandDto,
   type CodexSignInPollDto,
 } from '@invimport/contracts'
-import type { StatusProvider } from './shared-vm/provider-status.ts'
+
 import {
   changeClaudeCredential,
   changeCodexSignIn,
+  commandDeadline,
   pollCodexSignIn,
   readClaudeCredential,
-  commandDeadline,
   type CredentialCommandContext,
 } from './credential-commands.ts'
+import type { StatusProvider } from './shared-vm/provider-status.ts'
 
 /**
  * Keeps this request's connection open past the server's 10 s inactivity limit, which would drop

@@ -1,9 +1,12 @@
 import type { Pool } from 'pg'
+
 import type { BatchAttentionDto } from '@invimport/contracts'
+
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import type { recordsReader } from '#/records/reader.ts'
-import { manualService } from '#/review/manual.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
+import { manualService } from '#/review/manual.service.ts'
+
 import { projectAttention } from './projection.ts'
 
 /**

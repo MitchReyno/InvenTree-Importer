@@ -1,16 +1,19 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { MAX_HEADER_PAUSED_BATCHES, validate, type HeaderWorkDto } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import type { ManualConfig } from '#/review/authority.service.ts'
-import { processingActivity } from '#/processing/read.service.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { requireHeaderContext } from './binding.ts'
-import { activeHeaderSessions } from './active-sessions.ts'
-import { processingHeaderWork } from './processing.ts'
-import { importHeaderWork } from './imports.ts'
+
 import { pausedBatches } from '#/agents/pause.ts'
+import { transaction } from '#/db/database.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { processingActivity } from '#/processing/read.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
+
+import { activeHeaderSessions } from './active-sessions.ts'
+import { requireHeaderContext } from './binding.ts'
+import { importHeaderWork } from './imports.ts'
+import { processingHeaderWork } from './processing.ts'
 
 export type HeaderReadConfig = ProcessingConfig & ManualConfig
 

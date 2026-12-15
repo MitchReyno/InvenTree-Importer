@@ -1,8 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import zlib from 'node:zlib'
+import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import zlib from 'node:zlib'
+
+import sharp from 'sharp'
+
 import {
   assertMediaGridOutputHeader,
   assertMediaLogoMatchOutputHeader,
@@ -10,8 +13,8 @@ import {
   assertMediaPreviewOutputHeader,
   assertMediaViewOutputHeader,
 } from '@invimport/contracts/media'
-import sharp from 'sharp'
 import { sha256Hex } from '@invimport/test-kit'
+
 import { decode } from '../../../src/decode.ts'
 import { MONTAGE_GEOMETRY } from '../../../src/preview.ts'
 import { renderView } from '../../../src/view.ts'

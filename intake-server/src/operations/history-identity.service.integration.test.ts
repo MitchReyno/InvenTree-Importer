@@ -1,8 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { manualFixture } from '#test/support/manual.ts'
+import { describe, test } from 'node:test'
+
 import { readHistoryId } from '#/operations/history-identity.service.ts'
-import { describe } from 'node:test'
+import { manualFixture } from '#test/support/manual.ts'
 
 describe('history-identity', () => {
   test('the web role reads the history identity and cannot write it; it has exactly one row', async () => {

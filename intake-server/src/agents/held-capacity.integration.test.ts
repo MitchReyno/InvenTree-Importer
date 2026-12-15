@@ -1,23 +1,24 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { interruptRunningSessions, runSessionTurn } from '#/agents/session/session-runner.ts'
+
+import type { PoolClient } from 'pg'
+
 import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
+import { interruptRunningSessions, runSessionTurn } from '#/agents/session/session-runner.ts'
 import { requireTurnOwned, SlotLockBusy } from '#/agents/session/slots.ts'
 import {
   acquireAgentSupervisor,
   lockAgentSupervisor,
   type SupervisorLock,
 } from '#/agents/worker.ts'
-import type { PoolClient } from 'pg'
-import { randomUUID } from 'node:crypto'
-import { describe } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('held-capacity', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

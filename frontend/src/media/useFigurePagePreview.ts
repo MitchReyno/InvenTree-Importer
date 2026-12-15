@@ -1,7 +1,9 @@
 import type { QuestionFigureDto } from '@invimport/contracts'
+
 import { useApiClients, useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
+
 import { previewImage, type ImageAttributes } from './images'
 
 export type FigurePagePreview =

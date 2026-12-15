@@ -1,6 +1,8 @@
-import type { PoolClient } from 'pg'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { captureObservations } from './schema.ts'
 
 /** A batch's inventory read observations, oldest first. */

@@ -1,12 +1,15 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import type { SessionHistoryBriefDto } from '@invimport/contracts'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
-import { H, briefRef, historyBrief, researchBriefEntries } from '#/test/session-history'
+import { briefRef, H, historyBrief, researchBriefEntries } from '#/test/session-history'
+
 import { BriefCard, type BriefLoader } from './BriefCard'
 
 const scope: ServerScope = {

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
+
 import type { Pool } from 'pg'
+
 import { migrate } from '#/operations/migrate.service.ts'
 import {
   adminPool,
@@ -15,7 +17,6 @@ import {
   sweepStaleAllocations,
   withAdvisoryLock,
 } from '#test/support/stale-allocations.ts'
-import { describe } from 'node:test'
 
 describe('migrate', () => {
   async function migrationFiles() {

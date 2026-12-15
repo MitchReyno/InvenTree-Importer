@@ -1,12 +1,12 @@
-import { test } from 'node:test'
-import { randomUUID } from 'node:crypto'
-import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
+import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
+import { discardLog } from '#/events/log.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 describe('examine-trigger', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

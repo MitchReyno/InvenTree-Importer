@@ -1,37 +1,41 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
+
+import { fail } from '#/capture/model.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import { journalResponse } from '#/execution/journal-response.ts'
-import {
-  insertTransferReadIntent,
-  insertTransferReadResult,
-  selectTransferReads,
-} from './target-reads.repository.ts'
-import { fail } from '#/capture/model.ts'
-import type { ManualMaterial } from './model.ts'
-import { issue } from './model.ts'
-import { retainedEvidence } from './media-plan.ts'
-import type { PartBinding, EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
-import {
-  partDestinationKey,
-  partTransferKey,
-  type PartTransfer,
-} from '#/execution/attachments/part-attachment-plan.ts'
-import type { GapsFill } from '#/execution/effects/stage-effects-scope.ts'
 import {
   priorPartTransfer,
   priorTransferComment,
   TransferRefusal,
 } from '#/execution/attachments/part-attachment-index.service.ts'
 import {
+  partDestinationKey,
+  partTransferKey,
+  type PartTransfer,
+} from '#/execution/attachments/part-attachment-plan.ts'
+import {
   partAttachmentMetadata,
   samePartAttachmentBytes,
   type PartAttachmentWire,
 } from '#/execution/attachments/part-attachment-wire.ts'
+import type { EffectsPlan, PartBinding } from '#/execution/effects/effects-plan.ts'
+import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
+import type { GapsFill } from '#/execution/effects/stage-effects-scope.ts'
+import { journalResponse } from '#/execution/journal-response.ts'
 import { inventoryBody } from '#/execution/response.ts'
+
+import { retainedEvidence } from './media-plan.ts'
+import type { ManualMaterial } from './model.ts'
+import { issue } from './model.ts'
+import {
+  insertTransferReadIntent,
+  insertTransferReadResult,
+  selectTransferReads,
+} from './target-reads.repository.ts'
 
 export interface ManualAttachmentRead {
   metadata: (pk: string) => Promise<Response>

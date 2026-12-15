@@ -1,33 +1,36 @@
-import { mediaDisplayLabels, mediaIdentityLabels } from '#/media/identity-labels'
 import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import styled from 'styled-components'
-import { color, radius, space, type } from '#/theme/generated/tokens'
+
 import type {
   CaptureSnapshotDto,
   MediaEvidenceDto,
   MediaVersionDto,
   OperatorReviewDto,
 } from '@invimport/contracts'
-import { Paragraph, Small, Banner, Toast, Button, HelpButton, ReadState } from '#/components/ui'
-import { EvidenceSkeleton } from './EvidenceSkeleton'
+
+import { usePastedFiles } from '#/browser/usePastedFiles'
+import type { CaptureEdit } from '#/capture/types'
+import { Banner, Button, HelpButton, Paragraph, ReadState, Small, Toast } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
+import { useMountedRef } from '#/lifecycle/useMountedRef'
+import { mediaDisplayLabels, mediaIdentityLabels } from '#/media/identity-labels'
+import { approvalRefusal, bulkApprovalRefusal, fileNames, MAX_BATCH_FILES } from '#/media/removal'
 import type { MediaClient } from '#/media/types'
+import { uploadRefusal } from '#/media/upload-gate'
 import { useEvidenceWorkspace } from '#/media/useEvidenceWorkspace'
 import { uploadProgress, useUploadQueue, type UploadItem } from '#/media/useUploadQueue'
-import { uploadRefusal } from '#/media/upload-gate'
-import { usePastedFiles } from '#/browser/usePastedFiles'
-import { useMountedRef } from '#/lifecycle/useMountedRef'
-import { RefusedFilesNotice } from './RefusedFilesNotice'
-import { MediaUpload, type EvidenceUploadHandle } from './MediaUpload'
-import { MediaCropDialog } from './MediaCropDialog'
+import { color, radius, space, type } from '#/theme/generated/tokens'
+
+import { DeletedFiles } from './DeletedFiles'
 import { EvidenceDragContext } from './EvidenceDragContext'
 import { EvidenceGroupPanel } from './EvidenceGroupPanel'
+import { EvidenceSkeleton } from './EvidenceSkeleton'
+import { MediaCropDialog } from './MediaCropDialog'
 import { MediaTextEditor } from './MediaTextEditor'
-import { SubjectAttachmentChoice } from './SubjectAttachmentChoice'
+import { MediaUpload, type EvidenceUploadHandle } from './MediaUpload'
+import { RefusedFilesNotice } from './RefusedFilesNotice'
 import { RemovalDialog } from './RemovalDialog'
-import { DeletedFiles } from './DeletedFiles'
-import { approvalRefusal, bulkApprovalRefusal, fileNames, MAX_BATCH_FILES } from '#/media/removal'
-import type { CaptureEdit } from '#/capture/types'
+import { SubjectAttachmentChoice } from './SubjectAttachmentChoice'
 
 /** Lets the panel around the workspace hand it files dropped outside any group. */
 export type EvidenceFilesHandle = {

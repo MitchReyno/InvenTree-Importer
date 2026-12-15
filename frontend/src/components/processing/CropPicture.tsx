@@ -1,7 +1,10 @@
 import styled from 'styled-components'
+
 import type { ProcessingImageCropDto } from '@invimport/contracts'
+
 import { cropAspect, cropStateText } from '#/processing/images-review'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { useRetriedImage } from './useRetriedImage'
 
 type Props = {

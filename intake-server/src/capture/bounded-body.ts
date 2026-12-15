@@ -1,4 +1,5 @@
 import { IntakeError } from '#/errors/intake-error.ts'
+
 export class BoundedBodyError extends IntakeError {
   readonly code: string
 

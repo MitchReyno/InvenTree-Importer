@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
 import { PassThrough } from 'node:stream'
-import { Frames, evidenceReplyLimit } from '#/agents/shared-vm/frames.ts'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
+import { describe, test } from 'node:test'
+
 import { AgentChild } from '#/agents/child.ts'
-import { stageEvidence, evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
-import { describe } from 'node:test'
+import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
+import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
+import { evidenceDelivery, stageEvidence } from '#/agents/shared-vm/stage-evidence.ts'
 
 describe('shared-vm-evidence', () => {
   test('only fetch_evidence and an ask preview negotiate a larger reply; a fetch stages an 8 MiB delivery', async (t) => {

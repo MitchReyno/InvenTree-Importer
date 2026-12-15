@@ -1,8 +1,10 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { lazy, useState, type ReactElement } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
+
 import { RouteChunkBoundary } from './RouteChunkBoundary'
 
 test('RouteChunkBoundary shows skeleton while chunk loads and recovers when Retry succeeds', async () => {

@@ -1,15 +1,18 @@
 import { expect, test, vi } from 'vitest'
-import { executedTuples, runs } from '@invimport/test-kit'
+
 import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
 import { processingClient } from '@invimport/contracts/client'
+import { executedTuples, runs } from '@invimport/test-kit'
+
 import { classifyFailure } from '#/operator/command-failure'
+
 import {
   createWriteGate,
   ForeignTarget,
   HistoryChanged,
   readsOnly,
-  UnqualifiedHistory,
   sendToIntake,
+  UnqualifiedHistory,
   WritesBlocked,
 } from './write-gate'
 

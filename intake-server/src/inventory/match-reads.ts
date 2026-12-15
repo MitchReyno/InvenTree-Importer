@@ -1,8 +1,11 @@
-import { proveCompleteList } from './complete-list.ts'
 import { PositivePk } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
 import { BoundedBodyError, readBoundedBody } from '#/capture/bounded-body.ts'
 import { storableText } from '#/db/storable-text.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+
+import { proveCompleteList } from './complete-list.ts'
 import {
   CATEGORY_PARAMETERS_MAX,
   InventoryTransportError,
@@ -12,7 +15,6 @@ import {
   type MatchListOperation,
   type ReadOperation,
 } from './transport.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Part fields Match uses; `category` and `variant_of` are absent from InvenTree's brief Part. */
 export interface MatchPart {

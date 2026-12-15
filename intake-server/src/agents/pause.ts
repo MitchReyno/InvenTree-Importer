@@ -1,13 +1,16 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import type { AgentPauseAllDto, AgentPauseDto } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { appendEvent, inStreamOrder } from '#/db/authority.ts'
+
+import { lockLiveBatchesForUpdate, lockScopedBatchForUpdate } from '#/capture/reads.service.ts'
 import { captureBatches } from '#/capture/schema.ts'
+import { appendEvent, inStreamOrder } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
+
 import { agentBatchPauses } from './schema.ts'
-import { lockLiveBatchesForUpdate, lockScopedBatchForUpdate } from '#/capture/reads.service.ts'
 
 /** At most this many batches change in one Pause all or Resume all. */
 export const MAX_PAUSE_BATCHES = 1000

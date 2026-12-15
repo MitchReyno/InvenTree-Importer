@@ -1,11 +1,13 @@
 import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
+
 import type { WorkState } from '#/components/ui'
+
 import {
   batchStepCounts,
-  jobGroup,
-  otherOpenJobs,
   hasActiveRow,
+  jobGroup,
   mostPressing,
+  otherOpenJobs,
   processingSegments,
   type BatchCounts,
   type StageStep,

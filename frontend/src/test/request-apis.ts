@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+
 import ts from 'typescript'
 
 /** The browser APIs that send a request or open a socket from script. */

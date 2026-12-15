@@ -1,19 +1,20 @@
-import { priorTransferComment } from '#/execution/attachments/part-attachment-index.service.ts'
 import type { CaptureObservationDto, InventoryModelDto } from '@invimport/contracts'
-import { decodeInventoryObservation, readKind } from '#/capture/read.ts'
+
 import { partSpecReferences, validatePartSpec } from '#/capture/part-spec.ts'
+import { decodeInventoryObservation, readKind } from '#/capture/read.ts'
+import type { ApplyDependencies } from '#/execution/apply.service.ts'
+import { verifyPartAttachment } from '#/execution/attachments/part-attachment-apply.service.ts'
+import { priorTransferComment } from '#/execution/attachments/part-attachment-index.service.ts'
+import { responseObject, responsePk } from '#/execution/response.ts'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
-import type { ReadOperation } from '#/inventory/transport.ts'
-import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
+import type { inventoryTransport, ReadOperation } from '#/inventory/transport.ts'
+
 import type { SupportedCreateBody } from './effects-body.service.ts'
 import type { SupportedJournalContext, SupportedRecovery } from './effects-journal.service.ts'
+import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import type { EffectStep } from './effects-step.ts'
 import { effectStepKind } from './effects-step.ts'
-import { verifyPartAttachment } from '#/execution/attachments/part-attachment-apply.service.ts'
-import { responseObject, responsePk } from '#/execution/response.ts'
-import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import type { inventoryTransport } from '#/inventory/transport.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 

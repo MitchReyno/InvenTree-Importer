@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+
 import { readHistoryIdentity } from './history-identity.repository.ts'
 
 /** The database history's identity, which a restore replaces. */

@@ -1,36 +1,39 @@
-import { GroupLocationControl } from './GroupLocationControl'
 import { useState, type ReactNode } from 'react'
+
 import type {
   CaptureSnapshotDto,
   MediaSnapshotDto,
   MediaVersionDto,
   OperatorReviewDto,
 } from '@invimport/contracts'
-import { mediaDisplayLabels, type MediaIdentityLabels } from '#/media/identity-labels'
-import { reviewMap } from '#/operator/review-map'
-import { predecessorLotIds } from '#/operator/review-model'
-import type { EditMedia } from '#/media/types'
-import type { UploadItem, UploadProgress, UploadQueue } from '#/media/useUploadQueue'
+
+import type { CaptureEdit } from '#/capture/types'
+import { InstructionForm } from '#/components/operator/InstructionForm'
 import {
   ActionsMenu,
-  Paragraph,
   Button,
-  EvidenceGroup,
   Dialog,
   EvidenceGrid,
+  EvidenceGroup,
+  Paragraph,
 } from '#/components/ui'
-import { useEvidenceDropZone } from './EvidenceDropZone'
-import { useFileDrop } from './useFileDrop'
-import { EvidenceDragHandle } from './EvidenceDragHandle'
-import { MediaEvidenceCard } from './MediaEvidenceCard'
-import { EvidenceFileTile, fileTileShape } from './EvidenceFileTile'
-import { UploadTile } from './UploadTile'
-import { MediaEvidenceRelations } from './MediaEvidenceRelations'
-import { MediaTextEditor } from './MediaTextEditor'
-import { MediaNoteSummary } from './MediaNoteSummary'
-import { InstructionForm } from '#/components/operator/InstructionForm'
 import { useApiClients } from '#/context'
-import type { CaptureEdit } from '#/capture/types'
+import { mediaDisplayLabels, type MediaIdentityLabels } from '#/media/identity-labels'
+import type { EditMedia } from '#/media/types'
+import type { UploadItem, UploadProgress, UploadQueue } from '#/media/useUploadQueue'
+import { reviewMap } from '#/operator/review-map'
+import { predecessorLotIds } from '#/operator/review-model'
+
+import { EvidenceDragHandle } from './EvidenceDragHandle'
+import { useEvidenceDropZone } from './EvidenceDropZone'
+import { EvidenceFileTile, fileTileShape } from './EvidenceFileTile'
+import { GroupLocationControl } from './GroupLocationControl'
+import { MediaEvidenceCard } from './MediaEvidenceCard'
+import { MediaEvidenceRelations } from './MediaEvidenceRelations'
+import { MediaNoteSummary } from './MediaNoteSummary'
+import { MediaTextEditor } from './MediaTextEditor'
+import { UploadTile } from './UploadTile'
+import { useFileDrop } from './useFileDrop'
 
 type Props = {
   /** A file the address names; its viewer opens on arrival when it is in this group. */

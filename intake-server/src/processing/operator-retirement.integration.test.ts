@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type {
   CaptureSnapshotDto,
   ProcessingAnswerDto,
@@ -9,11 +10,11 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '#test/support/processing.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+
 import { sha256 } from '#/db/authority.ts'
-import { describe } from 'node:test'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('operator-retirement', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

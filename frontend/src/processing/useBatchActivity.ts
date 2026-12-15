@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { serverQueryKey } from '#/queries/scope'
+
 import { useRetainedPollInterval, useServerScope } from '#/context'
+import { serverQueryKey } from '#/queries/scope'
+
 import type { ProcessingClient } from './types'
 
 /**

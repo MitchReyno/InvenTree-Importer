@@ -4,12 +4,13 @@
 // holds each turn for FAKE_GUEST_HOLD_MS and logs when it launches, starts, is admitted and ends.
 // It greets with the lane its launch arguments name, as the keeper resolves it with a default
 // version always held.
-import { appendFile } from 'node:fs/promises'
 import { once } from 'node:events'
+import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Duplex } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import { connect } from 'node:tls'
+
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'

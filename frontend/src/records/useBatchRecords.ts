@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useMemo, useRef, useState } from 'react'
+
 import {
-  MAX_EXISTING_RECORDS,
   defaultLocationDraft,
+  MAX_EXISTING_RECORDS,
   type BatchRecordDto,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
@@ -11,10 +12,12 @@ import {
   type RecordTypeDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { useFreshRead } from '#/queries/useFreshRead'
-import { serverQueryKey, type ServerScope } from '#/queries/scope'
+
 import { useRetainedPollInterval, useServerScope, useWriteGate, useWritesBlocked } from '#/context'
 import { WritesBlocked } from '#/lifecycle/write-gate'
+import { serverQueryKey, type ServerScope } from '#/queries/scope'
+import { useFreshRead } from '#/queries/useFreshRead'
+
 import { closedLookups, keptLookupKey } from './closed-lookups'
 import { parameterMatrix } from './parameter-matrix'
 

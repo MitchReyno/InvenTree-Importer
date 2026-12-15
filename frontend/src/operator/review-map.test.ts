@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+
 import type { CaptureSnapshotDto, MediaSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+
 import { reviewMap } from './review-map'
 import { predecessorLotIds } from './review-model'
 

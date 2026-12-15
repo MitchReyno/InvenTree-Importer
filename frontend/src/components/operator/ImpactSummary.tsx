@@ -1,7 +1,9 @@
 import styled from 'styled-components'
+
+import type { CaptureSnapshotDto, OperatorImpactDto } from '@invimport/contracts'
+
 import { DebugDetails, media, Paragraph } from '#/components/ui'
 import { color, space, typeVar } from '#/theme/generated/tokens'
-import type { CaptureSnapshotDto, OperatorImpactDto } from '@invimport/contracts'
 
 interface Props {
   batch: CaptureSnapshotDto

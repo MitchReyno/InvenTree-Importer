@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
+
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
+import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import type { ConversationItem } from '#/processing/session-history'
 import { color, radius, space } from '#/theme/generated/tokens'
-import { AttemptDivider, type FreshAction } from './AttemptDivider'
+
 import { AnswerBubble } from './AnswerBubble'
+import { AttemptDivider, type FreshAction } from './AttemptDivider'
 import { BriefCard, type BriefLoader } from './BriefCard'
 import { ChatBubble } from './ChatBubble'
 import { HistoryEntry } from './HistoryEntry'

@@ -1,9 +1,10 @@
 import { Type } from '@sinclair/typebox'
+
 import type { CaptureSnapshotDto } from '../capture.ts'
 import { schemas } from '../index.ts'
 import { BatchMatch } from '../match.ts'
-import { FillSource, type BatchRecordsDto } from '../records.ts'
 import { projectRecords, type RecordsInput } from '../records-projection.ts'
+import { FillSource, type BatchRecordsDto } from '../records.ts'
 import { Id, PositivePk } from '../scalars.ts'
 import { checkedCapture } from './capture.ts'
 import { checked, checkedArgument, checkedPart } from './checked.ts'

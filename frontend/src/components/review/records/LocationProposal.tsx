@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+
 import type {
   BatchRecordDto,
   CaptureObservationDto,
   CaptureSnapshotDto,
 } from '@invimport/contracts'
+
 import { Button, Small } from '#/components/ui'
 import { useBatchCommands } from '#/context'
 import { space } from '#/theme/generated/tokens'
+
 import { SaveRow, useRecordSave, type Save } from './draft'
 
 type Proposal = NonNullable<BatchRecordDto['location_proposal']>

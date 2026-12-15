@@ -1,33 +1,34 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { canonical } from '@invimport/contracts/json'
+import { describe, test } from 'node:test'
+
 import { validate } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
-import { contributionBarcode } from '#/execution/plan.ts'
-import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
 import {
-  RECORD_EFFECTS_BUILD,
-  RECORD_EFFECTS_CAPABILITY,
-  STAGE_EFFECTS_BUILD,
-  STAGE_EFFECTS_CAPABILITY,
   decodeEffectsPlan,
   locationCreateKey,
   logicalEffectKey,
   partSpecDigest,
+  RECORD_EFFECTS_BUILD,
+  RECORD_EFFECTS_CAPABILITY,
   recordSpecDigest,
+  STAGE_EFFECTS_BUILD,
+  STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import {
-  MAX_STOCK_ATTACHMENTS_PER_STOCK,
   buildStageEffectsPlan,
   gapsFillKey,
+  MAX_STOCK_ATTACHMENTS_PER_STOCK,
   partImageKey,
   type DatasheetFill,
   type ParameterFill,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
-import { describe } from 'node:test'
+import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
+import { contributionBarcode } from '#/execution/plan.ts'
 
 describe('stage-effects-plan', () => {
   const ORIGINAL = '10000000-0000-4000-8000-000000000031'

@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
+
 import type { AttentionClient } from '#/attention/useBatchAttention'
 import type { BatchDefaultsClient, CatalogueClient } from '#/catalogue/types'
 import type { MediaClient } from '#/media/types'

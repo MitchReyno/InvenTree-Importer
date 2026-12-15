@@ -9,10 +9,12 @@ import {
   type SessionHistoryAttemptDto,
   type SessionStateDto,
 } from '@invimport/contracts'
-import { sessionAwareState } from '#/header/workSegments'
+
 import { earlierFromList, type EarlierAttempt } from '#/agents/session-list'
-import { assumptionLine, questionKindLabel, stepKinds } from './question-summary'
+import { sessionAwareState } from '#/header/workSegments'
 import { processingStepFor } from '#/navigation/batch-route'
+
+import { assumptionLine, questionKindLabel, stepKinds } from './question-summary'
 
 type Job = ProcessingSnapshotDto['jobs'][number]
 

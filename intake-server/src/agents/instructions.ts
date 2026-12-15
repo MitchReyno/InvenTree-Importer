@@ -1,17 +1,20 @@
 import type { Pool, PoolClient } from 'pg'
+
 import type { InstructionDeliveryDto } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { appendEvent, inStreamOrder } from '#/db/authority.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { fail } from '#/processing/model.ts'
-import { appendSessionInbox } from './tools/inbox.ts'
-import { activeMediaGroups } from '#/media/context.service.ts'
+
 import {
-  currentInstructions as latestInstructions,
   instructedBatchIds,
+  currentInstructions as latestInstructions,
   lockLiveBatchesShared,
   lockScopedBatchShared,
 } from '#/capture/reads.service.ts'
+import { appendEvent, inStreamOrder } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { activeMediaGroups } from '#/media/context.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { fail } from '#/processing/model.ts'
+
+import { appendSessionInbox } from './tools/inbox.ts'
 
 /** Each live session's instruction destinations. Group members keep their own inboxes. */
 const liveInstructions = `SELECT s.attempt_id, s.session_state, w.batch_id,

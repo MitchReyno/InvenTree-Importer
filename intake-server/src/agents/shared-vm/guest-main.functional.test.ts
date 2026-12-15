@@ -1,10 +1,11 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
 
 describe('guest-main', () => {

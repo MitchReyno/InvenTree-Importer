@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+
 import { applyGrantPlan, type GrantStatement } from '#/db/grant-plan.ts'
 
 /** Provisioning by migrator only. Does not grant source/deployment enrollment or DDL.

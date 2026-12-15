@@ -1,25 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import { validate } from '@invimport/contracts'
 import type { BriefEntryDto, ProcessingInputV7Dto, SessionInputDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { sha256Hex } from '@invimport/test-kit'
-import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
-import { processingFixture } from '#test/support/processing.ts'
-import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { prepareSessionAttempt } from '#/processing/session-attempts.service.ts'
-import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { assembleBrief } from '#/processing/brief.service.ts'
-import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
-import { sessionProfiles } from '#/processing/session-policy.ts'
-import { stagePacks } from '#/processing/stage-policy.service.ts'
+
 import {
   closeWithin,
   openingText,
@@ -27,8 +16,21 @@ import {
   syntheticSessionDriver,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
-import { describe } from 'node:test'
+import { saveAgentSettings } from '#/agents/settings.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
 import { discardLog } from '#/events/log.ts'
+import { lockBatchMediaInputs } from '#/media/locked-inputs.service.ts'
+import { assembleBrief } from '#/processing/brief.service.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { prepareSessionAttempt } from '#/processing/session-attempts.service.ts'
+import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
+import { sessionProfiles } from '#/processing/session-policy.ts'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('stage-profile', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

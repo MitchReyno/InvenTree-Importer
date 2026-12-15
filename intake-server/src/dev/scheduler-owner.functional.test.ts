@@ -1,12 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { isolatedDatabase } from '#test/support/database.ts'
+import { promisify } from 'node:util'
+
 import { reownProcessingRows } from '#/dev/scheduler-owner.ts'
 import { processingApplication } from '#/processing/queue.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase } from '#test/support/database.ts'
 
 describe('scheduler-owner', () => {
   const run = promisify(execFile)

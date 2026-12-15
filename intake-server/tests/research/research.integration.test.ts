@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
 import { PassThrough } from 'node:stream'
-import { restrictedResearchRunner } from '#/research/adapter.ts'
-import { executeProcessingCommand } from '#/processing/delivery.service.ts'
+import { describe, test } from 'node:test'
+
 import type {
   ProcessingEnvelopeV3Dto,
   ProcessingInputV3Dto,
@@ -11,19 +10,21 @@ import type {
   ResearchReceiptDto,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '#test/support/processing.ts'
+
+import { channelToken } from '#/processing/attempts.service.ts'
+import { executeProcessingCommand } from '#/processing/delivery.service.ts'
+import { researchAttemptAccess } from '#/processing/research.service.ts'
 import {
-  claimProcessingCommand,
   acceptEnvelope,
+  claimProcessingCommand,
   interruptProcessing,
   type ResearchInput,
 } from '#/processing/runner.service.ts'
-import { researchAttemptAccess } from '#/processing/research.service.ts'
-import { researchReceiptStore } from '#/research/receipts.ts'
+import { restrictedResearchRunner } from '#/research/adapter.ts'
 import { researchBroker } from '#/research/broker.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { channelToken } from '#/processing/attempts.service.ts'
-import { describe } from 'node:test'
+import { researchReceiptStore } from '#/research/receipts.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('research', () => {
   const approvedSource = 'https://example.com/datasheet'

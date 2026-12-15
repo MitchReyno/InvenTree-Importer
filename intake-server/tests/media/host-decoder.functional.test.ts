@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import sharp from 'sharp'
+
 import { mediaService } from '#/media/media.service.ts'
-import { manualFixture } from '#test/support/manual.ts'
-import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import {
   HOST_TEST_DECODER_IMAGE,
   hostLauncher,
   installHostDecoder,
   type DecoderLaunch,
 } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
+import { manualFixture } from '#test/support/manual.ts'
+import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 
 describe('host-decoder', () => {
   /** Uploads a known-good PNG, decodes it with `launch` behind a host dispatcher, and reads it back. */

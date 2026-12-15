@@ -1,18 +1,21 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import type { RevisionChangeDto } from '@invimport/contracts'
+
+import { countActivePeers, updateMembershipEnded } from './attempt-lots.repository.ts'
+import { selectAttemptMembers } from './attempts.repository.ts'
 import { notifyRevision } from './currentness.service.ts'
 import {
-  selectLotGroup,
-  selectLineageGroupAttempt,
   selectHoldingGroupAttempt,
   selectLineageBatchRevision,
+  selectLineageGroupAttempt,
+  selectLotGroup,
 } from './lot-groups.repository.ts'
-import { selectAttemptMembers } from './attempts.repository.ts'
-import { countActivePeers, updateMembershipEnded } from './attempt-lots.repository.ts'
-import { updateMemberOpenQuestions } from './questions.repository.ts'
 import { selectLotSuccessorJobs } from './lot-jobs.repository.ts'
 import { LotGroupStage, LotMember, MembershipEnd } from './model.ts'
+import { updateMemberOpenQuestions } from './questions.repository.ts'
 
 /** Attempt states in which an attempt can still hold its lots. */
 export const LIVE_ATTEMPT_STATES = [

@@ -1,13 +1,14 @@
-import { test } from 'node:test'
-import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { HISTORY_HEADER, type AgentSettingsUpdateDto } from '@invimport/contracts'
 import { agentsClient, IntakeRequestError } from '@invimport/contracts/client'
-import { processingFixture } from '#test/support/processing.ts'
-import { requestProcessingFixtureJson } from '#test/support/processing-http.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
+
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
-import { describe } from 'node:test'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { requestProcessingFixtureJson } from '#test/support/processing-http.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('settings', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

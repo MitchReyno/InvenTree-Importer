@@ -1,7 +1,8 @@
-import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
+
 import {
   incrementMediaRevision,
   insertMediaBatch,
@@ -10,6 +11,7 @@ import {
   tryLockMediaRevisionKey,
 } from './batches.repository.ts'
 import { countBatchEvidence } from './evidence.repository.ts'
+import { prepareMediaTransaction } from './transaction.ts'
 
 /** Shared media publishers/readers serialize without granting decoders mutable draft rights. */
 export async function lockMediaRevision(client: PoolClient, batchId: string) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+
 import { OPEN_MODAL_SELECTOR } from '#/components/ui'
 
 export interface ReviewShortcuts {

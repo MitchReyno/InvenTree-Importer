@@ -1,4 +1,3 @@
-import { locationDraftName } from '#/capture/context'
 import {
   lotLocationGroups,
   oldestQuestionFirst,
@@ -10,6 +9,8 @@ import {
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
+import { locationDraftName } from '#/capture/context'
 import { display } from '#/capture/display'
 import { batchHref, processingStepFor, type ProcessingStep } from '#/navigation/batch-route'
 

@@ -1,8 +1,10 @@
 import styled from 'styled-components'
+
 import { color, opacity, radius, size, space, typeVar } from '#/theme/generated/tokens'
+
 import { formatCount, media } from './media'
-import { useRovingFocus } from './useRovingFocus'
 import { hoverTransition } from './motion'
+import { useRovingFocus } from './useRovingFocus'
 
 /** A null count is not known yet, such as before the read that counts it arrives. */
 export type FilterOption = { id: string; label: string; count: number | null }

@@ -1,8 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import sharp from 'sharp'
+
 import { viewLayout, type MediaLitViewRecipeDto } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
+
 import { decode } from '../../../src/decode.ts'
 import { renderLitCrop } from '../../../src/lit-crop.ts'
 import {

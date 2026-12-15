@@ -3,42 +3,43 @@
 // and the probe answer. Expected values are written out; none is computed by the code under test.
 // Each fixture row names its source: `produced` cites the code that sends it today, and
 // `injected` marks input no current sender produces (a newer or forged peer, or a mutated error).
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import type { SessionInputDto } from '@invimport/contracts'
 import { deferred } from '@invimport/test-kit'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
+
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
+import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { discardLog, recordingLog, type EventLog, type RecordingLog } from '#/events/log.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
 import {
+  bridgeFixture,
   closes,
+  coordinatorContext,
+  coordinatorTurn,
   frameBytes,
-  guestManifest,
-  guestOptions,
   GUEST_CREDENTIAL,
   guestCredential,
+  guestManifest,
+  guestOptions,
   guestRoot,
   pairedGuestSocket,
   toolWorker,
   toolWorkerListening,
   viaProxy,
   type Provider,
-  bridgeFixture,
-  coordinatorContext,
-  coordinatorTurn,
 } from '#test/support/vm-hops.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-turn-end', () => {
   // Claude's failed result (session-adapters.ts:289–296).

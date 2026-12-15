@@ -1,8 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { describe, test } from 'node:test'
+
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
-import { describe } from 'node:test'
 
 describe('transport', () => {
   test('protected loopback spellings deny before transport across ports; nearby non-loopbacks remain distinct', async (t) => {

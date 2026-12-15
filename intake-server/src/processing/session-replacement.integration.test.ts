@@ -1,11 +1,12 @@
-import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
+import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
+
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { describe } from 'node:test'
 
 describe('session-replacement', () => {
   for (const lead of [false, true]) {

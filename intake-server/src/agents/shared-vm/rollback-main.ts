@@ -2,10 +2,12 @@
 // `bridge/credential-rollback.sh` while the turn keeper is closed. It rebuilds the layout an older
 // image reads from the guest defaults, and changes nothing else.
 import { join } from 'node:path'
-import { VersionStore } from './credential-versions.ts'
-import { convertForRollback } from './credential-rollback.ts'
+
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
+
+import { convertForRollback } from './credential-rollback.ts'
+import { VersionStore } from './credential-versions.ts'
 
 async function main() {
   process.umask(0o077)

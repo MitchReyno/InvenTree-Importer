@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+
 import { useNavigationGuard } from './useNavigationGuard'
 
 const b = 'b0000000-0000-4000-8000-000000000001'

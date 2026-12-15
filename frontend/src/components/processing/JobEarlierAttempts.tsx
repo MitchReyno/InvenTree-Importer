@@ -1,10 +1,11 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useServerScope, useRetainedPollInterval } from '#/context'
+import { useState } from 'react'
+
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
+import { useRetainedPollInterval, useServerScope } from '#/context'
+import { earlierAttemptsOf } from '#/processing/session-history'
 import type { ProcessingClient } from '#/processing/types'
 import { newestHistoryKey, readNewestHistory } from '#/processing/useSessionHistory'
-import { earlierAttemptsOf } from '#/processing/session-history'
 
 type Props = {
   batchId: string

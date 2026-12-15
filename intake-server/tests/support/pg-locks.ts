@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { setTimeout } from 'node:timers/promises'
+
 import type { Pool, PoolClient } from 'pg'
 
 /** The PostgreSQL backend that serves this client. */

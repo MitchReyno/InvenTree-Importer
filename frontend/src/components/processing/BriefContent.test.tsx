@@ -1,8 +1,11 @@
 import { screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
+
 import type { BriefEntryDto } from '@invimport/contracts'
+
 import { render } from '#/test/render'
 import { H, historyBrief } from '#/test/session-history'
+
 import { BriefContent } from './BriefContent'
 
 const SECOND_VERSION = '64000000-0000-4000-8000-000000000006'

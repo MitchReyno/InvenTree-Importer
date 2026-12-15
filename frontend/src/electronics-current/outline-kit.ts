@@ -4,8 +4,8 @@ import {
   Color,
   DataTexture,
   DoubleSide,
-  LinearFilter,
   EdgesGeometry,
+  LinearFilter,
   LineBasicMaterial,
   LineSegments,
   Mesh,
@@ -15,11 +15,12 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three'
+
 import {
   DISPLAY_COLOURS,
-  FINISHES,
   fillFor,
   fills,
+  FINISHES,
   HEATER_GLOW,
   NIXIE_GLOW,
   UNLIT_SEGMENT,

@@ -1,9 +1,11 @@
-import type { Pool, PoolClient } from 'pg'
 import { eq } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { executorApprovals, executorRuns } from './schema.ts'
+
 import type { ExecutablePlan } from './media-plan.ts'
 import type { Reservation, RunAuthority } from './model.ts'
+import { executorApprovals, executorRuns } from './schema.ts'
 
 export const approvalColumns = {
   id: executorApprovals.id,

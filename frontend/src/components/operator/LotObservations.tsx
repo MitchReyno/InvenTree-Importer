@@ -1,23 +1,26 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { observationImage } from '#/media/images'
+
+import type { CaptureEdit } from '#/capture/types'
 import {
-  HelpButton,
-  Small,
-  Subheading,
   Button,
+  HelpButton,
   Pill,
-  SourceChip,
-  RegionChip,
   REGION_CHIP_HEIGHT,
+  RegionChip,
+  Small,
+  SourceChip,
+  Subheading,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import { ObservationMove } from './ObservationMove'
+import { observationImage } from '#/media/images'
 import { readingSource } from '#/operator/value-evidence'
+import { space } from '#/theme/generated/tokens'
+
 import { observationNames } from './observation-names'
-import type { CaptureEdit } from '#/capture/types'
+import { ObservationMove } from './ObservationMove'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]

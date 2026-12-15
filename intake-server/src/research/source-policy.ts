@@ -1,14 +1,16 @@
-import ipaddr from 'ipaddr.js'
-import { isIP } from 'node:net'
 import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
+
+import ipaddr from 'ipaddr.js'
+
+import { awaitResearchResult } from './abort.ts'
+import { assertResearchActive, refuseResearch } from './errors.ts'
 import {
   MAX_RESEARCH_DNS_ANSWERS,
   MAX_RESEARCH_PROTECTED_ORIGINS,
   MAX_RESEARCH_SOURCE_URLS,
   MAX_RESEARCH_URL_BYTES,
 } from './limits.ts'
-import { assertResearchActive, refuseResearch } from './errors.ts'
-import { awaitResearchResult } from './abort.ts'
 
 export interface SourceAddress {
   address: string

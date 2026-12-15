@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
+
+import { Button, Small } from '#/components/ui'
+import { useAskReason } from '#/context'
+import { TextArea } from '#/forms'
+import { useAsyncAction } from '#/lifecycle/useAsyncAction'
+import { useReportDirty } from '#/navigation/useReportDirty'
 import { confirmPending, editPending, pendingMessage, sendKey } from '#/processing/pending-messages'
 import { space } from '#/theme/generated/tokens'
-import { Button, Small } from '#/components/ui'
-import { TextArea } from '#/forms'
-import { useReportDirty } from '#/navigation/useReportDirty'
-import { useAsyncAction } from '#/lifecycle/useAsyncAction'
-import { useAskReason } from '#/context'
 
 const NOT_CONFIRMED =
   'Not confirmed, and it may already be queued. Sending again cannot queue it twice.'

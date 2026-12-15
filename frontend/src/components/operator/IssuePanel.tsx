@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto, OperatorIssueDto } from '@invimport/contracts'
-import type { OperatorReviewClient } from '#/operator/types'
-import { Link, Small, ProblemCard, Button, localTime } from '#/components/ui'
-import { DismissWarning } from './DismissWarning'
-import type { ProblemAction } from '#/operator/problem-actions'
+
+import { Button, Link, localTime, ProblemCard, Small } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
+import type { ProblemAction } from '#/operator/problem-actions'
+import type { OperatorReviewClient } from '#/operator/types'
+import { space } from '#/theme/generated/tokens'
+
+import { DismissWarning } from './DismissWarning'
 
 interface Props {
   batch: CaptureSnapshotDto

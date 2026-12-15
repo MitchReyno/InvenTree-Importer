@@ -1,34 +1,36 @@
-import type { KeyCommand, GuestCommandAnswer } from './credential-command.ts'
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { once } from 'node:events'
+import { chmod, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { connect as connectNet } from 'node:net'
-import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
+
 import { CLAUDE_TOKEN_PATTERN as CONTRACT_TOKEN_PATTERN, Id } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
-import { Frames } from '#/agents/shared-vm/frames.ts'
-import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import {
   CLAUDE_TOKEN_PATTERN,
+  claudeVersionRunner,
+  codexCommandRunner,
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
   LEGACY_COMMAND_PROTOCOL,
-  claudeVersionRunner,
-  codexCommandRunner,
   legacyRevision,
   serveCredentialCommands,
   type CommandRunner,
 } from '#/agents/shared-vm/credential-command.ts'
-import { describe } from 'node:test'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
 import { recordingLog } from '#/events/log.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
+
+import type { GuestCommandAnswer, KeyCommand } from './credential-command.ts'
 
 describe('shared-vm-credential-command', () => {
   const token = 'sk-ant-oat01-credential-command-sentinel'

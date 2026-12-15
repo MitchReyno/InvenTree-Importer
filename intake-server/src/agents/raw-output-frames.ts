@@ -1,6 +1,8 @@
 import { strictJson } from '@invimport/contracts/json'
-import { decodedFully, type Redactor } from './raw-output-redaction.ts'
+
 import { IntakeError } from '#/errors/intake-error.ts'
+
+import { decodedFully, type Redactor } from './raw-output-redaction.ts'
 
 export type RawOutputProvider = 'claude' | 'codex'
 

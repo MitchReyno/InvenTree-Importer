@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+
 import { recordingLog, type EventLog } from '#/events/log.ts'
 
 /** A test logger that fails the test on any `warn` or `error` record, naming its event. */

@@ -1,6 +1,8 @@
-import type { PoolClient } from 'pg'
 import { and, eq, sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { captureParts, captureSubjects } from './schema.ts'
 
 export function selectSubjects(client: PoolClient, batchId: string) {

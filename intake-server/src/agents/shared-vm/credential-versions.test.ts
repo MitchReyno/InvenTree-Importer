@@ -1,26 +1,26 @@
-import { processRedactor } from '#/redaction/secrets.ts'
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  open,
-  type FileHandle,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   rm,
   stat,
   writeFile,
+  type FileHandle,
 } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import {
+  contentHash,
   MAX_VERSIONS_PER_KIND,
   VersionLimitError,
   VersionStore,
-  contentHash,
 } from '#/agents/shared-vm/credential-versions.ts'
-import { describe } from 'node:test'
+import { processRedactor } from '#/redaction/secrets.ts'
 
 describe('credential-versions', () => {
   async function kindDirectory(t: TestContext) {

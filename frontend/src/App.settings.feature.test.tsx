@@ -1,16 +1,18 @@
-import { sessionList } from '#/test/agent-sessions'
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeAll, expect, test } from 'vitest'
+
+import { sessionList } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
+import { builtinModelCatalog } from '#/test/model-catalog'
+import { stubSubsectionLayout } from '#/test/subsection-layout'
+
+import App from './App'
 import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending } from './processing/pending-messages'
 import { clearPendingSends } from './processing/pending-sends'
-import { render } from './test/render'
-import { afterEach, beforeAll, expect, test } from 'vitest'
-import App from './App'
-import { agentSettings } from '#/test/agent-settings'
-import { stubSubsectionLayout } from '#/test/subsection-layout'
 import { snapshots } from './queries/snapshots'
-import { builtinModelCatalog } from '#/test/model-catalog'
 import { appServer, batchId, fixture, warmUpBatchRoute } from './test/app-feature'
+import { render } from './test/render'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
 beforeAll(async () => {

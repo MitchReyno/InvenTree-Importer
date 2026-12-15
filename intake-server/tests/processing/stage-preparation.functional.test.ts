@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
+
 import type {
   BatchMatchDto,
   CaptureObservationDto,
@@ -9,23 +10,24 @@ import type {
   ManualPreviewDto,
   ManualRunDto,
   MediaLitViewRecipeDto,
-  PreparationTreeDto,
   OperatorReviewDto,
+  PreparationIssuePageDto,
+  PreparationTreeDto,
 } from '@invimport/contracts'
+
+import { idempotent } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
-import { systemClock } from '#/time/clock.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
-import { transaction } from '#/db/database.ts'
-import { idempotent } from '#/db/authority.ts'
 import { blockedPreparation, readPreparationIssues } from '#/review/preparation-issues.service.ts'
-import { commandScope } from '#/review/selection.service.ts'
-import type { PreparationIssuePageDto } from '@invimport/contracts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
-import type { MatchReader } from '#/inventory/match-reads.ts'
+import { commandScope } from '#/review/selection.service.ts'
+import { systemClock } from '#/time/clock.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { seedStoredPhoto } from '#test/support/media-removal.ts'
@@ -37,7 +39,6 @@ import {
   seedOriginal,
   type Original,
 } from '#test/support/stage-images.ts'
-import { describe } from 'node:test'
 
 describe('stage-preparation', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

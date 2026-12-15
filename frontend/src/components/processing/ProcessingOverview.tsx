@@ -1,27 +1,30 @@
 import type { ReactNode } from 'react'
-import type { BatchAttentionDto } from '@invimport/contracts'
 import styled from 'styled-components'
-import { sessionPageHref, batchHref } from '#/navigation/batch-route'
-import type { ProcessingSource, SourceSession, StepProgress } from '#/processing/source'
-import type { LotSteps } from '#/processing/lot-steps'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
+
+import type { BatchAttentionDto } from '@invimport/contracts'
+
+import type { MoreSessions } from '#/components/agents/LoadMore'
+import { PauseButton } from '#/components/agents/PauseButton'
 import {
   AiMark,
-  EventTime,
-  linkTouchArea,
   Count,
+  EventTime,
+  HelpButton,
+  linkTouchArea,
   ProgressSegments,
   type ProgressStep,
-  HelpButton,
 } from '#/components/ui'
-import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
-import { Card, CardTitle, Muted, plural } from './ProcessingParts'
-import { SessionRows } from './SessionRows'
-import type { OpenSession, RowRecovery } from './SessionRowItem'
-import type { MoreSessions } from '#/components/agents/LoadMore'
+import { batchHref, sessionPageHref } from '#/navigation/batch-route'
+import type { LotSteps } from '#/processing/lot-steps'
+import type { ProcessingSource, SourceSession, StepProgress } from '#/processing/source'
+import { color, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { LotTable } from './LotTable'
 import { NeedsYouCard } from './NeedsYouCard'
+import { Card, CardTitle, Muted, plural } from './ProcessingParts'
+import type { OpenSession, RowRecovery } from './SessionRowItem'
+import { SessionRows } from './SessionRows'
 
 type Props = {
   batchId: string

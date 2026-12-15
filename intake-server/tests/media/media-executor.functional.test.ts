@@ -1,20 +1,21 @@
-import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { after, before, describe, test } from 'node:test'
+
 import {
   validate,
-  type MediaReceiptDto,
-  type MediaSnapshotDto,
   type ManualPreviewDto,
   type ManualRunDto,
+  type MediaReceiptDto,
+  type MediaSnapshotDto,
 } from '@invimport/contracts'
-import { manualFixture } from '#test/support/manual.ts'
-import { mediaService } from '#/media/media.service.ts'
+
 import { editMedia } from '#/media/edit.service.ts'
+import { mediaService } from '#/media/media.service.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
-import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
+import { manualFixture } from '#test/support/manual.ts'
+import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 
 describe('media-executor', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

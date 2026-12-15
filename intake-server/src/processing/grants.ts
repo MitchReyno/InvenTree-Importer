@@ -1,8 +1,9 @@
 import type { Pool } from 'pg'
-import type { EventLog } from '#/events/log.ts'
+
 import { grantCaptureAgentWrites, grantCaptureInputLocks } from '#/capture/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
+import type { EventLog } from '#/events/log.ts'
 import { grantMedia } from '#/media/grants.ts'
+import { grantProjection } from '#/operations/grants.ts'
 import { grantResearch } from '#/research/grants.ts'
 
 /** What provisioning could not do, for its caller to record. */

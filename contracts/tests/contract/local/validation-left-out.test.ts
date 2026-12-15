@@ -1,6 +1,8 @@
-import { test, mock } from 'node:test'
-import { Ajv2020 } from 'ajv/dist/2020.js'
 import assert from 'node:assert/strict'
+import { mock, test } from 'node:test'
+
+import { Ajv2020 } from 'ajv/dist/2020.js'
+
 import { schemas, validate, validationIssues } from '../../../src/index.ts'
 import { sharedValidationSchemas } from '../../../src/validation-schemas.ts'
 

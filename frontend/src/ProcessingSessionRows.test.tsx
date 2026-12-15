@@ -1,6 +1,7 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { IntakeRequestError } from '@invimport/contracts/client'
 import { expect, test, vi } from 'vitest'
+
 import {
   validate,
   type AgentSessionListDto,
@@ -11,20 +12,22 @@ import {
   type SessionHistoryDto,
   type StartFreshEligibilityDto,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { nextProcessing } from '@invimport/contracts/testing'
+
+import { S, sessionList, sessionRow } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
+import { deferred } from '#/test/deferred'
+import { attemptHeader, H, history } from '#/test/session-history'
+
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
-import type { QueryClient } from '@tanstack/react-query'
+import { ApiClientsProvider, RetainedPollIntervalContext } from './context'
+import { invalidateStartFreshReads } from './processing/start-fresh'
+import type { ProcessingClient, ProcessingView } from './processing/types'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
 import type { ServerScope } from './queries/scope'
-import type { ProcessingClient, ProcessingView } from './processing/types'
-import { ApiClientsProvider, RetainedPollIntervalContext } from './context'
-import { agentSettings } from '#/test/agent-settings'
-import { S, sessionList, sessionRow } from '#/test/agent-sessions'
-import { H, attemptHeader, history } from '#/test/session-history'
-import { invalidateStartFreshReads } from './processing/start-fresh'
-import { deferred } from '#/test/deferred'
-import { nextProcessing } from '@invimport/contracts/testing'
 
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',

@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react'
-import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import { Pill } from './Pill'
-import { TreeView, parentIds, type TreeNode } from './TreeView'
+import { parentIds, TreeView, type TreeNode } from './TreeView'
 
 const nodes: TreeNode[] = [
   {

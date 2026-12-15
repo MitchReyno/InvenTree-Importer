@@ -1,30 +1,31 @@
 // The synthetic lead's stale proposals, and which observations an identity cites.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { sha256Hex } from '@invimport/test-kit'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
-  EMPTY_BATCH,
-  LOT_PAGE,
-  PHOTO,
-  type Photo,
-  type Reply,
-  STALE,
-  TOOL_FAILED,
   batchView,
   citedIn,
   deliveredNotice,
+  EMPTY_BATCH,
   leadInput,
+  LOT_PAGE,
   lotId,
   noteIdOf,
   page,
+  PHOTO,
   saved,
   scripted,
+  STALE,
+  TOOL_FAILED,
   viewing,
   withCwd,
+  type Photo,
+  type Reply,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.stale', () => {
   test('a stale lot proposal is planned again on a fresh read within the turn', async () => {

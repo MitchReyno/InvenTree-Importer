@@ -1,14 +1,15 @@
-import type { AgentSettingsDto, SealedMatchDto } from '@invimport/contracts'
-import { effectiveMatch } from './match/modes.ts'
-import { decodeSessionInput } from './session-input.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
+
+import type { AgentSettingsDto, SealedMatchDto } from '@invimport/contracts'
+
 import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instructions.ts'
 import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.ts'
+
+import { selectPreviousMembershipFailed } from './attempt-lots.repository.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
-import { fail, type Stage } from './model.ts'
-import { configuredInputVersion, stagePacks } from './stage-policy.service.ts'
-import { supersedeJobAttempts } from './supersede.service.ts'
+import { lockJobWithInput } from './inputs.repository.ts'
 import {
   attemptMembers,
   endGroupMembership,
@@ -18,16 +19,18 @@ import {
 import {
   insertUnclaimedJob,
   selectUnclaimedLotJobs,
-  updateJobClaimed,
-  updateUnclaimedJobEnded,
   updateDetachedJobSuperseded,
-  updateLeavingJobState,
+  updateJobClaimed,
   updateJobUnclaimed,
+  updateLeavingJobState,
+  updateUnclaimedJobEnded,
 } from './lot-jobs.repository.ts'
-import { lockJobWithInput } from './inputs.repository.ts'
+import { effectiveMatch } from './match/modes.ts'
+import { fail, MembershipEnd, UnclaimedEnd, type Stage } from './model.ts'
 import { selectInForceLotProposal } from './proposals.repository.ts'
-import { selectPreviousMembershipFailed } from './attempt-lots.repository.ts'
-import { MembershipEnd, UnclaimedEnd } from './model.ts'
+import { decodeSessionInput } from './session-input.ts'
+import { configuredInputVersion, stagePacks } from './stage-policy.service.ts'
+import { supersedeJobAttempts } from './supersede.service.ts'
 
 /**
  * The state machine of a `/7` Research or Images lot job (Mitch's decision, 2026-12-01). Every

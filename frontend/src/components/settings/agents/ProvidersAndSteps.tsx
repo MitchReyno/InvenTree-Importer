@@ -1,23 +1,26 @@
 import { useState, type ReactNode } from 'react'
 import { FormProvider } from 'react-hook-form'
 import styled from 'styled-components'
+
 import {
   AGENT_SETTINGS_STAGES,
   type AgentProviderId,
   type AgentSettingsStage,
 } from '@invimport/contracts'
+
+import type { ModelCatalogState } from '#/agents/useModelCatalog'
+import type { ProviderStatusState } from '#/components/agents/useProviderStatus'
+import { SettingsCard } from '#/components/settings/SettingsCard'
 import { SegmentedControl, SettingRow } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
-import type { ProviderStatusState } from '#/components/agents/useProviderStatus'
-import type { ModelCatalogState } from '#/agents/useModelCatalog'
-import { SettingsCard } from '#/components/settings/SettingsCard'
+
 import { AgentAutosaveStatus } from './AgentAutosaveStatus'
 import { AgentSubsection } from './AgentSubsection'
 import {
   PROVIDER_LABEL,
-  PROVIDERS,
   providerFormUpdate,
   providerFormValues,
+  PROVIDERS,
   turnOff,
   turnOn,
   validModel,

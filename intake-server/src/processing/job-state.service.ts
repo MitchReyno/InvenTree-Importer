@@ -1,21 +1,23 @@
 import type { PoolClient } from 'pg'
+
 import type {
   CaptureSnapshotDto,
   ProcessingBlockerDto,
   ProcessingStateDto,
 } from '@invimport/contracts'
+
+import { selectAttemptedJobs } from './attempt-state.repository.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
 import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
 import { processingDependencyStatus } from './dependencies.service.ts'
+import { selectUnclaimedJobs } from './jobs.repository.ts'
 import {
-  readProcessingMediaScopes,
   processingMediaFor,
+  readProcessingMediaScopes,
   type ProcessingMediaAvailability,
 } from './media.service.ts'
 import { fail, mediaProfileId } from './model.ts'
 import { decodeJobInput, isSessionInput } from './session-input.ts'
-import { selectAttemptedJobs } from './attempt-state.repository.ts'
-import { selectUnclaimedJobs } from './jobs.repository.ts'
 
 /**
  * Whether a job waits for the operator while its attempt doesn't: a lot group member left waiting

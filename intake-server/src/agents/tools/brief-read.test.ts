@@ -1,7 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { sealedContextNow } from '#/agents/tools/brief-read.ts'
-import { describe } from 'node:test'
 
 describe('brief-read', () => {
   const actor = '00000000-0000-4000-8000-0000000000a1'

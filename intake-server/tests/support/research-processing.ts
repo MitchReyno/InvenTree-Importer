@@ -5,10 +5,12 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { processingFixture } from './processing.ts'
-import { processingCheckpoint } from './processing-process.ts'
+
 import { BlobStore } from '#/media/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+
+import { processingCheckpoint } from './processing-process.ts'
+import { processingFixture } from './processing.ts'
 
 /** Explicit owned databases/media/worker only; no environment discovery or inventory transport. */
 export async function researchProcessingFixture() {
