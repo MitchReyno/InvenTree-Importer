@@ -103,3 +103,7 @@ Departure from the plan: the design said a test goes where the files it asserts 
 Check of every grouped test against the new rule, by the component each mounts: `AnsweredQuestion` mounts `AnsweredQuestions` and `ClosedQuestion` (questions); `SteppedAnswerForm` mounts `QuestionAnswer` (questions); the other nine mount the component they are named for. All eleven sit beside what they mount.
 
 Non-blocking, left: `QuestionDetails.tsx` is in `questions` by its name; its one importer is in `history`. The name rule is kept so a search by prefix finds it.
+
+### Round 3 (PR-A, commit 0ee30b934, 2026-12-15)
+
+No blocking finding; all 28 component tests follow the revised rule. One wording note, fixed: task 1.1 now points at the design's placement rule.
