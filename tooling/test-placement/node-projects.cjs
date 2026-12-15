@@ -19,6 +19,9 @@ const DEEP_TIMEOUT_MS = 15 * 60_000
 const VITEST = 'vitest'
 const NODE_TEST = 'node:test'
 
+/** Loaded before each intake-server test file: a test that captures no logging writes none. */
+const INTAKE_SETUP = ['tests/support/quiet-logs.ts']
+
 /**
  * Each package's Vitest projects, as globs over package-relative paths. `guarded` projects load
  * the placement guard. A package with no projects runs every file under the built-in runner.
@@ -56,11 +59,13 @@ const PROJECTS = {
         'tests/**/!(*.policy|*.integration|*.functional|*.functional.serial).test.ts',
       ],
       guarded: true,
+      setupFiles: INTAKE_SETUP,
     },
     {
       name: 'policy',
       include: ['src/**/*.policy.test.ts', 'tests/**/*.policy.test.ts'],
       guarded: true,
+      setupFiles: INTAKE_SETUP,
     },
   ],
 }
@@ -113,6 +118,7 @@ function projectConfig({
   env = {},
   timeoutMs = TIMEOUT_MS,
   nodeFlags = [],
+  setupFiles = [],
 }) {
   return {
     extends: true,
@@ -127,7 +133,7 @@ function projectConfig({
       hookTimeout: timeoutMs,
       runner: RUNNER,
       env: { TEST_RUNNER_NODE_PACKAGE: '1', ...env },
-      setupFiles: guarded ? [PLACEMENT_GUARD] : [],
+      setupFiles: [...(guarded ? [PLACEMENT_GUARD] : []), ...setupFiles],
       execArgv: [...nodeFlags, ...(guarded ? GUARD_PRELOAD : [])],
     },
   }

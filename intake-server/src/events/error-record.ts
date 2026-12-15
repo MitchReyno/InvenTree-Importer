@@ -32,6 +32,8 @@ export const MAX_CAUSE_DEPTH = 5
 export const MAX_AGGREGATE_ERRORS = 5
 /** How many error records one log value can hold in all, causes and aggregate errors together. */
 export const MAX_ERROR_NODES = 20
+/** The type recorded for an aggregate's entry that throws when read. */
+export const UNREADABLE_ERROR = 'unreadable_error'
 
 const STRING_FIELDS = [
   'detail',
@@ -133,20 +135,37 @@ function recordOf(value: unknown, depth: number, walk: Walk): ErrorRecord {
   return record
 }
 
+/** An aggregate's entry, or the marker for one that throws when read. */
+function readEntry(errors: unknown[], index: number): { entry: unknown } | undefined {
+  try {
+    return { entry: errors[index] }
+  } catch {
+    return undefined
+  }
+}
+
 function addAggregateErrors(record: ErrorRecord, errors: unknown, depth: number, walk: Walk) {
-  if (!Array.isArray(errors)) {
+  const count = Array.isArray(errors) ? Number(read(errors, 'length')) : 0
+  if (!Array.isArray(errors) || !(count > 0)) {
     return
   }
   const recorded: ErrorRecord[] = []
   let omitted = 0
-  // TODO(#693): an entry getter that throws escapes here; read entries safely.
-  for (const [index, child] of errors.entries()) {
+  for (let index = 0; index < count; index += 1) {
     const fits = index < MAX_AGGREGATE_ERRORS && walk.nodes < MAX_ERROR_NODES
-    if (!fits || depth >= MAX_CAUSE_DEPTH || walk.visited.has(child)) {
+    if (!fits || depth >= MAX_CAUSE_DEPTH) {
       omitted += 1
       continue
     }
-    recorded.push(recordOf(child, depth + 1, walk))
+    const read = readEntry(errors, index)
+    if (!read) {
+      walk.nodes += 1
+      recorded.push({ type: UNREADABLE_ERROR })
+    } else if (walk.visited.has(read.entry)) {
+      omitted += 1
+    } else {
+      recorded.push(recordOf(read.entry, depth + 1, walk))
+    }
   }
   if (recorded.length > 0) {
     record.errors = recorded

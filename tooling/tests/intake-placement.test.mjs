@@ -237,7 +237,10 @@ test('each intake selector guards its cases and hooks at 60 seconds', () => {
   for (const project of projects) {
     assert.equal(project.testTimeout, 60_000)
     assert.equal(project.hookTimeout, 60_000)
-    assert.match(project.setupFiles.join(' '), /test-placement\/vitest-guard\.mjs$/)
+    // The guard loads first, then the file that keeps uncaptured logging quiet.
+    assert.equal(project.setupFiles.length, 2)
+    assert.match(project.setupFiles[0], /test-placement\/vitest-guard\.mjs$/)
+    assert.equal(project.setupFiles[1], 'tests/support/quiet-logs.ts')
     assert.match(project.execArgv.join(' '), /test-placement\/install\.mjs/)
     assert.equal(project.env.TEST_RUNNER_ONE_SUITE, '1')
   }

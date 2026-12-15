@@ -399,6 +399,8 @@ describe(${JSON.stringify(name)}, () => {
     'src/a/routes.integration.test.ts': suite('integration'),
     'tests/b/child.functional.test.ts': suite('functional'),
     'tests/b/host.functional.serial.test.ts': suite('serial'),
+    // The projects' setup file; the stand-in package has no logger to quieten.
+    'tests/support/quiet-logs.ts': '',
   }
   const configuration =
     "export default { test: { projects: projects.vitestProjects('intake-server') } }"
