@@ -82,7 +82,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - [x] 2.4 Run the workflow, path-selection and tooling tests.
 
-- [ ] 2.5 Read the pull request's first coverage run: the jobs' results, summaries and artifacts, and what Coveralls shows. Record surprises in `notes.md`.
+- [x] 2.5 Read the pull request's first coverage run: the jobs' results, summaries and artifacts, and what Coveralls shows. Record surprises in `notes.md`.
 
 ## 3. Documentation
 
