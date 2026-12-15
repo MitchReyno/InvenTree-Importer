@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { VersionStore } from './credential-versions.ts'
 import {
   claudeVersionRunner,
   credentialCommand,
   guestCommandAnswer,
   type RetireClient,
-} from '#/agents/shared-vm/credential-command.ts'
-import type { TokenCheck } from '#/agents/shared-vm/claude-token-check.ts'
+} from './credential-command.ts'
+import type { TokenCheck } from './claude-token-check.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-claude-versions-command', () => {

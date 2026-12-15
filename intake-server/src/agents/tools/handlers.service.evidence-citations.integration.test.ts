@@ -17,7 +17,7 @@ import {
   issueSessionCapability,
   revokeSessionCapability,
 } from '#/agents/tools/capability.service.ts'
-import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence-release.ts'
+import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import {
   recordMediaDelivery,
   sessionTools,

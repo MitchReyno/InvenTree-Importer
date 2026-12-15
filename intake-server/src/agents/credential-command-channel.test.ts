@@ -18,7 +18,7 @@ import {
   type WorkerCommandAnswer,
 } from '#/agents/credential-command-channel.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
-import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import { describe } from 'node:test'
 
 describe('credential-command-channel', () => {

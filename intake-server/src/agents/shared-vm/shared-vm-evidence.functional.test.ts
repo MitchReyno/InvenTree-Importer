@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import { Frames, evidenceReplyLimit } from '#/agents/shared-vm/frames.ts'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
+import { evidenceRequest } from './evidence/evidence-request.ts'
 import { AgentChild } from '#/agents/child.ts'
-import { stageEvidence, evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
+import { stageEvidence, evidenceDelivery } from './evidence/stage-evidence.ts'
 import { describe } from 'node:test'
 
 describe('shared-vm-evidence', () => {

@@ -6,24 +6,28 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
 import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
-import { sessionManifest } from './session-manifest.ts'
+import { sessionManifest } from '#/agents/shared-vm/session-manifest.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
-import { evidenceRequest } from './evidence-request.ts'
-import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
+import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
+import { guestEvidenceReplyLimit, Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import {
   commandDigest,
   journalTurn,
   recordedOutcome,
   writeNewDurably,
   type TurnOutcome,
-} from './journal.ts'
+} from '#/agents/shared-vm/journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import { finalFrame, probeAnswer, type TurnEnd } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
-import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
+import {
+  RAW_OUTPUT_FIELD,
+  receivedCutoff,
+  trailerBytes,
+} from '#/agents/shared-vm/raw-output-trailer.ts'
 import { nativeTurn } from './native-turn.ts'
-import { providerRoute } from './lane-binding.ts'
-import { isolatedToolTurnAt, TOOL_WORKER_SOCKET } from './tool-client.ts'
+import { providerRoute } from '#/agents/shared-vm/lane-binding.ts'
+import { isolatedToolTurnAt, TOOL_WORKER_SOCKET } from '#/agents/shared-vm/tool-client.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { turnPolicy, writeTurnPolicy } from './turn-policy.ts'
 import {
@@ -32,7 +36,7 @@ import {
   turnCredential,
   type LaneBinding,
   type TurnCredential,
-} from './lane-binding.ts'
+} from '#/agents/shared-vm/lane-binding.ts'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 

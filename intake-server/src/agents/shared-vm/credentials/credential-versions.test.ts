@@ -19,7 +19,7 @@ import {
   VersionLimitError,
   VersionStore,
   contentHash,
-} from '#/agents/shared-vm/credential-versions.ts'
+} from './credential-versions.ts'
 import { describe } from 'node:test'
 
 describe('credential-versions', () => {

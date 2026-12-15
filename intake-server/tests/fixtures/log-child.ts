@@ -6,7 +6,7 @@ import { runEntrypoint } from '#/events/entrypoint.ts'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { writeMarker } from '#/events/interface-lines.ts'
-import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
+import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turns/turn-claimed.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 
 /** A child that logs, then ends the way its first argument names. Used by the log process tests. */

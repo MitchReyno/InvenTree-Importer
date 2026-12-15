@@ -30,7 +30,7 @@ import {
 } from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
-import type { CredentialCommand } from './shared-vm/credential-command.ts'
+import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { StatusProvider } from './shared-vm/provider-status.ts'
 import type { CredentialCommandClient, WorkerCommandAnswer } from './credential-command-channel.ts'
 

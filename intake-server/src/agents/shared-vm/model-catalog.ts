@@ -14,7 +14,7 @@ import type { EventLog } from '#/events/log.ts'
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
 import { Frames } from './frames.ts'
 import type { StatusProvider } from './provider-status.ts'
-import { VERSION_ID_PATTERN } from './credential-versions.ts'
+import { VERSION_ID_PATTERN } from './credentials/credential-versions.ts'
 
 export const CATALOG_PROTOCOL = 'bench-model-catalog/2'
 /** The protocol an outdated guest greets with; the coordinator refuses it and reports it outdated. */

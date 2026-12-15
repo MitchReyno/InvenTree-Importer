@@ -9,19 +9,15 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
-import { VersionStore, contentHash } from '#/agents/shared-vm/credential-versions.ts'
-import { importLegacyClaude, importLegacyCodex } from '#/agents/shared-vm/credential-import.ts'
-import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
-import type { CredentialProcessPaths } from '#/agents/shared-vm/credential-process.ts'
-import { prepareClaude, prepareCodex } from '#/agents/shared-vm/credential-start.ts'
-import { CodexAccount, type AccountRpc } from '#/agents/shared-vm/codex-login.ts'
-import {
-  claudeVersionRunner,
-  legacyRevision,
-  type RetireClient,
-} from '#/agents/shared-vm/credential-command.ts'
-import type { KeeperRetry } from '#/agents/shared-vm/credential-intent.ts'
+import { credentialStore, readClaudeToken } from './claude-credential.ts'
+import { VersionStore, contentHash } from './credential-versions.ts'
+import { importLegacyClaude, importLegacyCodex } from './credential-import.ts'
+import { convertForRollback } from './credential-rollback.ts'
+import type { CredentialProcessPaths } from './credential-process.ts'
+import { prepareClaude, prepareCodex } from './credential-start.ts'
+import { CodexAccount, type AccountRpc } from './codex-login.ts'
+import { claudeVersionRunner, legacyRevision, type RetireClient } from './credential-command.ts'
+import type { KeeperRetry } from './credential-intent.ts'
 import { recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
 

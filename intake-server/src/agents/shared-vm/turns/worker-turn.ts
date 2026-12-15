@@ -6,11 +6,11 @@ import {
   sameCredential,
   turnCredential,
   type TurnCredential,
-} from './lane-binding.ts'
+} from '#/agents/shared-vm/lane-binding.ts'
 import { once } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
-import { startGuestProvider } from './provider-proxy.ts'
+import { startGuestProvider } from '#/agents/shared-vm/provider-proxy.ts'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
@@ -18,15 +18,22 @@ import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { vmToolProfile } from '#/processing/session-policy.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { evidenceRequest } from './evidence-request.ts'
-import { Frames, guestEvidenceReplyLimit } from './frames.ts'
+import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
+import { Frames, guestEvidenceReplyLimit } from '#/agents/shared-vm/frames.ts'
 import { nativeTurn } from './native-turn.ts'
-import { sessionManifest } from './session-manifest.ts'
-import { evidenceDelivery, type EvidenceDelivery } from './stage-evidence.ts'
+import { sessionManifest } from '#/agents/shared-vm/session-manifest.ts'
+import {
+  evidenceDelivery,
+  type EvidenceDelivery,
+} from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { workerFailure, workerFrame } from './turn-end.ts'
 import { RawOutputSink } from '#/agents/raw-output.ts'
-import { RAW_OUTPUT_FIELD, receivedCutoff, trailerBytes } from './raw-output-trailer.ts'
-import { rawOutputHandshake } from './tool-client.ts'
+import {
+  RAW_OUTPUT_FIELD,
+  receivedCutoff,
+  trailerBytes,
+} from '#/agents/shared-vm/raw-output-trailer.ts'
+import { rawOutputHandshake } from '#/agents/shared-vm/tool-client.ts'
 
 /** The container's startup path. Tests substitute only the mount root and loopback port. */
 export async function openToolWorker(root = '/', port = 14316): Promise<ToolWorkerOptions> {

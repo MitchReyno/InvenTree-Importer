@@ -2,13 +2,13 @@
 import type { CodexAccount } from './codex-login.ts'
 import { legacyRevision } from './credential-command.ts'
 import { defaultOf, type VersionStore } from './credential-versions.ts'
-import { pairing } from './pair.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
 import {
   serveProviderStatus,
   type GuestProviderStatus,
   type StatusProvider,
   type StatusReader,
-} from './provider-status.ts'
+} from '#/agents/shared-vm/provider-status.ts'
 import type { EventLog } from '#/events/log.ts'
 
 /**

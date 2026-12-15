@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { promisify } from 'node:util'
 import type { Worker } from 'node:worker_threads'
-import { claudeTokenReader } from '#/agents/shared-vm/claude-token-reader.ts'
+import { claudeTokenReader } from './claude-token-reader.ts'
 import { FIXTURES, PACKAGE_ROOT } from '#test/support/paths.ts'
 import { describe } from 'node:test'
 

@@ -276,7 +276,7 @@ const status = statusContainer
       carryStatus(catalogContainer, catalogSocket).catch(() => {}),
     ])
   : undefined
-/** The guest's claim report: TURN_CLAIMED_MARKER in intake-server/src/agents/shared-vm/turn-claimed.ts. */
+/** The guest's claim report: TURN_CLAIMED_MARKER in intake-server/src/agents/shared-vm/turns/turn-claimed.ts. */
 const TURN_CLAIMED_MARKER = 'bench-turn-claimed'
 /** How long a lane that ended unclaimed waits, so a refusing coordinator can't make it spin. */
 const UNCLAIMED_RETRY_MS = 500

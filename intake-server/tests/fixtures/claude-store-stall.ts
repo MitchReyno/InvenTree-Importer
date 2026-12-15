@@ -4,7 +4,7 @@
 import '#/time/install.ts'
 import { EventEmitter } from 'node:events'
 import type { Worker } from 'node:worker_threads'
-import { claudeTokenReader } from '#/agents/shared-vm/claude-token-reader.ts'
+import { claudeTokenReader } from '#/agents/shared-vm/credentials/claude-token-reader.ts'
 
 // Keeps the process alive until the read has been abandoned.
 setTimeout(() => {}, 150)

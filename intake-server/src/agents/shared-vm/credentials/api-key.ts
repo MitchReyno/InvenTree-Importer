@@ -34,8 +34,8 @@ import {
   VersionLimitError,
   type VersionStore,
 } from './credential-versions.ts'
-import type { GuestCatalogReader } from './model-catalog.ts'
-import type { StatusProvider } from './provider-status.ts'
+import type { GuestCatalogReader } from '#/agents/shared-vm/model-catalog.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 
 /** Both checks and catalogue reads use the host readers' bounded models requests. */
 async function models(
