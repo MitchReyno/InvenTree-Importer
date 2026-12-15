@@ -14,7 +14,7 @@
     }
   },
   "elapsedSeconds": {
-    "contracts test:unit": 67,
+    "contracts test:unit": 60,
     "media-decoder test:unit": 19,
     "test-kit test:unit": 10,
     "intake-server test:unit": 168,

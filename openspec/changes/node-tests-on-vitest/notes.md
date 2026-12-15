@@ -268,6 +268,10 @@ Two non-blocking notes, both fixed in the commit that adds this entry, which cha
 - `contracts/TESTING.md` said a deep file of another kind would run in `test`, without saying that `pnpm lint:tests` refuses it. It now says both.
 - `contracts/README.md` read as if dropping the flag slowed the other tests. They were slower with it, and it says so.
 
+#### CI timing and the re-based gate (PR-B, commit d9d8aa316)
+
+2026-12-15T22:03:36+11:00, PR-B, task 2.2. From CI run 49523768800 on `d9d8aa316`, against `main`'s run 49505141886 on the built-in runner: `Test contracts` took 35 s (42 s), `Test contracts at depth` 117 s (117 s), and the timed `test:unit` run 29.7 s. The speed report read all 50 files from the two Vitest reports. The `contracts test:unit` elapsed gate moves from 67 s to 60 s, twice the measured run. The per-file unit budget is shared by every package and is not re-based from contracts' one unit file, which stays in the allow list under #643 at 3.2 s.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
