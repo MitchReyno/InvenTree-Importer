@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorSources } from './schema.ts'
 import type { ExecutablePlan } from './media-plan.ts'
-import type { OriginalSource} from './model.ts'
+import type { OriginalSource } from './model.ts'
 
 export function insertOriginalSource(
   client: PoolClient,
@@ -69,4 +69,3 @@ export function selectSourceOriginalKey(client: PoolClient, source: OriginalSour
       ),
   )
 }
-

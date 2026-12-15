@@ -6,7 +6,7 @@ import {
 import { insertCommand } from '#/db/command.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
 import { sha256 } from '#/digest.ts'
-import { RECOVERY_KIND, RECOVERY_QUEUE, recoveryWorkflowId } from './recovery-command.ts'
+import { RECOVERY_KIND, DISPATCH_QUEUE, recoveryWorkflowId } from './recovery-command.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { publishManualRun } from './events.service.ts'
 import { randomUUID } from 'node:crypto'
@@ -167,7 +167,7 @@ export async function runCommand(
           kind: RECOVERY_KIND,
           handlerVersion: authority.plan.build,
           workflowId: recoveryWorkflowId(dispatchId),
-          queueName: RECOVERY_QUEUE,
+          queueName: DISPATCH_QUEUE,
           payloadBytes: bytes,
           payloadDigest: sha256(bytes),
         })

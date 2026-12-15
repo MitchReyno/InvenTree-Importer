@@ -102,12 +102,7 @@ export async function projectHeads(
   const previous = new Map(cursors.map((cursor) => [cursor.stream_id, cursor.sequence]))
   const heads: LiveHead[] = []
   for (const row of rows.rows.slice(0, LIVE_MAX_STREAMS)) {
-    const window = await projectWindow(
-      db,
-      row.stream_id,
-      row.sequence,
-      previous.get(row.stream_id),
-    )
+    const window = await projectWindow(db, row.stream_id, row.sequence, previous.get(row.stream_id))
     heads.push({ ...row, ...window })
   }
   return { heads, truncated: rows.rows.length > LIVE_MAX_STREAMS }

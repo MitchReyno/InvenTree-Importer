@@ -6,7 +6,9 @@ import { idempotencyRecords } from './schema.ts'
 /** Serialises one logical command scope, even while its key has no row to lock. */
 export function lockIdempotencyScope(client: PoolClient, identity: string) {
   return executeDatabaseQuery(
-    queryDatabase(client).execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`),
+    queryDatabase(client).execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
+    ),
   )
 }
 

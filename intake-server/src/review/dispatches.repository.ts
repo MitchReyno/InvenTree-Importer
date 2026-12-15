@@ -9,7 +9,8 @@ import {
   manualDispatches,
   manualPreparations,
   manualPrepareCommands,
-  manualRuns } from './schema.ts'
+  manualRuns,
+} from './schema.ts'
 
 type Actor = { actorId: string }
 

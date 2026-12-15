@@ -1,4 +1,3 @@
-
 import type { PoolClient } from 'pg'
 import type { HeaderWorkDto } from '@invimport/contracts'
 import { fail } from '#/processing/model.ts'
@@ -16,7 +15,14 @@ export async function activeHeaderSessions(
   binding: ProcessingConfig,
   batchId?: string,
 ) {
-  const rows = await selectActiveSessions(client, binding.actorId, binding.targetId, binding.targetContextId, batchId ?? null, ACTIVE_SESSION_SCAN)
+  const rows = await selectActiveSessions(
+    client,
+    binding.actorId,
+    binding.targetId,
+    binding.targetContextId,
+    batchId ?? null,
+    ACTIVE_SESSION_SCAN,
+  )
   const statuses = await latestStatuses(
     client,
     rows.slice(0, 50).map((row) => row.attempt.id),

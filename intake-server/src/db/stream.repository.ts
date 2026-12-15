@@ -36,7 +36,10 @@ export function insertEvent(client: PoolClient, row: typeof events.$inferInsert)
 
 export function selectStreamHead(client: PoolClient, streamId: string) {
   return executeDatabaseQuery(
-    queryDatabase(client).select({ head: streams.head }).from(streams).where(eq(streams.id, streamId)),
+    queryDatabase(client)
+      .select({ head: streams.head })
+      .from(streams)
+      .where(eq(streams.id, streamId)),
   )
 }
 

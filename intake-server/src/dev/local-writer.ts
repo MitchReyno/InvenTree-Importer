@@ -218,8 +218,8 @@ export async function startLocalWriter(
     } finally {
       // A lock that can't be released goes with its connection, which ends its session.
       await unlockLocalWriterSetup(client, key).catch((error: unknown) => {
-          unreleased = error instanceof Error ? error : new Error('advisory_unlock_failed')
-        })
+        unreleased = error instanceof Error ? error : new Error('advisory_unlock_failed')
+      })
     }
   } finally {
     if (!unreleased) {

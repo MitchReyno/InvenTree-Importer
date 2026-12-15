@@ -24,7 +24,16 @@ const MAP = {
       ],
     },
   ],
-  joined: [],
+  joined: [
+    {
+      file: 'src/review/notes.repository.ts',
+      fingerprint: 'j',
+      count: 1,
+      tables: { capture_batch: 'capture', review_note: 'review' },
+      access: 'read',
+      constants: ['captureBatches'],
+    },
+  ],
 }
 
 // File: its imports, and the line numbers ESLint must refuse.
@@ -63,7 +72,12 @@ const FILES = {
     "import { liveBatch as renamed } from '#/capture/live.repository.ts'",
     "import * as live from '../capture/live.repository.ts'",
   ],
-  'review/notes.repository.ts': ["import { notes } from './schema.ts'"],
+  'review/notes.repository.ts': [
+    "import { notes } from './schema.ts'",
+    "import { captureBatches } from '../capture/schema.ts'",
+    "import { captureLots } from '#/capture/schema.ts'",
+    "import type { captureLots as Lots } from '../capture/schema.ts'",
+  ],
   'processing/schema.ts': ['export const processingJobs = {}'],
   'processing/match/schema.ts': ['export const matches = {}'],
   'processing/match/held.repository.ts': [
@@ -87,9 +101,10 @@ const FILES = {
 const REFUSED = {
   'capture/batches.repository.ts': [1, 4, 5, 6, 7],
   'capture/batches.service.ts': [1],
-  'review/summary.ts': [1, 2, 7, 8],
+  'review/summary.ts': [1, 2, 5, 7, 8],
+  'review/notes.repository.ts': [3],
   'review/live.repository.ts': [2, 3, 5],
-  'processing/match/held.repository.ts': [1, 2],
+  'processing/match/held.repository.ts': [1, 2, 3],
   'execution/runs.repository.ts': [1],
 }
 

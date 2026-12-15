@@ -1,6 +1,11 @@
 import type { PoolClient } from 'pg'
 
-export function selectProposalForFill(client: PoolClient, proposalId: string, batchId: string, lotId: string) {
+export function selectProposalForFill(
+  client: PoolClient,
+  proposalId: string,
+  batchId: string,
+  lotId: string,
+) {
   return client.query<{ value: { schema_version?: string; parameters?: unknown } }>(
     `SELECT convert_from(p.value_bytes,'UTF8')::jsonb AS value
      FROM public.processing_proposal p

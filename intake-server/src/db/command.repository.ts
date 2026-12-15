@@ -35,7 +35,11 @@ export function selectCommandById(pool: Pool, commandId: string) {
 }
 
 /** A query condition: the command belongs to the given account. */
-export function commandInScope(config: { actorId: string; targetId: string; targetContextId: string }) {
+export function commandInScope(config: {
+  actorId: string
+  targetId: string
+  targetContextId: string
+}) {
   return and(
     eq(commands.actorId, config.actorId),
     eq(commands.targetId, config.targetId),

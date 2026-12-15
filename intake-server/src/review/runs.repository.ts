@@ -196,4 +196,3 @@ export function selectLatestRoundRun(client: PoolClient, config: Actor, batchId:
       .limit(1),
   )
 }
-

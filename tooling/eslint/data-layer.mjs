@@ -54,7 +54,16 @@ function specifiers(from, target) {
   return `(?:#/${escape(target)}|${escape(local)})`
 }
 
-function layerPatterns({ dir, repository, module, migrated, subAreas, allowed, aliases }) {
+function layerPatterns({
+  dir,
+  repository,
+  module,
+  migrated,
+  subAreas,
+  allowed,
+  aliases,
+  constants = new Set(),
+}) {
   const patterns = []
   if (repository) {
     for (const alias of aliases) {
@@ -92,7 +101,15 @@ function layerPatterns({ dir, repository, module, migrated, subAreas, allowed, a
     )
   }
   for (const owner of migrated) {
-    if (owner === module || owner === SHARED_MODULE) continue
+    if (owner === module || owner === '(root)') continue
+    // Another module's tables are used only where a joined or fragments entry names them.
+    patterns.push({
+      regex: `^${specifiers(dir, `${owner}/schema.ts`)}$`,
+      ...(constants.size > 0 ? { allowImportNames: [...constants].sort() } : {}),
+      allowTypeImports: true,
+      message: `Only a joined or fragments entry lets a file use ${owner}'s table values.`,
+    })
+    if (owner === SHARED_MODULE) continue
     const nested = [...subAreas].filter((area) => area.startsWith(`${owner}/`))
     const skip = [
       ...nested.map((area) => `${escape(area.slice(owner.length + 1))}/`),
@@ -200,7 +217,21 @@ export default function dataLayerConfig(root) {
       byProducer.get(producer).add(entry.producer.name)
     }
   }
-  for (const [file, allowed] of allowedByFile) {
+  // A joined statement, or a fragment producer, may use the foreign table constants its entry names.
+  const constantsByFile = new Map()
+  for (const entry of [
+    ...(map.joined ?? []),
+    ...(map.fragments ?? []).map((fragment) => ({
+      file: fragment.producer.file,
+      constants: fragment.constants,
+    })),
+  ]) {
+    if (!entry.constants?.length) continue
+    if (!constantsByFile.has(entry.file)) constantsByFile.set(entry.file, new Set())
+    entry.constants.forEach((name) => constantsByFile.get(entry.file).add(name))
+  }
+  for (const file of new Set([...allowedByFile.keys(), ...constantsByFile.keys()])) {
+    const allowed = allowedByFile.get(file) ?? new Map()
     const relative = file.replace(/^src\//, '')
     const dir = posix.dirname(relative) === '.' ? '' : posix.dirname(relative)
     const repository = /[^/]\.repository\.ts$/.test(relative)
@@ -212,6 +243,7 @@ export default function dataLayerConfig(root) {
       subAreas,
       allowed,
       aliases,
+      constants: constantsByFile.get(file),
     })
     configs.push(block([`${SOURCE}/${relative}`], [], patterns))
   }

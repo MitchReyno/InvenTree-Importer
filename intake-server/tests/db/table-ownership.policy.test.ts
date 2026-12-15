@@ -691,6 +691,61 @@ export function f(db: any, p: any, at: Date, state: string) {
     ]) {
       assert.deepEqual(written(refused), ['written-value'], refused)
     }
+    const rows = (written: string) => `import { notes } from './schema.ts'
+export function f(db: any, rows: any[], p: any) {
+  return db.insert(notes).values(${written})
+}
+`
+    for (const allowed of [
+      raw('UPDATE review_note SET (state, title) = ($1, $2) WHERE id=$3'),
+      raw('INSERT INTO review_note(id, state) VALUES ($1, $2), ($3, $4);'),
+      raw('UPDATE review_note SET revision = revision + $2 WHERE id=$1'),
+      raw(
+        'WITH gone AS (DELETE FROM review_note WHERE id=$1 RETURNING revision) UPDATE review_note SET pruned_through = GREATEST(pruned_through, (SELECT max(revision) FROM gone))',
+      ),
+      raw(
+        'UPDATE review_note SET retry_after = now() + make_interval(secs => least(power($2::integer, attempts+1), $3)) WHERE id=$1',
+      ),
+      drizzle('{ state: sql`excluded.state` }'),
+      drizzle('{ state: sql`CASE WHEN ${notes.seq}=${p.seq} THEN ${p.a} ELSE ${p.b} END` }'),
+      rows('rows.map((row) => ({ ...row, id: p.id }))'),
+      rows('[{ id: p.id, state: p.state }]'),
+    ]) {
+      assert.deepEqual(written(allowed), [], allowed)
+    }
+    for (const refused of [
+      raw("INSERT INTO review_note(id, state) VALUES ($1, $2), ($3, 'done')"),
+      raw("INSERT INTO review_note(id, state) VALUES ($1, 'done');"),
+      raw('UPDATE review_note SET stale = $2::boolean OR stale WHERE id=$1'),
+      raw('UPDATE review_note SET approval_round = revision + 1 WHERE id=$1'),
+      raw(
+        'UPDATE review_note SET retry_after = now() + make_interval(secs => $2 + qty) WHERE id=$1',
+      ),
+      raw('UPDATE review_note SET revision = GREATEST(revision, (SELECT 100)) WHERE id=$1'),
+      raw("UPDATE review_note SET (state, title) = ($1, 'x') WHERE id=$2"),
+      raw('UPDATE review_note SET (state, title) = ($1) WHERE id=$2'),
+      raw(
+        'UPDATE review_note SET pruned_through = GREATEST(pruned_through, (SELECT max(revision) FROM review_note)) WHERE id=$1',
+      ),
+      raw(
+        'UPDATE review_note SET retry_after = now() + make_interval(secs => least($2, $3)) WHERE id=$1',
+      ),
+      drizzle('{ revision: -1 }'),
+      drizzle('{ state: sql`${"done"}::text` }'),
+      drizzle('{ title: sql`coalesce(${"none"}, ${notes.title})` }'),
+      drizzle('{ round: sql`${notes.revision}+1` }'),
+      rows("[{ id: p.id, state: 'done' }]"),
+      rows("rows.map((row) => ({ ...row, state: 'done' }))"),
+      rows('rows.map((row) => ({ ...row, at: new Date() }))'),
+      `import { notes } from './schema.ts'
+export function f(db: any, p: any) {
+  const row = { id: p.id, state: 'done' }
+  return db.insert(notes).values(row)
+}
+`,
+    ]) {
+      assert.deepEqual(written(refused), ['written-value'], refused)
+    }
     // Only repositories are held to it: a service holds no SQL at all, by the other rules.
     assert.deepEqual(
       kinds(

@@ -1654,176 +1654,352 @@ function analyse({ files, migrations, map }) {
 
 /** A row's own counter, by its column name: the only columns a repository may step. */
 const COUNTER = /(version|revision|count|attempts?|seq|sequence|generation|head)$/i
-const PARAMETER = String.raw`\$\d+(?:::[a-z_ ]+(?:\[\])?)?`
-const COLUMN = String.raw`[a-z_][a-z_.]*`
-const whole = (pattern) => new RegExp(`^${pattern}$`, 'i')
 
-/** The storage shapes a raw `SET` or `VALUES` item may take besides a bound parameter. */
-const RAW_SHAPES = [
-  whole(PARAMETER),
-  /^null$/i,
-  /^now\(\)$/i,
-  /^clock_timestamp\(\)$/i,
-  whole(String.raw`coalesce\(\s*(?:${PARAMETER}|${COLUMN})\s*,\s*(?:${PARAMETER}|${COLUMN})\s*\)`),
-  /^excluded\.[a-z_]+$/i,
-  // A spliced constant is checked where it is written.
-  /^\$\{\}$/,
-  // A function of parameters alone, such as a stored function or a digest.
-  whole(String.raw`${COLUMN}\((?:\s*${PARAMETER}\s*,?)*\)`),
-  // A watermark from the rows the same statement deletes.
-  whole(String.raw`greatest\(\s*${COLUMN}\s*,\s*\(select .*\)\s*\)`),
-]
+/**
+ * SQL as tokens: `param` (`$1` or a spliced `${}`), `string`, `number`, `word` (a name, lower
+ * case, dots kept) and `op`. A cast joins the value before it, so `$1::text` is one `param`.
+ */
+function sqlTokens(text) {
+  const tokens = []
+  const pattern =
+    /\s+|(\$\d+|\$\{\})|('(?:[^']|'')*')|(\d+(?:\.\d+)?)|([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)|(::|=>|<>|<=|>=|\|\||[()=,;+\-*/<>])|(.)/giy
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const [, param, string, number, word, op, other] = match
+    if (param) tokens.push({ kind: 'param', text: param })
+    else if (string) tokens.push({ kind: 'string', text: string })
+    else if (number) tokens.push({ kind: 'number', text: number })
+    else if (word) tokens.push({ kind: 'word', text: word.toLowerCase() })
+    else if (op ?? other) tokens.push({ kind: 'op', text: op ?? other })
+  }
+  // Fold each cast into the value it follows: `::`, a type name and an optional `[]` or `(n)`.
+  const folded = []
+  for (let at = 0; at < tokens.length; at += 1) {
+    const token = tokens[at]
+    if (token.text === '::' && folded.length > 0 && tokens[at + 1]?.kind === 'word') {
+      at += 1
+      while (
+        tokens[at + 1]?.kind === 'word' &&
+        /^(precision|varying|zone|with|without|time)$/.test(tokens[at + 1].text)
+      )
+        at += 1
+      if (tokens[at + 1]?.text === '(' && tokens[at + 3]?.text === ')') at += 3
+      if (tokens[at + 1]?.text === '[' || tokens[at + 1]?.text === '[]') at += 1
+      if (tokens[at + 1]?.text === ']') at += 1
+      folded[folded.length - 1] = { ...folded[folded.length - 1], cast: true }
+    } else folded.push(token)
+  }
+  return folded
+}
 
-function splitTopLevel(text) {
-  const parts = []
+const is = (token, text) => token !== undefined && token.kind !== 'string' && token.text === text
+
+/** Splits tokens at each top-level comma. */
+function tokenList(tokens) {
+  const parts = [[]]
   let depth = 0
-  let current = ''
-  for (const char of text) {
-    if (char === '(') depth += 1
-    if (char === ')') depth -= 1
-    if (char === ',' && depth === 0) {
-      parts.push(current)
-      current = ''
-    } else current += char
+  for (const token of tokens) {
+    if (is(token, '(')) depth += 1
+    if (is(token, ')')) depth -= 1
+    if (is(token, ',') && depth === 0) parts.push([])
+    else parts[parts.length - 1].push(token)
   }
-  parts.push(current)
-  return parts.map((part) => part.trim()).filter(Boolean)
+  return parts.filter((part) => part.length > 0)
 }
 
-function counterStep(value) {
-  const step = new RegExp(`^(${COLUMN})\\s*[+-]\\s*(?:1|${PARAMETER})$`, 'i').exec(value)
-  return step !== null && COUNTER.test(step[1])
-}
-
-/** A `CASE` whose every result is a parameter, `NULL` or a column of the row. */
-function caseBetweenParameters(value) {
-  if (!/^case\b.*\bend$/i.test(value)) return false
-  const results = [...value.matchAll(/\b(?:then|else)\s+(.+?)(?=\s+(?:when|else|end)\b)/gi)]
-  const result = new RegExp(`^(?:${PARAMETER}|null|${COLUMN})$`, 'i')
-  return results.length > 0 && results.every((match) => result.test(match[1].trim()))
-}
-
-/** A delay from the row's own counter, with only bound numbers. */
-function boundedDelay(value) {
-  const delay = /^now\(\)\s*\+\s*make_interval\((.*)\)$/i.exec(value)
-  if (!delay) return false
-  const rest = delay[1].replace(new RegExp(PARAMETER, 'gi'), '').replace(/[+-]\s*1\b/g, '')
-  return !/['\d]/.test(rest)
-}
-
-function rawValueAllowed(value, cleared) {
-  return (
-    RAW_SHAPES.some((shape) => shape.test(value)) ||
-    counterStep(value) ||
-    caseBetweenParameters(value) ||
-    boundedDelay(value) ||
-    // One column copied to another in the statement that clears the first.
-    cleared.has(value.toLowerCase())
-  )
-}
-
-/** Each `SET` list of a statement, up to the keyword that ends it outside any parentheses. */
-function setClauses(flat) {
-  const clauses = []
-  for (const start of flat.matchAll(/\bset\s+/gi)) {
-    let depth = 0
-    let end = flat.length
-    for (let at = start.index + start[0].length; at < flat.length; at += 1) {
-      if (flat[at] === '(') depth += 1
-      if (flat[at] === ')') depth -= 1
-      if (depth < 0 || (depth === 0 && /^\s+(?:where|returning|from)\b/i.test(flat.slice(at)))) {
-        end = at
-        break
-      }
-    }
-    clauses.push(flat.slice(start.index + start[0].length, end))
+/** The tokens inside the parentheses that open at `start`, and the index after their close. */
+function group(tokens, start) {
+  let depth = 0
+  for (let at = start; at < tokens.length; at += 1) {
+    if (is(tokens[at], '(')) depth += 1
+    if (is(tokens[at], ')')) depth -= 1
+    if (depth === 0) return { inner: tokens.slice(start + 1, at), end: at + 1 }
   }
-  return clauses
+  return { inner: tokens.slice(start + 1), end: tokens.length }
 }
 
-/** Every written value of a raw statement that is no parameter and no named shape. */
-function rawWrittenValues(text) {
-  const found = []
-  const flat = text.replace(/\s+/g, ' ')
-  for (const assignments of setClauses(flat)) {
-    const items = splitTopLevel(assignments).map((item) => {
-      const equals = item.indexOf('=')
-      return equals < 0 ? ['', item] : [item.slice(0, equals).trim(), item.slice(equals + 1).trim()]
-    })
-    const cleared = new Set(
-      items.filter(([, value]) => /^null$/i.test(value)).map(([column]) => column.toLowerCase()),
+/** Drops parentheses that wrap the whole expression. */
+function unwrapped(tokens) {
+  let current = tokens
+  while (is(current[0], '(') && group(current, 0).end === current.length)
+    current = current.slice(1, -1)
+  return current
+}
+
+const columnName = (token) => token.text.split('.').pop()
+const isParameter = (tokens) => tokens.length === 1 && tokens[0].kind === 'param'
+const isNull = (tokens) => tokens.length === 1 && is(tokens[0], 'null')
+const isColumn = (tokens) => tokens.length === 1 && tokens[0].kind === 'word' && !tokens[0].cast
+const isCall = (tokens, name) =>
+  tokens[0]?.kind === 'word' &&
+  (name === undefined || tokens[0].text === name) &&
+  is(tokens[1], '(') &&
+  group(tokens, 1).end === tokens.length
+
+/**
+ * Whether a written value is a parameter or a storage shape the guidelines name. `column` is the
+ * column written, when the statement names it; `statement` holds the whole statement's tokens.
+ */
+function storageShape(value, { column: written, cleared, statement }) {
+  const tokens = unwrapped(value)
+  // Drizzle names a column in camel case; tokens are lower case.
+  const column = written?.toLowerCase()
+  const own = (token) =>
+    column !== undefined && token.kind === 'word' && columnName(token) === column
+  if (isParameter(tokens) || isNull(tokens)) return true
+  if (isCall(tokens, 'now') || isCall(tokens, 'clock_timestamp')) return tokens.length === 3
+  if (tokens.length === 1 && tokens[0].kind === 'word' && tokens[0].text.startsWith('excluded.'))
+    return true
+  // One column copied to another in the statement that clears the first.
+  if (isColumn(tokens)) return cleared.has(columnName(tokens[0]))
+  // A step of one, or of a bound amount, on the row's own counter.
+  if (tokens.length === 3 && own(tokens[0]) && (is(tokens[1], '+') || is(tokens[1], '-')))
+    return (
+      COUNTER.test(column) &&
+      ((tokens[2].kind === 'number' && tokens[2].text === '1') || tokens[2].kind === 'param')
     )
-    for (const [column, value] of items)
-      if (!rawValueAllowed(value, cleared)) found.push(`${column}=${value}`)
+  if (isCall(tokens, 'coalesce')) {
+    const parts = tokenList(group(tokens, 1).inner)
+    const keeps = (kept, given) => isColumn(kept) && own(kept[0]) && isParameter(given)
+    return parts.length === 2 && (keeps(parts[0], parts[1]) || keeps(parts[1], parts[0]))
   }
-  for (const values of flat.matchAll(
-    /\bvalues\s*\((.*?)\)(?=\s*(?:on conflict\b|returning\b|,\s*\(|$))/gi,
-  ))
-    for (const value of splitTopLevel(values[1]))
-      if (!rawValueAllowed(value, new Set())) found.push(value)
-  return found
-}
-
-/** The shapes an `sql` template may take as a Drizzle written value. */
-function drizzleSqlAllowed(template) {
-  const spans = ts.isNoSubstitutionTemplateLiteral(template) ? [] : template.templateSpans
-  const text = ts.isNoSubstitutionTemplateLiteral(template)
-    ? template.text
-    : template.head.text + spans.map((span) => `\${}${span.literal.text}`).join('')
-  const shape = text.trim()
-  if (/^(?:now|clock_timestamp)\(\)$/i.test(shape)) return true
-  if (/^\$\{\}::[a-z_ ]+(?:\[\])?$/i.test(shape)) return true
-  if (/^coalesce\(\s*\$\{\}\s*,\s*\$\{\}\s*\)$/i.test(shape)) return true
-  if (/^\$\{\}\s*[+-]\s*1$/.test(shape)) {
-    const column = spans[0].expression
-    return ts.isPropertyAccessExpression(column) && COUNTER.test(column.name.text)
+  if (is(tokens[0], 'case') && is(tokens[tokens.length - 1], 'end')) {
+    const results = []
+    let depth = 0
+    let result
+    for (const token of tokens.slice(1)) {
+      if (is(token, '(')) depth += 1
+      if (is(token, ')')) depth -= 1
+      const keyword = depth === 0 && token.kind === 'word' ? token.text : undefined
+      if (keyword === 'then' || keyword === 'else') result = []
+      else if (keyword === 'when' || keyword === 'end') {
+        if (result) results.push(result)
+        result = undefined
+      } else result?.push(token)
+    }
+    // A `CASE` on the row that picks between parameters, or clears or keeps the column.
+    return (
+      results.length > 0 &&
+      results.every((part) => isParameter(part) || isNull(part) || (isColumn(part) && own(part[0])))
+    )
+  }
+  // A watermark from the rows the same statement deletes.
+  if (isCall(tokens, 'greatest')) {
+    const parts = tokenList(group(tokens, 1).inner)
+    const subquery = parts[1] ? unwrapped(parts[1]) : []
+    return (
+      parts.length === 2 &&
+      isColumn(parts[0]) &&
+      own(parts[0][0]) &&
+      is(subquery[0], 'select') &&
+      subquery.every((token) => token.kind === 'word' || token.kind === 'op') &&
+      statement.some((token) => is(token, 'delete'))
+    )
+  }
+  // A delay that grows with the row's own counter, with only bound numbers.
+  if (
+    isCall(tokens.slice(0, 3)) &&
+    is(tokens[0], 'now') &&
+    is(tokens[3], '+') &&
+    is(tokens[4], 'make_interval')
+  ) {
+    const delay = tokens.slice(5)
+    const stepped = delay.some(
+      (token, at) =>
+        token.kind === 'word' &&
+        COUNTER.test(token.text) &&
+        is(delay[at + 1], '+') &&
+        delay[at + 2]?.text === '1',
+    )
+    const shaped = delay.every(
+      (token, at) =>
+        token.kind === 'param' ||
+        token.kind === 'op' ||
+        (token.kind === 'number' && token.text === '1' && is(delay[at - 1], '+')) ||
+        (token.kind === 'word' &&
+          (/^(secs|mins|hours|least|greatest|power)$/.test(token.text) ||
+            COUNTER.test(token.text))),
+    )
+    return stepped && shaped
+  }
+  // A function of parameters alone, such as a stored function or a digest.
+  if (isCall(tokens)) {
+    const parts = tokenList(group(tokens, 1).inner)
+    return !/^(coalesce|greatest|least|now)$/.test(tokens[0].text) && parts.every(isParameter)
   }
   return false
 }
 
-/** Why a Drizzle written value is refused, for each refused part of it. */
-function drizzleWrittenValues(node, found = []) {
-  const refuse = (why) => found.push(`${why}: ${node.getText().replace(/\s+/g, ' ').slice(0, 60)}`)
-  if (
-    ts.isParenthesizedExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    ts.isSpreadAssignment(node)
-  )
-    return drizzleWrittenValues(node.expression, found)
-  if (ts.isObjectLiteralExpression(node)) {
-    for (const property of node.properties)
-      if (ts.isPropertyAssignment(property)) drizzleWrittenValues(property.initializer, found)
-      else if (ts.isSpreadAssignment(property)) drizzleWrittenValues(property.expression, found)
-    return found
-  }
-  if (ts.isConditionalExpression(node)) {
-    drizzleWrittenValues(node.whenTrue, found)
-    return drizzleWrittenValues(node.whenFalse, found)
-  }
-  if (ts.isBinaryExpression(node)) {
-    // An optional parameter falling back to another, or to nothing.
-    if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
-      drizzleWrittenValues(node.left, found)
-      return drizzleWrittenValues(node.right, found)
+const shown = (tokens) => tokens.map((token) => token.text).join(' ')
+
+/** Every written value of a raw statement that is no parameter and no named shape. */
+function rawWrittenValues(text) {
+  const found = []
+  const statement = sqlTokens(text)
+  for (let at = 0; at < statement.length; at += 1) {
+    if (is(statement[at], 'set')) {
+      // A `SET` list runs to the keyword that ends it outside any parentheses.
+      let depth = 0
+      let end = at + 1
+      for (; end < statement.length; end += 1) {
+        const token = statement[end]
+        if (is(token, '(')) depth += 1
+        if (is(token, ')')) depth -= 1
+        if (
+          depth < 0 ||
+          (depth === 0 &&
+            /^(where|returning|from|;)$/.test(token.kind === 'string' ? '' : token.text))
+        )
+          break
+      }
+      const pairs = []
+      for (const item of tokenList(statement.slice(at + 1, end))) {
+        const equals = item.findIndex((token, index) => {
+          const before = item.slice(0, index)
+          const open =
+            before.filter((t) => is(t, '(')).length - before.filter((t) => is(t, ')')).length
+          return open === 0 && is(token, '=')
+        })
+        if (equals < 0) {
+          // A spliced constant is checked where it is written.
+          if (!isParameter(item)) found.push(shown(item))
+          continue
+        }
+        const target = item.slice(0, equals)
+        const value = item.slice(equals + 1)
+        if (is(target[0], '(')) {
+          // A tuple assignment pairs each column with its value.
+          const columns = tokenList(group(target, 0).inner)
+          const values =
+            is(value[0], '(') && group(value, 0).end === value.length
+              ? tokenList(group(value, 0).inner)
+              : []
+          if (values.length !== columns.length) found.push(shown(item))
+          else columns.forEach((column, index) => pairs.push([column, values[index]]))
+        } else pairs.push([target, value])
+      }
+      const cleared = new Set(
+        pairs
+          .filter(([, value]) => isNull(unwrapped(value)))
+          .map(([target]) => columnName(target[target.length - 1])),
+      )
+      for (const [target, value] of pairs) {
+        const column = columnName(target[target.length - 1])
+        if (!storageShape(value, { column, cleared, statement }))
+          found.push(`${column}=${shown(value)}`)
+      }
+      at = end - 1
+    } else if (is(statement[at], 'values') && is(statement[at + 1], '(')) {
+      // Every row of the list, not only the first.
+      let next = at + 1
+      while (is(statement[next], '(')) {
+        const row = group(statement, next)
+        for (const value of tokenList(row.inner))
+          if (!storageShape(value, { column: undefined, cleared: new Set(), statement }))
+            found.push(shown(value))
+        next = is(statement[row.end], ',') ? row.end + 1 : row.end
+        if (!is(statement[row.end], ',')) break
+      }
+      at = next - 1
     }
-    refuse('arithmetic')
-    return found
   }
-  if (ts.isTaggedTemplateExpression(node)) {
-    if (!drizzleSqlAllowed(node.template)) refuse('sql')
-    return found
+  return found
+}
+
+/** What a Drizzle `sql` template writes, as SQL text: a schema column by name, anything else `${}`. */
+function drizzleSqlText(template, schemaNames, refuse) {
+  if (ts.isNoSubstitutionTemplateLiteral(template)) return template.text
+  let text = template.head.text
+  for (const span of template.templateSpans) {
+    const value = span.expression
+    const column =
+      ts.isPropertyAccessExpression(value) &&
+      ts.isIdentifier(value.expression) &&
+      schemaNames.has(value.expression.text)
+    if (!column && isLiteralNode(value)) refuse('literal', value)
+    text += (column ? value.name.text : '${}') + span.literal.text
   }
-  if (
+  return text
+}
+
+function isLiteralNode(node) {
+  return (
     ts.isStringLiteral(node) ||
     ts.isNumericLiteral(node) ||
     ts.isBigIntLiteral(node) ||
     ts.isNoSubstitutionTemplateLiteral(node) ||
     ts.isTemplateExpression(node) ||
     node.kind === ts.SyntaxKind.TrueKeyword ||
-    node.kind === ts.SyntaxKind.FalseKeyword
+    node.kind === ts.SyntaxKind.FalseKeyword ||
+    (ts.isPrefixUnaryExpression(node) && isLiteralNode(node.operand))
   )
-    refuse('literal')
+}
+
+/** The declaration a name in a repository function refers to, unless it is a parameter. */
+function localInitializer(name) {
+  for (let scope = name.parent; scope; scope = scope.parent) {
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue
+    for (const statement of scope.statements) {
+      if (!ts.isVariableStatement(statement)) continue
+      for (const declaration of statement.declarationList.declarations)
+        if (ts.isIdentifier(declaration.name) && declaration.name.text === name.text)
+          return declaration.initializer
+    }
+  }
+  return undefined
+}
+
+/** Why a Drizzle written value is refused, for each refused part of it. */
+function drizzleWrittenValues(node, schemaNames, column, found = [], seen = new Set()) {
+  const refuse = (why, at = node) =>
+    found.push(`${why}: ${at.getText().replace(/\s+/g, ' ').slice(0, 60)}`)
+  const inside = (child, key = column) => drizzleWrittenValues(child, schemaNames, key, found, seen)
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isSpreadElement(node)
+  ) {
+    inside(node.expression)
+  } else if (ts.isObjectLiteralExpression(node)) {
+    for (const property of node.properties)
+      if (ts.isPropertyAssignment(property)) inside(property.initializer, property.name.getText())
+      else if (ts.isSpreadAssignment(property)) inside(property.expression)
+  } else if (ts.isArrayLiteralExpression(node)) {
+    node.elements.forEach((element) => inside(element))
+  } else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+    // The rows a mapper builds.
+    if (ts.isBlock(node.body)) {
+      const visit = (child) => {
+        if (ts.isReturnStatement(child) && child.expression) inside(child.expression)
+        else if (!ts.isFunctionLike(child)) ts.forEachChild(child, visit)
+      }
+      visit(node.body)
+    } else inside(node.body)
+  } else if (ts.isCallExpression(node)) {
+    // `rows.map(...)` and `Array.from(..., ...)` build the rows written.
+    const mapper = node.arguments.find(
+      (argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument),
+    )
+    if (mapper) inside(mapper)
+  } else if (ts.isIdentifier(node)) {
+    // A row built in the repository is checked where it is built; a parameter is the service's.
+    const initializer = seen.has(node.text) ? undefined : localInitializer(node)
+    seen.add(node.text)
+    if (initializer) inside(initializer)
+  } else if (ts.isConditionalExpression(node)) {
+    inside(node.whenTrue)
+    inside(node.whenFalse)
+  } else if (ts.isBinaryExpression(node)) {
+    // An optional parameter falling back to another, or to nothing.
+    if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
+      inside(node.left)
+      inside(node.right)
+    } else refuse('arithmetic')
+  } else if (ts.isTaggedTemplateExpression(node)) {
+    const text = drizzleSqlText(node.template, schemaNames, refuse)
+    const value = sqlTokens(text)
+    if (!storageShape(value, { column, cleared: new Set(), statement: value })) refuse('sql')
+  } else if (isLiteralNode(node)) refuse('literal')
   else if (ts.isNewExpression(node)) refuse('new value')
   return found
 }
@@ -1832,6 +2008,12 @@ function drizzleWrittenValues(node, found = []) {
 function writtenValueFailures(tree, fail) {
   for (const [file, parsed] of tree.parsed) {
     if (!isRepository(file)) continue
+    // The names a file imports from a schema file are its tables; their properties are columns.
+    const schemaNames = new Set(
+      [...parsed.bindings]
+        .filter(([, binding]) => /(^|\/)schema\.ts$/.test(binding.specifier))
+        .map(([local]) => local),
+    )
     const report = (node, values) => {
       for (const value of values)
         fail('written-value', {
@@ -1845,12 +2027,12 @@ function writtenValueFailures(tree, fail) {
         const method = node.expression.name.text
         const [first] = node.arguments
         if ((method === 'values' || method === 'set') && first)
-          report(first, drizzleWrittenValues(first))
+          report(first, drizzleWrittenValues(first, schemaNames))
         if (method === 'onConflictDoUpdate' && first && ts.isObjectLiteralExpression(first)) {
           const set = first.properties.find(
             (property) => ts.isPropertyAssignment(property) && property.name.getText() === 'set',
           )
-          if (set) report(set, drizzleWrittenValues(set.initializer))
+          if (set) report(set, drizzleWrittenValues(set.initializer, schemaNames))
         }
       }
       const tagged = ts.isTaggedTemplateExpression(node)

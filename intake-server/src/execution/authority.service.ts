@@ -41,12 +41,7 @@ import {
   selectRunOperations,
 } from './operations.repository.ts'
 import { insertCancel, insertStockRecovery, selectCancels } from './recoveries.repository.ts'
-import {
-  insertRun,
-  lockRunRow,
-  selectRunAuthority,
-  selectSourceRuns,
-} from './runs.repository.ts'
+import { insertRun, lockRunRow, selectRunAuthority, selectSourceRuns } from './runs.repository.ts'
 import {
   insertOriginalSource,
   selectApprovedSource,

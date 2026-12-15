@@ -3,9 +3,21 @@ import type { PoolClient } from 'pg'
 import { agentSessions, agentSlots } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
-import { processingAttempts, processingInputs, processingJobs, processingLanes } from '#/processing/schema.ts'
+import {
+  processingAttempts,
+  processingInputs,
+  processingJobs,
+  processingLanes,
+} from '#/processing/schema.ts'
 
-export function selectActiveSessions(client: PoolClient, actorId: string, targetId: string, targetContextId: string, batchId: string | null, limit: number) {
+export function selectActiveSessions(
+  client: PoolClient,
+  actorId: string,
+  targetId: string,
+  targetContextId: string,
+  batchId: string | null,
+  limit: number,
+) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({

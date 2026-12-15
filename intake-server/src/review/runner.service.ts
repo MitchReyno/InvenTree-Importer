@@ -1,5 +1,5 @@
 import type { Pool } from 'pg'
-import { RECOVERY_KIND, recoveryWorkflowId } from './recovery-command.ts'
+import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from './recovery-command.ts'
 import { publishManualRun } from './events.service.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -83,7 +83,7 @@ export async function executeManualDispatch(
       row.target_context_id !== config.profile.contextId ||
       authority.plan.deploymentId !== config.deploymentId ||
       row.handler_version !== authority.plan.build ||
-      row.queue_name !== 'bench-apply' ||
+      row.queue_name !== DISPATCH_QUEUE ||
       canonical(payload) !== row.payload_bytes.toString('utf8')
     ) {
       throw new Error('manual_dispatch_binding_mismatch')

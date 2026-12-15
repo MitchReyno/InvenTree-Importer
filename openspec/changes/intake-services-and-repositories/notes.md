@@ -1304,3 +1304,25 @@ These are wording and one moved comment, so no further round.
 - 18 PG files covering the moved statements (header, live, records, research, the delivery worker, designation, operations recovery and foundation, the database, execution, Match and agents): 159/159. The full PG and process tiers run in CI.
 - `entries-shrink.cjs` and the clock-list check against `main`: pass. `pnpm test:tooling`: 47 of 47 files.
 - Root: `lint:readability`, `lint:tests`, `lint:markdown`, `lint:unused` and `test:known-issues` pass.
+
+### PR-I: review round 1 (2026-12-15, GPT-6.2 Sol, `1e4260407`)
+
+No blocking behaviour or layer regression in the code moves. Five blocking findings, all in the new written-values check, and three Low.
+
+1. **Blocking: raw `VALUES` checking read only the first row and missed an insert ending in `;`.**
+2. **Blocking: Drizzle array and `.map()` inserts, a signed literal and a row built in the repository hid forbidden values.**
+3. **Blocking: a cast pattern swallowed a following `OR`, and a Drizzle `sql` template hid an interpolated literal.**
+4. **Blocking: the arithmetic exceptions were too loose**: a step on a column other than the one written, a delay with no counter, a watermark with no delete.
+5. **Blocking: allowed writes were refused**: a tuple assignment, and `excluded.<column>` or a `CASE` inside a Drizzle `sql` template.
+   - All five are one class: the check matched text with regular expressions. It now tokenises the SQL (a cast folds into the value before it) and tests each written value's tokens against the named shapes, and the raw and Drizzle paths share those shape tests. It reads every `VALUES` row, pairs a tuple assignment column by column, ends a `SET` list at `;` too, and walks arrays, mapper callbacks and rows built in the repository. A step, a `coalesce` and a `CASE` result must name the column being written; the watermark needs a `DELETE` in its statement; the delay needs a counter stepped by one. In a Drizzle template a schema table's property is a column and any other interpolation is a bound value, which must not be a literal.
+   - One reviewer example is allowed on purpose: `revision = revision + $2`. PR-H's round 2 had the service bind a counter's step, so the guideline's list now says a counter may be stepped by an amount the service binds.
+   - Cases for each reported form were added first and seen failing. Twelve mutations of the rewritten rules each fail a case, after three more cases were added for rules the first run could not isolate (the watermark's delete, the delay's counter and a tuple of unequal length).
+6. **Low: task 9.5's ESLint rule for foreign table imports was missing.** Added: a file may import another module's `schema.ts` values only for the constants a `joined` or `fragments` entry names for it. The real tree is clean; the fixture has an allowed and a refused import, and two imports the old rules let through are now refused.
+7. **Low: the runner checked the dispatch queue against its own literal.** `DISPATCH_QUEUE` in `review/recovery-command.ts` is now used by the recovery write, the runner's check and the runner's queue registration.
+8. **Low: 16 changed files failed the formatting check.** My format pass had listed files with `git add -n` after they were already staged, so it formatted nothing. Formatted from the commit's file list; the moved SQL text is unchanged (the raw comparison still shows the one declared difference).
+
+Impact check of the fixes:
+
+- Readers of the rewritten check: `analyse` only; the real tree still has no `written-value` failure, so no repository changed for it.
+- Siblings: the other map-driven ESLint allowance (fragment consumers) is built the same way and unchanged; the new rule covers `db/schema.ts` too, whose constants the joined entries already name.
+- `DISPATCH_QUEUE`: searched `intake-server/src` for `'bench-apply'`: `review` has only the constant's definition left. Execution's `APPLY_QUEUE` is a separate constant with the same value, for the apply command its own service writes and checks.
