@@ -242,6 +242,7 @@ class FindReportsTests(unittest.TestCase):
 
 
 class RunsFromApiTests(unittest.TestCase):
+    # TODO(#883): nothing checks the requests GithubCli.runs sends.
     def api_run(self, identity, **fields):
         base = {
             "id": identity,
