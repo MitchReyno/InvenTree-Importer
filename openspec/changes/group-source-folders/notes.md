@@ -59,3 +59,21 @@ Tried the older-image rule on each planned folder: the frontend is not in an app
 ### Round 3 (commit 48a310553, 2026-12-15)
 
 No blocking finding. One wording note, fixed: the older-image rule now covers the tests the smoke run executes rather than every file under `tests/`, and task 2's outcome depends on that list.
+
+## PR-A: frontend processing components
+
+Base `8270c6df7`. 87 of the folder's 125 files moved into `brief` (15), `match` (10), `session` (23), `questions` (12), `figures` (11), `images` (8) and `history` (8); 38 stay at the top level, with `fixtures/` unmoved. 37 files had import specifiers rewritten, 22 of them unmoved importers.
+
+Decisions:
+
+- A test that renders its subject through a parent (`HistoryEntry.test.tsx` through `SessionConversation`, `ProcessingMatch.test.tsx` and `SessionPage.test.tsx` through `ProcessingWorkspace`) moves with the subject it is named for and asserts on. The parent is the harness, not a second subject.
+- `InterruptedSessionSurfaces.test.tsx` asserts on files at the top level and in `session`, so it stays at the top level.
+- No moved file works out a path from its own location, so no line other than an import changed.
+
+### Adversarial pass before round 1 (PR-A)
+
+- Specifiers the typecheck cannot see: `vi.mock` paths and dynamic imports in and of the folder. The one relative mock (`ProcessingStage.test.tsx`) and its target both stay at the top level; no dynamic import names a moved file.
+- Readers outside `frontend/src`: `frontend/ARCHITECTURE.md`, `docs/agent-sessions.md`, `docs/tech-debt.md` and the active `push-agent-activity-live` plan named moved files and are updated. `frontend/tests/fixtures/processing.html` and `tooling/test-budgets/allow.json` name only `fixtures/`, which did not move. Archived plans are left as they are.
+- The import rule: no `../` import exists under the folder after the move; a top-level importer reaches a group with `./group/File`, and a moved file reaches the top level with `#/components/processing/File`.
+- Test preservation: `vitest list --json` gives 2,897 tests before and after, equal as a multiset of file (mapped), project and name.
+- Checks on the moved tree: typecheck, `lint:frontend`, `lint:tests`, `lint:unused`, format and markdown checks pass; `pnpm test:frontend` passes (300 files, 3,267 tests and 1 expected failure); `pnpm build` succeeds. The staged diff is 87 renames and 22 modified importers, and every changed source line is an import.

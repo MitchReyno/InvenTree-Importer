@@ -6,7 +6,7 @@ import { batchHref } from '#/navigation/batch-route'
 import type { AnsweredIcon, AnsweredLine } from '#/processing/answered-line'
 import { answerEffectsSentence } from '#/processing/question-summary'
 import { color, icon, radius, space, typeVar } from '#/theme/generated/tokens'
-import { QuestionFigures } from './QuestionFigures'
+import { QuestionFigures } from '#/components/processing/figures/QuestionFigures'
 
 type Props = {
   /** The question's batch, whose routes serve its pictures. */

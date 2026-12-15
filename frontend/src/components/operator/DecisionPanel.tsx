@@ -32,7 +32,7 @@ import {
   partProvenance,
   type OpenQuestion,
 } from '#/operator/review-model'
-import { QuestionAnswer } from '#/components/processing/QuestionAnswer'
+import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer'
 import { CompareMatches } from './CompareMatches'
 import { ProvenanceChip } from './ProvenanceChip'
 import { partFacts, type PartFacts } from '#/operator/part-facts'

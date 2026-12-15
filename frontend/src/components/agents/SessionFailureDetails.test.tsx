@@ -12,7 +12,7 @@ import {
 } from '@invimport/contracts'
 import { SessionFailureDetails } from './SessionFailureDetails'
 import { H, attemptHeader, history } from '#/test/session-history'
-import { SessionPanel } from '#/components/processing/SessionPanel'
+import { SessionPanel } from '#/components/processing/session/SessionPanel'
 import { debugModeController } from '#/debug/debug-mode'
 
 const details: SessionFailureDto = {

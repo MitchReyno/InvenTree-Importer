@@ -36,11 +36,11 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: The folder's files sit in `brief`, `match`, `session`, `questions`, `figures`, `images` and `history`, with page-level and shared files at the top level.
 - Verification: `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm format:check`, `pnpm test:frontend`, `pnpm build`.
 
-- [ ] 1.1 Rerun the classification on the PR's base and write the mapping, deciding each unprefixed file by the rule in the design and each test by the subjects it asserts on.
-- [ ] 1.2 Record the list of frontend test names and outcomes on the base.
-- [ ] 1.3 Apply the mapping with `git mv`, rewrite the imports from each edge's final paths, correct any path a moved file works out from its own location, and format the files whose import lines changed.
-- [ ] 1.4 Update every reader of a moved path: documents, active plans, `tooling/test-budgets/allow.json` and fixtures.
-- [ ] 1.5 Show the move is a rename, the test list is unchanged apart from paths, and the checks above pass.
+- [x] 1.1 Rerun the classification on the PR's base and write the mapping, deciding each unprefixed file by the rule in the design and each test by the subjects it asserts on.
+- [x] 1.2 Record the list of frontend test names and outcomes on the base.
+- [x] 1.3 Apply the mapping with `git mv`, rewrite the imports from each edge's final paths, correct any path a moved file works out from its own location, and format the files whose import lines changed.
+- [x] 1.4 Update every reader of a moved path: documents, active plans, `tooling/test-budgets/allow.json` and fixtures.
+- [x] 1.5 Show the move is a rename, the test list is unchanged apart from paths, and the checks above pass.
 
 ## 2. Agents shared-vm
 

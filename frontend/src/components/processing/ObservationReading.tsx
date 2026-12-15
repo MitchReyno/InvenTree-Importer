@@ -4,8 +4,8 @@ import { PhotoStage, SourceChip } from '#/components/ui'
 import { evidenceWords } from '#/operator/value-evidence'
 import { observationCrop } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
-import { CropFallback } from './CropFallback'
-import { EntryCrop } from './history-styles'
+import { CropFallback } from './figures/CropFallback'
+import { EntryCrop } from './history/history-styles'
 
 type CurrentObservation = NonNullable<
   Extract<SessionHistoryDetailsDto, { kind: 'observation' }>['current']

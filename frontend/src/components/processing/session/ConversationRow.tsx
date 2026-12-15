@@ -6,12 +6,12 @@ import type { ConversationItem } from '#/processing/session-history'
 import { color, radius, space } from '#/theme/generated/tokens'
 import { AttemptDivider, type FreshAction } from './AttemptDivider'
 import { AnswerBubble } from './AnswerBubble'
-import { BriefCard, type BriefLoader } from './BriefCard'
+import { BriefCard, type BriefLoader } from '#/components/processing/brief/BriefCard'
 import { ChatBubble } from './ChatBubble'
-import { HistoryEntry } from './HistoryEntry'
-import type { HistoryContext } from './HistoryLink'
-import { HistoryRow } from './HistoryRow'
-import { STEP_LABEL } from './ProcessingParts'
+import { HistoryEntry } from '#/components/processing/history/HistoryEntry'
+import type { HistoryContext } from '#/components/processing/history/HistoryLink'
+import { HistoryRow } from '#/components/processing/history/HistoryRow'
+import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 
 export type ConversationRowProps = {
   item: ConversationItem

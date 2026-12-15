@@ -32,7 +32,7 @@ import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
 import { SessionPagePanels } from './SessionPagePanels'
 import { SessionSkeleton } from './SessionSkeleton'
-import { STEP_LABEL } from './ProcessingParts'
+import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 
 const FILTERS: { id: ConversationFilter; label: string }[] = [
   { id: 'all', label: 'All' },

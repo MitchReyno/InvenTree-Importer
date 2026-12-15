@@ -1,5 +1,5 @@
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
-import { DetailLabel, Muted } from './history-styles'
+import { DetailLabel, Muted } from '#/components/processing/history/history-styles'
 
 type Details = Extract<SessionHistoryDetailsDto, { kind: 'question' }>
 

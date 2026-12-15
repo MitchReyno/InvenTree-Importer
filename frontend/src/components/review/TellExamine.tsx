@@ -5,7 +5,7 @@ import { confirmPending, editPending, pendingMessage, sendKey } from '#/processi
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { color, radius, space } from '#/theme/generated/tokens'
-import { CHAT_CONFIRMATION } from '#/components/processing/SessionChatPanel'
+import { CHAT_CONFIRMATION } from '#/components/processing/session/SessionChatPanel'
 import { AiMark, Button, Small } from '#/components/ui'
 import { Label, TextArea } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'

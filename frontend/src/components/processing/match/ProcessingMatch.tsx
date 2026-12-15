@@ -26,8 +26,8 @@ import { MatchBatchAnswer } from './MatchBatchAnswer'
 import { MatchQuestionForm } from './MatchQuestionForm'
 import { MatchQuestionOutcome } from './MatchQuestionOutcome'
 import { MatchTable, type MatchRow } from './MatchTable'
-import { ProcessingSkeleton } from './ProcessingSkeleton'
-import { Card } from './ProcessingParts'
+import { ProcessingSkeleton } from '#/components/processing/ProcessingSkeleton'
+import { Card } from '#/components/processing/ProcessingParts'
 
 type Props = {
   batch: CaptureSnapshotDto

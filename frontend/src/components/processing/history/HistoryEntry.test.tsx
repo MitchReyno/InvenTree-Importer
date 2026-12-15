@@ -18,7 +18,7 @@ import {
   question,
   status,
 } from '#/test/session-history'
-import { SessionConversation } from './SessionConversation'
+import { SessionConversation } from '#/components/processing/session/SessionConversation'
 
 const context = { batchId: H.batch, jobId: H.job, step: 'research' as const }
 

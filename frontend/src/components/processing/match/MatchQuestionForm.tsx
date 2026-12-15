@@ -7,7 +7,7 @@ import {
   matchStanding,
 } from '#/processing/match-question'
 import { MatchQuestionDetails } from './MatchQuestionDetails'
-import { SteppedAnswerForm } from './SteppedAnswerForm'
+import { SteppedAnswerForm } from '#/components/processing/questions/SteppedAnswerForm'
 
 type Props = {
   /** The question as this mount first read it; the form stays pinned to it. */

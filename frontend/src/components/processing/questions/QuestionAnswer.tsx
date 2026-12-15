@@ -8,7 +8,7 @@ import { batchHref } from '#/navigation/batch-route'
 import { questionStanding } from '#/processing/question-standing'
 import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { steppedAnswerInput } from '#/processing/stepped-answer'
-import { QuestionFigures } from './QuestionFigures'
+import { QuestionFigures } from '#/components/processing/figures/QuestionFigures'
 import { SingleAnswerForm } from './SingleAnswerForm'
 import { SteppedAnswerForm, type SteppedRefusal } from './SteppedAnswerForm'
 
