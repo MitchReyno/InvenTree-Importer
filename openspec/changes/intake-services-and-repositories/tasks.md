@@ -220,7 +220,7 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - PR delivery: PR-G.
 - Outcome: the `match` tables are reached, for single-owner statements, through match repositories and services under `processing/match`, and `match/commands.ts` is replaced by `match.service.ts` or aggregate services.
-- Scope and approach: the standard owner move for the tables declared in `processing/match/schema.ts`. Match's joined reads of capture and agent tables (`local-reads.ts`, `held.ts`, `modes.ts`) move into match repositories (`local-reads`, `held` and `attempt-modes`). The joined reads are listed under `joined`. The fragment producers keep their `fragments` entries: `held.repository.ts`'s `matchHolds()` and `attemptNotHeld()`, and `MATCH_ITEMS` in `attempt-modes.repository.ts`, whose two consumers sit in the same file. `selectPendingMatchItems` there stays under `legacy` as agents' carry-over until PR-H.
+- Scope and approach: the standard owner move for the tables declared in `processing/match/schema.ts`. Match's joined reads of capture and agent tables move into match repositories (`local-reads`, `attempt-modes`, `match`, `identity-work`, `outcomes`, `searches` and `stage-work`) and are listed under `joined`. `held.ts` becomes `held.repository.ts`, which holds only fragment producers. The fragment producers keep their `fragments` entries: `held.repository.ts`'s `matchHolds()` and `attemptNotHeld()`, and `MATCH_ITEMS` in `attempt-modes.repository.ts`, whose two consumers sit in the same file. `selectPendingMatchItems` there stays under `legacy` as agents' carry-over until PR-H.
 - Prerequisites: task 6.
 - Acceptance: the owner PR gates, which include the legacy conditions for `match`.
 - TDD approach: as task 2.

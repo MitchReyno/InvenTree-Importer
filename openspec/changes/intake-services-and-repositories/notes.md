@@ -1121,3 +1121,10 @@ Round 1's fixes confirmed; no runtime behaviour change found. One blocking findi
 2. **Low: task 7's scope line put `modes.ts`'s reads under `joined`.** Fixed: it names `attempt-modes.repository.ts`, the `MATCH_ITEMS` fragment with both consumers, and `selectPendingMatchItems` as agents' carry-over under `legacy`.
 
 Impact check of the fixes: readers of `subscribeToCommits` and `MATCH_LISTEN_TIMEOUT_MS` are `sweep.service.ts` and the moved test only; `UI_EVENT_CHANNEL`'s readers are the adapter and four tests, all updated. Siblings: `grep -rln "LISTEN " intake-server/src` finds the three existing channel adapters, `session-worker-main.ts` (agents, PR-H) and this adapter, and no repository or service. Order: the adapter keeps checkout, handlers, `LISTEN`, deadline and release in the same order; the sweep schedules it exactly as before.
+
+### PR-G: review round 3 (2026-12-15, GPT-6.2 Sol, `c6948c707`)
+
+No blocking findings. Round 2's fix confirmed: the adapter keeps checkout, handlers, `LISTEN`, deadline and discard in order.
+
+1. **Low: task 7 still named `held.ts` as a source of joined reads.** Fixed: the scope line names the repositories that hold joined statements and says `held.repository.ts` holds only fragment producers. Wording only, so no further round.
+2. **Out of scope: the shrink check's PR-F limits**, already #874, #875 and #876, which PR-Z closes when it retires the check. PR-G uses no extraction allowance.
