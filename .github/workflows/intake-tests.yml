@@ -9,7 +9,7 @@ on:
       intake:
         type: boolean
         required: true
-      # A commit to test instead of the triggering ref; tier-baseline.yml measures a PR's base.
+      # A commit to test instead of the triggering ref; tier-baseline.yml measures a chosen one.
       ref:
         type: string
         required: false
@@ -195,7 +195,8 @@ jobs:
         env:
           INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
           INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
-          INTAKE_TEST_INVENTORY: ${{ inputs.baseline && format('{0}/.temp/ci-shard-reports/inventory.jsonl', github.workspace) || '' }}
+          # Every run lists its cases, so tier_reports.py can reuse a run instead of repeating it.
+          INTAKE_TEST_INVENTORY: ${{ github.workspace }}/.temp/ci-shard-reports/inventory.jsonl
           INTAKE_TEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
           TIER_SCRIPT: ${{ matrix.tier.script }}
         run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"

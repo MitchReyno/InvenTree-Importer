@@ -1,0 +1,242 @@
+"""Fetches the integration and functional shard reports for one commit.
+
+Reuses a CI run that already tested the commit, waits for one still running, and starts a
+tier-baseline run only when neither exists. Run it locally: `pnpm tier:reports <sha>`.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Callable
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Protocol
+
+from tier_baseline import problems
+
+POLL_SECONDS = 30
+# A started run takes a moment to be listed.
+APPEAR_SECONDS = 180
+# Longer than the tiers take, so a stuck run ends the wait.
+DEFAULT_WAIT_MINUTES = 90
+BASELINE_WORKFLOW = "tier-baseline.yml"
+CI_WORKFLOW = ".github/workflows/ci.yml"
+SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process)-\d+")
+
+
+@dataclass(frozen=True)
+class Run:
+    id: int
+    status: str
+    conclusion: str | None
+    url: str
+
+
+class Github(Protocol):
+    def runs(self, sha: str) -> list[Run]: ...
+
+    def download(self, run_id: int, directory: Path) -> None: ...
+
+    def dispatch(self, sha: str) -> None: ...
+
+
+class NoReports(Exception):
+    pass
+
+
+def runs_from_api(
+    commit_runs: list[dict], baseline_runs: list[dict], sha: str
+) -> list[Run]:
+    """The runs that tested `sha` itself, newest first.
+
+    A push to the trunk tests the pushed commit. A baseline run tests the commit in its name;
+    its own head is the branch it was started from.
+    """
+    pushes = [
+        entry
+        for entry in commit_runs
+        if entry["event"] == "push"
+        and entry["path"] == CI_WORKFLOW
+        and entry["head_sha"] == sha
+    ]
+    baselines = [
+        entry
+        for entry in baseline_runs
+        if entry["display_title"] == f"Tier baseline {sha}"
+    ]
+    measured = sorted(pushes + baselines, key=lambda entry: entry["id"], reverse=True)
+    return [
+        Run(entry["id"], entry["status"], entry["conclusion"], entry["html_url"])
+        for entry in measured
+    ]
+
+
+def shard_artifacts(artifacts: list[dict]) -> list[str]:
+    """The unexpired shard reports of a run; a baseline's fast-suite report is not one."""
+    names = {
+        entry["name"]
+        for entry in artifacts
+        if not entry["expired"] and SHARD_ARTIFACT.fullmatch(entry["name"])
+    }
+    return sorted(names)
+
+
+def find_reports(
+    sha: str,
+    out: Path,
+    github: Github,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+    wait_seconds: float = DEFAULT_WAIT_MINUTES * 60,
+    dispatch: bool = True,
+    log: Callable[[str], None] = print,
+) -> Path:
+    """Returns a directory holding every shard's report for `sha`, or raises NoReports."""
+    deadline = clock() + wait_seconds
+    rejected: dict[int, list[str]] = {}
+    waiting_on: set[int] = set()
+    dispatched_at: float | None = None
+
+    while True:
+        runs = github.runs(sha)
+        for run in runs:
+            if run.status != "completed" or run.id in rejected:
+                continue
+            directory = out / str(run.id)
+            github.download(run.id, directory)
+            issues = problems(directory, sha, inventory=True)
+            if not issues:
+                log(f"Reports for {sha} from {run.url}")
+                return directory
+            rejected[run.id] = issues
+            log(f"Not usable ({run.conclusion}): {run.url}: {'; '.join(issues)}")
+
+        pending = [run for run in runs if run.status != "completed"]
+        for run in pending:
+            if run.id not in waiting_on:
+                waiting_on.add(run.id)
+                log(f"Waiting for {run.url} ({run.status})")
+        if clock() >= deadline:
+            still = ", ".join(run.url for run in pending) or "none"
+            raise NoReports(
+                f"No reports for {sha} after the wait. Still running: {still}"
+            )
+        if not pending:
+            if not dispatch:
+                raise NoReports(_summary(sha, rejected))
+            if dispatched_at is None:
+                github.dispatch(sha)
+                dispatched_at = clock()
+                log(f"No run to reuse. Started a tier baseline for {sha}")
+            elif clock() - dispatched_at >= APPEAR_SECONDS:
+                raise NoReports(_summary(sha, rejected))
+        sleep(POLL_SECONDS)
+
+
+def _summary(sha: str, rejected: dict[int, list[str]]) -> str:
+    reasons = [
+        f"run {run_id}: {'; '.join(issues)}" for run_id, issues in rejected.items()
+    ]
+    return f"No usable reports for {sha}. " + (
+        " | ".join(reasons) or "No run tested it."
+    )
+
+
+class GithubCli:
+    """The `gh` command, in the repository of the working directory."""
+
+    def __init__(self, workflow_ref: str | None = None):
+        self.workflow_ref = workflow_ref
+
+    def _api(self, path: str) -> dict:
+        result = subprocess.run(
+            ["gh", "api", path], check=True, capture_output=True, text=True
+        )
+        return json.loads(result.stdout)
+
+    def runs(self, sha: str) -> list[Run]:
+        commit_runs = self._api(
+            f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={sha}&event=push&per_page=100"
+        )
+        baseline_runs = self._api(
+            f"repos/{{owner}}/{{repo}}/actions/workflows/{BASELINE_WORKFLOW}/runs?per_page=100"
+        )
+        return runs_from_api(
+            commit_runs["workflow_runs"], baseline_runs["workflow_runs"], sha
+        )
+
+    def download(self, run_id: int, directory: Path) -> None:
+        if directory.exists():
+            return
+        listed = self._api(
+            f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/artifacts?per_page=100"
+        )
+        names = shard_artifacts(listed["artifacts"])
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        if not names:
+            directory.mkdir()
+            return
+        # Downloaded beside the target and renamed, so a failed download leaves nothing behind.
+        partial = Path(tempfile.mkdtemp(prefix="partial-", dir=directory.parent))
+        command = ["gh", "run", "download", str(run_id), "--dir", str(partial)]
+        for name in names:
+            command += ["--name", name]
+        try:
+            subprocess.run(command, check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError:
+            shutil.rmtree(partial)
+            raise
+        partial.replace(directory)
+
+    def dispatch(self, sha: str) -> None:
+        command = ["gh", "workflow", "run", BASELINE_WORKFLOW, "-f", f"sha={sha}"]
+        if self.workflow_ref:
+            command += ["--ref", self.workflow_ref]
+        subprocess.run(command, check=True, capture_output=True, text=True)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("sha", help="Full commit SHA")
+    parser.add_argument(
+        "--out", type=Path, default=None, help="Default: .temp/tier-reports/<sha>"
+    )
+    parser.add_argument("--wait-minutes", type=float, default=DEFAULT_WAIT_MINUTES)
+    parser.add_argument("--no-dispatch", action="store_true", help="Never start a run")
+    parser.add_argument(
+        "--workflow-ref",
+        default=None,
+        help="Branch whose tier-baseline.yml a started run uses, to try a change to it",
+    )
+    options = parser.parse_args(argv)
+    if not re.fullmatch(r"[0-9a-f]{40}", options.sha):
+        parser.error("sha must be a full 40-character commit SHA")
+    out = options.out or Path(".temp") / "tier-reports" / options.sha
+    try:
+        directory = find_reports(
+            options.sha,
+            out,
+            GithubCli(options.workflow_ref),
+            wait_seconds=options.wait_minutes * 60,
+            dispatch=not options.no_dispatch,
+        )
+    except NoReports as error:
+        print(error, file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as error:
+        print(f"{' '.join(error.cmd)} failed: {error.stderr.strip()}", file=sys.stderr)
+        return 1
+    print(directory)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
