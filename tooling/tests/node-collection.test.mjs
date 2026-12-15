@@ -159,6 +159,13 @@ test('every root script is followed into the package scripts it calls', () => {
     rootScripts: { 'test:policy': `${call} test:unit && ${call} run test:unit` },
   })
   assert.deepEqual(twice, [`root test:policy runs a file more than once: test-kit/${VITEST_UNIT}`])
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { narrowed: `${call} run test --project unit` } }),
+    [
+      'root narrowed passes test-kit test an argument this check cannot read: --project',
+      'root narrowed passes test-kit test an argument this check cannot read: unit',
+    ],
+  )
   assert.deepEqual(problemsOf(scripts, { rootScripts: { any: `${call} test:gone` } }), [
     'test-kit has no script test:gone',
   ])
@@ -206,6 +213,26 @@ test('a workflow may call only test scripts the package has, by name or through 
   )
   assert.deepEqual(problemsOf(scripts, { workflows: workflow(`${call} run "$TIER_SCRIPT"\n`) }), [
     'ci.yml calls a test-kit script through "$TIER_SCRIPT" with no matrix script',
+  ])
+})
+
+test("a workflow call may be followed by the shell's words, not by arguments", () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}` }
+  const call = 'pnpm --filter @invimport/test-kit test'
+  const problems = (line) => problemsOf(scripts, { workflows: [{ name: 'ci.yml', text: line }] })
+  for (const line of [
+    `run: ${call}\n`,
+    `run: ${call} 2>&1 | tee -a "$LOG"\n`,
+    `run: node time-runs.cjs "$OUT" "test-kit test=${call}"\n`,
+    `run: ${call} && echo done\n`,
+  ]) {
+    assert.deepEqual(problems(line), [], line)
+  }
+  assert.deepEqual(problems(`run: ${call} --project unit\n`), [
+    'ci.yml passes test-kit test an argument this check cannot read: --project unit',
+  ])
+  assert.deepEqual(problems(`run: ${call} -- tests/unit/local/a.test.ts\n`), [
+    'ci.yml passes test-kit test an argument this check cannot read: -- tests/unit/local/a.test.ts',
   ])
 })
 

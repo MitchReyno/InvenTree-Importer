@@ -143,7 +143,7 @@ test('subtests and unknown context members are left and named', () => {
 test('a file with no node:test import is left alone and named', () => {
   const { source, notes } = convert("import { test } from 'vitest'\n")
   assert.equal(source, "import { test } from 'vitest'\n")
-  assert.deepEqual(notes, ['no single-line import from node:test'])
+  assert.deepEqual(notes, ['no single-line value import from node:test'])
 })
 
 test('a context of another name converts as `t` does', () => {
@@ -183,4 +183,36 @@ test('a tracker call with no row is left and named, whatever its receiver', () =
   assert.deepEqual(converted('context.todo("later")').notes, [
     'a test-context member with no table row',
   ])
+})
+
+test('several import lines become one, so the file imports one runner', () => {
+  const { source, notes } = convert(
+    [
+      "import assert from 'node:assert/strict'",
+      "import { describe } from 'node:test'",
+      "import { mock, test } from 'node:test'",
+      "import { thing } from './thing.ts'",
+      'describe("x", () => { test("y", () => { mock.fn() }) })',
+      '',
+    ].join('\n'),
+  )
+  assert.equal(
+    source,
+    [
+      "import assert from 'node:assert/strict'",
+      "import { describe, test, vi } from 'vitest'",
+      "import { thing } from './thing.ts'",
+      'describe("x", () => { test("y", () => { vi.fn() }) })',
+      '',
+    ].join('\n'),
+  )
+  assert.deepEqual(notes, [])
+})
+
+test('a type-only import line leaves the file for a person', () => {
+  const original =
+    "import { test } from 'node:test'\nimport type { TestContext } from 'node:test'\n"
+  const { source, notes } = convert(original)
+  assert.equal(source, original)
+  assert.deepEqual(notes, ['no single-line value import from node:test'])
 })

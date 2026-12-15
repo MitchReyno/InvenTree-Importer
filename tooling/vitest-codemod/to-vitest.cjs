@@ -8,7 +8,7 @@
 
 const { readFileSync, writeFileSync } = require('node:fs')
 
-const IMPORT = /^import (.+) from 'node:test'$/m
+const IMPORT = /^import (.+) from 'node:test'\n/gm
 
 const RENAMED_IMPORTS = { before: 'beforeAll', after: 'afterAll' }
 
@@ -104,11 +104,12 @@ function suiteOptions(source) {
 
 /** Converts one file's source. `notes` lists what is left for a person. */
 function convert(source) {
-  const found = IMPORT.exec(source)
-  if (!found) {
-    return { source, notes: ['no single-line import from node:test'] }
+  const found = [...source.matchAll(IMPORT)]
+  if (found.length === 0 || found.some(([, clause]) => clause.startsWith('type '))) {
+    return { source, notes: ['no single-line value import from node:test'] }
   }
-  const names = importedNames(found[1])
+  const imported = found.flatMap(([, clause]) => importedNames(clause))
+  const names = [...new Set(imported)]
     .filter((name) => name !== 'mock')
     .map((name) => RENAMED_IMPORTS[name] ?? name)
 
@@ -133,7 +134,13 @@ function convert(source) {
   if (/\bvi\./.test(result) && !names.includes('vi')) {
     names.push('vi')
   }
-  result = result.replace(found[0], `import { ${names.join(', ')} } from 'vitest'`)
+  // The first import line becomes Vitest's and the others go, so the file imports one runner.
+  found.forEach(([line], index) => {
+    result = result.replace(
+      line,
+      index === 0 ? `import { ${names.join(', ')} } from 'vitest'\n` : '',
+    )
+  })
 
   const notes = []
   if (new RegExp(CONTEXT + String.raw`\.test\(`).test(result)) {

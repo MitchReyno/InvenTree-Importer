@@ -213,7 +213,9 @@ function filteredScript(tokens) {
   if (tokens[0] !== 'pnpm' || tokens[1] !== '--filter' || !filtered) {
     return null
   }
-  return { package: filtered[1], script: tokens[3] === 'run' ? tokens[4] : tokens[3] }
+  const at = tokens[3] === 'run' ? 4 : 3
+  // pnpm hands anything after the script name to the script's last command.
+  return { package: filtered[1], script: tokens[at], forwarded: tokens.slice(at + 1) }
 }
 
 /**
@@ -241,6 +243,11 @@ function rootRuns(context, scriptName, seen = []) {
       }
       if (TEST_SCRIPT.test(filtered.script ?? '')) {
         follow(scriptRuns(context, filtered.package, filtered.script))
+        for (const argument of filtered.forwarded) {
+          unknown.push(
+            `root ${scriptName} passes ${filtered.package} ${filtered.script} an argument this check cannot read: ${argument}`,
+          )
+        }
       } else if (tokens.includes('vitest') || tokens.includes('--test')) {
         unknown.push(`root ${scriptName} starts a runner in ${filtered.package}: ${command.trim()}`)
       }
@@ -294,7 +301,7 @@ function ownerOf(pkg, file) {
 }
 
 const WORKFLOW_CALL =
-  /pnpm --filter ['"]?@invimport\/([a-z-]+)['"]? (?:run )?("?\$[A-Z_]+"?|[\w:-]+)/g
+  /pnpm --filter ['"]?@invimport\/([a-z-]+)['"]? (?:run )?("?\$[A-Z_]+"?|[\w:-]+)([^\n]*)/g
 const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
 
 /**
@@ -305,7 +312,7 @@ const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
 function workflowProblems(context, { name, text }) {
   const problems = []
   const matrix = [...text.matchAll(MATRIX_ENTRY)].map(([, script, shard]) => ({ script, shard }))
-  for (const [, packageName, called] of text.matchAll(WORKFLOW_CALL)) {
+  for (const [, packageName, called, rest] of text.matchAll(WORKFLOW_CALL)) {
     const pkg = context.packages.get(packageName)
     if (!pkg) {
       continue
@@ -318,6 +325,12 @@ function workflowProblems(context, { name, text }) {
     for (const script of scripts.filter((candidate) => TEST_SCRIPT.test(candidate))) {
       if (!(script in pkg.scripts)) {
         problems.push(`${name} calls ${packageName} ${script}, which the package does not have`)
+      }
+      // The line may go on with the shell's own words, or close a quoted command.
+      if (!/^\s*(?:$|["']|\d?>|[|;&])/.test(rest)) {
+        problems.push(
+          `${name} passes ${packageName} ${script} an argument this check cannot read:${rest}`,
+        )
       }
     }
   }

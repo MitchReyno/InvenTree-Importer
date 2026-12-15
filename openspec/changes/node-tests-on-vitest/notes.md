@@ -3,6 +3,7 @@
 ## Open items
 
 - [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
+- Deferred limit, in `design.md`'s risks: until task 4.3 compares the shards' case lists with the collection list, a workflow edit that makes the intake shard jobs run the wrong files is not caught. Task 4.3 owns it.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
 - The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
 
@@ -90,6 +91,33 @@ Tried, and what each found:
 Left as it is: a workflow whose matrix is written in another YAML form reads as having no matrix script and fails, which is the safe side. A Vitest file whose cases a filter all leaves out must still appear in Vitest's report or the launcher fails it; no intake file is on Vitest yet, so task 3.3 checks this on a real file.
 
 Checks on the working tree before the commit: `pnpm lint`, `pnpm typecheck`, `pnpm test:tooling`, `pnpm test:intake`, `pnpm test:formatting` and `pnpm test:unused` passed. `pnpm test:frontend` failed with ten timeouts at a load average of 50 from other sessions; those ten files passed when run alone (145 tests). CI runs the whole frontend suite.
+
+#### Round 2 (commit 9229f7df1, 2026-12-15)
+
+2026-12-15T19:06:02+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol. Five blocking findings.
+
+1. A root script could pass an argument on to a package script (`… test --project unit`) and narrow it unseen. Fixed: an argument after the script's name is refused, in a root script and in a workflow line.
+2. The workflow checks read names and shard labels, not what runs: a call repeated in a job, or a shard number fixed in place of the matrix value, passed. Not fixed by more parsing. See the rule below.
+3. The launcher's Vitest step took Vitest's own worker count when no concurrency was given, and swept again after a built-in step had. Task 4.2 would hit both. Fixed: the same default of two for either runner, and one sweep for the selection, by the first step that reaches the database.
+4. A name filter lifted the interim refusal of a functional file under Vitest. Fixed: the refusal is checked first, with a fixture.
+5. The codemod converted one of a file's two runner import lines and left the other. Many intake files have two. Fixed: every line is merged into one Vitest import, and a type-only import line leaves the file for a person.
+
+Findings 1 and 2 are the class round 1 found, so the loop was not converging on it. The rule, now in `design.md`: the collection check proves the scripts and fails on what it cannot read; it does not model a workflow's jobs, conditions or environment, so it does not prove CI ran every file. The runs prove that: the speed report against the collection list in the packages job, and from task 4.3 the shard summary against the collection list in the sharded tiers. The workflow reading that remains is a cheap early check and is described as one. A call repeated in a job runs files twice and skips none, so it is left to the runs. The fixed shard number is how the tiers could already go wrong before this change, in workflows PR-A does not edit; it is a deferred limit under the design's risks, owned by task 4.3.
+
+#### Impact check and adversarial pass before round 3 (2026-12-15)
+
+2026-12-15T19:06:02+11:00, PR-A, task 1.
+
+Readers: `vitestStep` is called from `plan` only. `filteredScript` from `rootRuns` only. The policy's `finish` from the guard's `fileVerdict` only; under the built-in runner `uncounted` is false, so its order there is unchanged. The codemod's `IMPORT` pattern is read in `convert` only. Found with `git grep -n "vitestStep\|filteredScript\|\.finish()\|IMPORT\b" -- tooling intake-server/scripts`.
+
+Siblings: the launcher's two step builders now share the default concurrency and one sweep flag. The root-script and workflow readers both refuse an argument after a script's name.
+
+Tried, and what each found:
+
+- Selections through the launcher's plan: Vitest unit with built-in functional, Vitest integration with built-in serial, Vitest unit only, three Vitest projects, and `--no-sweep`. One sweep at most, by the first step that reaches the database; none with `--no-sweep`.
+- The codemod on `intake-server/src/agents/container-memory.test.ts`, which has two import lines, and on two identical import lines. One Vitest import, no runner import left.
+- Workflow lines that end in a redirect, a pipe, `&&` or the closing quote of a timed command. Read as before. `-- <file>` and `--project unit` after a script. Refused.
+- A filtered functional probe under Vitest. Refused. An all-skipped one still passes.
 
 ## Plan review
 

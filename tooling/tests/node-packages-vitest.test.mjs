@@ -454,6 +454,20 @@ describe('probe', () => {
     /functional files are not checked under Vitest: src\/probe\.functional\.test\.ts/,
   )
 
+  // A name filter lifts the functional rule, not the refusal to run unchecked.
+  const filtered = runIntakeProbe(
+    `
+import { describe, test } from 'vitest'
+
+describe('probe', () => {
+  test('starts nothing', () => {})
+})
+`,
+    { suffix: '.functional.test.ts', env: { INTAKE_TEST_CASE_FILTER: '1' } },
+  )
+  assert.notEqual(filtered.status, 0, filtered.output)
+  assert.match(filtered.output, /functional files are not checked under Vitest/)
+
   // A file that runs no case is outside the rule under both runners.
   const skipped = runIntakeProbe(
     `

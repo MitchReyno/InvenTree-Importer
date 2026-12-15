@@ -238,11 +238,11 @@ export function intakePolicy(file) {
       return writeTargets(call, args, receiver).every(owned)
     },
     finish() {
-      if (filtered) {
-        return
-      }
       if (uncounted) {
         return 'test_placement_guard: functional files are not checked under Vitest: ' + relative
+      }
+      if (filtered) {
+        return
       }
       if (functional && record.ran > 0 && !record.launched) {
         return 'test_placement_guard: functional file started no process in ' + relative

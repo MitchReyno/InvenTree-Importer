@@ -160,8 +160,14 @@ test('a mixed selection runs each file once under its owner, serial files last',
     '--reporter=default',
     '--reporter=json',
     '--outputFile.json={results}',
+    '--maxWorkers=2',
     UNIT,
   ])
+  // The built-in step swept, so no later step does.
+  assert.ok(steps[0].args.some((argument) => argument.startsWith('--test-global-setup=')))
+  for (const step of steps.slice(1)) {
+    assert.deepEqual(step.env, { [launcher.NO_SWEEP]: '1' }, step.files.join())
+  }
   assert.ok(steps[3].args.includes('--no-file-parallelism'))
   assert.deepEqual(steps[3].args.slice(1, 4), ['run', '--project', 'functional-serial'])
 })
@@ -181,6 +187,23 @@ test('a Vitest invocation takes the filter, the concurrency, the timeout and the
   ])
   assert.deepEqual(step.env, { [launcher.NO_SWEEP]: '1' })
   assert.deepEqual(planned([INTEGRATION], {}, converted('integration'))[0].env, {})
+})
+
+test('Vitest files are swept once, by the first project that reaches the database', () => {
+  const steps = planned(
+    [UNIT, INTEGRATION, FUNCTIONAL],
+    {},
+    converted('unit', 'integration', 'functional'),
+  )
+  assert.deepEqual(
+    steps.map((step) => [step.files, step.env]),
+    [
+      [[UNIT], { [launcher.NO_SWEEP]: '1' }],
+      [[INTEGRATION], {}],
+      [[FUNCTIONAL], { [launcher.NO_SWEEP]: '1' }],
+    ],
+  )
+  assert.ok(steps.every((step) => step.args.includes('--maxWorkers=2')))
 })
 
 test('a name pattern reaches the built-in runner', () => {

@@ -134,7 +134,7 @@ function nodeTestStep(files, serial, sweep, options, tools) {
   }
 }
 
-function vitestStep(project, files, serial, options, tools) {
+function vitestStep(project, files, serial, sweep, options, tools) {
   const args = [tools.vitestCli(), 'run', '--project', project]
   args.push('--reporter=default', '--reporter=json', '--outputFile.json={results}')
   if (options.timeoutMs !== DEFAULT_TIMEOUT_MS) {
@@ -142,13 +142,13 @@ function vitestStep(project, files, serial, options, tools) {
   }
   if (serial) {
     args.push('--no-file-parallelism')
-  } else if (options.concurrency !== null) {
-    args.push(`--maxWorkers=${options.concurrency}`)
+  } else {
+    args.push(`--maxWorkers=${options.concurrency ?? DEFAULT_CONCURRENCY}`)
   }
   if (options.namePattern) {
     args.push('--testNamePattern', options.namePattern)
   }
-  const env = options.sweep ? {} : { [NO_SWEEP]: '1' }
+  const env = sweep ? {} : { [NO_SWEEP]: '1' }
   return {
     runner: nodeProjects.VITEST,
     reads: 'vitest',
@@ -182,7 +182,10 @@ function plan(files, options, { ownership = nodeProjects, tools = TOOLS } = {}) 
       projects.set(project, [...(projects.get(project) ?? []), file])
     }
     for (const [project, owned] of projects) {
-      steps.push(vitestStep(project, owned, serial, options, tools))
+      // Only a project that reaches the database sweeps, and the selection is swept once.
+      const sweeps = sweep && owned.some((file) => !['unit', 'policy'].includes(intakeKind(file)))
+      steps.push(vitestStep(project, owned, serial, sweeps, options, tools))
+      sweep &&= !sweeps
     }
   }
   return steps
