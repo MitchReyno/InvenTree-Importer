@@ -2,19 +2,19 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
   appendFileSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  mkdirSync,
-  writeFileSync,
   cpSync,
-  symlinkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
+  symlinkSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const impactAnalysisFiles = readdirSync(join(root, 'tooling/impact-analysis')).map(
@@ -106,6 +106,49 @@ test('frontend styled templates format without changing generator template bytes
   run('pnpm', ['format:check'])
   run('pnpm', ['format'])
   assert.equal(read('frontend/src/Probe.tsx'), formatted)
+})
+
+test('imports are sorted into groups, and a side-effect import keeps its place', (t) => {
+  const { run, write, read } = fixture(t)
+  write(
+    'probe.ts',
+    [
+      "import { b, a } from './local.ts'",
+      "import { thing } from '#/thing.ts'",
+      "import './setup.ts'",
+      "import { z } from 'zod'",
+      "import type { Dto } from '@invimport/contracts'",
+      "import { join } from 'node:path'",
+      'export const value: Dto = [a, b, thing, z, join]',
+      '',
+    ].join('\n'),
+  )
+  // CommonJS has no import declarations, so its `require` order is left alone.
+  const commonJs = "const z = require('zod')\nconst { join } = require('node:path')\n"
+  write('probe.cjs', commonJs)
+  run('pnpm', ['format:check'], 1)
+  run('pnpm', ['format'])
+  assert.equal(
+    read('probe.ts'),
+    [
+      "import { thing } from '#/thing.ts'",
+      '',
+      "import { a, b } from './local.ts'",
+      '',
+      "import './setup.ts'",
+      '',
+      "import { join } from 'node:path'",
+      '',
+      "import { z } from 'zod'",
+      '',
+      "import type { Dto } from '@invimport/contracts'",
+      '',
+      'export const value: Dto = [a, b, thing, z, join]',
+      '',
+    ].join('\n'),
+  )
+  assert.equal(read('probe.cjs'), commonJs)
+  run('pnpm', ['format:check'])
 })
 
 test('code CLI formats supported languages, is idempotent, and preserves excluded bytes', (t) => {

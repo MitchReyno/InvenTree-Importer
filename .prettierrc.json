@@ -3,6 +3,18 @@
   "semi": false,
   "printWidth": 100,
   "embeddedLanguageFormatting": "off",
+  "plugins": ["@ianvs/prettier-plugin-sort-imports"],
+  "importOrder": [
+    "<BUILTIN_MODULES>",
+    "",
+    "<THIRD_PARTY_MODULES>",
+    "",
+    "^@invimport/",
+    "",
+    "^#",
+    "",
+    "^[.]"
+  ],
   "overrides": [
     {
       "files": "frontend/src/**/*.{ts,tsx}",

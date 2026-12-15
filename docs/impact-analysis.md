@@ -48,7 +48,7 @@ A doc, an OpenSpec plan or a test that nothing else names skips only the surface
 | In a merge commit, a file whose result is the merged branch's version unchanged | Skipped | Skipped |
 | Any other code, script or configuration | Required | Required |
 
-Formatting-only does not apply when Prettier ignores the file (generated output, fixtures, migrations), either version does not parse, or the file is in a language Prettier does not format here, such as Python, YAML, Markdown or HTML. A merge result that differs from both sides, as a resolved conflict does, gets the full check.
+The comparison runs Prettier without the import-sorting plugin, so a change that only reorders imports gets the full check: import order can decide which module loads first. Formatting-only does not apply when Prettier ignores the file (generated output, fixtures, migrations), either version does not parse, or the file is in a language Prettier does not format here, such as Python, YAML, Markdown or HTML. A merge result that differs from both sides, as a resolved conflict does, gets the full check.
 
 A commit of only formatting-only edits and unchanged merge results passes the hook without an acknowledgement. Anything else needs one.
 

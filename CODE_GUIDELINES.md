@@ -49,6 +49,20 @@ The intake server defines `#/` as a `package.json` subpath import, which Node re
 
 The frontend has three barrels: `#/components/ui` for display components, `#/forms` for form inputs and fields, and `#/context` for React contexts with their providers and hooks. Other code imports from the barrels; files inside `components/ui/`, `forms/` and `context/` import modules directly, and so does a module that a context file imports at runtime, so no folder can form a runtime cycle through a barrel. Type-only imports are erased and may use a barrel. Do not add barrels for folders with domain logic or server modules; import the owning module.
 
+### Import order
+
+Prettier sorts `import` declarations through `@ianvs/prettier-plugin-sort-imports`, so `pnpm format`, format-on-save and the commit hook all apply the order and `pnpm format:check` reports drift. Do not order imports by hand. The groups, each separated by a blank line, are:
+
+1. Node built-ins, such as `node:path`.
+2. Third-party packages.
+3. Workspace packages, `@invimport/*`.
+4. The package's own `#/` and `#test/` paths.
+5. Relative paths.
+
+Within a group, declarations sort by module path, ignoring case, and the names inside braces sort the same way. Type-only imports sort with the rest and are not merged into value imports.
+
+A side-effect import, such as `import './setup.ts'`, never moves, and no import moves across one, because its position can decide what runs first. Imports are sorted separately above and below it. Comments above the first import stay at the top of the file and do not follow that import, so check a directive written there, such as an ESLint disable, after formatting. A comment directly above any later import moves with that import. A statement written between imports ends up below them. CommonJS `require` calls are not sorted. The order is set by `importOrder` in `.prettierrc.json`.
+
 ### Separate declarations and responsibilities
 
 Leave a blank line around function declarations, function-valued variable declarations and class/object methods. Keep overload signatures with their implementation, and separate the logical phases inside a function. A formatter passing does not establish readable structure.
