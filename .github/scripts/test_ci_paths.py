@@ -986,10 +986,48 @@ REQUIRED_AUDITS = {
 }
 
 
+OWNING_PROJECT = """
+const { projectOf } = require('./tooling/test-placement/node-projects.cjs')
+const [name, ...files] = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
+console.log(JSON.stringify(files.map((file) => projectOf(name, file))))
+"""
+
+
+def project_files(projects, package):
+    """The test files of a package that the named Vitest projects own, by the ownership list."""
+    files = sorted(
+        path.relative_to(package).as_posix()
+        for root in ("src", "tests")
+        for path in (package / root).rglob("*.test.ts")
+    )
+    owners = subprocess.run(
+        ["node", "-e", OWNING_PROJECT],
+        input=json.dumps([package.name, *files]),
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return {
+        file
+        for file, owner in zip(files, json.loads(owners), strict=True)
+        if owner in projects
+    }
+
+
 def audit_inventory(script, package=ROOT / "intake-server"):
-    """The files a package test script collects: its named files and its quoted globs, expanded."""
+    """The files a package test script collects: a Vitest script's projects, or a built-in
+    runner script's named files and quoted globs, expanded."""
+    tokens = shlex.split(script)
+    if tokens[:2] == ["vitest", "run"]:
+        projects = {
+            tokens[index + 1]
+            for index, token in enumerate(tokens[:-1])
+            if token == "--project"
+        }
+        return project_files(projects, package)
     files = set()
-    for token in shlex.split(script):
+    for token in tokens:
         if token.startswith("-") or not token.endswith(".ts"):
             continue
         if any(character in token for character in "*?["):
@@ -1044,7 +1082,7 @@ class WorkflowRouteTests(unittest.TestCase):
             self.assertIn(command, commands_run("intake-tests.yml", selected, (job,)))
             self.assertNotIn("needs:", jobs[job])
             self.assertIn("name: test-speed-intake-" + job + "\n", jobs[job])
-            self.assertIn("INTAKE_TEST_JUNIT:", jobs[job])
+            self.assertIn("TEST_VITEST_JSON:", jobs[job])
         self.assertEqual(jobs["unit"].count("@invimport/intake-server test:unit"), 1)
         for inputs in (
             {"intake": False, "draft": False, "baseline": False},
@@ -1166,6 +1204,9 @@ class WorkflowRouteTests(unittest.TestCase):
         self.assertEqual(
             missing_audits(script),
             ["src/agents/session-failures.policy.test.ts"],
+        )
+        self.assertEqual(
+            missing_audits("vitest run --project unit"), sorted(REQUIRED_AUDITS)
         )
 
     @needs_typescript

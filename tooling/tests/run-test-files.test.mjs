@@ -55,8 +55,10 @@ function planned(files, overrides, ownership = builtIn) {
   return launcher.plan(files, options(overrides), { ownership, tools })
 }
 
-test('every intake file is owned by the built-in runner today', () => {
-  for (const file of [UNIT, INTEGRATION, FUNCTIONAL, SERIAL]) {
+test('intake unit and policy files are owned by Vitest, and the other kinds by the built-in runner', () => {
+  assert.equal(nodeProjects.projectOf('intake-server', UNIT), 'unit')
+  assert.equal(nodeProjects.projectOf('intake-server', 'tests/a/audit.policy.test.ts'), 'policy')
+  for (const file of [INTEGRATION, FUNCTIONAL, SERIAL]) {
     assert.equal(nodeProjects.runnerOf('intake-server', file), 'node:test')
   }
 })

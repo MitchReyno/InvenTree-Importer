@@ -1,11 +1,10 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { regionCropCache } from '#/media/region-crops.ts'
-import { describe } from 'node:test'
 
 describe('region-crops', () => {
   test('a region crop is cut from the preview once and then served from the private cache', async () => {

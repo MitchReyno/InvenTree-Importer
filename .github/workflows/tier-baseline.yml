@@ -36,8 +36,12 @@ jobs:
     timeout-minutes: 20
     env:
       TEST_PROFILE: ci
+      # A commit whose fast suite runs on the built-in runner reads the first pair, and one
+      # whose fast suite runs on Vitest the second. Both write the same two files.
       INTAKE_TEST_JUNIT: ${{ github.workspace }}/.temp/fast/junit.xml
       INTAKE_TEST_INVENTORY: ${{ github.workspace }}/.temp/fast/inventory.jsonl
+      TEST_VITEST_JUNIT: ${{ github.workspace }}/.temp/fast/junit.xml
+      TEST_INVENTORY: ${{ github.workspace }}/.temp/fast/inventory.jsonl
     steps:
       - uses: actions/checkout@v5
         with:

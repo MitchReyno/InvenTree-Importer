@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
@@ -26,7 +26,6 @@ import {
 import { contributionBarcode } from '#/execution/plan.ts'
 import { validatePartSpec } from '#/capture/part-spec.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

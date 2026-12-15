@@ -1,8 +1,7 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { routeIdContext } from '#/errors/foreign.ts'
-import { describe } from 'node:test'
 
 describe('route-id-context', () => {
   const NAMES: Record<string, string> = {

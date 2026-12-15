@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
@@ -19,7 +19,6 @@ import {
   type EffectsPlan,
   type LocationBinding,
 } from '#/execution/effects/effects-plan.ts'
-import { describe } from 'node:test'
 
 describe('record-effects-plan', () => {
   function fixture() {

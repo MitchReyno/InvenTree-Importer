@@ -1,10 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { sessionsSupported } from '#/agents/session/sessions.service.ts'
 import { mediaProfileId } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/sessions/session-policy.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

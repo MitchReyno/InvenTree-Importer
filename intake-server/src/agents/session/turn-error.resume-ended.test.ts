@@ -1,10 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { ClaudeEndedBeforeAdmission } from '#/agents/session/claude-session-admission.ts'
 import { cliEndedBeforeInit } from '#/agents/session/session-adapters.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

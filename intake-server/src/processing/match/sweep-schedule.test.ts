@@ -1,4 +1,4 @@
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { deferred, runs } from '@invimport/test-kit'
 import { recordingLog } from '#/events/log.ts'

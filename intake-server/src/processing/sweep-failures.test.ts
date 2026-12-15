@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import type { Pool } from 'pg'
 import { recordingLog, type LogRecord } from '#/events/log.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
@@ -11,7 +11,6 @@ import {
   identityWorkRuns,
 } from '#/processing/match/identity-work.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

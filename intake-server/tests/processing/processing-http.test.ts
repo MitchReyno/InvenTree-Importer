@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import {
   ProcessingFixtureHttpError,
   requestProcessingFixtureJson,
 } from '#test/support/processing-http.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 describe('processing-http', () => {
   test('fixture socket-close reports the request phase and sends exactly one uncertain POST', async () => {

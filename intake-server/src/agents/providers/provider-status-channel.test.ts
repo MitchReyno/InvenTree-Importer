@@ -1,6 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createHmac } from 'node:crypto'
@@ -13,7 +13,6 @@ import {
 } from './provider-status-channel.ts'
 import { workerStatusSource } from './provider-status.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

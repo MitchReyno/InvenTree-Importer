@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
@@ -9,7 +9,6 @@ import {
   type CaptureReviewContext,
   type IssueDispositionRecord,
 } from '#/capture/review-context.service.ts'
-import { describe } from 'node:test'
 
 describe('operator-review-model', () => {
   const context = randomUUID()

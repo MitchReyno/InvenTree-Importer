@@ -1,11 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { PoolClient } from 'pg'
 import { rawOutputConnectionAvailable } from '#/agents/raw-output-storage.service.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -32,7 +32,7 @@ describe('raw-output-startup-check', () => {
   }
 
   test('a startup check cut at its deadline gives its borrowed connection back healthy once the statement stops', async (t) => {
-    t.after(rawOutputEvents.useWriter((_line, done) => done(true)))
+    testCleanup(t).after(rawOutputEvents.useWriter((_line, done) => done(true)))
     const { pool, queries, released } = borrowed()
     const checking = rawOutputConnectionAvailable(pool)
     // Past the 2 s deadline the check gives up, but the connection is still its until it recovers.
@@ -49,7 +49,7 @@ describe('raw-output-startup-check', () => {
   })
 
   test('a borrowed connection whose socket fails is closed, and the check waits for its end', async (t) => {
-    t.after(rawOutputEvents.useWriter((_line, done) => done(true)))
+    testCleanup(t).after(rawOutputEvents.useWriter((_line, done) => done(true)))
     const { client, pool, queries, released } = borrowed()
     let done = false
     const checking = rawOutputConnectionAvailable(pool).then((room) => {
@@ -68,7 +68,7 @@ describe('raw-output-startup-check', () => {
   })
 
   test('a startup check whose answer arrives after its deadline, before the timer runs, finds no room', async (t) => {
-    t.after(rawOutputEvents.useWriter((_line, done) => done(true)))
+    testCleanup(t).after(rawOutputEvents.useWriter((_line, done) => done(true)))
     const deadline = performance.now() + 2000
     const room = {
       role_limit: -1,

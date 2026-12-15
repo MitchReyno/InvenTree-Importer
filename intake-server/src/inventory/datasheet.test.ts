@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
-import { describe } from 'node:test'
 
 describe('datasheet', () => {
   test('a datasheet is an attachment whose comment starts “Datasheet”, whatever its file or link', () => {

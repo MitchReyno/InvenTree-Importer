@@ -1,6 +1,6 @@
 import { systemClock } from '#/time/clock.ts'
 import { useSystemClock, useClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -20,7 +20,6 @@ import {
 } from './credentials/credential-command-channel.ts'
 import { serveProviderStatusRequests } from './providers/provider-status-channel.ts'
 import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -334,11 +333,11 @@ describe('credential-command-channel', () => {
     }
   })
 
-  test('a reply arriving at or after the deadline is no answer, whatever settles first', async (t) => {
+  test('a reply arriving at or after the deadline is no answer, whatever settles first', async () => {
     const listen = listeningPool()
     const realNow = performance.now.bind(performance)
     let late = 0
-    t.mock.method(performance, 'now', () => realNow() + late)
+    vi.spyOn(performance, 'now').mockImplementation(() => realNow() + late)
     // The notification query delivers the reply, but only once the deadline has passed; the query
     // then completes at once, before the API's own expiry timer has fired.
     const { pool: sendPool } = fakePool([

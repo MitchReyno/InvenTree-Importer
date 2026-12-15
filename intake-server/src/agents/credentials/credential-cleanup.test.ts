@@ -1,4 +1,4 @@
-import { describe, test } from 'node:test'
+import { describe, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
 import { systemClock } from '#/time/clock.ts'
@@ -7,7 +7,7 @@ import { scheduleCleanup } from './credential-cleanup.service.ts'
 
 describe('credential-cleanup', () => {
   test('a reconnect during a long pass queues one follow-up without overlap', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 })
     useClock(t, { ...systemClock, now: Date.now })
     let finish!: () => void
     const first = new Promise<void>((resolve) => {
@@ -25,7 +25,7 @@ describe('credential-cleanup', () => {
         throw error
       },
     )
-    t.mock.timers.tick(61000)
+    vi.advanceTimersByTime(61000)
     scheduler.request()
     scheduler.request()
     assert.equal(runs, 1)
@@ -36,7 +36,10 @@ describe('credential-cleanup', () => {
   })
 
   test('startup, reconnect and periodic requests share one rate limit and stop on close', async (t) => {
-    t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 0 })
+    vi.useFakeTimers({
+      toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'],
+      now: 0,
+    })
     useClock(t, { ...systemClock, now: Date.now })
     const times: number[] = []
     const scheduler = scheduleCleanup(
@@ -51,17 +54,17 @@ describe('credential-cleanup', () => {
     assert.deepEqual(times, [0])
     scheduler.request()
     scheduler.request()
-    t.mock.timers.tick(59999)
+    vi.advanceTimersByTime(59999)
     assert.deepEqual(times, [0])
-    t.mock.timers.tick(1)
+    vi.advanceTimersByTime(1)
     await setImmediate()
     assert.deepEqual(times, [0, 60000])
-    t.mock.timers.tick(540000)
+    vi.advanceTimersByTime(540000)
     await setImmediate()
     assert.deepEqual(times, [0, 60000, 600000])
     scheduler.request()
     await scheduler.close()
-    t.mock.timers.tick(1200000)
+    vi.advanceTimersByTime(1200000)
     scheduler.request()
     assert.equal(times.length, 3)
   })

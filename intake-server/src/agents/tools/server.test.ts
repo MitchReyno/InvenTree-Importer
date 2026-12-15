@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
@@ -46,7 +47,7 @@ describe('session tool server', () => {
 
   test('a failed capability lookup is logged with its cause and answered 500', async (t) => {
     const { server, log } = await failingServer()
-    t.after(() => server.close())
+    testCleanup(t).after(() => server.close())
     const response = await post(server.url, { authorization: `Bearer ${token}` })
     assert.equal(response.status, 500)
     assert.deepEqual(await response.json(), { error: 'tool_request_failed' })
@@ -64,7 +65,7 @@ describe('session tool server', () => {
 
   test('a request without a capability is refused without a failure record', async (t) => {
     const { server, log } = await failingServer()
-    t.after(() => server.close())
+    testCleanup(t).after(() => server.close())
     const response = await post(server.url)
     assert.equal(response.status, 401)
     assert.equal(
@@ -75,7 +76,7 @@ describe('session tool server', () => {
 
   test('a value not shaped like a capability is refused without being looked up or registered', async (t) => {
     const { server, log } = await failingServer()
-    t.after(() => server.close())
+    testCleanup(t).after(() => server.close())
     const response = await post(server.url, { authorization: 'Bearer request_failed' })
     assert.equal(response.status, 401)
     assert.equal(
