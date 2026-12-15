@@ -99,6 +99,28 @@ A rule the frontend copies from the server, such as how a session continues, is 
 - **Use controlled clocks, data and owned resources.** Temporary files, ports, databases and children belong to the test that made them, and it releases them.
 - **Randomised sequence tests** print their seed and the event sequence on failure, so a failure replays.
 
+## Coverage
+
+`pnpm coverage` measures which source lines the tests run. It covers the frontend, contracts, the test kit, media decoder and the intake server's unit and policy tests. Name suites to run only those: `pnpm coverage frontend contracts`. The suite names are `frontend`, `contracts`, `test-kit`, `media-decoder` and `intake-server`.
+
+- Each suite leaves `coverage/<suite>/lcov.info`, which editor coverage extensions read. The frontend also leaves an HTML report at `coverage/frontend/index.html`. The command ends with one table of lines, functions and branches per suite.
+- Every suite runs even when an earlier one fails. The command fails if any test failed, unless `--tolerate-test-failures` is given, and always fails when a suite wrote no report.
+- Coverage is opt-in. A Node package's `test` script adds its coverage flags only when `COVERAGE_DIR` is set, which the command does. The frontend has a separate `test:coverage` script. An ordinary test run is unchanged.
+- Coverage makes a run 30 to 50 percent slower, so a time-sensitive test can fail under it and pass without it. The table names a suite whose tests failed; its figures are then slightly low.
+
+**In CI**, `coverage.yml` runs the same command in jobs of its own, `Coverage / Frontend` and `Coverage / Intake packages`, on a ready pull request and on each push to `main`. The test jobs do not measure coverage, so their results, gates and budgets are unaffected.
+
+- The coverage jobs are not required checks. They pass when a test fails only under coverage, and name it in the job summary.
+- Each job puts the table on its summary and keeps `coverage/` as a `coverage-…` artifact for 14 days.
+- Each suite is uploaded to [Coveralls](https://coveralls.io/github/MitchReyno/InvenTree-Importer) under its own flag, and the `Report` job closes the build. Coveralls then shows the project's coverage and the change against the base on the pull request. A suite the run skipped, because its paths did not change, keeps its figures from an earlier build. An upload that Coveralls refuses does not fail the job.
+- A test in `tooling/tests/coverage.test.cjs` keeps the uploaded flags, the carried-forward list and the command's suites the same set.
+
+What the figures leave out:
+
+- A Node package counts only the source files a test loads, so a file with no test is absent rather than counted as uncovered. The frontend counts every source file.
+- The intake server's integration and functional tests, the Python backend, the end-to-end journeys and the tooling tests are not measured.
+- There is no threshold: no figure fails a check.
+
 ## Commands
 
 Run from the repository root.
@@ -113,6 +135,7 @@ Run from the repository root.
 | `pnpm test:intake:integration` | Intake tests of PostgreSQL or the assembled app (full run in CI only) |
 | `pnpm test:intake:functional` | Intake process tests, parallel then serial (full run in CI only) |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
+| `pnpm coverage` | The frontend and the local intake checks with coverage on ([Coverage](#coverage)) |
 | `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |
 | `pnpm lint:tests` | The static placement check and its ESLint rule |
 | `pnpm test:formatting` | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`) |

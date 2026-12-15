@@ -176,13 +176,17 @@ class WorkflowStepTests(unittest.TestCase):
         """Sharded database tests, full suites, the deep profile and the tier baseline."""
         workflows = CI.parent
         ci = workflows.joinpath("ci.yml").read_text(encoding="utf-8")
-        self.assertEqual(ci.count("github.event.pull_request.draft == true"), 2)
+        # Test, Intake Tests and Coverage.
+        self.assertEqual(ci.count("github.event.pull_request.draft == true"), 3)
         suites = workflows.joinpath("test.yml").read_text(encoding="utf-8")
         # Backend, frontend, packages and tooling, and end-to-end.
         self.assertEqual(suites.count("!inputs.draft"), 4)
         intake = workflows.joinpath("intake-tests.yml").read_text(encoding="utf-8")
         # Unit, policy, the integration and functional shards, and their two rollups.
         self.assertEqual(intake.count("!inputs.draft"), 6)
+        coverage = workflows.joinpath("coverage.yml").read_text(encoding="utf-8")
+        # Frontend and intake packages; the report runs only when one of them succeeded.
+        self.assertEqual(coverage.count("!inputs.draft"), 2)
         direct = "github.event.pull_request.draft == false"
         for name in ("deep.yml", "tier-baseline.yml"):
             self.assertIn(
