@@ -96,8 +96,9 @@ const NODE_TEST_CONDITIONAL_FLAGS = [
   // A shard set from the environment: CI's matrix runs every shard, which the workflow check holds.
   /^--test-shard=\$[A-Z_]+$/,
 ]
-// It changes only the exit code of a run that finds no file, not which files a run finds.
-const VITEST_FLAGS = [/^--passWithNoTests$/]
+// Neither changes which files a run finds: one is the exit code of a run that finds none, the
+// other how many files run at a time.
+const VITEST_FLAGS = [/^--passWithNoTests$/, /^--maxWorkers=\d+$/]
 
 const VITEST_CONDITIONAL_FLAGS = [
   /^--coverage$/,
@@ -494,6 +495,13 @@ function workflows(root) {
 }
 
 function main(argv) {
+  // A shard job keeps the list beside its case list, for the rollup to hold the shards to. The
+  // packages job is where the check itself runs.
+  const listIndex = argv.indexOf('--list')
+  if (listIndex >= 0) {
+    writeFileSync(argv[listIndex + 1], JSON.stringify(checkCollection().collection))
+    return
+  }
   const { problems, collection } = checkCollection({ workflows: workflows(ROOT) })
   for (const { name } of PACKAGES.filter(({ name }) => PROJECTS[name].length > 0)) {
     problems.push(...compareWithVitest(name, collection, vitestCollected(join(ROOT, name))))

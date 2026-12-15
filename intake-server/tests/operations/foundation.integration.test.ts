@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -16,7 +16,6 @@ import { grantFoundation } from '#/operations/grants.ts'
 import { readFile } from 'node:fs/promises'
 import { canonical } from '@invimport/contracts/json'
 import { validate } from '@invimport/contracts'
-import { describe } from 'node:test'
 
 describe('foundation', () => {
   test('real PG migration, deferred target cycle, wrong-parent FK, digest length and append-only authority', async () => {

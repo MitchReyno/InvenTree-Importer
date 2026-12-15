@@ -16,16 +16,9 @@ export type Own = (release: () => Promise<void>) => void
  * `continuePastFailure`, for resources that don't depend on one another, every release still runs
  * and the failures are reported together.
  */
-export function ownedResources(
-  t: {
-    after?: (fn: () => Promise<void>) => void
-    onTestFinished?: (fn: () => Promise<void>) => void
-  },
-  options: { continuePastFailure?: boolean } = {},
-): Own {
+export function ownedResources(t: TestHooks, options: { continuePastFailure?: boolean } = {}): Own {
   const releases: (() => Promise<void>)[] = []
-  // The one hook registered here is async, so a context that takes only async hooks fits.
-  testCleanup(t as TestHooks).after(async () => {
+  testCleanup(t).after(async () => {
     const ordered = releases.reverse()
     const failures: unknown[] = []
     for (const [index, release] of ordered.entries()) {

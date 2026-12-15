@@ -1,13 +1,12 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerAttention } from '#/attention/routes.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

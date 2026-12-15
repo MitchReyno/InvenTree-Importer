@@ -23,11 +23,11 @@ const {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const vitest = join(root, 'node_modules/.bin/vitest')
 
-function runVitest(cwd, args) {
+function runVitest(cwd, args, extraEnv = {}) {
   const reportDirectory = mkdtempSync(join(tmpdir(), 'node-vitest-report-'))
   const reportFile = join(reportDirectory, 'report.json')
   // CI asks for colour, which would put escape codes inside the messages read here.
-  const env = { ...process.env, NO_COLOR: '1' }
+  const env = { ...process.env, NO_COLOR: '1', ...extraEnv }
   delete env.FORCE_COLOR
   delete env.NODE_TEST_CONTEXT
   try {
@@ -56,7 +56,7 @@ function runVitest(cwd, args) {
  * a probe can resolve `vitest`, with a configuration the callback builds from the ownership list.
  * The real package directories take no probe, so a check reading them in parallel sees none.
  */
-function runInStandIn(packageName, files, configuration, args = []) {
+function runInStandIn(packageName, files, configuration, args = [], env = {}) {
   mkdirSync(join(root, '.temp'), { recursive: true })
   const directory = mkdtempSync(join(root, '.temp/package-probe-'))
   const packageDirectory = join(directory, packageName)
@@ -70,7 +70,7 @@ function runInStandIn(packageName, files, configuration, args = []) {
     `import projects from ${projects}\n${configuration}\n`,
   )
   try {
-    return runVitest(packageDirectory, args)
+    return runVitest(packageDirectory, args, env)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -124,7 +124,9 @@ test('every listed file has one runner, and a kept file is not a project file', 
   assert.equal(projectOf('contracts', 'tests/contract/local/area/all.deep.test.ts'), 'deep')
   assert.equal(projectOf('intake-server', 'src/batches/batches.test.ts'), 'unit')
   assert.equal(projectOf('intake-server', 'tests/db/table-ownership.policy.test.ts'), 'policy')
-  for (const kind of ['integration', 'functional', 'functional.serial']) {
+  assert.equal(projectOf('intake-server', 'src/header/routes.integration.test.ts'), 'integration')
+  assert.equal(projectOf('intake-server', 'tests/app/world.integration.test.ts'), 'integration')
+  for (const kind of ['functional', 'functional.serial']) {
     assert.equal(runnerOf('intake-server', `src/header/routes.${kind}.test.ts`), 'node:test')
     assert.equal(runnerOf('intake-server', `tests/app/world.${kind}.test.ts`), 'node:test')
   }
@@ -456,6 +458,58 @@ test('writes beside itself', () => {
 `)
   assert.notEqual(refused.status, 0, refused.output)
   assert.match(refused.output, /test_placement_guard: fs-write in .*probe\.test\.ts/)
+})
+
+test("intake's integration project sweeps first, lets a file write what it owns and refuses it a child", () => {
+  const files = {
+    'src/a/routes.integration.test.ts': `
+import { spawnSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { describe, test } from 'vitest'
+
+describe('routes', () => {
+  test('writes beside itself', () => {
+    writeFileSync(new URL('./written', import.meta.url), 'x')
+  })
+  test('starts a child', () => {
+    try {
+      spawnSync(process.execPath, ['-e', ''])
+    } catch {
+      // swallowed on purpose
+    }
+  })
+})
+`,
+    'src/a/unit.test.ts': "import { test } from 'vitest'\ntest('stray', () => {})\n",
+    'tests/support/global-setup.ts':
+      "export function setup() {\n  process.stderr.write('the sweep ran\\n')\n}\n",
+    'tests/support/quiet-logs.ts': '',
+  }
+  const configuration =
+    "export default { test: { projects: projects.vitestProjects('intake-server') } }"
+  const { status, report, output } = runInStandIn('intake-server', files, configuration, [
+    '--project',
+    'integration',
+  ])
+  assert.deepEqual(
+    report.testResults.map((result) => result.name.split('/intake-server/')[1]),
+    ['src/a/routes.integration.test.ts'],
+    output,
+  )
+  assert.match(output, /the sweep ran/)
+  assert.equal(report.numPassedTests, 1, output)
+  assert.notEqual(status, 0, output)
+  assert.match(output, /test_placement_guard: process/)
+
+  const unswept = runInStandIn(
+    'intake-server',
+    files,
+    configuration,
+    ['--project', 'integration'],
+    { INTAKE_TEST_NO_SWEEP: '1' },
+  )
+  assert.equal(unswept.report.numPassedTests, 1, unswept.output)
+  assert.doesNotMatch(unswept.output, /the sweep ran/)
 })
 
 test('an intake unit file cannot replace its process, even when it catches the refusal', () => {

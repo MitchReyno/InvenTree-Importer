@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -39,7 +39,6 @@ import {
   requireDrainComplete,
   setDrainFence,
 } from '#/agents/vm-drain.service.ts'
-import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 
 useSystemClock()

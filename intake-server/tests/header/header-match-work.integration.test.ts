@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import type {
   BatchAttentionDto,
@@ -21,7 +22,6 @@ import { clientLevel } from '#test/support/client-level.ts'
 import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { READ_LEVEL_HEADER } from '@invimport/contracts'
 import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -146,7 +146,7 @@ describe('header-match-work', () => {
 
   async function matchFixture(t: TestContext) {
     const fixture = await manualFixture({ effects: true, match: true, sessions: true })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await fixture.fake.seedMatch(RES_0144)
     return fixture
   }
@@ -265,7 +265,7 @@ describe('header-match-work', () => {
 
   test('an earlier batch has no Match work in either read', async (t) => {
     const fixture = await manualFixture({ processing: true })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     assert.equal((await headerEntry(fixture, capture.batch.id)).match_work, undefined)
     assert.equal((await attentionOf(fixture, capture.batch.id)).processing.match_work, undefined)

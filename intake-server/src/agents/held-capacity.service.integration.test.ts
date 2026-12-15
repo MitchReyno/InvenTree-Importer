@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,7 +22,6 @@ import {
 } from '#/agents/worker.service.ts'
 import type { PoolClient } from 'pg'
 import { randomUUID } from 'node:crypto'
-import { describe } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
 
 useSystemClock()
@@ -91,9 +91,9 @@ describe('held-capacity', () => {
 
   test('a claim records its turn, a VM driver its command, and settlement clears both', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'held-capacity-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     let recorded!: () => void
@@ -137,7 +137,7 @@ describe('held-capacity', () => {
 
   test('a slot record exists only on a held slot, and a command only for a VM turn', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await fixture.db.pool.query('INSERT INTO agent_slot(actor_id,slot_index) VALUES($1,0)', [
@@ -167,7 +167,7 @@ describe('held-capacity', () => {
 
   test('a starting worker releases slots whose turn is confirmed gone, then interrupts their sessions', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const inProcess = await lotSession(fixture, capture, capture.packetA)
     const vm = await lotSession(fixture, capture, capture.packetB)
@@ -229,7 +229,7 @@ describe('held-capacity', () => {
 
   test('held capacity that cannot be confirmed keeps refusing, naming each attempt', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     for (const label of ['Packet C', 'Packet D', 'Packet E', 'Packet F']) {
       await capture.edit({ kind: 'add_lot', label, note: label, part_subject_id: null })
@@ -333,7 +333,7 @@ describe('held-capacity', () => {
 
   test('a slot that changes after its check is not released', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, 0, session.attempt, 'vm', '{"command":"a"}')
@@ -361,7 +361,7 @@ describe('held-capacity', () => {
 
   test('a second worker is refused before it checks or releases anything', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, 0, session.attempt, 'vm', '{"command":"a"}')
@@ -387,7 +387,7 @@ describe('held-capacity', () => {
 
   test('a driver record committed while the release waits keeps the slot', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, 0, session.attempt, 'vm', '{"command":"a"}')
@@ -426,7 +426,7 @@ describe('held-capacity', () => {
 
   test('a worker that loses its supervisor lock mid-check releases nothing', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, 0, session.attempt, 'vm', '{"command":"a"}')
@@ -452,7 +452,7 @@ describe('held-capacity', () => {
 
   test('a slot held by another target context is left for its own worker', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     const vm = await lotSession(fixture, capture, capture.packetB)
@@ -483,7 +483,7 @@ describe('held-capacity', () => {
 
   test('a start interrupts each released session even when another slot keeps it from starting', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const gone = await lotSession(fixture, capture, capture.packetA)
     const host = await lotSession(fixture, capture, capture.packetB)
@@ -512,9 +512,9 @@ describe('held-capacity', () => {
 
   test('a settlement from a worker that lost the actor leaves the next turn alone', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'held-capacity-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     const state = await runSessionTurn(
@@ -555,7 +555,7 @@ describe('held-capacity', () => {
 
   test('the start sweep leaves a session that still holds a slot', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, 0, session.attempt, 'host')
@@ -565,7 +565,7 @@ describe('held-capacity', () => {
 
   test('a starting worker asks about one held VM turn at a time', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const a = await lotSession(fixture, capture, capture.packetA)
     const b = await lotSession(fixture, capture, capture.packetB)
@@ -595,7 +595,7 @@ describe('held-capacity', () => {
 
   test('a turn whose slot row another change holds is refused as busy, keeping the lock error', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, 0, session.attempt, 'none')

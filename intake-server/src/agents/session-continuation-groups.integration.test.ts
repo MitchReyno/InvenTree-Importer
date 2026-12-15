@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { afterAll, test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -36,8 +36,7 @@ import {
   assertAgrees,
   key,
 } from '#test/support/continuation.ts'
-import { executedTuples } from '@invimport/test-kit'
-import { describe } from 'node:test'
+import { executedTuples, testCleanup } from '@invimport/test-kit'
 
 useSystemClock()
 
@@ -159,7 +158,7 @@ describe('session-continuation-groups', () => {
       'one group holds the lots',
     )
     const runner = await scriptedRunner(batch.deps)
-    t.after(() => runner.dispose())
+    testCleanup(t).after(() => runner.dispose())
     const settled = await runner.claim(
       attemptId,
       groupEnding(fixture, facts.outcome, batchId, members[0].job_id),
@@ -336,35 +335,31 @@ describe('session-continuation-groups', () => {
     }
   }
 
-  test(
-    `the continuation of each lot of a group session matches its gates (seed ${SEED + 1}, ${GROUP_CASES} cases)`,
-    { timeout: process.env.TEST_PROFILE === 'deep' ? 3_000_000 : 300_000 },
-    async (t) => {
-      const random = generator(SEED + 1)
-      const seen = new Map<string, number>()
-      // Counted inside each case, so a run that skips some cases reports only those it started.
-      // TODO(#727): a filtered run records how many cases started, not which.
-      let started = 0
-      try {
-        for (let index = 0; index < GROUP_CASES; index += 1) {
-          const facts = groupCase(random)
-          const label = `seed ${SEED + 1} group case ${index} ${JSON.stringify(facts)}`
-          await t.test(label, async (st) => {
-            started += 1
-            const continuation = await checkGroupCase(st, facts, label)
-            seen.set(key(continuation), (seen.get(key(continuation)) ?? 0) + 1)
-          })
-        }
-        process.stdout.write(
-          `group continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`,
-        )
-      } finally {
-        executedTuples('intake/continuation-groups', 'group')
-          .add(SEED + 1, started)
-          .report()
-      }
-    },
-  )
+  describe(`the continuation of each lot of a group session matches its gates (seed ${SEED + 1}, ${GROUP_CASES} cases)`, () => {
+    const random = generator(SEED + 1)
+    const seen = new Map<string, number>()
+    // Counted inside each case, so a run that skips some cases reports only those it started.
+    // TODO(#727): a filtered run records how many cases started, not which.
+    let started = 0
+    for (let index = 0; index < GROUP_CASES; index += 1) {
+      const facts = groupCase(random)
+      const label = `seed ${SEED + 1} group case ${index} ${JSON.stringify(facts)}`
+      test(label, async (t) => {
+        started += 1
+        const continuation = await checkGroupCase(t, facts, label)
+        seen.set(key(continuation), (seen.get(key(continuation)) ?? 0) + 1)
+      })
+    }
+
+    afterAll(() => {
+      process.stdout.write(
+        `group continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`,
+      )
+      executedTuples('intake/continuation-groups', 'group')
+        .add(SEED + 1, started)
+        .report()
+    })
+  })
 
   const LIVE = { paused: false, archived: false, edited: [], left: null } as const
 

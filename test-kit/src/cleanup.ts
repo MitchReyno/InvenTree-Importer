@@ -3,9 +3,12 @@ type Cleanup = () => unknown
 /** Where a test's cleanup is registered. */
 export type TestCleanup = { after: (fn: Cleanup) => void }
 
-/** A test context of either runner, as far as registering cleanup goes. */
+/**
+ * A test context of either runner, as far as registering cleanup goes. `after` takes async hooks
+ * only, so the `own` of `ownedResources` fits as one: `{ after: own }`.
+ */
 export type TestHooks = {
-  after?: (fn: Cleanup) => void
+  after?: (fn: () => Promise<void>) => void
   onTestFinished?: (fn: () => void | Promise<void>) => void
 }
 
@@ -23,7 +26,8 @@ export function testCleanup(t: TestHooks): TestCleanup {
     if (!after) {
       throw new Error('test_cleanup_context: neither after nor onTestFinished')
     }
-    return { after: (fn) => after.call(t, fn) }
+    // Either taker awaits what a hook returns, so one that returns no promise fits too.
+    return { after: (fn) => after.call(t, fn as () => Promise<void>) }
   }
   let hooks = registered.get(t)
   if (!hooks) {

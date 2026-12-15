@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -15,7 +15,6 @@ import {
 } from '#/agents/session/session-runner.service.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

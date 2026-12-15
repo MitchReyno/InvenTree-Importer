@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -30,7 +31,6 @@ import { claimProcessingCommand } from '#/processing/runner.service.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
-import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 
 useSystemClock()
@@ -48,7 +48,7 @@ describe('supervisor-fence', () => {
   ) {
     const fixture = await processingFixture(options)
     const cleanups: (() => unknown)[] = []
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       for (const cleanup of cleanups.reverse()) {
         await cleanup()
       }

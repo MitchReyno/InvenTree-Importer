@@ -1,10 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { Pool } from 'pg'
 import { processingFixture, type ProcessingFixtureAllocation } from '#test/support/processing.ts'
 import { ProcessingFixtureHttpError } from '#test/support/processing-http.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

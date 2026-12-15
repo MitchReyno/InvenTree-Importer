@@ -1,9 +1,9 @@
-import { describe, test, type TestContext } from 'node:test'
+import { describe, test } from 'vitest'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify'
 import type { Logger } from 'pino'
-import { deferred } from '@invimport/test-kit'
+import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { until } from '@invimport/test-kit/io'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
@@ -27,7 +27,7 @@ describe('log contract through the web API', () => {
   const ROUTE = '/api/v1/test/contract'
 
   /** The web API as the web process builds it, with one extra route that runs `handler`. */
-  function server(t: TestContext, handler: (request: FastifyRequest) => unknown) {
+  function server(t: TestHooks, handler: (request: FastifyRequest) => unknown) {
     const config = devConfig({
       INTAKE_DEV_API_KEY: 'synthetic-log-contract-key',
       INTAKE_CREDENTIAL_REF: 'fixture',
@@ -37,7 +37,7 @@ describe('log contract through the web API', () => {
       await handler(request)
       return { correlation_id: request.id }
     })
-    t.after(() => app.close())
+    testCleanup(t).after(() => app.close())
     const host = new URL(config.origin).host
 
     const send = async () => {
@@ -60,7 +60,7 @@ describe('log contract through the web API', () => {
   const SURFACES: readonly {
     name: string
     run(
-      t: TestContext,
+      t: TestHooks,
       captured: CapturedLogs,
       shape: CallShape,
     ): Promise<{
@@ -187,7 +187,7 @@ describe('log contract through the web API', () => {
       log.info({ event: 'sweep_pass', batch_id: 'named-by-the-sweep' })
       fired.resolve()
     }, 1)
-    t.after(() => clearInterval(timer))
+    testCleanup(t).after(() => clearInterval(timer))
     let before = 0
     const { send } = server(t, async () => {
       // The request is in flight until the timer has fired at least once more.
@@ -208,7 +208,7 @@ describe('log contract through the web API', () => {
     const owned = await isolatedDatabase()
     const db = database(owned.url, 1)
     // The pool closes before the database it connects to is dropped.
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       try {
         await db.close()
       } finally {
@@ -239,7 +239,7 @@ describe('log contract through the web API', () => {
       INTAKE_CREDENTIAL_REF: 'fixture',
     })
     const app = createServer(config, { mediaEnabled: false })
-    t.after(() => app.close())
+    testCleanup(t).after(() => app.close())
     app.get(ROUTE, async (request, reply) => {
       request.log.info({ req: request, res: reply }, 'handled')
       return {}

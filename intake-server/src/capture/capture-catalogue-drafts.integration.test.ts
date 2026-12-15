@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -19,7 +19,6 @@ import { captureService, lockCaptureForOperatorCommand } from '#/capture/capture
 import { applyRestructure } from '#/capture/operator-commands.service.ts'
 import { transaction } from '#/db/database.ts'
 import { CaptureError } from '#/capture/model.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -778,7 +777,7 @@ describe('capture-catalogue-drafts', () => {
     return JSON.stringify(value ?? null)
   }
 
-  test('seeded sequences of draft edits, choices, Confirms, splits and merges never overwrite a value their writer didn’t read', async (t) => {
+  test('seeded sequences of draft edits, choices, Confirms, splits and merges never overwrite a value their writer didn’t read', async () => {
     const seed = Number(process.env.DRAFT_SEQUENCE_SEED ?? 3)
     const steps = Number(process.env.DRAFT_SEQUENCE_STEPS ?? 300)
     const random = generator(seed)
@@ -1229,8 +1228,8 @@ describe('capture-catalogue-drafts', () => {
           )
         }
       }
-      t.diagnostic(`draft sequence seed ${seed}: ${JSON.stringify(seen)}`)
-      t.diagnostic(`draft sequence outcomes: ${JSON.stringify([...tally].sort())}`)
+      process.stdout.write(`draft sequence seed ${seed}: ${JSON.stringify(seen)}\n`)
+      process.stdout.write(`draft sequence outcomes: ${JSON.stringify([...tally].sort())}\n`)
       if (process.env.DRAFT_SEQUENCE_SEED === undefined) {
         assert.ok(seen.refusedByField > 1, 'no write was refused by a changed field')
         assert.ok(seen.staleDraftUpdate > 1, 'no draft update was sent from a stale base')

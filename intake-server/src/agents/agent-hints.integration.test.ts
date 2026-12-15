@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -25,7 +26,6 @@ import { setAllPause, setBatchPause } from '#/agents/pause.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
@@ -83,7 +83,7 @@ describe('agent-hints', () => {
 
   test('releasing a running session’s slot interrupts it and publishes one Processing hint', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, session.attempt)
@@ -94,7 +94,7 @@ describe('agent-hints', () => {
 
   test('releasing a terminal session’s slot publishes a slot-release hint', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, session.attempt)
@@ -112,7 +112,7 @@ describe('agent-hints', () => {
 
   test('releasing the slot of a session whose attempt was cancelled publishes a session hint', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, session.attempt)
@@ -131,7 +131,7 @@ describe('agent-hints', () => {
 
   test('a slot release takes its stream head only after its slot update', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await heldSlot(fixture, session.attempt)
@@ -167,7 +167,7 @@ describe('agent-hints', () => {
 
   test('a slot release that loses its compare-and-update publishes nothing', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await fixture.db.pool.query(
@@ -188,7 +188,7 @@ describe('agent-hints', () => {
 
   test('the start sweep’s interruption publishes a Processing hint', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     await lotSession(fixture, capture, capture.packetA)
     const kinds = await eventsDuring(fixture, capture.batch.id, () =>
@@ -199,7 +199,7 @@ describe('agent-hints', () => {
 
   test('an interruption whose transaction rolls back publishes nothing and changes nothing', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     const kinds = await eventsDuring(fixture, capture.batch.id, () =>
@@ -231,7 +231,7 @@ describe('agent-hints', () => {
 
   test('recording the effort a turn sent publishes a session hint', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     const kinds = await eventsDuring(fixture, capture.batch.id, () =>
@@ -242,7 +242,7 @@ describe('agent-hints', () => {
 
   test('recording sent effort never depends on the Capture snapshot building', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     // More than a snapshot's bytes may hold, so Capture can't be built at all.
@@ -271,7 +271,7 @@ describe('agent-hints', () => {
 
   test('recording sent effort refuses an attempt whose batch is outside the binding’s scope', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     // An inconsistent retained row: the attempt's command is in scope, its batch belongs elsewhere.
@@ -354,7 +354,7 @@ describe('agent-hints', () => {
 
   test('pause and resume publish one Processing hint per batch', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const paused = await eventsDuring(fixture, capture.batch.id, () =>
       setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true),
@@ -403,7 +403,7 @@ describe('agent-hints', () => {
 
   test('Pause all takes its stream heads in stream order, whatever the batch order', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const { lower, higher } = await oppositelyOrderedBatches(fixture)
     const competitor: PoolClient = await fixture.db.pool.connect()
     let pausing: ReturnType<typeof setAllPause> | undefined
@@ -429,7 +429,7 @@ describe('agent-hints', () => {
   test('instruction relay takes its stream heads in stream order, whatever the batch order', async (t) => {
     const { deliverMissingInstructions } = await import('#/agents/instructions.service.ts')
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const { lower, higher, captures } = await oppositelyOrderedBatches(fixture)
     for (const capture of captures) {
       await lotSession(fixture, capture, capture.packetA)
@@ -461,7 +461,7 @@ describe('agent-hints', () => {
 
   test('an inbox item publishes an inbox hint', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     const kinds = await eventsDuring(fixture, capture.batch.id, () =>
@@ -480,7 +480,7 @@ describe('agent-hints', () => {
 
   test('a wake that finds its attempt cancelled settles the session and publishes a session hint', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA)
     await fixture.db.pool.query(

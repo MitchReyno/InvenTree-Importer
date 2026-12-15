@@ -1,5 +1,5 @@
 import { ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
-import { deferred } from '@invimport/test-kit'
+import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -12,7 +12,7 @@ import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import type {
   BatchAttentionDto,
   BatchMatchDto,
@@ -62,7 +62,6 @@ import { claimSessionSlot } from '#/agents/session/slots.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -95,12 +94,12 @@ describe('match', () => {
     ],
   }
 
-  async function matchFixture(t: { after: Own }, records: MatchFakeRecords = {}) {
+  async function matchFixture(t: TestHooks, records: MatchFakeRecords = {}) {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     fixture.config.syntheticRoute = 'local'
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const fake = await inventoryFake(fixture.db.pool)
-    t.after(() => fake.close())
+    testCleanup(t).after(() => fake.close())
     await fake.seedMatch(records)
     const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
     const transport = inventoryTransport({
@@ -1210,7 +1209,7 @@ describe('match', () => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
     const fake = await inventoryFake(fixture.db.pool)
-    t.after(() => fake.close())
+    testCleanup(t).after(() => fake.close())
     await fake.seedMatch(RES_0144)
     const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
     const transport = inventoryTransport({

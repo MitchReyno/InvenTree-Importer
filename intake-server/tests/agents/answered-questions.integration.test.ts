@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -21,7 +21,6 @@ import { acknowledgeSessionInbox, submitSessionInbox } from '#/agents/tools/inbo
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { answerMemberBytes } from '#/processing/questions/answer-summary.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

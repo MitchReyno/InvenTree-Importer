@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { validate, type ManualPreviewDto, type MediaSnapshotDto } from '@invimport/contracts'
@@ -10,7 +10,6 @@ import { CaptureError } from '#/capture/model.ts'
 import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.service.ts'
 import { transaction } from '#/db/database.ts'
 import { setTimeout } from 'node:timers/promises'
-import { describe } from 'node:test'
 
 useSystemClock()
 
