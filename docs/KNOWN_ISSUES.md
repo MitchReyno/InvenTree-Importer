@@ -45,7 +45,7 @@ Give the estimate only when it takes almost no extra work. Do not read more code
 
 - the fix is not known, so the issue has no Direction;
 - the cause still has to be found, as with an intermittent failure;
-- the scope is open-ended, or the fix waits on something outside the repository.
+- the scope is open-ended, or the work depends on something outside the repository that is not known yet. A fix that only waits, such as a version bump after an upstream release, can still be sized.
 
 An unset Effort means "not sized yet". A guess is worse than a blank, because the field is read to plan work.
 
