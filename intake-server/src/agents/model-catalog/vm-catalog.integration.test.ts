@@ -1,5 +1,6 @@
 import { modelCatalogWorker } from './worker.service.ts'
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'
@@ -27,7 +28,7 @@ describe('vm-catalog', () => {
 
   test('a refresh with no version known asks the guest for its default and keeps an outdated guest answer', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -56,7 +57,7 @@ describe('vm-catalog', () => {
         }),
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     const refresh = () =>
       refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     const read = async () => (await readModelCatalog(fixture.api.pool, fixture.config)).claude
@@ -81,7 +82,7 @@ describe('vm-catalog', () => {
 
   test('a refresh made during a discovery, or while the guest is busy, is asked again', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     let asked = 0
     let busy = false
     let release!: () => void
@@ -110,7 +111,7 @@ describe('vm-catalog', () => {
         read: async () => assert.fail('a read started without a version'),
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     const refresh = () =>
       refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
     const state = async () =>
@@ -144,7 +145,7 @@ describe('vm-catalog', () => {
 
   test('a worker closed during a discovery starts no other', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     let asked = 0
     const worker = modelCatalogWorker({
       versioned: true,
@@ -180,7 +181,7 @@ describe('vm-catalog', () => {
 
   test('a discovery outstanding or failed shows over an observed default', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -208,7 +209,7 @@ describe('vm-catalog', () => {
         read: async () => assert.fail('a read started without a version'),
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     const round = async () => {
       await worker.pass()
       await worker.idle()
@@ -234,7 +235,7 @@ describe('vm-catalog', () => {
 
   test('the synthetic guest profile keeps its lists by scope, whatever default was observed', async (t) => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
     await observeDefault(fixture.runner.pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
@@ -248,7 +249,7 @@ describe('vm-catalog', () => {
 
   test('an invalidating refresh has the worker observe the changed default, and the earlier list is marked', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -279,7 +280,7 @@ describe('vm-catalog', () => {
         },
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
     await worker.pass()
     await worker.idle()
@@ -307,7 +308,7 @@ describe('vm-catalog', () => {
 
   test('an invalidation stays unconfirmed through a failed discovery, and a retry asks the guest again', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -336,7 +337,7 @@ describe('vm-catalog', () => {
         },
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     const round = async () => {
       await worker.pass()
       await worker.idle()
@@ -370,7 +371,7 @@ describe('vm-catalog', () => {
 
   test('a stop during the write that starts a discovery asks the guest nothing', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     let closing: Promise<void> | undefined
     const worker = modelCatalogWorker({
       versioned: true,
@@ -401,7 +402,7 @@ describe('vm-catalog', () => {
 
   test("an unconfirmed invalidation is retried at the poll's pace, also while the guest is busy", async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -433,7 +434,7 @@ describe('vm-catalog', () => {
         }),
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     const round = async () => {
       await worker.pass()
       await worker.idle()
@@ -467,7 +468,7 @@ describe('vm-catalog', () => {
 
   test('observing the default again does not hide a failed discovery', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -486,7 +487,7 @@ describe('vm-catalog', () => {
         read: async () => assert.fail('a read started without a version'),
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     const signedOut = { epoch: a, generation: 0, version_id: null }
     await observeDefault(pool, kind, signedOut, 1n)
     await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
@@ -501,7 +502,7 @@ describe('vm-catalog', () => {
 
   test('a failure the host route left on the scope is not shown over a VM list', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -524,7 +525,7 @@ describe('vm-catalog', () => {
 
   test('the worker reads all selected methods even with a fresh list for a different version', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const a = 'a'.repeat(32)
     const b = 'b'.repeat(32)
@@ -561,7 +562,7 @@ describe('vm-catalog', () => {
         },
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     for (const [index, version_id] of [a, b].entries()) {
       await observeDefault(pool, kind, { epoch: a, generation: index, version_id }, BigInt(index))
       await worker.pass()
@@ -574,7 +575,7 @@ describe('vm-catalog', () => {
 
   test('late results stay on their version, with earlier lists only until the selected version answers', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -619,7 +620,7 @@ describe('vm-catalog', () => {
 
   test('worker startup clears stale version reading_since and null selection projects signed_out', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const pool = fixture.runner.pool
     const kind = { provider: 'claude', authentication: 'subscription' } as const
     const a = 'a'.repeat(32)
@@ -666,7 +667,7 @@ describe('vm-catalog', () => {
         read: async () => assert.fail('should not re-read fresh version'),
       }),
     })
-    t.after(() => worker.close())
+    testCleanup(t).after(() => worker.close())
     await worker.pass()
     await worker.idle()
     assert.equal((await read()).state, 'current')

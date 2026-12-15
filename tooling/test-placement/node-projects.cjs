@@ -12,6 +12,11 @@ const PLACEMENT_GUARD = join(__dirname, 'vitest-guard.mjs')
 const INVENTORY_REPORTER = join(__dirname, 'vitest-inventory-reporter.mjs')
 const GUARD_PRELOAD = ['--import', pathToFileURL(join(__dirname, 'install.mjs')).href]
 
+// Relative to the intake server, whose configuration reads it.
+const INTAKE_SWEEP = 'tests/support/global-setup.ts'
+/** Set by the named-file launcher on a step that must not sweep the test databases. */
+const NO_SWEEP = 'INTAKE_TEST_NO_SWEEP'
+
 const TIMEOUT_MS = 60_000
 // The deep contract comparison is one case that runs for minutes.
 const DEEP_TIMEOUT_MS = 15 * 60_000
@@ -46,8 +51,8 @@ const PROJECTS = {
     },
     { name: 'integration', include: ['tests/integration/local/**/*.test.ts'] },
   ],
-  // By suffix, in `src` and `tests` alike. Integration and functional files stay on the built-in
-  // runner until their own conversions.
+  // By suffix, in `src` and `tests` alike. Functional files stay on the built-in runner until
+  // their own conversion.
   'intake-server': [
     {
       name: 'unit',
@@ -61,6 +66,12 @@ const PROJECTS = {
       name: 'policy',
       include: ['src/**/*.policy.test.ts', 'tests/**/*.policy.test.ts'],
       guarded: true,
+    },
+    {
+      name: 'integration',
+      include: ['src/**/*.integration.test.ts', 'tests/**/*.integration.test.ts'],
+      guarded: true,
+      globalSetup: [INTAKE_SWEEP],
     },
   ],
 }
@@ -113,6 +124,7 @@ function projectConfig({
   env = {},
   timeoutMs = TIMEOUT_MS,
   nodeFlags = [],
+  globalSetup = [],
 }) {
   return {
     extends: true,
@@ -128,6 +140,7 @@ function projectConfig({
       runner: RUNNER,
       env: { TEST_RUNNER_NODE_PACKAGE: '1', ...env },
       setupFiles: guarded ? [PLACEMENT_GUARD] : [],
+      globalSetup,
       execArgv: [...nodeFlags, ...(guarded ? GUARD_PRELOAD : [])],
     },
   }
@@ -137,10 +150,11 @@ function projectConfig({
  * The `test.projects` entries of a package's Vitest configuration. `projects` stands in for the
  * listed ones in a test of a package that has none yet.
  */
-function vitestProjects(packageName, projects = projectsOf(packageName)) {
+function vitestProjects(packageName, projects = projectsOf(packageName), processEnv = process.env) {
   const exclude = keptOnNodeTest(packageName)
   const env = ONE_SUITE.has(packageName) ? { TEST_RUNNER_ONE_SUITE: '1' } : {}
-  return projects.map((project) => projectConfig({ ...project, exclude, env }))
+  const sweep = processEnv[NO_SWEEP] ? { globalSetup: [] } : {}
+  return projects.map((project) => projectConfig({ ...project, ...sweep, exclude, env }))
 }
 
 /**
@@ -168,6 +182,7 @@ function reporting(env = process.env) {
 module.exports = {
   KEPT_ON_NODE_TEST,
   NODE_TEST,
+  NO_SWEEP,
   PROJECTS,
   VITEST,
   keptOnNodeTest,

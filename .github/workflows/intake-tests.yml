@@ -190,14 +190,23 @@ jobs:
               encoding="utf-8",
           )
           PY
+          # The measured commit's own list of test files, which the rollup holds the shards to.
+          # A commit from before the list existed uploads none.
+          if grep -q -- "'--list'" tooling/test-placement/node-collection.cjs 2>/dev/null; then
+            node tooling/test-placement/node-collection.cjs --list "$REPORT_DIR/collection.json"
+          fi
       - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
         id: tests
         env:
           INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
           INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
           # Every run lists its cases, so tier_reports.py can reuse a run instead of repeating it.
+          # Each report is named for both runners: a tier reads the pair of the runner it is on.
           INTAKE_TEST_INVENTORY: ${{ github.workspace }}/.temp/ci-shard-reports/inventory.jsonl
           INTAKE_TEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
+          TEST_INVENTORY: ${{ github.workspace }}/.temp/ci-shard-reports/inventory.jsonl
+          TEST_VITEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
+          TEST_VITEST_JSON: ${{ github.workspace }}/.temp/ci-shard-reports/vitest.json
           TIER_SCRIPT: ${{ matrix.tier.script }}
         run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
       - name: Upload the shard report
@@ -255,6 +264,7 @@ jobs:
           SHARD_RESULT: ${{ needs.integration.result }}
           REPORT_TITLE: Intake integration
           EXPECTED_SHARDS: 4
+          TIER_KINDS: integration
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
@@ -264,8 +274,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           args=()
-          for report in .temp/ci-shard-reports/*/junit.xml; do
-            args+=(--junit "intake-server=$report")
+          for report in .temp/ci-shard-reports/*/vitest.json; do
+            args+=(--vitest "intake-server=$report")
           done
           node tooling/test-budgets/report.cjs "${args[@]}" --title "Intake integration speed" \
             --json "$RUNNER_TEMP/speed.json" >> "$GITHUB_STEP_SUMMARY"
@@ -301,6 +311,7 @@ jobs:
           SHARD_RESULT: ${{ needs.functional.result }}
           REPORT_TITLE: Intake functional
           EXPECTED_SHARDS: 5
+          TIER_KINDS: functional serial
         run: python3 .github/scripts/shard_report.py
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}

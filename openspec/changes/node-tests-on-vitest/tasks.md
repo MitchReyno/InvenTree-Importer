@@ -82,9 +82,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: The integration files run under Vitest in CI's four shards and through `pnpm db:intake test:files`.
 - Verification: the fast suite; `pnpm db:intake test:files` on the files converted by hand and a sample of the rest; the full tier in CI only.
 
-- [ ] 4.1 Fetch the base's tier reports with `pnpm tier:reports`.
-- [ ] 4.2 Convert the files, add the `integration` project with its `globalSetup`, which skips the sweep when `INTAKE_TEST_NO_SWEEP` is set, and move `test:pg` and `test:files`.
-- [ ] 4.3 Move the shard jobs, the inventory reporter, the shard summaries' budget input and `shard_report.py`, with their tests. Make the shard summary fail when the files in the shards' case lists differ from the tier's files in the collection list, for the integration and functional tiers, with fixtures for a shard run twice and a shard left out.
+- [x] 4.1 Fetch the base's tier reports with `pnpm tier:reports`.
+- [x] 4.2 Convert the files, add the `integration` project with its `globalSetup`, which skips the sweep when `INTAKE_TEST_NO_SWEEP` is set, and move `test:pg` and `test:files`.
+- [x] 4.3 Move the shard jobs, the inventory reporter, the shard summaries' budget input and `shard_report.py`, with their tests. Make the shard summary fail when the files in the shards' case lists differ from the tier's files in the collection list, for the integration and functional tiers, with fixtures for a shard run twice and a shard left out.
 - [ ] 4.5 Run mixed integration and functional selections through `test:files` and `run-media-pg.cjs`, and dispatch the deep workflow on the PR's head.
 - [ ] 4.4 Compare the tier's case lists from CI and record the timing.
 

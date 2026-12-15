@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -23,7 +23,6 @@ import {
   sessionTools,
   SESSION_IMAGE_BUDGET_BYTES,
 } from '#/agents/tools/handlers.service.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

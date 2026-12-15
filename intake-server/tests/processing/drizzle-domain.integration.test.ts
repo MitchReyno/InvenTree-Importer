@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
@@ -12,7 +12,6 @@ import { releaseProcessingLane } from '#/processing/state.service.ts'
 import { lockLane } from '#/processing/scope.service.ts'
 import { retainOriginalSource } from '#/execution/authority.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

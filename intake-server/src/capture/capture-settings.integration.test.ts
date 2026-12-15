@@ -1,11 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { validate, type CaptureSnapshotDto, type CaptureContextDto } from '@invimport/contracts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

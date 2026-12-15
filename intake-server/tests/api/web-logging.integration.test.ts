@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { connect } from 'node:net'
 import { once } from 'node:events'
@@ -20,7 +21,6 @@ import { registerFrontendAssets } from '#/api/frontend-assets.ts'
 import { registerAttention } from '#/attention/routes.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 import { loggedServer, until } from '#test/support/web-logging.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -40,7 +40,7 @@ describe('web-logging', () => {
         throw databaseError()
       })
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: '/api/v1/test/broken' })
     assert.equal(response.status, 500)
     const id = response.json().correlation_id
@@ -66,7 +66,7 @@ describe('web-logging', () => {
     const server = await loggedServer((app) => {
       app.get('/api/v1/test/conflict', async () => fail('revision_conflict', 409))
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     const response = await server.send({ path: '/api/v1/test/conflict' })
     assert.equal(response.status, 409)
@@ -79,7 +79,7 @@ describe('web-logging', () => {
 
   test('request IDs are random UUIDs and a client x-request-id is ignored', async (t) => {
     const server = await loggedServer(() => undefined)
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     await server.send({ path: '/api/v1/bootstrap', headers: { 'x-request-id': 'client-chosen' } })
     await server.send({ path: '/api/v1/bootstrap', headers: { 'x-request-id': 'client-chosen' } })
@@ -96,7 +96,7 @@ describe('web-logging', () => {
     const server = await loggedServer((app) => {
       app.get('/api/v1/test/items/:id', async () => ({ ok: true }))
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     await server.send({ path: '/api/v1/health' })
     await server.send({ path: '/api/v1/test/items/secret-path-id?query=hidden' })
@@ -112,7 +112,7 @@ describe('web-logging', () => {
     const server = await loggedServer((app) => {
       app.post('/api/v1/test/echo', async (request) => request.body)
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const listening = server.log.records.filter((record) => record.event === 'framework_info')
     assert.deepEqual(
       listening.map((record) => record.message),
@@ -158,7 +158,7 @@ describe('web-logging', () => {
     const server = await loggedServer((app, log, config) => {
       registerLive(app, pool, config, undefined, log)
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const socket = new WebSocket(`ws://127.0.0.1:${server.port}/api/v1/live`, {
       headers: { host: server.host },
       origin: server.origin,
@@ -204,7 +204,7 @@ describe('web-logging', () => {
         throw databaseError()
       })
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const before = server.log.records.length
     const socket = connect(server.port, '127.0.0.1')
     await once(socket, 'connect')
@@ -270,7 +270,7 @@ describe('web-logging', () => {
         throw databaseError()
       })
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/attention` })
     assert.equal(response.status, 500)
     assert.equal(response.json().code, 'internal_error')
@@ -289,7 +289,7 @@ describe('web-logging', () => {
     const server = await loggedServer((app, _log, config) => {
       registerOperatorReview(app, pool, config as never, discardLog())
     })
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/operator-review` })
     assert.equal(response.status, 500, response.text)
     const error = await failedError(server, response.json().correlation_id as string)
@@ -300,11 +300,11 @@ describe('web-logging', () => {
 
   test('an unknown API path the static fallback answers is an info record with no route; an asset stays quiet', async (t) => {
     const dist = await mkdtemp(join(tmpdir(), 'web-logging-dist-'))
-    t.after(() => rm(dist, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(dist, { recursive: true, force: true }))
     await writeFile(join(dist, 'index.html'), '<!doctype html>')
     await writeFile(join(dist, 'app.js'), 'export {}')
     const server = await loggedServer((app) => registerFrontendAssets(app, dist, undefined))
-    t.after(() => server.app.close())
+    testCleanup(t).after(() => server.app.close())
     const asset = await server.send({ path: '/app.js' })
     const missing = await server.send({ path: '/api/v1/no-such-endpoint?secret=never-logged' })
     assert.equal(asset.status, 200)

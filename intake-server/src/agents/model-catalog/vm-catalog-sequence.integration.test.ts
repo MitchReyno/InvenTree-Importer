@@ -1,5 +1,6 @@
 import { modelCatalogWorker } from './worker.service.ts'
-import { describe, test } from 'node:test'
+import { describe, test } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { observeDefault } from '../credentials/credential-default.service.ts'
@@ -193,7 +194,7 @@ async function run(fixture: Fixture, seed: number, trace: string[]) {
 describe('vm-catalog-sequence', () => {
   test('seeded sequences of refreshes, sign-in changes and guest failures keep the scope-request rule', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {
       const trace: string[] = []
       try {

@@ -46,6 +46,228 @@ FAILING = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
+# What Vitest's JUnit reporter writes: a suite per file, and a case named by its path.
+VITEST = """<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="1" errors="0" time="1.5">
+    <testsuite name="src/batch.integration.test.ts" tests="3" failures="1" errors="0" skipped="1" time="1.5">
+        <testcase classname="src/batch.integration.test.ts" name="batch &gt; keeps the row" time="0.25">
+        </testcase>
+        <testcase classname="src/batch.integration.test.ts" name="batch &gt; holds a note" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="src/batch.integration.test.ts" name="batch &gt; rejects a mismatch" time="1.25">
+            <failure message="2 !== 3" type="AssertionError">
+AssertionError: 2 !== 3
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>
+"""
+
+TIER = [
+    "src/a.integration.test.ts",
+    "src/b.integration.test.ts",
+    "tests/c.integration.test.ts",
+]
+# The tier's files among every kind of the package, and another package's file.
+COLLECTION = [
+    *({"package": "intake-server", "file": file} for file in TIER),
+    {"package": "intake-server", "file": "src/a.test.ts"},
+    {"package": "intake-server", "file": "src/a.functional.test.ts"},
+    {"package": "intake-server", "file": "src/a.functional.serial.test.ts"},
+    {"package": "contracts", "file": "tests/integration/local/x.integration.test.ts"},
+]
+
+
+def write_files(
+    root: Path,
+    directory: str,
+    ran: list[str] | None,
+    collection: object = COLLECTION,
+) -> None:
+    """A shard's case list and its copy of the collection list."""
+    shard = root / directory
+    if ran is not None:
+        lines = [
+            json.dumps({"file": file, "names": ["suite", "case"], "outcome": "pass"})
+            for file in ran
+            for _ in range(2)
+        ]
+        (shard / "inventory.jsonl").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8"
+        )
+    if collection is not None:
+        (shard / "collection.json").write_text(json.dumps(collection), encoding="utf-8")
+
+
+def two_shards(root: Path, first: list[str] | None, second: list[str] | None) -> None:
+    write_shard(root, "pg-0", "Integration (1/2)", PASSING)
+    write_shard(root, "pg-1", "Integration (2/2)", PASSING)
+    write_files(root, "pg-0", first)
+    write_files(root, "pg-1", second)
+
+
+class TierFilesTests(unittest.TestCase):
+    def rollup(self, root: Path, kinds: tuple[str, ...] = ("integration",)):
+        return publish(root, "success", "Intake integration", 2, kinds)
+
+    def test_shards_that_ran_each_file_of_the_tier_once_pass(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:2], TIER[2:])
+            markdown, code = self.rollup(root)
+
+        self.assertEqual(code, 0)
+        self.assertIn("Every shard succeeded.", markdown)
+        self.assertNotIn("Files the shards ran", markdown)
+
+    def test_a_shard_run_twice_fails(self) -> None:
+        # A fixed shard number in place of the matrix value: both jobs run the first shard.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:2], TIER[:2])
+            markdown, code = self.rollup(root)
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("Every shard succeeded.", markdown)
+        self.assertIn(
+            "2 files in more than one shard's case list: "
+            "src/a.integration.test.ts (Integration (1/2), Integration (2/2)), "
+            "src/b.integration.test.ts (Integration (1/2), Integration (2/2))",
+            markdown,
+        )
+        self.assertIn(
+            "1 file of the tier in no shard's case list: tests/c.integration.test.ts",
+            markdown,
+        )
+
+    def test_a_shard_left_out_fails(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:1], TIER[2:])
+            markdown, code = self.rollup(root)
+
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "1 file of the tier in no shard's case list: src/b.integration.test.ts",
+            markdown,
+        )
+        self.assertNotIn("more than one", markdown)
+
+    def test_a_file_of_another_tier_fails(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:2], [*TIER[2:], "src/a.functional.test.ts"])
+            markdown, code = self.rollup(root)
+
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "1 file in a case list and not of the tier: src/a.functional.test.ts",
+            markdown,
+        )
+
+    def test_the_functional_tier_is_its_parallel_and_serial_files(self) -> None:
+        ran = ["src/a.functional.test.ts"], ["src/a.functional.serial.test.ts"]
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, *ran)
+            _markdown, both = self.rollup(root, ("functional", "serial"))
+            markdown, parallel_only = self.rollup(root, ("functional",))
+
+        self.assertEqual(both, 0)
+        self.assertEqual(parallel_only, 1)
+        self.assertIn("not of the tier: src/a.functional.serial.test.ts", markdown)
+
+    def test_a_shard_with_no_case_list_or_collection_list_fails(self) -> None:
+        for missing, expected in (
+            (
+                "inventory.jsonl",
+                "Integration (2/2): no readable case list was uploaded",
+            ),
+            (
+                "collection.json",
+                "Integration (2/2): no readable collection list was uploaded",
+            ),
+        ):
+            with self.subTest(missing=missing), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                two_shards(root, TIER[:2], TIER[2:])
+                (root / "pg-1" / missing).unlink()
+                markdown, code = self.rollup(root)
+                self.assertEqual(code, 1)
+                self.assertIn(expected, markdown)
+
+    def test_no_collection_list_at_all_fails(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:2], TIER[2:])
+            for directory in ("pg-0", "pg-1"):
+                (root / directory / "collection.json").unlink()
+            markdown, code = self.rollup(root)
+
+        self.assertEqual(code, 1)
+        self.assertIn("No shard uploaded a collection list", markdown)
+
+    def test_unreadable_lists_fail(self) -> None:
+        for name, text in (
+            ("inventory.jsonl", "not json\n"),
+            ("inventory.jsonl", '{"names": []}\n'),
+            ("collection.json", "{"),
+            ("collection.json", '{"file": "x"}'),
+            ("collection.json", '[{"package": "intake-server"}]'),
+        ):
+            with self.subTest(name=name, text=text), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                two_shards(root, TIER[:2], TIER[2:])
+                (root / "pg-0" / name).write_text(text, encoding="utf-8")
+                markdown, code = self.rollup(root)
+                self.assertEqual(code, 1)
+                self.assertIn("Integration (1/2): no readable", markdown)
+
+    def test_shards_with_different_collection_lists_fail(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:2], TIER[2:])
+            write_files(root, "pg-1", None, COLLECTION[1:])
+            markdown, code = self.rollup(root)
+
+        self.assertEqual(code, 1)
+        self.assertIn("its collection list differs from another shard's", markdown)
+
+    def test_a_long_list_of_files_is_cut(self) -> None:
+        files = [f"src/f{index:02}.integration.test.ts" for index in range(30)]
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, [], [])
+            for directory in ("pg-0", "pg-1"):
+                write_files(
+                    root,
+                    directory,
+                    None,
+                    [{"package": "intake-server", "file": file} for file in files],
+                )
+            markdown, code = self.rollup(root)
+
+        self.assertEqual(code, 1)
+        self.assertIn("30 files of the tier in no shard's case list", markdown)
+        self.assertIn("src/f24.integration.test.ts, and 5 more", markdown)
+        self.assertNotIn("src/f25.integration.test.ts", markdown)
+
+    def test_a_vitest_junit_report_reads_as_the_built_in_runners_does(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_shard(root, "pg-0", "Integration (1/1)", VITEST)
+            markdown, code = publish(root, "success", "Intake integration", 1)
+
+        self.assertEqual(code, 1)
+        self.assertIn("1 shard, 3 tests, 1 failed, 1 skipped.", markdown)
+        self.assertIn(
+            "### Integration (1/1) — src/batch.integration.test.ts / batch > rejects a mismatch",
+            markdown,
+        )
+        self.assertIn("AssertionError: 2 !== 3", markdown)
+
+
 class ShardReportTests(unittest.TestCase):
     def test_success_lists_every_shard_and_passes(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -179,6 +401,7 @@ class ShardReportTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             write_shard(root, "only", "PostgreSQL 1/4", PASSING)
+            write_files(root, "only", TIER)
             summary = root / "summary.md"
             summary.write_text("previous\n", encoding="utf-8")
             stdout = io.StringIO()
@@ -189,6 +412,7 @@ class ShardReportTests(unittest.TestCase):
                     "SHARD_RESULT": "success",
                     "REPORT_TITLE": "Intake PostgreSQL",
                     "EXPECTED_SHARDS": "1",
+                    "TIER_KINDS": "integration",
                     "GITHUB_STEP_SUMMARY": str(summary),
                 },
                 clear=False,
@@ -236,6 +460,25 @@ class ShardReportTests(unittest.TestCase):
             ):
                 self.assertEqual(shard_report.main(), 2)
                 self.assertIn("EXPECTED_SHARDS", stderr.getvalue())
+
+    def test_main_needs_the_kinds_of_the_tier(self) -> None:
+        for value in (None, "", "integration process"):
+            environment = {
+                "REPORT_DIR": ".",
+                "SHARD_RESULT": "success",
+                "REPORT_TITLE": "Intake integration",
+                "EXPECTED_SHARDS": "4",
+            }
+            if value is not None:
+                environment["TIER_KINDS"] = value
+            stderr = io.StringIO()
+            with (
+                self.subTest(value=value),
+                mock.patch.dict(os.environ, environment, clear=True),
+                redirect_stderr(stderr),
+            ):
+                self.assertEqual(shard_report.main(), 2)
+                self.assertIn("TIER_KINDS", stderr.getvalue())
 
     def test_main_reports_a_missing_environment_variable(self) -> None:
         stderr = io.StringIO()

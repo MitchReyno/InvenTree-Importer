@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -18,7 +18,6 @@ import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, lotSession } from '#test/support/sessions.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

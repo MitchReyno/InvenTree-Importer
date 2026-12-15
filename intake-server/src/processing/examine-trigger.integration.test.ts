@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.service.ts'
 import assert from 'node:assert/strict'
@@ -7,7 +7,6 @@ import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

@@ -217,22 +217,22 @@ test('global setup and functional files can spawn', (t) => {
 
 test('each intake selector guards its cases and hooks at 60 seconds', () => {
   const selectors = Object.values(scripts).filter((s) => s.startsWith('tsx --test '))
-  assert.equal(selectors.length, 3)
+  assert.equal(selectors.length, 2)
   for (const script of selectors) {
     assert.match(script, /--test-timeout=60000 /)
     assert.ok(script.includes('--test-reporter=../tooling/test-placement/suite-reporter.mjs '))
     assert.match(script, /--import ..\/tooling\/test-placement\/guard.mjs/)
   }
 
-  // The unit and policy scripts run Vitest projects, which carry the same deadline, guard and
-  // one-suite rule.
-  for (const name of ['test', 'test:unit', 'test:policy']) {
+  // The other scripts run Vitest projects, which carry the same deadline, guard and one-suite
+  // rule.
+  for (const name of ['test', 'test:unit', 'test:policy', 'test:pg']) {
     assert.match(scripts[name], /^vitest run --project /)
   }
   const projects = vitestProjects('intake-server').map((project) => project.test)
   assert.deepEqual(
     projects.map((project) => project.name),
-    ['unit', 'policy'],
+    ['unit', 'policy', 'integration'],
   )
   for (const project of projects) {
     assert.equal(project.testTimeout, 60_000)

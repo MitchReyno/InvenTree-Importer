@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import type { PoolClient } from 'pg'
 import { assertMediaInputManifest } from '@invimport/contracts/media'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
@@ -31,7 +31,6 @@ import {
   mediaScopeFixture,
   type ScopeEvidence,
 } from '#test/support/media-input-scopes.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

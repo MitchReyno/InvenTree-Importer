@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { sql } from 'drizzle-orm'
@@ -9,7 +10,6 @@ import { recordingLog } from '#/events/log.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -20,7 +20,7 @@ describe('log-error-record', () => {
 
   test('a real duplicate key, wrapped in our error, logs the pg detail as its cause', async (t) => {
     const db = await isolatedDatabase({ migrate: false })
-    t.after(() => db.dispose())
+    testCleanup(t).after(() => db.dispose())
     await db.pool.query('CREATE TABLE logged_lots (lot_id text PRIMARY KEY, label text)')
     const insert = () =>
       executeDatabaseQuery(
@@ -56,7 +56,7 @@ describe('log-error-record', () => {
   test('a duplicate key in a capture write is logged leading with Capture’s own error', async (t) => {
     const log = recordingLog()
     const fixture = await manualFixture({ log })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const created = await fixture.http('/batches', {
       title: 'Duplicate revision',
       note: 'boundary',

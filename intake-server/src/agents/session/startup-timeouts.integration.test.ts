@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,7 +18,6 @@ import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
@@ -88,7 +88,7 @@ describe('startup-timeouts', () => {
 
   test('an admission timeout goes back to the queue twice, then fails as a startup timeout', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     const turns: string[] = []
@@ -122,7 +122,7 @@ describe('startup-timeouts', () => {
 
   test('a turn that runs resets the startup timeouts', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
 
@@ -147,7 +147,7 @@ describe('startup-timeouts', () => {
 
   test('a session claims no slot past the VM turn capacity', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await saveAgentSettings(
       fixture.api.pool,
       fixture.config,
@@ -174,7 +174,7 @@ describe('startup-timeouts', () => {
 
   test('a turn that started and was interrupted resets the startup timeouts', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
 
@@ -210,7 +210,7 @@ describe('startup-timeouts', () => {
 
   test('a first turn requeued after a startup timeout still runs when its inbox was withdrawn', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     let opened = 0
@@ -241,7 +241,7 @@ describe('startup-timeouts', () => {
 
   test('a claim waiting for the slot lock reads the VM capacity once it has the lock', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     await saveAgentSettings(
       fixture.api.pool,
       fixture.config,
@@ -281,7 +281,7 @@ describe('startup-timeouts', () => {
 
   test('an established session whose retry lost its only wake item goes back to idle', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
     let opened = 0
@@ -324,7 +324,7 @@ describe('startup-timeouts', () => {
 
   test('a session cancelled after its CLI timed out settles as cancelled, without a timeout', async (t) => {
     const fixture = await processingFixture()
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
 

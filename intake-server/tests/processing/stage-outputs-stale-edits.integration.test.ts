@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Edits to observations in Capture and Review, and what they make stale.
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
@@ -33,7 +33,6 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 
 useSystemClock()

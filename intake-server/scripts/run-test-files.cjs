@@ -34,8 +34,8 @@ const DEFAULT_CONCURRENCY = 2
 
 /** Set for a run with a name filter, where the intake guard gives no whole-file verdict. */
 const FILTERED_RUN = 'INTAKE_TEST_CASE_FILTER'
-/** Tells a Vitest project's global setup to leave the database sweep out. */
-const NO_SWEEP = 'INTAKE_TEST_NO_SWEEP'
+/** Tells a Vitest project to leave the database sweep out. */
+const { NO_SWEEP } = nodeProjects
 
 const RESULT_LINE =
   /^test-file (pass|fail) (\S+) runner=(\S+) passed=(\d+) failed=(\d+) skipped=(\d+)$/

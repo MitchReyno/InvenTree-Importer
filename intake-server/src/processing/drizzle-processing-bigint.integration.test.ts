@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
@@ -10,7 +10,6 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { loadProcessingAuthority } from '#/processing/authority.service.ts'
 import { processingAttempts, processingMessages } from '#/processing/schema.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 

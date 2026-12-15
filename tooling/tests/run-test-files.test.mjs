@@ -55,10 +55,11 @@ function planned(files, overrides, ownership = builtIn) {
   return launcher.plan(files, options(overrides), { ownership, tools })
 }
 
-test('intake unit and policy files are owned by Vitest, and the other kinds by the built-in runner', () => {
+test('intake unit, policy and integration files are owned by Vitest, and functional ones by the built-in runner', () => {
   assert.equal(nodeProjects.projectOf('intake-server', UNIT), 'unit')
   assert.equal(nodeProjects.projectOf('intake-server', 'tests/a/audit.policy.test.ts'), 'policy')
-  for (const file of [INTEGRATION, FUNCTIONAL, SERIAL]) {
+  assert.equal(nodeProjects.projectOf('intake-server', INTEGRATION), 'integration')
+  for (const file of [FUNCTIONAL, SERIAL]) {
     assert.equal(nodeProjects.runnerOf('intake-server', file), 'node:test')
   }
 })
@@ -491,7 +492,15 @@ async function real(t, files, argv, mode = 'local') {
   delete env.NODE_TEST_CONTEXT
   const code = await launcher.runTestFiles(
     launcher.parseArguments([...argv, ...(mode === 'legacy' ? [`--checkout=${directory}`] : [])]),
-    { packageRoot: join(directory, 'intake-server'), mode, env, stdout, stderr },
+    // The fixture checkout has no Vitest, so every file in it runs under the built-in runner.
+    {
+      packageRoot: join(directory, 'intake-server'),
+      mode,
+      env,
+      stdout,
+      stderr,
+      ownership: builtIn,
+    },
   )
   const results = launcher.parseResultLines(stdout.text())
   return { code, results, stderr: stderr.text(), swept: existsSync(swept) }

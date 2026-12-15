@@ -1,7 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { randomUUID } from 'node:crypto'
@@ -66,7 +67,6 @@ import {
   type SessionDriverContext,
 } from '#/agents/session/session-runner.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 
 useSystemClock()
@@ -950,7 +950,7 @@ describe('stage-briefs', () => {
     const { processingFixture } = await import('#test/support/processing.ts')
     for (const route of ['local', 'bridge'] as const) {
       const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-      t.after(() => fixture.dispose())
+      testCleanup(t).after(() => fixture.dispose())
       // The bridge route never has the switch: its worker refuses it, so it keeps `/6`.
       if (route === 'local') {
         fixture.config.syntheticRoute = 'local'
@@ -2205,7 +2205,7 @@ describe('stage-briefs', () => {
   test('a lineage’s first /7 attempt doesn’t inherit a /6 attempt’s pending retired-group instruction', async (t) => {
     const { processingFixture } = await import('#test/support/processing.ts')
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await photoWithNote(fixture, batchId, 'Tray', 'Packet A note')

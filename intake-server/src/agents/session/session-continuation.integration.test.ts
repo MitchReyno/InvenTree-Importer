@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe } from 'vitest'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
@@ -39,7 +39,6 @@ import {
   key,
 } from '#test/support/continuation.ts'
 import { executedTuples } from '@invimport/test-kit'
-import { describe } from 'node:test'
 
 useSystemClock()
 

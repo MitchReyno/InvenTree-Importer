@@ -396,6 +396,46 @@ One low note, fixed: a quoted word after a script call passed the check, which t
 
 This fix landed after round 3 and was not reviewed again; the loop is capped here, at three rounds, with nothing blocking in the last two.
 
+### PR-D: intake integration
+
+2026-12-16T03:30:11+11:00, PR-D, task 4. Base `3a694927a`, whose tier reports `pnpm tier:reports` took from `main`'s own run (49583187265): 1,052 cases in 121 integration files.
+
+The codemod converted all 121 files. By hand afterwards:
+
+- `session-continuation-groups.integration.test.ts`, the one file with subtests. Its parent case looped over seeded subtests, counted the ones that started and reported the count in `finally`. It is now a `describe` with that name: the seeded cases are generated as the file loads, from the same generator in the same order, and the count and its report moved to `afterAll`. The mapping drops the parent's one row. The parent's 300-second deadline (3,000 under `deep`) covered every case together; each case now has the project's 60 seconds, or none where the deep workflow passes `--timeout=none`.
+- `server.refusal.integration.test.ts`: one `t.mock.method` whose target is a cast, which the codemod does not read, became `vi.spyOn(...).mockImplementation(...)`.
+- Five `t.diagnostic` lines in three files write the same text to standard output. Three test callbacks lost the context parameter nothing else read.
+- `agent-settings.integration.test.ts` typed a helper's context inline as the built-in runner's; it takes `TestHooks`.
+
+Departures from the plan:
+
+- **`TestHooks.after` takes async hooks.** Eight call sites pass `{ after: own }`, the `own` of `ownedResources`, as a context, to `formedBatch` and `matchFixture`. Both helpers now take `TestHooks`, since a functional file still passes the built-in runner's context and an integration file Vitest's. `own` takes only functions that return a promise, so `TestHooks.after` is typed that way; `testCleanup` passes a hook on unchanged, and either taker awaits what it returns. `ownedResources` takes `TestHooks` itself and drops its cast. No runtime change: the test kit's own tests pass as they were.
+- **The no-sweep switch is read by the project list, not by the setup.** A test of the setup itself must import the database support, which the placement check refuses in a unit file. `vitestProjects` leaves the project's `globalSetup` out when `INTAKE_TEST_NO_SWEEP` is set, and a tooling probe runs the real `integration` project both ways. `design.md` says so.
+- **The shard report reads Vitest's JUnit as it is.** The plan expected a change. It labels a case by `classname` and `name`, which Vitest fills with the file and the `>`-joined path. A fixture holds it.
+- **`--maxWorkers` is in the script.** `test:pg` passes `--maxWorkers=${INTAKE_TEST_CONCURRENCY:-4}`, as it passed `--test-concurrency`. The collection check reads that argument as one that selects no file.
+- **The suite-reporter probe moved to the serial functional script**, the nearest script still on the built-in runner. Each probe starts a process, as a functional file must.
+
+Run locally through the launcher, against the disposable test server: 24 of the converted files, every one changed by hand among them, 290 cases, all passing, with a functional file (7 cases) beside them in two of the selections. One selection used the media runner's own arguments (`--no-sweep --concurrency=1`) and swept nothing. The shared development server is not running here, so `run-media-pg.cjs` itself was not run.
+
+The new rollup, run on the base's real shard reports with the current collection list beside each: both tiers reconcile, 121 integration files in four shards and 118 functional files in five.
+
+#### Adversarial pass before round 1 (PR-D)
+
+2026-12-16T03:30:11+11:00, PR-D, task 4. What the change does: moves 121 files to Vitest; adds the `integration` project with the sweep as its global setup; moves `test:pg`; names each shard report for both runners and uploads the collection list; makes the rollup hold the shards to the tier's files; reads the integration speed input from Vitest's JSON.
+
+- **A child process in an integration file.** A probe in the real `integration` project writes beside itself (allowed) and starts a child inside a `try` (refused, and the file fails). Passes.
+- **The sweep.** The same probe shows the setup runs before the file, and does not with the switch set. With `vitestProjects` ignoring the switch the probe fails; restored from a copy and compared.
+- **A shard run twice, a shard left out, another tier's file, no case list, no collection list, lists that differ between shards, unreadable lists.** Each fails the rollup, with a test. With the duplicate check off, and separately with the missing-file check off, the tests fail; restored from a copy and compared.
+- **A commit from before `--list`.** The shard step skips the list, and the rollup then fails with "No shard uploaded a collection list". That is the intended answer for a tier baseline of an old commit: its reports are still uploaded, and `tier_reports.py` reuses a run that failed.
+- **Both report names set on every shard.** A built-in tier reads `INTAKE_TEST_*` and a Vitest tier `TEST_*`. Nothing in either tier starts the other runner, so neither writes the file twice.
+- **The seeded group cases.** Labels come from the generator at load, so a name filter still finds one case; a filtered run reports the cases that started, as before (#727). A failing case no longer stops at a shared parent deadline.
+- **`{ after: own }`.** `testCleanup` gives `own` the hook unchanged; `own` awaits it. `match.integration.test.ts`, which uses it six times, passes.
+- **Speed report.** Four Vitest reports for one package add up in one table; tried with two.
+
+Found and fixed in the pass: my first version of the `TestHooks` change wrapped each hook in an async function, which the test kit's own test of the built-in path refuses (it holds that each hook is registered itself). It is now a type change only.
+
+Not covered: the full tier, which runs in CI only; the shard split, which the rollup's new check proves in CI; the deep workflow's integration jobs, dispatched on the PR's head under task 4.5.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { test, type TestContext } from 'node:test'
+import { test, type TestContext, describe } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,7 +12,6 @@ import { queueSessionResume, runSessionTurn } from '#/agents/session/session-run
 import { pendingSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { latestSessionFailures } from '#/agents/failures/failures.service.ts'
 import { transaction } from '#/db/database.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -28,9 +28,9 @@ describe('session-retirement', () => {
     profileId: 'shared-vm-agent/1' | 'shared-vm-agent/3' = 'shared-vm-agent/3',
   ) {
     const fixture = await processingFixture({ profileId })
-    t.after(() => fixture.dispose())
+    testCleanup(t).after(() => fixture.dispose())
     const root = await mkdtemp(join(tmpdir(), 'session-retirement-'))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     const started: string[] = []
     const deps = {
       pool: fixture.runner.pool,

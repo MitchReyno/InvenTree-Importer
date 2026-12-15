@@ -1,5 +1,6 @@
 import { capturedClock, useClock, useSystemClock } from '#test/support/clocks.ts'
-import { test } from 'node:test'
+import { test, describe, vi } from 'vitest'
+import { testCleanup } from '@invimport/test-kit'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { database } from '#/db/database.ts'
@@ -10,12 +11,11 @@ import {
   targetHealthReport,
 } from '#/header/binding.service.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { describe } from 'node:test'
 
 useSystemClock()
 
 describe('connection-health', () => {
-  test('the scheduler recovers without a browser and scoped snapshots survive a saturated ordinary pool', async (t) => {
+  test('the scheduler recovers without a browser and scoped snapshots survive a saturated ordinary pool', async () => {
     const db = await isolatedDatabase()
     const health = database(db.url, 1)
     const ordinary = database(db.url, 3)
@@ -47,8 +47,8 @@ describe('connection-health', () => {
       }
       const blockedAt = performance.now()
       await assert.rejects(requireHeaderContext(ordinary.pool, binding), /timeout/i)
-      t.diagnostic(
-        `ordinary pool checkout under saturation: ${Math.round(performance.now() - blockedAt)} ms`,
+      process.stdout.write(
+        `ordinary pool checkout under saturation: ${Math.round(performance.now() - blockedAt)} ms\n`,
       )
       status.start()
       const start = performance.now()
@@ -58,7 +58,7 @@ describe('connection-health', () => {
       assert.equal(probes, 1, 'startup probes without a browser request')
       const readAt = performance.now()
       const snapshots = await Promise.all(Array.from({ length: 8 }, () => status()))
-      t.diagnostic(`eight scoped snapshots: ${Math.round(performance.now() - readAt)} ms`)
+      process.stdout.write(`eight scoped snapshots: ${Math.round(performance.now() - readAt)} ms\n`)
       assert.ok(snapshots.every((snapshot) => snapshot.target.state === 'unavailable'))
       assert.equal(probes, 1)
       reachable = true
@@ -138,28 +138,28 @@ describe('connection-health', () => {
     // Installed before `Date` is mocked, so the observation's age stays on real time.
     useClock(t, capturedClock())
     try {
-      t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
       status.start()
-      t.mock.timers.tick(0)
+      vi.advanceTimersByTime(0)
       await first
       reachable = true
-      t.mock.timers.tick(1000)
+      vi.advanceTimersByTime(1000)
       assert.equal((await status.check()).target.state, 'reachable')
-      t.mock.timers.tick(3500)
+      vi.advanceTimersByTime(3500)
       assert.equal((await status.check()).target.state, 'reachable')
       assert.equal(probes, 2)
-      t.mock.timers.tick(26_499)
+      vi.advanceTimersByTime(26_499)
       await status()
       assert.equal(probes, 2)
       const next = new Promise<void>((resolve) => {
         finished = resolve
       })
-      t.mock.timers.tick(1)
+      vi.advanceTimersByTime(1)
       await next
       assert.equal(probes, 3)
     } finally {
       status.stop()
-      t.mock.timers.reset()
+      vi.useRealTimers()
       await db.dispose()
     }
   })
@@ -198,7 +198,7 @@ describe('connection-health', () => {
         await delay(20)
       }
     }
-    t.after(async () => {
+    testCleanup(t).after(async () => {
       status.stop()
       await health.close()
       await db.dispose()

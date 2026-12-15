@@ -97,11 +97,10 @@ function expectedNames(name) {
     .sort()
 }
 
-// The built-in runner's globs. The unit and policy scripts select through Vitest projects, below.
-const INTAKE_VITEST_SCRIPTS = ['test', 'test:unit', 'test:policy']
+// The built-in runner's globs. The other scripts select through Vitest projects, below.
+const INTAKE_VITEST_SCRIPTS = ['test', 'test:unit', 'test:policy', 'test:pg']
 
 for (const [name, pattern] of Object.entries({
-  'test:pg': '*.integration',
   'test:process:parallel': '*.functional',
   'test:process:serial': '*.functional.serial',
 })) {
