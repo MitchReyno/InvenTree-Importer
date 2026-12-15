@@ -80,3 +80,7 @@ Blocking counts by round: 5, 3, 4, 2.
 ### Adversarial pass before round 5
 
 Tried the reconciliation against a package with one runner (one report, every file has a row) and with both (the kept file's row required); tried the `execve` wrapper's install on a Vitest fork and on the built-in runner (installed once in each, not twice). Searched `tooling/test-placement/guard.mjs` and `intake-guard.mjs` for other set-up done only on the built-in runner's path: the case counter and the exit verdict (both already in the design) and the `execve` wrapper. Nothing else found.
+
+### Round 5 (commit a9842034b, 2026-12-15)
+
+No blocking finding. Three notes for delivery PRs, folded into the plan: keep the exit-listener guard fixture on the Vitest path (PR-A), map a one-shot mock to `mockImplementationOnce` (conversion table), and show the fast baseline's aggregate run keeps both suites' reports (PR-C).

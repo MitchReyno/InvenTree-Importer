@@ -28,6 +28,7 @@ Runner features the four packages use, counted on `8270c6df7`: 518 files import 
 | `before`, `after` in a `describe` | `beforeAll`, `afterAll` |
 | `t.after(fn)` | `t.onTestFinished(fn)` |
 | `t.mock.method(obj, name, impl)`, `mock.method` | `vi.spyOn(obj, name).mockImplementation(impl)` |
+| `mock.method(obj, name, impl, { times: 1 })` | `vi.spyOn(obj, name).mockImplementationOnce(impl)` |
 | `spy.mock.restore()` | `spy.mockRestore()` |
 | `t.mock.timers.enable({ apis, now })` | `vi.useFakeTimers({ toFake, now })` |
 | `timers.tick(ms)`, `timers.setTime(ms)` | `vi.advanceTimersByTime(ms)`, `vi.setSystemTime(ms)` |

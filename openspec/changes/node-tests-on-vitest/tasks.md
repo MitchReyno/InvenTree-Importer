@@ -45,7 +45,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 
 - [ ] 1.1 Move the Vitest runner to `tooling/test-placement/` and point the frontend at it, with the frontend suite unchanged.
 - [ ] 1.2 Add the shared setup that returns to real timers, and the leak test.
-- [ ] 1.3 Make `vitest-guard.mjs` take the package's policy, installing the intake `process.execve` wrapper under both runners, with a guarded fixture per package and the `execve` fixture, and move the collection check and the static placement checker to read Vitest projects. Extend the collection check to every script, aggregate and CI entry point, with its fixtures.
+- [ ] 1.3 Make `vitest-guard.mjs` take the package's policy, installing the intake `process.execve` wrapper under both runners, with a guarded fixture per package, the `execve` fixture and the existing exit-listener fixture kept on the Vitest path (the launch is refused and the run fails), and move the collection check and the static placement checker to read Vitest projects. Extend the collection check to every script, aggregate and CI entry point, with its fixtures.
 - [ ] 1.4 Add the top-level-case check to the runner and extend the ESLint rule to both runners.
 - [ ] 1.5 Write the characterisation test of teardown order. Add `testCleanup` to `test-kit` and use it in `ownedResources` and the seven support modules, importing nothing from `vitest`. Search for tests that register several cleanup hooks and depend on order.
 - [ ] 1.6 Bring the codemod from the trial branch under `tooling/`, with tests for each row of the conversion table.
@@ -73,7 +73,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - [ ] 3.1 Confirm the prerequisites and tell the three other changes' sessions the PR is opening.
 - [ ] 3.2 Record the base case lists, run the codemod, and convert the subtest files by hand, each with its reviewed mapping.
 - [ ] 3.3 Add the `unit` and `policy` projects and the scripts, and extend the collection check so no intake file runs under both runners or neither at any CI entry point.
-- [ ] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names.
+- [ ] 3.4 Move the Unit and Policy CI jobs, their budgets and coverage, keeping the check names. Run the aggregate `test` script with the fast baseline's report destinations and show both suites in the artifacts.
 - [ ] 3.5 Compare the case lists, run the two mutations, and record the CI timing.
 
 ## 4. Intake integration
