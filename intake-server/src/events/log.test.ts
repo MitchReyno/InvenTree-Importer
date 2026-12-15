@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MANUAL_WALL_START, manualClock, useClock } from '#test/support/clocks.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
 import { captureLogs, startLogCapture } from '#test/support/logs.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
@@ -276,5 +277,50 @@ describe('log', () => {
     const record = single(captured)
     assert.equal('absent' in record, false)
     assert.deepEqual(record.circular, { name: 'loop', self: '[Circular]' })
+  })
+  test('fields shaped like a request or a reply keep the record’s event and other fields', (t) => {
+    useClock(t, manualClock().clock)
+    const captured = captureLogs(t)
+    log.info({ event: 'request_seen', method: 'GET', headers: { host: 'h' }, socket: {} })
+    log.info({ event: 'reply_seen', status: 200, setHeader: () => undefined })
+    assert.deepEqual(
+      captured.records.map(({ event, method, headers, status }) => [
+        event,
+        method,
+        headers,
+        status,
+      ]),
+      [
+        ['request_seen', 'GET', { host: 'h' }, undefined],
+        ['reply_seen', undefined, undefined, 200],
+      ],
+    )
+  })
+
+  test('a null req, res or error keeps the record’s identifier and message', (t) => {
+    useClock(t, manualClock().clock)
+    const captured = captureLogs(t)
+    log.error({ event: 'request_failed', request_id: 'r-1', req: null, res: null }, 'kept')
+    log.error({ event: 'read_failed', error: null })
+    const [first, second] = captured.records
+    assert.deepEqual(
+      [first!.event, first!.request_id, first!.message],
+      ['request_failed', 'r-1', 'kept'],
+    )
+    const error = second!.error as ErrorRecord
+    assert.equal(error.cause?.type, 'non_error')
+    assert.equal(error.cause?.message, 'null')
+  })
+
+  test('a cut-down record of an unmatched request keeps its null route', (t) => {
+    useClock(t, manualClock().clock)
+    const captured = captureLogs(t)
+    const filler = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => [`filler_${index}`, 'x'.repeat(4096)]),
+    )
+    log.info({ event: 'request_completed', route: null, ...filler })
+    const record = single(captured)
+    assert.equal(record.route, null)
+    assert.equal(typeof record.truncated_bytes, 'number')
   })
 })

@@ -136,6 +136,46 @@ test('a parameter named log that is still passed on is renamed wherever it is us
   )
 })
 
+/** Every name the text declares as `log`, other than through an import. */
+function localLogBindings(text) {
+  const ts = require('typescript')
+  const source = ts.createSourceFile('file.ts', text, ts.ScriptTarget.Latest, true)
+  const found = []
+  const visit = (node) => {
+    const declares =
+      ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)
+    if (declares && ts.isIdentifier(node.name) && node.name.text === 'log') {
+      found.push(node.getText(source))
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
+}
+
+test('a local named log that the rewrite leaves unused is renamed, so calls reach the import', () => {
+  for (const binding of ['const log = target.log', 'const { log } = target']) {
+    const result = converted(
+      [
+        'export function read(target: Target) {',
+        `  ${binding}`,
+        '  try {',
+        '    return target.read()',
+        '  } catch (error) {',
+        "    log.write('scan_failed', { error })",
+        '    return undefined',
+        '  }',
+        '}',
+      ].join('\n'),
+    )
+    assert.equal(result.converted, 1)
+    assert.deepEqual(localLogBindings(result.text), [], result.text)
+    assert.match(result.text, /log\.warn\(\{ event: 'scan_failed', error \}\)/)
+    assert.ok(result.text.startsWith(IMPORT), result.text)
+    assert.deepEqual(result.manual, ['2: `log` is no longer used; remove it'])
+  }
+})
+
 test('a logger with another name that is still passed on keeps its name', () => {
   const text = [
     IMPORT,

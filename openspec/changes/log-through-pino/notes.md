@@ -75,3 +75,17 @@ Done by the implementing agent on the first commit.
 - **State.** The logger's role, minimum and stream are process state set by `configureLog` at the entry point and by `swapLogStream` in tests. Captures restore both in any order (`log.test.ts`).
 - **Tried to break.** Every call shape of the contract through `log`, a child logger, `request.log` (in the handler and after the response) and `fastify.log`; a 70 KB POST over a real socket (the context survives body parsing); two requests held in flight and released in reverse order; a timer started before a request firing during it; a pooled connection ended after the request that opened it (found the defect above, fixed); captures stopped out of order (found that an ended capture's settings stayed in force, fixed); a nested value with a throwing getter and a circular value; a tool whose transaction cannot get a connection; the web process stopped at `error` and at the default level.
 - **Left open as known issues:** a credential that spells part of an event code (#945); a background resource first started inside a request keeps that request's ID on its later records (#946).
+
+### PR-A round 1 (GPT-6.2 Sol, head `4eb77c378`, 2026-12-16)
+
+One blocking finding, six non-blocking.
+
+- **Blocking, fixed: the codemod left a local `log` in place.** A local such as `const log = target.log` that the rewrite leaves unused was only reported, so the converted `log.warn(…)` beside it still called the old logger (`capture/catalogue.ts`, `shared-vm/credentials/credential-command.ts`). The codemod now renames it to `_log` in the same edit and still reports it for removal; a test checks no local `log` remains.
+- **Fixed: fields shaped like a request or reply lost the record's event.** Pino takes top-level `method`, `headers` and `socket` (or a `setHeader` function) for the object itself. The call hook drops `socket` and `setHeader`, neither of which JSON can carry.
+- **Fixed: a null `req` or `res` threw in the serializer** and cost the record its identifier and message. Both serializers accept null.
+- **Fixed: `error: null`** (a caught `throw null`) was dropped; it is recorded as a non-error cause again. `error: undefined` stays #725.
+- **Fixed: the cut-down record dropped `route: null`**, which marks an unmatched request.
+- **Fixed: task 2.8's text** named a `pnpm dev` listing; it now names the evidence attached.
+- **Left as a known issue:** a credential used as a property name is not redacted (#948, Low), per the standing decision on redaction edge cases.
+
+Impact check of these fixes: the hook's two deletions touch only fields JSON cannot write; no caller passes them. The serializers' callers are Pino alone. `fields.error !== undefined` changes only the null case; search `git grep -n "error: null" -- intake-server/src` finds no log call that passes it today. `cutDownLine` is read only by `finishedLine`; the byte bound holds, since `route: null` is shorter than any kept route string. The codemod change affects only a symbol that hides `log` and is unused; its other ten tests pass unchanged.

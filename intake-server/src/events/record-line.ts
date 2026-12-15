@@ -25,6 +25,7 @@ export interface Envelope {
 }
 
 /** Every string in a value passed through `transform`, keys left alone. */
+// TODO(#948): a credential used as a property name is written as it is.
 function mapStrings(
   value: unknown,
   transform: (text: string, key: string) => string,
@@ -150,6 +151,10 @@ function cutDownLine(record: LogRecord, wholeBytes: number): string {
     if (typeof value === 'string') {
       kept[key] = clipped(value, MAX_IDENTITY_CHARS)
     }
+  }
+  // An unmatched request's record says so with a null route.
+  if (record.route === null) {
+    kept.route = null
   }
   if (isErrorRecord(record.error)) {
     const { type, code } = record.error

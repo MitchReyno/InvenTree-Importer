@@ -97,7 +97,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - [x] 2.5 Have `tests/support/web-logging.ts` and the tool-server fixtures collect from both the recorder they still pass to unconverted routes and `captureLogs`, as one list (D10). Every existing assertion, such as the projection-fault test's `live_socket_closed` beside `request_completed`, keeps passing unchanged. Install a clock in these fixtures through `tests/support/clocks.ts`, since a capturing test now reads the process-wide clock, and keep the one the request-recorder sequence test already installs.
 - [x] 2.6 Move every test that reads `request_failed`, `tool_request_failed` or `session_tool_failed` straight from a recorder to `captureLogs`, including `src/events/log.pg-cause.integration.test.ts`. Find them by search and record the matches in `notes.md`.
 - [x] 2.7 RED then GREEN in `tooling/tests/dev-log-format.test.cjs`: a record with `message` and no `event` renders as a structured line, one with both shows both, and an event record with no `time` renders as it does today.
-- [x] 2.8 Run the verification commands; attach a `pnpm dev` start and stop listing to the PR.
+- [x] 2.8 Run the verification commands; attach to the PR a start and stop listing of the real web process, rendered by the launcher's formatter. A full `pnpm dev` run was not made, since it also starts the agent VM; `notes.md` records the substitution.
 
 ## 3. Convert the web process and its services
 

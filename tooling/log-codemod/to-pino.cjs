@@ -314,7 +314,10 @@ function convert(fileName, text, levels) {
     }
     if (unused && !isSignatureBinding(declaration)) {
       manual.push(`${lineOf(source, declaration)}: \`${symbol.name}\` is no longer used; remove it`)
-      continue
+      // Left under its own name, a local `log` would take the converted calls from the import.
+      if (!hidingLog.has(symbol)) {
+        continue
+      }
     }
     const renamed = `_${symbol.name}`
     const name = declaration.name

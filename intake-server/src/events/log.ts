@@ -194,6 +194,19 @@ function givenFields(first: unknown, bound: ReadonlySet<string>): Record<string,
 }
 
 /**
+ * Pino takes top-level fields shaped like a Node request or response for the object itself and
+ * writes them under `req` or `res` alone. Neither marker field can be written as JSON, so both go.
+ */
+function withoutHttpShape(fields: Record<string, unknown>) {
+  if (fields.method && fields.headers && fields.socket) {
+    delete fields.socket
+  }
+  if (typeof fields.setHeader === 'function') {
+    delete fields.setHeader
+  }
+}
+
+/**
  * A log call's arguments as Pino is given them: plain fields, a message and any format arguments.
  * An `error` or `err` value becomes an error record under `error`, before Pino can read the
  * error's message. A call with neither a string `event` nor a message gets the fixed one.
@@ -203,7 +216,7 @@ function normalisedCall(args: readonly unknown[], bound: ReadonlySet<string>): P
   const messageFirst = first !== null && first !== undefined && typeof first !== 'object'
   const { err, message: messageField, ...fields } = givenFields(first, bound)
   // TODO(#725): an explicit `error: undefined` (a caught `throw undefined`) is dropped here.
-  const thrown = fields.error ?? err
+  const thrown = fields.error !== undefined ? fields.error : err
   if (thrown === undefined) {
     delete fields.error
   } else {
@@ -211,6 +224,7 @@ function normalisedCall(args: readonly unknown[], bound: ReadonlySet<string>): P
     fields.error = errorRecord(thrown, caughtBy)
   }
 
+  withoutHttpShape(fields)
   const given = messageFirst ? first : rest[0]
   const formatArguments = messageFirst ? rest : rest.slice(1)
   if (given !== undefined && given !== null) {
@@ -288,8 +302,8 @@ class Channel {
           level: (label) => ({ level: PINO_LEVELS[label] ?? 'error' }),
         },
         serializers: {
-          req: (request: { method?: unknown }) => ({ method: request.method }),
-          res: (reply: { statusCode?: unknown }) => ({ status: reply.statusCode }),
+          req: (request?: { method?: unknown } | null) => ({ method: request?.method }),
+          res: (reply?: { statusCode?: unknown } | null) => ({ status: reply?.statusCode }),
         },
         mixin(_fields, _level, logger) {
           const bound = boundTo(logger)
