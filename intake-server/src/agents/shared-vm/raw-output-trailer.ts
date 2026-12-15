@@ -1,6 +1,7 @@
 // A VM turn's raw output record crosses each hop as a trailing `{ raw_output }` frame, sent after
 // the unchanged terminal frame. The outcome never waits on it: each receiver latches the terminal
 // result first, then reads the trailer within a bound and checks it, or goes on without one.
+import { clock } from '#/time/clock.ts'
 import type { Duplex } from 'node:stream'
 import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/contracts'
 import type { RawOutputSource } from '#/agents/raw-output.ts'
@@ -97,12 +98,11 @@ export interface TrailerWait {
   socket: Duplex
   route: TrailerRoute
   hop: TrailerHop
-  /** The capture cutoff, on the `performance.now()` clock. */
+  /** The capture cutoff, a `clock.now()` reading. */
   cutoff: number
   /** Worker shutdown; drops the record alone. */
   signal?: AbortSignal
   waitMs?: number
-  now?: () => number
 }
 
 /**
@@ -111,8 +111,7 @@ export interface TrailerWait {
  * abort loses the record and nothing else, and the socket is destroyed either way.
  */
 export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureDto | undefined> {
-  const now = wait.now ?? (() => performance.now())
-  const started = now()
+  const started = clock.now()
   const limit = Math.min(wait.waitMs ?? RAW_OUTPUT_TRAILER_WAIT_MS, wait.cutoff - started)
   // A frame read after this, though it beat an overdue timer, is late.
   const deadline = started + limit
@@ -137,7 +136,7 @@ export async function awaitTrailer(wait: TrailerWait): Promise<RawOutputCaptureD
     wait.signal?.addEventListener('abort', onAbort, { once: true })
   })
 
-  const late = () => expired || now() >= deadline || Boolean(wait.signal?.aborted)
+  const late = () => expired || clock.now() >= deadline || Boolean(wait.signal?.aborted)
 
   /** Runs `work` as a capture unit of its own, unless the wait ends first. */
   const inUnit = async <T>(work: () => T): Promise<T | 'late' | 'unreadable'> => {
@@ -206,7 +205,7 @@ export function trailerSource(
   read: () => Promise<RawOutputCaptureDto | undefined>,
   socket: { destroy(): void },
   discarded: AbortSignal,
-  /** The capture cutoff on the `performance.now()` clock; a socket still unread then is closed. */
+  /** The capture cutoff, a `clock.now()` reading; a socket still unread then is closed. */
   cutoff: number,
 ): RawOutputSource {
   let started = false
@@ -226,7 +225,7 @@ export function trailerSource(
   } else {
     discarded.addEventListener('abort', close, { once: true })
     // A settlement that runs past the cutoff can no longer use the record: nothing waits for it.
-    expiry = setTimeout(close, Math.max(0, cutoff - performance.now()))
+    expiry = setTimeout(close, Math.max(0, cutoff - clock.now()))
     expiry.unref()
   }
   return {
@@ -244,18 +243,15 @@ export function trailerSource(
 }
 
 /** The milliseconds left before `cutoff`, as sent to the next hop. */
-export function remainingMs(cutoff: number, now: () => number = () => performance.now()) {
-  return Math.max(0, Math.floor(cutoff - now()))
+export function remainingMs(cutoff: number) {
+  return Math.max(0, Math.floor(cutoff - clock.now()))
 }
 
 /**
  * The local cutoff from a hop's `raw_output` field, which carries the milliseconds left when it
  * was sent, or undefined when the field is absent or malformed.
  */
-export function receivedCutoff(
-  field: unknown,
-  now: () => number = () => performance.now(),
-): number | undefined {
+export function receivedCutoff(field: unknown, receivedAt: number): number | undefined {
   if (!field || typeof field !== 'object' || Array.isArray(field)) {
     return undefined
   }
@@ -263,5 +259,5 @@ export function receivedCutoff(
   if (typeof left !== 'number' || !Number.isSafeInteger(left) || left < 0) {
     return undefined
   }
-  return now() + left
+  return receivedAt + left
 }

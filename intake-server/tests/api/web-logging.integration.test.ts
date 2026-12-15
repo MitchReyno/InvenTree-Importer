@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { connect } from 'node:net'
@@ -21,6 +21,8 @@ import { registerAttention } from '#/attention/routes.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 import { loggedServer, until } from '#test/support/web-logging.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('web-logging', () => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -154,7 +156,7 @@ describe('web-logging', () => {
       },
     } as unknown as Pool
     const server = await loggedServer((app, log, config) => {
-      registerLive(app, pool, config, undefined, log, systemClock)
+      registerLive(app, pool, config, undefined, log)
     })
     t.after(() => server.app.close())
     const socket = new WebSocket(`ws://127.0.0.1:${server.port}/api/v1/live`, {
@@ -223,7 +225,7 @@ describe('web-logging', () => {
   })
 
   test('a failing target-health scope read warns once with its cause and recovers only after a read works', () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const report = targetHealthReport(log)
     const cause = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })
     const scopeEvents = () =>
@@ -285,7 +287,7 @@ describe('web-logging', () => {
       Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))
     const pool = { query: refused, connect: refused } as unknown as Pool
     const server = await loggedServer((app, _log, config) => {
-      registerOperatorReview(app, pool, config as never, discardLog(systemClock))
+      registerOperatorReview(app, pool, config as never, discardLog())
     })
     t.after(() => server.app.close())
     const response = await server.send({ path: `/api/v1/batches/${batch}/operator-review` })

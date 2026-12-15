@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -107,13 +106,7 @@ describe('fill-confirmations', () => {
       [reel.id],
     )
     await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
-    await applyPendingIdentityWork(
-      fixture.writer.pool,
-      fixture.config,
-      undefined,
-      undefined,
-      systemClock,
-    )
+    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
     await settleMatch(fixture, reader)
     const context = fixture.config.targetContextId
     const category = randomUUID()

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -15,6 +16,8 @@ import { nativeAgentHost } from '#/agents/environment.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { FIXTURES } from '#test/support/paths.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('model-catalog-cli', () => {
   const fakeCli = join(FIXTURES, 'model-catalog-cli.cjs')

@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -60,7 +59,7 @@ describe('media-busy-decoder', () => {
         },
         work(worker = 0) {
           return processMediaCommand(pools[worker]!.pool, store, binding, image ?? unusedImage, {
-            log: discardLog(systemClock),
+            log: discardLog(),
           })
         },
         async version(label: string) {

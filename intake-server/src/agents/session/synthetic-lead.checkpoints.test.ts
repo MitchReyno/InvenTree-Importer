@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's turns over a saved checkpoint, including one an earlier release wrote.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,6 +23,8 @@ import {
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('synthetic-lead.checkpoints', () => {
   test('an unreadable checkpoint fails the turn instead of starting afresh', async () => {

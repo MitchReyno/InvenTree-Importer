@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { selectStreamHead } from '#/db/stream.repository.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -944,7 +944,6 @@ async function observeDefault(
   model: 'location' | 'company',
   record: { pk: string; name: string },
   mapping: CaptureObservationDto['mapping'] | undefined,
-  clock: Pick<Clock, 'wallNow'>,
 ) {
   const value = {
     id: randomUUID(),
@@ -974,18 +973,13 @@ async function observeDefault(
  * Copies the app-level defaults into a new batch's first revision through the same writes the
  * Batch settings pickers use, so the observations, selection, intent and context all agree.
  */
-async function applyCreationDefaults(
-  c: PoolClient,
-  b: Batch,
-  defaults: CreationDefaults,
-  clock: Pick<Clock, 'wallNow'>,
-) {
+async function applyCreationDefaults(c: PoolClient, b: Batch, defaults: CreationDefaults) {
   const base = captureIntentFromLegacy(undefined)
   const location = defaults.location
     ? {
         mode: 'set' as const,
         value: {
-          ...(await observeDefault(c, b, 'location', defaults.location, undefined, clock)),
+          ...(await observeDefault(c, b, 'location', defaults.location, undefined)),
           model: 'location' as const,
         },
       }
@@ -994,14 +988,11 @@ async function applyCreationDefaults(
     ? {
         mode: 'existing' as const,
         reference: {
-          ...(await observeDefault(
-            c,
-            b,
-            'company',
-            defaults.supplier,
-            { kind: 'company', manufacturer: defaults.supplier.manufacturer, supplier: true },
-            clock,
-          )),
+          ...(await observeDefault(c, b, 'company', defaults.supplier, {
+            kind: 'company',
+            manufacturer: defaults.supplier.manufacturer,
+            supplier: true,
+          })),
           model: 'company' as const,
         },
       }
@@ -1566,12 +1557,7 @@ export interface CaptureHooks {
   ): Promise<void>
 }
 
-export function captureService(
-  pool: Pool,
-  config: Binding,
-  hooks: CaptureHooks | undefined,
-  clock: Pick<Clock, 'wallNow'>,
-) {
+export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
   const command = (
     action: string,
     resource: string,
@@ -1641,7 +1627,7 @@ export function captureService(
         const b = await batch(c, config, id)
         await note(c, b, null, input.note)
         if (defaults) {
-          await applyCreationDefaults(c, b, defaults, clock)
+          await applyCreationDefaults(c, b, defaults)
         }
         await retainRevision(c, b, input)
         return snapshot(c, config, id)

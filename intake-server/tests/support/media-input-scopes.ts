@@ -1,4 +1,3 @@
-import { systemClock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import sharp from 'sharp'
@@ -127,7 +126,7 @@ export async function mediaScopeFixture(): Promise<MediaScopeFixture> {
       targetId: authority.target,
       targetContextId: authority.context,
     }
-    const capture = captureService(db.pool, binding, undefined, systemClock)
+    const capture = captureService(db.pool, binding)
     let batch = captureValue(
       await capture.create(randomUUID(), { title: 'Owned input scopes', note: '' }),
     )

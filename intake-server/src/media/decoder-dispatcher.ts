@@ -40,7 +40,7 @@ export function createDecoderDispatcher(
   image: string | undefined,
   capacity: 1 | 2,
   launch: (image: string, packet: Buffer) => Promise<Buffer>,
-  log: EventLog = discardLog(clock),
+  log: EventLog = discardLog(),
 ) {
   type Lease = {
     token: string

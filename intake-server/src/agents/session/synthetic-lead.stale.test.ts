@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's stale proposals, and which observations an identity cites.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -25,6 +26,8 @@ import {
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('synthetic-lead.stale', () => {
   test('a stale lot proposal is planned again on a fresh read within the turn', async () => {

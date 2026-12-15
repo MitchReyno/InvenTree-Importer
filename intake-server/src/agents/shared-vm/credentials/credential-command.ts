@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 // The paired command endpoint manages token, sign-in and API-key versions. Like the status endpoint, only the paired coordinator can connect, and it
 // needs no management key. It is a socket of its own, so the status socket keeps no action.
@@ -664,7 +664,6 @@ export interface ClaudeVersionRunnerOptions {
   /** The models-endpoint check, through the Anthropic-only egress. */
   check: (token: string) => Promise<TokenCheck>
   keeper: RetireClient
-  now?: () => Date
 }
 
 /**
@@ -745,7 +744,7 @@ async function legacyChange(
   const after = await options.store.replaceDefault(replacement)
   // The change is made: a removal the keeper can't answer stays recorded for the next change or
   // start, and the answer still reports the save.
-  const log = options.log ?? discardLog(systemClock)
+  const log = options.log ?? discardLog()
   await resumeChange(options).catch((error: unknown) => {
     log.write('claude_replaced_removal_unfinished', { error })
   })
@@ -788,7 +787,7 @@ async function checkToken(
 
 async function listVersions(options: ClaudeVersionRunnerOptions): Promise<GuestCommandAnswer> {
   const listed = await options.store.list()
-  const now = (options.now ?? (() => new Date()))().getTime()
+  const now = clock.wallNow().getTime()
   return {
     provider: 'claude',
     outcome: 'versions',
@@ -844,7 +843,6 @@ export function claudeVersionRunner(options: ClaudeVersionRunnerOptions): Comman
 export interface CodexRunnerOptions {
   account: Pick<CodexAccount, 'action' | 'deleteVersion'>
   store: VersionStore
-  now?: () => Date
 }
 
 /** Frames what `CodexAccount.action` returned as the command's answer. */
@@ -876,7 +874,7 @@ function codexActionAnswer(result: CodexActionResult): SubscriptionAnswer {
 
 async function codexVersions(options: CodexRunnerOptions): Promise<GuestCommandAnswer> {
   const listed = await options.store.list()
-  const now = (options.now ?? (() => new Date()))().getTime()
+  const now = clock.wallNow().getTime()
   return {
     provider: 'codex',
     outcome: 'versions',
@@ -996,7 +994,7 @@ export async function startCommandService(
   run: CommandRunner,
   pairDirectory: string,
   socketPath: string,
-  log: EventLog = discardLog(systemClock),
+  log: EventLog = discardLog(),
 ) {
   let identity: Awaited<ReturnType<typeof pairing>>
   try {

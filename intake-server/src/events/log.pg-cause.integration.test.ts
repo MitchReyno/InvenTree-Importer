@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -37,7 +36,7 @@ describe('log-error-record', () => {
     } catch (error) {
       caught = new LotWriteFailed('lot write failed', { cause: error, context: { lot_id: 'L-7' } })
     }
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     log.write('match_scan_failed', { error: caught })
 
     const recorded = log.records[0]!.error as ErrorRecord
@@ -55,7 +54,7 @@ describe('log-error-record', () => {
   })
 
   test('a duplicate key in a capture write is logged leading with Capture’s own error', async (t) => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const fixture = await manualFixture({ log })
     t.after(() => fixture.dispose())
     const created = await fixture.http('/batches', {

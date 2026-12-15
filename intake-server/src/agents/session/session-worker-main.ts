@@ -1,5 +1,4 @@
 import '#/time/install.ts'
-import { systemClock } from '#/time/clock.ts'
 import {
   RAW_OUTPUT_RETENTION,
   RAW_OUTPUT_STORE_DEADLINE_MS,
@@ -356,7 +355,6 @@ async function main(log: EventLog) {
       : undefined
     tools = await startSessionToolServer({
       log,
-      clock: systemClock,
       evidenceImage,
       evidenceDelivery: evidenceDeliveryMode,
       pool: db.pool,
@@ -585,7 +583,7 @@ async function main(log: EventLog) {
         })
         // Research's amendments and match notes, recorded on the runner connection, are merged
         // here; a piece that fails stays pending for the next pass.
-        await applyPendingIdentityWork(writer.pool, config, undefined, identityWork, systemClock)
+        await applyPendingIdentityWork(writer.pool, config, undefined, identityWork)
         // Unclaimed `/7` lots are grouped into sessions here, after Match has had its say.
         await claimLotGroups(writer.pool, config, claimRuns)
       }
@@ -769,13 +767,7 @@ function sessionStopCode(error: unknown) {
   return code
 }
 
-runEntrypoint(
-  'session-worker',
-  main,
-  undefined,
-  {
-    event: 'session_agent_stopped',
-    code: sessionStopCode,
-  },
-  systemClock,
-)
+runEntrypoint('session-worker', main, undefined, {
+  event: 'session_agent_stopped',
+  code: sessionStopCode,
+})

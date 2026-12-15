@@ -1,10 +1,12 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { captureRead } from '#/capture/read.ts'
 import { recordingLog } from '#/events/log.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-read', () => {
   test('capture read accepts only exact identity and bounded complete data; no absence from failed reads', async () => {
@@ -12,7 +14,7 @@ describe('capture-read', () => {
     const read = captureRead(async (op) => {
       operations.push(op)
       return new Response('{"pk":"9007199254740993","name":"100 Ω"}')
-    }, discardLog(systemClock))
+    }, discardLog())
     assert.deepEqual(await read({ model: 'part', pk: '9007199254740993' }), { label: '100 Ω' })
     assert.deepEqual(operations, [{ kind: 'get_part', pk: '9007199254740993' }])
     for (const [body, status] of [
@@ -26,7 +28,7 @@ describe('capture-read', () => {
       await assert.rejects(
         captureRead(
           async () => new Response(body, { status }),
-          discardLog(systemClock),
+          discardLog(),
         )({ model: 'part', pk: '93' }),
         /inventory_read_unavailable/,
       )
@@ -34,7 +36,7 @@ describe('capture-read', () => {
     assert.deepEqual(
       await captureRead(
         async () => new Response('{"pk":104,"name":"Drawer 4"}'),
-        discardLog(systemClock),
+        discardLog(),
       )({
         model: 'location',
         pk: '104',
@@ -44,7 +46,7 @@ describe('capture-read', () => {
   })
 
   test('a refused answer whose body has already failed keeps the upstream status in its log record', async () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const body = new ReadableStream({
       start(controller) {
         controller.error(new Error('connection reset'))

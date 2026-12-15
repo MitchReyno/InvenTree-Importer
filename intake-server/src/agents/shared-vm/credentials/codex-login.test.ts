@@ -1,3 +1,5 @@
+import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, useClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -7,6 +9,8 @@ import { CodexAccount, parseDevice, type AccountRpc } from './codex-login.ts'
 import { VersionStore } from './credential-versions.ts'
 import type { RetireClient } from './credential-command.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-codex-login', () => {
   const id = 'be8d5568-670e-4618-a98a-557c7c7862d0'
@@ -236,7 +240,8 @@ describe('shared-vm-codex-login', () => {
         return false
       },
     })
-    const account = new CodexAccount(store, factory, { status: { now: () => 0 } })
+    useClock(t, { ...systemClock, now: () => 0 })
+    const account = new CodexAccount(store, factory)
     assert.deepEqual(await account.readStatus(false, undefined, first), { state: 'checking' })
     assert.deepEqual(await account.readStatus(false, undefined, second), { state: 'checking' })
     release()

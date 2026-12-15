@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead when Review removes a photo, and after Undo restores it.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -28,6 +29,8 @@ import {
 } from '#test/support/synthetic-lead-world.ts'
 import type { Call } from '#test/support/synthetic-lead-batch.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('synthetic-lead.removal', () => {
   /** Gives each accepted proposal an id, kept by the lot it is for. */

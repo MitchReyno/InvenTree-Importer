@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -17,6 +18,8 @@ import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { manualInputFixture, emptyProcessingMedia } from '#test/support/processing-input.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('processing-model', () => {
   test('immutable manual input retains exact human values and explicit stage dependencies', () => {

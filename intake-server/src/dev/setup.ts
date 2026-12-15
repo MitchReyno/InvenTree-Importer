@@ -1,7 +1,6 @@
 import '#/time/install.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { cutoverPhase } from '#/config.ts'
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import { EFFECTS_ACTIVATION_ENABLED } from '#/operations/effects-activation.service.ts'
@@ -192,7 +191,7 @@ async function localWriter(pool: Pool, root: string, state: LocalDevState) {
 
 async function main(log: EventLog) {
   // Raw output's events are discarded in this process.
-  rawOutputEvents.attach(discardLog(systemClock))
+  rawOutputEvents.attach(discardLog())
   // A launcher already running when this build arrived retains its earlier child environments.
   // Its reload must stop before setup creates state or activates effects for that earlier plan.
   const launch = process.env.INTAKE_DEV_STAGE_CUTOVER
@@ -288,10 +287,4 @@ async function main(log: EventLog) {
   )
 }
 
-runEntrypoint(
-  'dev-setup',
-  main,
-  (error) => process.stderr.write(setupRefusal(error)),
-  undefined,
-  systemClock,
-)
+runEntrypoint('dev-setup', main, (error) => process.stderr.write(setupRefusal(error)))

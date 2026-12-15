@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -414,7 +413,7 @@ describe('stage-profile', () => {
     )
     assert.equal(fixture.config.syntheticRoute, 'bridge')
     const created = await triggerExamine(fixture.writer.pool, fixture.config, {
-      log: discardLog(systemClock),
+      log: discardLog(),
       quietMs: 0,
     })
     assert.equal(created.created.length, 1)

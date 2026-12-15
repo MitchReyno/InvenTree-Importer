@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -77,8 +76,7 @@ describe('session-tools', () => {
   ) {
     const fixture = await processingFixture()
     const server = await startSessionToolServer({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       pool: fixture.runner.pool,
       config: fixture.config,
       statusIntervalMs: 60_000,

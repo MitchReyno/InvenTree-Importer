@@ -1,4 +1,3 @@
-import type { Clock } from '#/time/clock.ts'
 import websocket from '@fastify/websocket'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -38,10 +37,9 @@ export function registerLive(
   config: DevConfig,
   historyId: string | undefined,
   log: EventLog,
-  clock: Pick<Clock, 'now'>,
 ) {
   const configured = bootstrap(config).status === 'configured'
-  const gate = projectionGate(pool, undefined, clock)
+  const gate = projectionGate(pool)
   const sockets = new Set<WebSocket>()
   app.register(async (scope) => {
     await scope.register(websocket, { options: { maxPayload: 16384, perMessageDeflate: false } })

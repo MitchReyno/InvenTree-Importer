@@ -1,4 +1,3 @@
-import { systemClock } from '#/time/clock.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { SealedMatchDto, SessionToolResultDto } from '@invimport/contracts'
@@ -133,7 +132,7 @@ export async function receiptAttempts(fixture: Fixture, receipt: unknown): Promi
   if (attemptIds.length) {
     return attemptIds
   }
-  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog(systemClock)))
+  await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(discardLog()))
   const rows = await fixture.db.pool.query<{ id: string; attempt: string }>(
     'SELECT id, current_attempt_id AS attempt FROM processing_job WHERE id = ANY($1::uuid[])',
     [jobIds],

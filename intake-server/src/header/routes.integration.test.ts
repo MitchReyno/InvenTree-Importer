@@ -1,5 +1,5 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
-import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import type { ConnectionStatusDto } from '@invimport/contracts'
 import assert from 'node:assert/strict'
@@ -8,6 +8,8 @@ import { devConfig } from '#/config.ts'
 import { registerHeader } from '#/header/routes.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('header-routes', () => {
   const config = devConfig({
@@ -21,7 +23,7 @@ describe('header-routes', () => {
     Object.assign(read, { check: read, reset: () => undefined })
 
   test('header reads use the existing host/origin gate and serialize only scoped contracts', async () => {
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     let calls = 0
     registerHeader(
       app,
@@ -55,7 +57,6 @@ describe('header-routes', () => {
         sessions_truncated: false,
         lane_occupied: false,
       }),
-      systemClock,
     )
     try {
       const refused = await app.inject({
@@ -85,7 +86,7 @@ describe('header-routes', () => {
   })
 
   test('header work serializes a session status line with its outbox sequence', async () => {
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     const latest = { text: 'Reading the label', at: '2026-11-03T00:00:00.000Z', seq: '42' }
     registerHeader(
       app,
@@ -121,7 +122,6 @@ describe('header-routes', () => {
         sessions_truncated: false,
         lane_occupied: false,
       }),
-      systemClock,
     )
     try {
       const result = await app.inject({
@@ -137,7 +137,7 @@ describe('header-routes', () => {
   })
 
   test('header work leaves Match work and parked jobs out for a build that reads level 1', async () => {
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     const batch = '00000000-0000-4000-8000-000000000012'
     const step = {
       jobs: 0,
@@ -199,7 +199,6 @@ describe('header-routes', () => {
         ],
         match_batches: [batch],
       }),
-      systemClock,
     )
     try {
       const read = async (level?: string) =>
@@ -231,7 +230,7 @@ describe('header-routes', () => {
       { ...config, apiKey: '   ' },
       { ...config, apiKey: undefined },
     ]) {
-      const app = createServer(incomplete, undefined, discardLog(systemClock), systemClock)
+      const app = createServer(incomplete, undefined, discardLog())
       let probes = 0
       registerHeader(
         app,
@@ -255,7 +254,6 @@ describe('header-routes', () => {
         async () => {
           throw new Error('unconfigured_work_read_refused')
         },
-        systemClock,
       )
       try {
         const result = await app.inject({
@@ -280,7 +278,7 @@ describe('header-routes', () => {
   })
 
   test('Check connection now forces the reader through a CSRF-protected command', async () => {
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     const counts = { read: 0, check: 0 }
     const observation = {
       actor_id: config.actorId,
@@ -314,7 +312,6 @@ describe('header-routes', () => {
       async () => {
         throw new Error('unused')
       },
-      systemClock,
     )
     try {
       const headers = { host: '127.0.0.1:4333' }
@@ -339,7 +336,7 @@ describe('header-routes', () => {
   })
 
   test('root reachability is negotiated for clients with closed schemas', async () => {
-    const app = createServer(config, undefined, discardLog(systemClock), systemClock)
+    const app = createServer(config, undefined, discardLog())
     const target: ConnectionStatusDto['target'] = {
       state: 'unavailable',
       freshness: 'fresh',
@@ -355,15 +352,9 @@ describe('header-routes', () => {
       target_context_id: config.targetContextId,
       target,
     }))
-    registerHeader(
-      app,
-      config,
-      read,
-      async () => {
-        throw new Error('unused')
-      },
-      systemClock,
-    )
+    registerHeader(app, config, read, async () => {
+      throw new Error('unused')
+    })
     try {
       for (const format of [undefined, '2']) {
         const response = await app.inject({

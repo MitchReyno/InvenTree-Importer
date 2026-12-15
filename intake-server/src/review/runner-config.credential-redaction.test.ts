@@ -1,7 +1,10 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseRunnerConfig } from './runner-config.ts'
+
+useSystemClock()
 
 describe('runner-config', () => {
   // Neither matches a redactor shape, so only their registration can hide them.

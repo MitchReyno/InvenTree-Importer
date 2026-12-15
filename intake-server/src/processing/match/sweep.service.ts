@@ -22,9 +22,8 @@ import { subscribeToCommits } from './ui-events-channel.ts'
 import { scheduleSweep, type SweepPassResult } from './sweep-schedule.ts'
 
 export type SweepOptions = {
+  /** Paces the schedule only. A parameter, so a test can speed the schedule and leave the rest of its process on real time. */
   clock: Clock
-  /** Stamps settlements; a separate input, so a test can speed the schedule alone. */
-  settleClock: Pick<Clock, 'wallNow'>
   /** The drift scan's page; tests set a small one. */
   driftLimit?: number
 }
@@ -65,7 +64,7 @@ export function matchSweepRuns(
   config: ProcessingConfig,
   search: MatchSearch,
   log: EventLog,
-  { clock, settleClock, driftLimit }: SweepOptions,
+  { clock, driftLimit }: SweepOptions,
 ) {
   const scan = failureRun(log, { failed: 'match_scan_failed', recovered: 'match_scan_recovered' })
   const settle = settleFailures(log)
@@ -81,17 +80,10 @@ export function matchSweepRuns(
       // below applies its own order. A full page may have left searchable lots behind it.
       const drift = await requestDriftedSearches(pool, config, looked, driftLimit)
       settle.departed(await departedRequests(pool, settle.keys()))
-      await settlePendingSearches(
-        pool,
-        config,
-        search,
-        undefined,
-        (outcome) => {
-          reachedSettlement = true
-          settle.outcome(outcome)
-        },
-        settleClock,
-      )
+      await settlePendingSearches(pool, config, search, undefined, (outcome) => {
+        reachedSettlement = true
+        settle.outcome(outcome)
+      })
       hurry = drift.pageFilled
       scanned = true
     } catch (error) {
@@ -188,16 +180,7 @@ export function registerMatchSweep(
   let sweep: ReturnType<typeof startMatchSweep> | undefined
   server.addHook('onReady', async () => {
     own = database(databaseUrl, MATCH_SWEEP_CONNECTIONS, MATCH_SWEEP_APPLICATION)
-    sweep = startMatchSweep(
-      own.pool,
-      config,
-      matchSearch(own.pool, config, reader, undefined, clock),
-      log,
-      {
-        clock,
-        settleClock: clock,
-      },
-    )
+    sweep = startMatchSweep(own.pool, config, matchSearch(own.pool, config, reader), log, { clock })
   })
   server.addHook('preClose', async () => {
     await sweep?.stop()

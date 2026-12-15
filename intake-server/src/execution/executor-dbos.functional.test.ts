@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fork, execFile, type ChildProcess } from 'node:child_process'
@@ -25,6 +26,8 @@ import { startApply } from '#/execution/supervisor.ts'
 import { deliverStockCommand } from '#/execution/delivery.service.ts'
 import { verifyKnownStock } from '#/execution/verification.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('executor-dbos', () => {
   async function reap(child: ChildProcess) {

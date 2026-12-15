@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
 import type {
   CaptureSnapshotDto,
@@ -173,7 +173,6 @@ async function searchKey(
   key: MatchKeyDto,
   hits: Map<string, Hit>,
   deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   switch (key.kind) {
     case 'mpn':
@@ -244,8 +243,7 @@ async function searchKey(
       )
       for (const stock of found.rows) {
         const part =
-          stock.part_detail ??
-          (await single(withinBudget(reader.part(stock.part), deadline, clock)))
+          stock.part_detail ?? (await single(withinBudget(reader.part(stock.part), deadline)))
         if (part) {
           add(hits, part, key, 'nsn_stock_tag', true)
         }
@@ -321,11 +319,7 @@ function requireValidatedCandidate(candidate: MatchCandidateDto) {
 }
 
 /** A single read within the search's remaining budget; past it, the search is unavailable. */
-async function withinBudget<T>(
-  read: Promise<T>,
-  deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
-): Promise<T> {
+async function withinBudget<T>(read: Promise<T>, deadline: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const expiry = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Unavailable()), budgeted(deadline, clock.epochMs()))
@@ -353,12 +347,7 @@ async function single<T>(
  * ancestry is deeper than the walk, or it has more mappings than one response holds; then none
  * is listed as missing.
  */
-async function missingParameters(
-  reader: MatchReader,
-  part: MatchPart,
-  deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
-) {
+async function missingParameters(reader: MatchReader, part: MatchPart, deadline: number) {
   if (!part.category) {
     return { known: true, missing: [] as MatchMissingDto[] }
   }
@@ -372,7 +361,6 @@ async function missingParameters(
     const category: MatchRecordResult<MatchCategory> = await withinBudget(
       reader.category(next),
       deadline,
-      clock,
     )
     if (category.kind !== 'found') {
       return { known: false, missing: [] }
@@ -424,19 +412,18 @@ async function candidate(
   supplierPk: string | undefined,
   deadline: number,
   scope: CandidateScope,
-  clock: Pick<Clock, 'epochMs'>,
 ): Promise<MatchPartCandidateDto | undefined> {
   // A Part the list named but its own read can't find is gone: never offered to add stock to.
-  const part = await single(withinBudget(reader.part(hit.part.pk), deadline, clock))
+  const part = await single(withinBudget(reader.part(hit.part.pk), deadline))
   if (!part) {
     return undefined
   }
   const gaps = detailed(scope, part.pk)
-    ? await partGaps(reader, part, supplierPk, deadline, clock)
+    ? await partGaps(reader, part, supplierPk, deadline)
     : { missing: [], parameters_known: false }
-  const stock = await batchStock(reader, part.pk, keys, stockCap(scope), deadline, clock)
+  const stock = await batchStock(reader, part.pk, keys, stockCap(scope), deadline)
   const locations = detailed(scope, part.pk)
-    ? { stock_locations: await stockLocations(reader, part.pk, deadline, clock) }
+    ? { stock_locations: await stockLocations(reader, part.pk, deadline) }
     : {}
   return {
     kind: 'part',
@@ -461,7 +448,6 @@ async function partGaps(
   part: MatchPart,
   supplierPk: string | undefined,
   deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   const missing: MatchMissingDto[] = []
   const attachments = await everyRow(
@@ -498,7 +484,7 @@ async function partGaps(
       missing.push({ kind: 'supplier_part' })
     }
   }
-  const parameters = await missingParameters(reader, part, deadline, clock)
+  const parameters = await missingParameters(reader, part, deadline)
   missing.push(...parameters.missing)
   return { missing, parameters_known: parameters.known }
 }
@@ -510,7 +496,6 @@ async function batchStock(
   keys: readonly MatchKeyDto[],
   stockLimit: number,
   deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   const stock: MatchPartCandidateDto['stock'] = []
   for (const key of keys) {
@@ -541,12 +526,7 @@ async function batchStock(
  * The distinct locations of the Part's stock, from its first page: where Review proposes a lot
  * adding stock to it goes. One page is enough to propose from; it never decides a verdict.
  */
-async function stockLocations(
-  reader: MatchReader,
-  partPk: string,
-  deadline: number,
-  clock: Pick<Clock, 'epochMs'>,
-) {
+async function stockLocations(reader: MatchReader, partPk: string, deadline: number) {
   const page = await rows(
     reader.list(
       { kind: 'list_stock', part: partPk, limit: SEARCH_PAGE, offset: 0 },
@@ -649,12 +629,11 @@ export async function remoteCandidates(
   request: MatchRequest,
   deadline: number,
   scope: CandidateScope = QUESTION_SCOPE,
-  clock: Pick<Clock, 'epochMs'>,
 ): Promise<MatchCandidateDto[] | 'unavailable'> {
   try {
     const hits = new Map<string, Hit>()
     for (const key of searchedKeys(request.keys)) {
-      await searchKey(reader, key, hits, deadline, clock)
+      await searchKey(reader, key, hits, deadline)
     }
     const snapshot = await transaction(
       pool,
@@ -670,7 +649,7 @@ export async function remoteCandidates(
       if (candidates.length >= limit) {
         break
       }
-      const found = await candidate(reader, hit, request.keys, supplierPk, deadline, scope, clock)
+      const found = await candidate(reader, hit, request.keys, supplierPk, deadline, scope)
       if (found) {
         candidates.push(found)
       }
@@ -719,7 +698,6 @@ export function matchSearch(
   config: ProcessingConfig,
   reader: MatchReader | undefined,
   budgetMs = MATCH_SEARCH_BUDGET_MS,
-  clock: Pick<Clock, 'epochMs'>,
 ) {
   return async (request: MatchRequest): Promise<MatchResult> => {
     const base: Omit<MatchResult, 'searched' | 'candidates' | 'verdict'> = {
@@ -781,7 +759,6 @@ export function matchSearch(
       request,
       clock.epochMs() + budgetMs,
       undefined,
-      clock,
     )
     if (candidates === 'unavailable') {
       return {

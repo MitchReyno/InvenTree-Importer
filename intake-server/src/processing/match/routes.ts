@@ -1,4 +1,3 @@
-import type { Clock } from '#/time/clock.ts'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import {
@@ -24,12 +23,7 @@ function id(request: FastifyRequest, field: string) {
 }
 
 /** The Match step's read and its operator commands, inside Processing's route scope. */
-export function registerMatchRoutes(
-  scope: FastifyInstance,
-  pool: Pool,
-  config: ProcessingConfig,
-  clock: Pick<Clock, 'wallNow'>,
-) {
+export function registerMatchRoutes(scope: FastifyInstance, pool: Pool, config: ProcessingConfig) {
   scope.get(
     '/api/v1/batches/:id/match',
     { schema: { response: { 200: schemas.BatchMatch } } },
@@ -46,14 +40,13 @@ export function registerMatchRoutes(
         id(request, 'questionId'),
         commandKey(request),
         request.body,
-        clock,
       ),
   )
   scope.post<{ Body: MatchBatchAnswerDto }>(
     '/api/v1/batches/:id/match/answers',
     { schema: { body: schemas.MatchBatchAnswer, response: { 200: schemas.MatchAnswerReceipt } } },
     (request) =>
-      answerMatchBatch(pool, config, id(request, 'id'), commandKey(request), request.body, clock),
+      answerMatchBatch(pool, config, id(request, 'id'), commandKey(request), request.body),
   )
   scope.post<{ Body: MatchCheckDto }>(
     '/api/v1/batches/:id/match/checks',

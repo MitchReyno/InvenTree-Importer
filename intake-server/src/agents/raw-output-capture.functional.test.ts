@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -26,6 +27,8 @@ import {
 } from '#/agents/session/session-adapters.ts'
 import { rawOutputRoute } from '#/agents/session/session-raw-output.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output-capture', () => {
   const KIB = 1024

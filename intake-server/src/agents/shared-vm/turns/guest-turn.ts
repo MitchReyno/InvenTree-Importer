@@ -1,6 +1,6 @@
 // One paired session turn on an established TLS connection: greeting, command validation,
 // the journaled turn and its terminal outcome. The entrypoint owns the transport.
-import { systemClock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -161,7 +161,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   const { provider, isolated, reapProof, lane } = options
   const frames = new Frames(socket)
   // The cutoff counts from here, so transit and any wait before dispatch only shorten it.
-  const greetedAt = performance.now()
+  const greetedAt = clock.now()
   await frames.send({
     reapProof,
     ready: protocol,
@@ -246,11 +246,11 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         throw new Error('reap_proof_unavailable')
       }
       const digest = commandDigest(command)
-      const deadline = Date.now() + REAP_PROOF_WAIT_MS
+      const deadline = clock.epochMs() + REAP_PROOF_WAIT_MS
       // The keeper writes the record, and the receipt, only once the run's containers are gone;
       // a probe can arrive before that.
       while (!(await workerRemoved(removed, receipt, digest))) {
-        if (Date.now() >= deadline || socket.destroyed) {
+        if (clock.epochMs() >= deadline || socket.destroyed) {
           throw new Error('unconfirmed_worker_removal')
         }
         await delay(100)
@@ -284,7 +284,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   // Set only when this turn ran; a journaled replay has only the recorded outcome.
   let ran: TurnEnd | undefined
   // Only a native turn whose coordinator asked for it keeps a record.
-  const cutoff = opening ? receivedCutoff(rawOutputField, () => greetedAt) : undefined
+  const cutoff = opening ? receivedCutoff(rawOutputField, greetedAt) : undefined
   const rawOutput = cutoff === undefined ? undefined : new RawOutputSink(cutoff)
   // A closed connection drops the record; the outcome it can no longer send is journaled.
   abort.signal.addEventListener('abort', () => rawOutput?.discard(), { once: true })
@@ -338,7 +338,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
               ? isolatedToolTurnAt(
                   TOOL_WORKER_SOCKET,
                   turnCredential(lane),
-                  options.log ?? discardLog(systemClock),
+                  options.log ?? discardLog(),
                 )
               : nativeTurn)
           await runNative(

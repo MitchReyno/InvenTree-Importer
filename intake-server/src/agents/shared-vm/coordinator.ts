@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence/evidence-release.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
@@ -254,7 +254,7 @@ export async function startSessionBridge(
     throw new Error('invalid_bridge_port')
   }
   const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
-  const log = options?.log ?? discardLog(systemClock)
+  const log = options?.log ?? discardLog()
   const reportDrop = dropReporter(log)
   const idle = new Map<TLSSocket, Frames>()
   // Guests that send a turn's raw output record after its final frame when asked.
@@ -576,14 +576,14 @@ export async function startSessionBridge(
 
   /** An idle command connection, waited for briefly when there is none. */
   async function commandPeer(provider: StatusProvider, signal: AbortSignal) {
-    const waitUntil = Date.now() + COMMAND_PEER_WAIT_MS
+    const waitUntil = clock.epochMs() + COMMAND_PEER_WAIT_MS
     for (;;) {
       const peer = commandPeers[provider].entries().next()
       if (!peer.done) {
         commandPeers[provider].delete(peer.value[0])
         return peer.value
       }
-      if (Date.now() >= waitUntil || signal.aborted) {
+      if (clock.epochMs() >= waitUntil || signal.aborted) {
         return undefined
       }
       await delay(25, undefined, { signal }).catch(() => {})
@@ -668,7 +668,7 @@ export async function startSessionBridge(
 
   /** An idle catalogue connection, waited for as `statusPeer` waits for a status one. */
   async function catalogPeer(provider: StatusProvider, signal: AbortSignal, endsAt: number) {
-    const shortWaitUntil = Date.now() + catalogTiming.peerWaitMs
+    const shortWaitUntil = clock.epochMs() + catalogTiming.peerWaitMs
     for (;;) {
       const peer = catalogPeers[provider].entries().next()
       if (!peer.done) {
@@ -677,7 +677,7 @@ export async function startSessionBridge(
         return peer.value
       }
       const until = catalogBorrowed[provider] > 0 ? endsAt - GUEST_ANSWER_MARGIN_MS : shortWaitUntil
-      if (Date.now() >= until || signal.aborted) {
+      if (clock.epochMs() >= until || signal.aborted) {
         return undefined
       }
       await delay(25, undefined, { signal }).catch(() => {})
@@ -698,7 +698,7 @@ export async function startSessionBridge(
     const budgetMs = catalogTiming.readMs
     const deadline = AbortSignal.timeout(budgetMs)
     const stopped = AbortSignal.any([deadline, closing.signal, ...(signal ? [signal] : [])])
-    const endsAt = Date.now() + budgetMs
+    const endsAt = clock.epochMs() + budgetMs
     if (stopped.aborted) {
       return { kind: 'failure', failure: 'timeout' }
     }
@@ -718,7 +718,7 @@ export async function startSessionBridge(
 
     stopped.addEventListener('abort', abandon, { once: true })
     try {
-      const withinMs = Math.max(0, endsAt - Date.now() - GUEST_ANSWER_MARGIN_MS)
+      const withinMs = Math.max(0, endsAt - clock.epochMs() - GUEST_ANSWER_MARGIN_MS)
       const request = {
         catalog: 'read',
         within_ms: withinMs,
@@ -770,7 +770,7 @@ export async function startSessionBridge(
    * still leaves the guest time to answer.
    */
   async function statusPeer(provider: StatusProvider, signal: AbortSignal, endsAt: number) {
-    const shortWaitUntil = Date.now() + statusTiming.peerWaitMs
+    const shortWaitUntil = clock.epochMs() + statusTiming.peerWaitMs
     const borrowedWaitUntil = endsAt - GUEST_ANSWER_MARGIN_MS - MIN_STATUS_WITHIN_MS
     for (;;) {
       const peer = statusPeers[provider].entries().next()
@@ -780,7 +780,7 @@ export async function startSessionBridge(
         return peer.value
       }
       const until = borrowed[provider] > 0 ? borrowedWaitUntil : shortWaitUntil
-      if (Date.now() >= until || signal.aborted) {
+      if (clock.epochMs() >= until || signal.aborted) {
         return undefined
       }
       await delay(25, undefined, { signal }).catch(() => {})
@@ -793,7 +793,7 @@ export async function startSessionBridge(
     refresh: boolean,
   ): Promise<ClaudeBridgeStatus | CodexBridgeStatus> {
     const deadline = AbortSignal.timeout(deadlineMs)
-    const endsAt = Date.now() + deadlineMs
+    const endsAt = clock.epochMs() + deadlineMs
     const peer = await statusPeer(provider, deadline, endsAt)
     if (!peer) {
       return { state: 'unknown', reason: absentReason(provider) }
@@ -806,7 +806,7 @@ export async function startSessionBridge(
     deadline.addEventListener('abort', abandon, { once: true })
     try {
       // The guest finishes, its cleanup included, before this read gives up on it.
-      const withinMs = Math.max(0, endsAt - Date.now() - GUEST_ANSWER_MARGIN_MS)
+      const withinMs = Math.max(0, endsAt - clock.epochMs() - GUEST_ANSWER_MARGIN_MS)
       // Only Codex answers from an earlier check; Claude reads its store on every request.
       const request = refresh && provider === 'codex' ? { refresh: true } : {}
       await frames.send({ status: true, within_ms: withinMs, ...request }, STATUS_FRAME_LIMIT)
@@ -817,7 +817,7 @@ export async function startSessionBridge(
       const status = guestProviderStatus(provider, answer.provider_status)
       deadline.throwIfAborted()
       statusPeers[provider].set(socket, frames)
-      return bridgeStatus(status, Date.now())
+      return bridgeStatus(status, clock.epochMs())
     } catch {
       socket.destroy()
       return { state: 'unknown', reason: deadline.aborted ? 'timeout' : 'service_unavailable' }
@@ -1113,7 +1113,7 @@ export async function startSessionBridge(
           idle.delete(connection[0])
           return connection
         }
-        if (Date.now() >= deadline) {
+        if (clock.epochMs() >= deadline) {
           // So does one admitted or offered during the wait, even if it closed between samples.
           relaySeen ||= admissionsOf(route) !== admittedBefore
           // But a relay none of whose guests greeted during the whole wait, one failing or still
@@ -1188,7 +1188,7 @@ export async function startSessionBridge(
   ) {
     const toolWorker = route.toolWorker
     const waitMs = toolWorker ? turnTiming.toolWorkerPeerWaitMs : turnTiming.peerWaitMs
-    const deadline = Date.now() + waitMs
+    const deadline = clock.epochMs() + waitMs
     const sampleId = newSampleId()
     const idleAtStart = new Set(idle.keys())
     timingEvent(log, 'vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })

@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
 import type { DevConfig } from '#/config.ts'
@@ -154,15 +154,13 @@ export type ConnectionStatusReader = (() => Promise<ConnectionStatusDto>) & {
 export function connectionStatus(
   binding: Binding,
   origin: string | undefined,
-  probe: TargetProbe | undefined,
-  version: TargetProbe | undefined,
+  probe?: TargetProbe,
+  version?: TargetProbe,
   /**
    * The read token in use: its source is reported with each observation, captured when the
    * probe starts, and the token itself is used only to keep it out of the version string.
    */
-  credential: { state: () => InventoryCredentialDto; current: () => string } | undefined,
-  /** `epochMs` dates observations; `now` times the forced-check window, so a clock change can't skip it. */
-  clock: Pick<Clock, 'epochMs' | 'now'>,
+  credential?: { state: () => InventoryCredentialDto; current: () => string },
 ): ConnectionStatusReader {
   const scope = {
     actor_id: binding.actorId,

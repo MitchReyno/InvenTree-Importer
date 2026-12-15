@@ -49,9 +49,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Verification: `pnpm typecheck`, `pnpm lint`, `pnpm lint:tests`, `pnpm lint:unused`, `pnpm format:check`, `pnpm test:intake`, `pnpm test:tooling`, the guest build tests, `pnpm db:intake test:files` on the PostgreSQL and process files that test a moved subject, and the tier comparison in CI.
 
 - [x] 2.1 List each guest entry point, every file that names a shared-vm path, every path a file works out from its own location, every source path a deployment smoke script names, and every `#/` import of the mounted tests the smoke run executes on an older image, with the support files they load. Those files do not move. Record the subjects of each test to be moved.
-- [ ] 2.2 Write the mapping and dispatch or reuse the base's tier reports with `pnpm tier:reports`.
+- [x] 2.2 Write the mapping and dispatch or reuse the base's tier reports with `pnpm tier:reports`.
 - [x] 2.3 Apply the mapping, rewrite the imports and update `clock-rule.json`, `build-guest.cjs`, `knip.json`, `placement.json` and the other readers.
-- [ ] 2.4 Show the move is a rename and the unit and policy lists are unchanged locally, run the affected PostgreSQL and process files locally, and show the tier cases are unchanged in CI by the multiset comparison in the design.
+- [x] 2.4 Show the move is a rename and the unit and policy lists are unchanged locally, run the affected PostgreSQL and process files locally, and show the tier cases are unchanged in CI by the multiset comparison in the design.
 
 ## 3. Agents, media and processing modules
 

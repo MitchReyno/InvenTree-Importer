@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -20,6 +21,8 @@ import {
   type Reply,
 } from '#test/support/synthetic-lead-batch.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('synthetic-lead.resume', () => {
   type Checkpoint = Record<string, unknown>

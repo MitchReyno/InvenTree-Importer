@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
@@ -12,6 +13,8 @@ import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
 import type { ChildOutputTap } from '#/agents/raw-output.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agent-child-lifecycle', () => {
   /**

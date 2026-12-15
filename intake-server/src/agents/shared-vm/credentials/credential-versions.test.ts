@@ -1,3 +1,5 @@
+import { systemClock } from '#/time/clock.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,6 +24,8 @@ import {
 } from './credential-versions.ts'
 import { describe } from 'node:test'
 
+useSystemClock()
+
 describe('credential-versions', () => {
   async function kindDirectory(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'versions-'))
@@ -30,6 +34,12 @@ describe('credential-versions', () => {
   }
 
   const clock = () => new Date('2026-12-11T00:00:00.000Z')
+
+  /** A store whose records are stamped with `clock`: it is installed for the rest of the test. */
+  function stampedStore(t: TestContext, directory: string) {
+    useClock(t, { ...systemClock, wallNow: clock })
+    return new VersionStore(directory)
+  }
 
   function tokenVersion(secret: string) {
     return { secret, checked: 'provider' as const, modelCount: 14 }
@@ -48,8 +58,8 @@ describe('credential-versions', () => {
   })
 
   test('a new store starts with no default, generation 0 and a random epoch', async (t) => {
-    const first = new VersionStore(await kindDirectory(t), { now: clock })
-    const second = new VersionStore(await kindDirectory(t), { now: clock })
+    const first = stampedStore(t, await kindDirectory(t))
+    const second = stampedStore(t, await kindDirectory(t))
     const a = await first.list()
     const b = await second.list()
     assert.equal(a.default, null)
@@ -89,7 +99,7 @@ describe('credential-versions', () => {
 
   test('a secret version is created whole, private, and listed without its secret', async (t) => {
     const directory = await kindDirectory(t)
-    const store = new VersionStore(directory, { now: clock })
+    const store = stampedStore(t, directory)
     const id = await store.createSecret(tokenVersion('sk-ant-oat01-versions-sentinel'))
     assert.match(id, /^[0-9a-f]{32}$/)
     const secretPath = join(directory, id, 'secret')
@@ -107,7 +117,7 @@ describe('credential-versions', () => {
 
   test('a version left half-made by a crash is never listed, and is swept on the next start', async (t) => {
     const directory = await kindDirectory(t)
-    const store = new VersionStore(directory, { now: clock })
+    const store = stampedStore(t, directory)
     await store.list()
     await mkdir(join(directory, '.incoming-0123456789abcdef0123456789abcdef'))
     await writeFile(join(directory, '.incoming-0123456789abcdef0123456789abcdef', 'secret'), 'x')
@@ -115,7 +125,7 @@ describe('credential-versions', () => {
     // Renamed into place, but its record never written.
     await mkdir(join(directory, 'fedcba9876543210fedcba9876543210'))
     assert.deepEqual((await store.list()).versions, [])
-    await new VersionStore(directory, { now: clock }).sweepIncomplete()
+    await stampedStore(t, directory).sweepIncomplete()
     assert.ok(!(await readdir(directory)).includes('fedcba9876543210fedcba9876543210'))
     assert.deepEqual(
       (await readdir(directory)).filter((name) => name.startsWith('.incoming-')),
@@ -125,7 +135,7 @@ describe('credential-versions', () => {
 
   test(`the ${MAX_VERSIONS_PER_KIND + 1}th version of a kind is refused, and nothing is written`, async (t) => {
     const directory = await kindDirectory(t)
-    const store = new VersionStore(directory, { now: clock })
+    const store = stampedStore(t, directory)
     for (let i = 0; i < MAX_VERSIONS_PER_KIND; i += 1) {
       await store.createSecret(tokenVersion(`sk-ant-oat01-limit-${i}`))
     }
@@ -137,7 +147,7 @@ describe('credential-versions', () => {
   })
 
   test('every change of default bumps the generation within the epoch', async (t) => {
-    const store = new VersionStore(await kindDirectory(t), { now: clock })
+    const store = stampedStore(t, await kindDirectory(t))
     const a = await store.createSecret(tokenVersion('sk-ant-oat01-default-a'))
     const b = await store.createSecret(tokenVersion('sk-ant-oat01-default-b'))
     const { epoch } = await store.list()
@@ -150,7 +160,7 @@ describe('credential-versions', () => {
 
   test('the default survives a restart of the store, as the keeper reads it from disk', async (t) => {
     const directory = await kindDirectory(t)
-    const store = new VersionStore(directory, { now: clock })
+    const store = stampedStore(t, directory)
     const id = await store.createSecret(tokenVersion('sk-ant-oat01-restart'))
     const state = await store.setDefault(id)
     const recorded = JSON.parse(await readFile(join(directory, 'store.json'), 'utf8'))
@@ -158,7 +168,7 @@ describe('credential-versions', () => {
     assert.deepEqual(recorded, { ...state, pending: null, rolled_back: false, completed: [] })
     assert.deepEqual(
       (({ epoch, generation, default: chosen }) => ({ epoch, generation, default: chosen }))(
-        await new VersionStore(directory, { now: clock }).list(),
+        await stampedStore(t, directory).list(),
       ),
       state,
     )
@@ -166,7 +176,7 @@ describe('credential-versions', () => {
 
   test('remove is idempotent, answers an unknown version as removed, and keeps the default', async (t) => {
     const directory = await kindDirectory(t)
-    const store = new VersionStore(directory, { now: clock })
+    const store = stampedStore(t, directory)
     const kept = await store.createSecret(tokenVersion('sk-ant-oat01-kept'))
     const gone = await store.createSecret(tokenVersion('sk-ant-oat01-gone'))
     await store.setDefault(kept)
@@ -185,7 +195,7 @@ describe('credential-versions', () => {
   })
 
   test('a version is found by the hash of its content, for the import', async (t) => {
-    const store = new VersionStore(await kindDirectory(t), { now: clock })
+    const store = stampedStore(t, await kindDirectory(t))
     const secret = 'sk-ant-oat01-imported-token'
     const id = await store.createSecret({
       secret,
@@ -198,7 +208,7 @@ describe('credential-versions', () => {
   })
 
   test('concurrent changes are applied one at a time', async (t) => {
-    const store = new VersionStore(await kindDirectory(t), { now: clock })
+    const store = stampedStore(t, await kindDirectory(t))
     const ids = await Promise.all(
       Array.from({ length: 8 }, (_, i) => store.createSecret(tokenVersion(`sk-ant-oat01-c${i}`))),
     )

@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -20,6 +20,8 @@ import { applyRestructure } from '#/capture/operator-commands.service.ts'
 import { transaction } from '#/db/database.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-catalogue-drafts', () => {
   type Repo = ReturnType<typeof captureService>
@@ -61,7 +63,7 @@ describe('capture-catalogue-drafts', () => {
       targetId: identity.target,
       targetContextId: identity.context,
     }
-    const repo = captureService(db.pool, binding, undefined, systemClock)
+    const repo = captureService(db.pool, binding)
     let batch = await checked(repo.create(randomUUID(), { title: 'Catalogue drafts', note: '' }))
     const refs = {} as Record<
       Model,

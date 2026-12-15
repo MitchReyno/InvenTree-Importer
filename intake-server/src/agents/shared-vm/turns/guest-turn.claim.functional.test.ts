@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
@@ -12,6 +13,8 @@ import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn } from './guest-turn.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-guest-claim', () => {
   test('the guest reports its claim once the first packet has arrived, not before', async (t) => {

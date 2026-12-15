@@ -1,5 +1,6 @@
-import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { discardLog } from '#/events/log.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validate } from '@invimport/contracts'
@@ -8,6 +9,8 @@ import { inventoryTransport, type ReadOperation } from '#/inventory/transport.ts
 import { recordingLog } from '#/events/log.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('catalogue', () => {
   const CONTEXT = '6c1f4a2e-9b3d-4e5f-8a7b-0c1d2e3f4a5b'
@@ -39,8 +42,7 @@ describe('catalogue', () => {
       new Response('{}', { status: 404 }),
   ) {
     return catalogueReader({
-      clock: systemClock,
-      log: discardLog(systemClock),
+      log: discardLog(),
       list,
       read,
       targetContextId: CONTEXT,
@@ -313,7 +315,7 @@ describe('catalogue', () => {
     assert.equal(cancelled, 2)
   })
 
-  test('valid pages up to the page limit parse; the snapshot budget covers every page read', async () => {
+  test('valid pages up to the page limit parse; the snapshot budget covers every page read', async (t) => {
     const large = Array.from({ length: 100 }, (_, index) => ({
       ...location(index + 1, `Location ${index}`),
       description: 'é'.repeat(2000),
@@ -326,11 +328,11 @@ describe('catalogue', () => {
     )
 
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const timeouts: number[] = []
     const slow = catalogueReader({
-      log: discardLog(systemClock),
+      log: discardLog(),
       targetContextId: CONTEXT,
-      clock: { now: () => clock },
       read: async () => new Response('{}', { status: 404 }),
       list: async (operation, timeoutMs) => {
         timeouts.push(timeoutMs)
@@ -374,9 +376,8 @@ describe('catalogue', () => {
   })
 
   test('a refused catalogue read logs its cause with the target’s status, never the body', async () => {
-    const log = recordingLog({ clock: systemClock })
+    const log = recordingLog()
     const limited = catalogueReader({
-      clock: systemClock,
       list: async () => new Response('{"detail":"slow down please"}', { status: 429 }),
       read: async () => new Response('{}', { status: 404 }),
       targetContextId: CONTEXT,

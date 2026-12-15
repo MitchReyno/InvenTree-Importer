@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { SETTLEMENT_FENCE_RETRY_MS } from '#/agents/session/session-runner.service.ts'
@@ -9,6 +10,8 @@ import {
   type SupervisorHolder,
 } from '#/agents/supervisor-fence.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('supervisor-fence', () => {
   const fence: SupervisorFence = {

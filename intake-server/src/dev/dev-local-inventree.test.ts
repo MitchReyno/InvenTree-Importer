@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
@@ -6,6 +7,8 @@ import { join } from 'node:path'
 import { readLocalInventree, readLocalWriter } from '#/dev/local-inventree.ts'
 import { readDevState } from '#/dev/state.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('dev-local-inventree', () => {
   const token = (letter: string) => `inv-${letter.repeat(40)}-20261106`

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -8,6 +9,8 @@ import { EventEmitter } from 'node:events'
 import type { Socket } from 'node:net'
 import { LaneOffers, offerRoute, outdatedOfferRoute } from '#/agents/shared-vm/lane-offers.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-startup', () => {
   const MIB = 1024 * 1024
@@ -150,7 +153,8 @@ describe('shared-vm-startup', () => {
 
   test('a relay closing before greeting counts as a failed start and holds all routes', (t) => {
     const closedAt = 1_700_000_000_000
-    t.mock.method(Date, 'now', () => closedAt)
+    let now = closedAt
+    t.mock.method(Date, 'now', () => now)
     const offers = new LaneOffers(8, 30_000)
     const socket = fakeOffer(4)
     offers.add('claude:tools', socket)
@@ -162,10 +166,13 @@ describe('shared-vm-startup', () => {
     const other = offers.wait('codex:plain', 'default')
     const codex = fakeOffer(5)
     offers.add('codex:plain', codex)
-    assert.equal(offers.next(other, closedAt + 15_000), undefined)
+    now = closedAt + 15_000
+    assert.equal(offers.next(other), undefined)
     offers.leave(waiter)
-    assert.equal(offers.next(other, closedAt + 29_999), undefined)
-    assert.equal(offers.next(other, closedAt + 30_000), codex)
+    now = closedAt + 29_999
+    assert.equal(offers.next(other), undefined)
+    now = closedAt + 30_000
+    assert.equal(offers.next(other), codex)
     offers.leave(other)
   })
 

@@ -1,4 +1,4 @@
-import type { Clock } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import type { EventLog } from '#/events/log.ts'
 import {
   CATALOGUE_CANDIDATE_LIMIT,
@@ -36,7 +36,6 @@ interface CatalogueTarget {
   list: (operation: ListOperation, timeoutMs: number) => Promise<Response>
   read: (operation: ReadOperation) => Promise<Response>
   targetContextId: string
-  clock: Pick<Clock, 'now'>
   log: EventLog
 }
 
@@ -308,7 +307,7 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
   /** Name-ordered snapshot independent of strict search, so typo matches can still be ranked. */
   async function candidates(model: CatalogueModelDto): Promise<CatalogueCandidatesDto> {
     const result = await bounded(async () => {
-      const deadline = target.clock.now() + SNAPSHOT_DEADLINE_MS
+      const deadline = clock.now() + SNAPSHOT_DEADLINE_MS
       const byPk = new Map<string, CatalogueRecordDto>()
       let total = 0
       let exhausted = false
@@ -316,14 +315,14 @@ export function catalogueReader(target: CatalogueTarget): CatalogueReader {
         const limit = Math.min(SNAPSHOT_PAGE_SIZE, CATALOGUE_CANDIDATE_LIMIT - offset)
         const operation = { kind: listKind(model), limit, offset }
         // Every request and body read gets only what remains of the whole snapshot budget.
-        const requestBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - target.clock.now()))
+        const requestBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - clock.now()))
         if (requestBudget < 1) {
           invalid()
         }
         const response = await target.list(operation, requestBudget)
-        const bodyBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - target.clock.now()))
+        const bodyBudget = Math.min(BODY_DEADLINE_MS, Math.floor(deadline - clock.now()))
         const page = await decodePage(model, response, operation, bodyBudget)
-        if (target.clock.now() > deadline) {
+        if (clock.now() > deadline) {
           invalid()
         }
         total = page.count
