@@ -292,5 +292,8 @@ For each bundle, record the reviewed commit, check results and merge state only 
 - [ ] PR-F reviewed independently at its exact head, CI green, merged with task 7.6, which turns retention on; task 7.7's real VM turns follow on the merged build.
 - [ ] BI-029 moved to Done in `docs/PLANNED_FUNCTIONALITY.md` once all six have merged with their acceptance evidence and task 7.7 is done.
 - [x] `pnpm openspec:overlap --change capture-agent-raw-output` passes before the specs are synced or the change is archived.
+- [ ] Once the delivered work has merged, archive the change and push that commit.
+
+After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
 Keep `notes.md` current with departures, surprises and open items as they happen. Evidence goes on the PRs, not in this directory.

@@ -102,6 +102,52 @@ process.stdin.on('data', (bytes) => {
 process.stdin.on('end', () => process.exit(0))
 `
 
+const teardowns = new WeakMap()
+
+/**
+ * Adds a teardown step to the case. Steps run last-added first, and all of them run even when one
+ * fails, so a relay is gone before the directories it writes to and the coordinator it answers.
+ */
+function afterCase(t, step) {
+  if (!teardowns.has(t)) {
+    const steps = []
+    teardowns.set(t, steps)
+    t.after(async () => {
+      const failures = []
+      for (const next of steps.reverse()) {
+        try {
+          await next()
+        } catch (error) {
+          failures.push(error)
+        }
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(failures, 'teardown failed')
+      }
+    })
+  }
+  teardowns.get(t).push(step)
+}
+
+/** How long a killed relay's process group gets to disappear. */
+const REAP_MS = 10_000
+
+/** Whether `signal` reached the process group the child leads. */
+function signalGroup(child, signal) {
+  try {
+    process.kill(-child.pid, signal)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Kills the relay with every guest command it started, and waits until none is left. */
+async function reap(child) {
+  signalGroup(child, 'SIGKILL')
+  await until(() => !signalGroup(child, 0), 'relay process group gone', REAP_MS)
+}
+
 /**
  * A coordinator stand-in that records every connection the relay opens; with `autoStart` it asks
  * for each offer's guest at once.
@@ -122,7 +168,7 @@ async function coordinator(t, { autoStart = false, offer = OFFER } = {}) {
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => {
+  afterCase(t, () => {
     for (const socket of sockets) {
       socket.destroy()
     }
@@ -145,7 +191,7 @@ async function coordinator(t, { autoStart = false, offer = OFFER } = {}) {
 
 async function relay(t, port, env = {}) {
   const root = await mkdtemp(join(tmpdir(), 'relay-turns-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  afterCase(t, () => rm(root, { recursive: true, force: true }))
   await writeFile(join(root, 'limactl'), FAKE_LIMACTL)
   await chmod(join(root, 'limactl'), 0o755)
   const child = spawn(
@@ -168,13 +214,7 @@ async function relay(t, port, env = {}) {
     stderr += bytes
   })
   const exited = once(child, 'exit')
-  t.after(() => {
-    try {
-      process.kill(-child.pid, 'SIGKILL')
-    } catch {
-      /* Already gone. */
-    }
-  })
+  afterCase(t, () => reap(child))
   return { child, exited, stderr: () => stderr }
 }
 
@@ -187,6 +227,18 @@ async function until(condition, label, boundMs = 10_000) {
     await delay(25)
   }
 }
+
+test('a failed teardown step keeps no other step from running, last added first', async () => {
+  const hooks = []
+  const ran = []
+  const fakeCase = { after: (hook) => hooks.push(hook) }
+  afterCase(fakeCase, () => ran.push('coordinator'))
+  afterCase(fakeCase, () => assert.fail('directory not empty'))
+  afterCase(fakeCase, () => ran.push('relay'))
+  assert.equal(hooks.length, 1)
+  await assert.rejects(hooks[0](), AggregateError)
+  assert.deepEqual(ran, ['relay', 'coordinator'])
+})
 
 test('an idle relay offers one lane and starts no guest', async (t) => {
   const server = await coordinator(t)
@@ -281,14 +333,13 @@ function launches(stderr) {
     .filter((entry) => entry.event === 'guest_launch')
 }
 
-// TODO(#673): a child this case starts can outlive it under load, so its directory removal fails and the file hangs.
 test('a plain-route launch is dispatched to the turn keeper under the run it records', async (t) => {
   const server = await coordinator(t, {
     autoStart: true,
     offer: 'bench-lane/2 claude subscription plain\n',
   })
   const root = await mkdtemp(join(tmpdir(), 'relay-args-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  afterCase(t, () => rm(root, { recursive: true, force: true }))
   const argsLog = join(root, 'args.jsonl')
   const relayed = await relay(t, server.port, {
     INTAKE_VM_BUILTIN_TOOLS: '',
@@ -328,7 +379,7 @@ async function launchCalls(argsLog) {
 
 async function argsRelay(t, server, env = {}) {
   const root = await mkdtemp(join(tmpdir(), 'relay-args-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  afterCase(t, () => rm(root, { recursive: true, force: true }))
   const argsLog = join(root, 'args.jsonl')
   const relayed = await relay(t, server.port, { FAKE_LIMACTL_ARGS: argsLog, ...env })
   return { relayed, calls: () => launchCalls(argsLog) }
@@ -507,7 +558,7 @@ test('SIGTERM closes every connection and the relay exits', async (t) => {
 /** The guest commands the relay ran, one line each, as the fake Lima logged them. */
 async function guestCommands(t) {
   const root = await mkdtemp(join(tmpdir(), 'relay-commands-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  afterCase(t, () => rm(root, { recursive: true, force: true }))
   const log = join(root, 'limactl.log')
   await writeFile(log, '')
   return { log, read: () => readFile(log, 'utf8') }
@@ -553,14 +604,14 @@ test('an invalid status forwarding setting stops the relay before it connects', 
 })
 
 test('the default capacity is the most slots a session limit can set', async () => {
-  const slots = 'intake-server/src/agents/session/slots.ts'
+  const slots = 'intake-server/src/agents/session/slots.service.ts'
   const max = numberValue(await declaredConstant(slots, 'MAX_SESSION_SLOTS'))
   const relay = 'tooling/deployment/bridge/relay.mjs'
   assert.equal(numberValue(await declaredConstant(relay, 'DEFAULT_RELAY_TURNS')), max)
 })
 
 test("pnpm dev waits for the worker's startup check of every held VM turn", async () => {
-  const slots = 'intake-server/src/agents/session/slots.ts'
+  const slots = 'intake-server/src/agents/session/slots.service.ts'
   const max = numberValue(await declaredConstant(slots, 'MAX_SESSION_SLOTS'))
   const held = 'intake-server/src/agents/held-capacity.ts'
   const check = numberValue(await declaredConstant(held, 'STARTUP_REAP_CHECK_MS'))

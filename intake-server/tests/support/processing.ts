@@ -1,6 +1,7 @@
 import type { EventLog } from '#/events/log.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { systemClock } from '#/time/clock.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
 import { access } from 'node:fs/promises'
@@ -15,8 +16,8 @@ import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { registerCapture } from '#/capture/routes.ts'
-import { matchCaptureHooks } from '#/processing/match/commands.ts'
-import { registerMatchSweep } from '#/processing/match/sweep.ts'
+import { matchCaptureHooks } from '#/processing/match/match.service.ts'
+import { registerMatchSweep } from '#/processing/match/sweep.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { registerAgents } from '#/agents/routes.ts'
@@ -205,7 +206,14 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
       registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
-        registerMatchSweep(app, api.url, config, web.matchSweep.reader, web.matchSweep.log)
+        registerMatchSweep(
+          app,
+          api.url,
+          config,
+          web.matchSweep.reader,
+          web.matchSweep.log,
+          systemClock,
+        )
       }
       registerAgents(app, api.pool, config)
       if (web.live) {

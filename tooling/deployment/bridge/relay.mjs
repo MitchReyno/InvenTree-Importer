@@ -112,7 +112,7 @@ if (delivery !== 'inline' && delivery !== 'file') throw new Error('invalid_evide
 const tools = process.env.INTAKE_VM_BUILTIN_TOOLS === '1'
 if (tools && !(codex || subscription || key))
   throw new Error('tool_worker_requires_selected_provider')
-/** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.ts). */
+/** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.service.ts). */
 const DEFAULT_RELAY_TURNS = 8
 const relayTurnsSetting = process.env.INTAKE_VM_RELAY_TURNS ?? String(DEFAULT_RELAY_TURNS)
 if (!/^[1-8]$/.test(relayTurnsSetting)) throw new Error('invalid_relay_turns')

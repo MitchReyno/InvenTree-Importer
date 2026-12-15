@@ -11,9 +11,18 @@ export default tseslint.config(
   readability,
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  // That preset parses every file, including this config and the scripts. The editor loads
+  // the root ESLint config in the same process, so the parser will not choose a root itself.
+  {
+    languageOptions: {
+      parserOptions: { tsconfigRootDir: import.meta.dirname },
+    },
+  },
   {
     files: ['**/*.{ts,tsx}'],
-    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node },
+    },
     rules: {
       // Omitting props from a rest spread names them without using them.
       '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],

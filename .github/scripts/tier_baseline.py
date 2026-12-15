@@ -1,8 +1,8 @@
 """Checks a tier baseline: every shard report exists and names the commit it measured.
 
-Used by tier-baseline.yml. The shards are the matrix rows of intake-database.yml: four
-PostgreSQL shards, two parallel process shards and the serial process run. Each must report
-exactly once, so a duplicated shard cannot stand in for a missing one.
+Used by tier-baseline.yml. The shards are the matrix rows of intake-tests.yml: four
+integration shards, four parallel functional shards and the serial functional run. Each must
+report exactly once, so a duplicated shard cannot stand in for a missing one.
 """
 
 from __future__ import annotations
@@ -18,8 +18,10 @@ EXPECTED_SHARDS = (
     ("test:pg", "2/4"),
     ("test:pg", "3/4"),
     ("test:pg", "4/4"),
-    ("test:process:parallel", "1/2"),
-    ("test:process:parallel", "2/2"),
+    ("test:process:parallel", "1/4"),
+    ("test:process:parallel", "2/4"),
+    ("test:process:parallel", "3/4"),
+    ("test:process:parallel", "4/4"),
     ("test:process:serial", ""),
 )
 
@@ -39,6 +41,7 @@ def problems(
         name = shard.get("name", metadata.parent.name)
         if shard.get("sha") != expected_sha:
             issues.append(f"{name} measured {shard.get('sha')!r}, not {expected_sha}")
+        # TODO(#882): a JUnit file cut short by a dead runner is accepted.
         if not (metadata.parent / "junit.xml").is_file():
             issues.append(f"{name} has no JUnit report")
         if inventory:

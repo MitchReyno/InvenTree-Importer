@@ -620,13 +620,13 @@ Intake server tests use filename suffixes to select unit, policy, integration an
 
 #### BI-061 — Intake tests placed by the code they test
 
-BI-060 left 202 of the intake server's 363 test files under `tests/`, because it placed each test by every module it imports. This item places a test by its subject, the module whose behaviour its cases assert on, so most of those files move beside their code. A register lists each test that stays under `tests/` with its reason, and the placement check refuses an unlisted one. A test that assembles the HTTP app becomes an integration test, and files that cover several subjects are split.
+BI-060 left 202 of the intake server's 363 test files under `tests/`, because it placed each test by every module it imports. This item places a test by its subject, the module whose behaviour its cases assert on, so 285 test files now sit beside their code and 92 stay under `tests/`. A register lists each test that stays there with its reason, and the placement check refuses an unlisted one. A test that assembles the HTTP app is an integration test, and four files that covered several subjects were split. CI reports the intake checks by kind under Intake Tests.
 
 - Change: `intake-tests-by-subject`
-- Status: In progress
+- Status: Done — the plan merged in #831, the rules and table in #848, the move in #864, the splits in #865 and the CI checks by kind in #863. Tier-baseline comparisons showed every case still runs with the same outcome.
 - Size: M — a reviewed table of all 363 files, a rename-only move, a few hand splits and two placement rules.
 - Prerequisites: BI-060 (`intake-tests-by-name`) is Done (satisfied). Coordinates with BI-052 (`intake-services-and-repositories`), whose owner moves carry colocated tests: whichever has a PR open when the other merges takes a merge of `main`.
-- OpenSpec: [intake-tests-by-subject](../openspec/changes/intake-tests-by-subject/)
+- OpenSpec: [intake-tests-by-subject](../openspec/changes/archive/2026-12-15-intake-tests-by-subject/)
 
 #### BI-052 — Intake services and repositories
 
@@ -675,7 +675,7 @@ Fifteen intake-server files read `process.env` although they are neither `config
 Fifty-three intake-server files, 27 of them in `agents`, read the time directly with `Date.now()`, `new Date()` or `performance.now()` (153 calls), and 19 already take time as an argument in four different shapes, nearly all falling back to the real clock inside the library. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. Services and domain code take one `Clock` with no default, only entry points pass the real one, and an ESLint rule with a legacy list that can only shrink refuses direct reads elsewhere. Every read keeps the clock it uses today, so no behaviour changes; the raw-output slicer, which must measure real work, keeps a documented exception. The change extends the `Clock` in `intake-server/src/time/clock.ts` that `isolate-match-sweep` added.
 
 - Change: `inject-the-clock`
-- Status: Planned — plan in review. Mitch narrowed it to the reads on 2026-12-14; requiring the clock with no default and covering `performance.now()` are open to him before PR-B.
+- Status: In progress — PR-A (the clock's wall readings, the lint rule and its list, the guidelines, the Match sweep) is in review; the four conversion PRs and the list's removal remain. Mitch narrowed the change to the reads on 2026-12-14; requiring the clock with no default and covering `performance.now()` are open to him before PR-B.
 - Size: L — 54 source files, their callers and 25 entry points on 2026-12-14, in six delivery PRs (rule and list, four conversions by area, list removal) and a final archive PR; no product change.
 - Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, with [BI-052](../openspec/changes/intake-services-and-repositories/), whose owner PRs move some of the same files and whose services take the clock, and with BI-054 (`read-config-at-the-edges`), which names the same entry points.
 - OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)

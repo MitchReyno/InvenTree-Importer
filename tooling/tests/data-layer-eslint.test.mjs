@@ -68,7 +68,7 @@ const FILES = {
   'review/notes.repository.ts': ["import { notes } from './schema.ts'"],
   'processing/schema.ts': ['export const processingJobs = {}'],
   'processing/match/schema.ts': ['export const matches = {}'],
-  'processing/match/held.ts': [
+  'processing/match/held.repository.ts': [
     "import { lockBatch } from '../../capture/batches.repository.ts'",
     "import { jobs } from '../jobs.repository.ts'",
     "import { processingJobs } from '../schema.ts'",
@@ -91,7 +91,7 @@ const REFUSED = {
   'capture/batches.service.ts': [1],
   'review/summary.ts': [1, 2, 8],
   'review/live.repository.ts': [2, 3, 5],
-  'processing/match/held.ts': [1, 2],
+  'processing/match/held.repository.ts': [1, 2],
   'execution/runs.repository.ts': [1],
 }
 

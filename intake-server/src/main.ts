@@ -24,8 +24,9 @@ import type { Pool } from 'pg'
 import { readMediaStoreIdentity } from './media/store-identity.service.ts'
 import { registerCapture } from './capture/routes.ts'
 import { lockCaptureForEdit } from './capture/capture.service.ts'
-import { matchCaptureHooks } from './processing/match/commands.ts'
-import { registerMatchSweep } from './processing/match/sweep.ts'
+import { matchCaptureHooks } from './processing/match/match.service.ts'
+import { registerMatchSweep } from './processing/match/sweep.service.ts'
+import { systemClock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
 import { registerProcessing } from './processing/routes.ts'
 import { BlobStore } from './media/blob-store.service.ts'
@@ -272,7 +273,14 @@ async function main(log: EventLog) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerMatchSweep(server, process.env.INTAKE_DATABASE_URL!, processing, reader, log)
+      registerMatchSweep(
+        server,
+        process.env.INTAKE_DATABASE_URL!,
+        processing,
+        reader,
+        log,
+        systemClock,
+      )
       commandReplyDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       commandLockDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       credentials = {

@@ -9,8 +9,8 @@ import { RawOutputSink } from '#/agents/raw-output.ts'
 import type { RawOutputWriter } from '#/agents/raw-output-storage.ts'
 import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from './claim-gate.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { markModesContinued, owedModes } from '#/processing/match/modes.service.ts'
 import { supersedeJobAttempts } from '#/processing/job-queue.service.ts'
 import {
   LIVE_ATTEMPT_STATES,
@@ -102,7 +102,7 @@ import {
   TurnAttemptNotRunning,
   type TurnChild,
   type MountedCredential,
-} from './slots.ts'
+} from './slots.service.ts'
 import {
   SessionCapacityUnavailable,
   SessionResumeUnavailable,
@@ -125,6 +125,7 @@ import {
   readStageInstructions,
   lineageForShareNoWait,
 } from '#/processing/reads.service.ts'
+import { lockMatchRowsForShare } from '#/processing/match/reads.service.ts'
 
 /** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
 /**
@@ -1896,10 +1897,7 @@ async function lockMatchRows(
       : []
   await client.query('SAVEPOINT match_rows')
   try {
-    await client.query(
-      'SELECT 1 FROM public.processing_match WHERE lot_id = ANY($1::uuid[]) ORDER BY lot_id FOR SHARE NOWAIT',
-      [lots],
-    )
+    await lockMatchRowsForShare(client, lots)
     // The inbox lanes the opening counts, which appends lock for update: a group's lineage row
     // and its lots' jobs. A single lot's job is already held by the ownership check.
     if (current.group) {

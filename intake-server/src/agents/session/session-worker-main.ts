@@ -58,7 +58,10 @@ import {
 } from '#/processing/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { applyPendingIdentityWork, identityWorkRuns } from '#/processing/match/identity-work.ts'
+import {
+  applyPendingIdentityWork,
+  identityWorkRuns,
+} from '#/processing/match/identity-work.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import {
@@ -83,7 +86,7 @@ import {
   executeSessionCommand,
   SESSION_RESUME_WORKFLOW,
   wakePendingSessions,
-} from './session-execution.ts'
+} from './session-execution.service.ts'
 import { deliverMissingInstructions } from '#/agents/instructions.ts'
 import { localDatabaseUrl, schedulerDatabaseUrl, schedulerReachable } from './database-urls.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'

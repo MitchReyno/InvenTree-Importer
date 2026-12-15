@@ -82,3 +82,19 @@ A second cohesive PR covers tasks 8–11 on `perf/load-inventory-details-on-dema
 
 - [ ] 11.1 Trace lookup, bytes read and hashes for cold 200, warm 304, mismatched validator, missing/corrupt file, removed evidence, rendition fallback and foreign target.
 - [x] 11.2 Implement the safe lookup/body split. Verify equivalent status, cache headers, body and authorization in each case. Record measured disk and CPU savings and any path that still requires full verification.
+
+## 12. Sync specs and archive
+
+- PR delivery: the change's final pull request, after tasks 1–11 have merged.
+
+- Outcome: the delta specs are merged into the main specs, every `tasks.md` box is checked, the change is moved to `openspec/changes/archive/`. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
+
+- Prerequisites: Every other task is complete and its pull requests have merged.
+
+- [ ] 12.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this pull request. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+
+- [ ] 12.2 Run `pnpm openspec:overlap --change load-inventory-details-on-demand`, then sync the delta specs into the main specs.
+
+- [ ] 12.3 Record the final open items in `notes.md`, archive the change and update any index links to the archived path.
+
+After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

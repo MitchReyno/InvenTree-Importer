@@ -48,7 +48,7 @@
 | PR-F | Datasheet extracts, Fetch PDF and placement | Task 6 | Adds a dependency and a fetch path, reviewed apart | PR-E | `main`; `feat/import-parity-with-cli-datasheets`; `feat(import-parity-with-cli): attach datasheets like the CLI` | Decoder tests; fetch policy tests; PG tests; frontend tests; review; CI |
 | PR-G | Provenance and archive | Task 7 | Generated-bytes steps with their own recovery rules | PR-E | `main`; `feat/import-parity-with-cli-provenance`; `feat(import-parity-with-cli): attach provenance and the import archive` | Golden-bytes tests; recovery PG tests; review; CI |
 | PR-H | Cutover, designation for `inventree-effects/2`, local qualification and docs | Task 8 | Turns `/5` on and proves it on the real local server | PR-F, PR-G; BI-042 PR-E, PR-F, PR-G | `main`; `feat/import-parity-with-cli-cutover`; `feat(import-parity-with-cli): cut targets over to effects plan 5` | Cutover tests; qualification evidence on the PR; review; CI |
-| PR-Z | Sync the delta specs and archive the change | Task 9 | Closes the change | Every other bundle merged; BI-022 and BI-042 archived | `main`; `docs/import-parity-with-cli-archive`; `docs(import-parity-with-cli): sync specs and archive` | Overlap check, strict validation, no unchecked box, review, CI green |
+| PR-Z | Sync the delta specs and archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | Task 9 | Closes the change | Every other bundle merged; BI-022 and BI-042 archived | `main`; `docs/import-parity-with-cli-archive`; `docs(import-parity-with-cli): sync specs and archive` | Overlap check, strict validation, no unchecked box, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
 
 PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parallel after PR-E.
 
@@ -264,13 +264,15 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 ## 9. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
-- Outcome: The delta specs are merged into the main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`.
+- Outcome: The delta specs are merged into the main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
 - Prerequisites: Every other task is complete and every other PR bundle has merged. BI-022 and BI-042 have synced and archived, because this change's MODIFIED blocks start from their text ("Unsupported record changes are honest", "Apply supported capability scope", "Target effect capability gating", "Target semantic read allowlist").
-- Verification: `pnpm openspec:overlap --change import-parity-with-cli`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
+- Verification: `pnpm openspec:overlap --change import-parity-with-cli`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
 - [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 - [ ] 9.2 Rebase the MODIFIED blocks onto the current main specs, run the overlap check, then sync the delta specs.
 - [ ] 9.3 Record the final open items in `notes.md`, archive the change and update the functionality index links to the archived path.
+
+After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
 ## Delivery evidence and lifecycle follow-up
 

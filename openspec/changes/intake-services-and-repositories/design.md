@@ -290,7 +290,7 @@ The change adds no product tests and changes no assertion.
 
 Each owner PR shows that the same tests ran with the same results, using the evidence BI-041's move PRs use:
 
-- **Names and outcomes.** For each tier, the multiset of test names with their outcomes (pass, skip, todo) equals the base. A test that still exists but now skips is a difference. The fast tier is compared locally. The PG and process tiers are compared from BI-041's tier-baseline workflow, dispatched for the exact base and for the exact head, each with all seven shard manifests verified to name its SHA. Ordinary PR CI tests the merge ref, not the head, so it is kept green as a separate gate and is not used as the comparison.
+- **Names and outcomes.** For each tier, the multiset of test names with their outcomes (pass, skip, todo) equals the base. A test that still exists but now skips is a difference. The fast tier is compared locally. The PG and process tiers are compared from BI-041's tier-baseline workflow, dispatched for the exact base and for the exact head, each with every shard manifest its Baseline reports job lists verified to name its SHA. Ordinary PR CI tests the merge ref, not the head, so it is kept green as a separate gate and is not used as the comparison.
 - **Collected files.** Every test file collected on the base maps to a file collected on the head, through the PR's rename map, and no file is collected twice or dropped.
 - **Sequence tests.** For each seeded sequence harness in a moved or edited test file, the executed case tuples under `TEST_PROFILE=ci` equal the base, as BI-041's kit records them.
 

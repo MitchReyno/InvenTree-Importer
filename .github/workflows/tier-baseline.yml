@@ -1,8 +1,10 @@
 name: Tier baseline
+# tier_reports.py finds a run by the commit in this name.
+run-name: Tier baseline ${{ inputs.sha }}
 
-# The PostgreSQL and process tiers' reports at one commit, for a change that must show the tiers
-# run the same tests before and after. A pull request that changes this file or the tier workflow
-# measures its own base, which is how the workflow is proved before it is on main.
+# The integration and functional tiers' reports at one commit, for a change that must show the tiers
+# run the same tests before and after. Start it through `pnpm tier:reports <sha>`, which first
+# reuses or waits for a CI run of that commit.
 
 on:
   workflow_dispatch:
@@ -15,12 +17,6 @@ on:
         description: Full commit SHA to measure
         required: true
         type: string
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - .github/workflows/tier-baseline.yml
-      - .github/workflows/intake-database.yml
-      - .github/scripts/tier_baseline.py
 
 permissions:
   contents: read
@@ -28,13 +24,11 @@ permissions:
 jobs:
   tiers:
     name: Baseline
-    # A draft skips the shard run this measures. Marking the pull request ready runs it.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-    uses: ./.github/workflows/intake-database.yml
+    uses: ./.github/workflows/intake-tests.yml
     with:
       intake: true
       baseline: true
-      ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}
+      ref: ${{ inputs.sha }}
 
   fast:
     if: ${{ inputs.fast }}
@@ -74,7 +68,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.sha || github.event.pull_request.base.sha }}
+          ref: ${{ inputs.sha }}
           path: measured
           sparse-checkout: intake-server/package.json
           sparse-checkout-cone-mode: false
@@ -87,6 +81,6 @@ jobs:
         env:
           FAST: ${{ inputs.fast }}
           MEASURED_PACKAGE: measured/intake-server/package.json
-          EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.sha }}
+          EXPECTED_SHA: ${{ inputs.sha }}
           REPORT_DIR: ${{ github.workspace }}/.temp/baseline-reports
         run: python3 .github/scripts/tier_baseline.py

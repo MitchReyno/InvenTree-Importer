@@ -210,3 +210,5 @@ Two steps after the six PRs, owned outside them:
 
 - [ ] Status closeout, a docs-only change raised once all six merges are evidenced (each PR's merge commit recorded here): set item 2's status in `docs/tech-debt.md` and BI-031's in `docs/PLANNED_FUNCTIONALITY.md` to Done.
 - [ ] Spec sync and archive, a separate step run only when the user authorizes it: sync the delta into `openspec/specs/processing-agent-sessions/spec.md`, archive the change, and update the index's OpenSpec link to the archived path.
+
+After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.

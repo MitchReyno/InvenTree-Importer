@@ -12,8 +12,8 @@ import { processingSummary } from '#/processing/read.service.ts'
 import { unclaimedJobs } from '#/processing/job-state.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
-import { batchMatchIn } from '#/processing/match/read.ts'
-import { readMatchWork } from '#/processing/match/work.ts'
+import { batchMatchIn } from '#/processing/match/read.service.ts'
+import { readMatchWork } from '#/processing/match/work.service.ts'
 import { jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>

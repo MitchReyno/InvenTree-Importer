@@ -91,14 +91,14 @@ import {
 } from './capability.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { stageOutputRefusal } from './stage-outputs.ts'
-import { matchGate } from '#/processing/match/gate.ts'
-import { recordIdentityWork } from '#/processing/match/identity-work.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { recordIdentityWork } from '#/processing/match/identity-work.service.ts'
 import {
   effectiveMatch,
   markModesContinued,
   reliesOnMovedOutcome,
-} from '#/processing/match/modes.ts'
-import { readMatch } from '#/processing/match/state.ts'
+} from '#/processing/match/modes.service.ts'
+import { readMatch } from '#/processing/match/state.service.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
 import {
   coveringQuestion,
@@ -110,7 +110,7 @@ import { releasedPages } from './photo-release.ts'
 import { readBriefPage, retainBriefView, stagePrincipal, type BriefRead } from './brief-read.ts'
 import { readGuide, readVocabulary } from './stage-reads.ts'
 import { agentSessionOutbox, agentSessions } from '#/agents/schema.ts'
-import { appendSessionOutbox, lastStatusAt } from './outbox.ts'
+import { appendSessionOutbox, lastStatusAt } from './outbox.service.ts'
 import sharp from 'sharp'
 import { regionCropCache } from '#/media/region-crops.ts'
 import { lockInboxBatch, pendingSessionInbox, readSessionInbox, sessionInboxItem } from './inbox.ts'
