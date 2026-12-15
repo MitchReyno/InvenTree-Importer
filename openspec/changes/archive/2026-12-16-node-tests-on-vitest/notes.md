@@ -5,8 +5,11 @@
 - [#920](https://github.com/MitchReyno/InvenTree-Importer/issues/920) (Low, Testing): no test covers the tie case of the media decoder's half-even rounding. Found by PR-A's mutation run; it predates this change.
 - [#952](https://github.com/MitchReyno/InvenTree-Importer/issues/952) (Low, Testing): a functional media case failed once in CI with `write EPIPE`. Found by PR-D's baseline run, before the functional tier was converted.
 - [#957](https://github.com/MitchReyno/InvenTree-Importer/issues/957) (Low, Testing): the report join accepts a cut mounted JUnit report whose closing tag appears inside a comment. Found by PR-E's review round 3.
+- [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962) (Low, Testing): coverage leaves out source a test runs only in a child process, such as the media decoder's `decoder-main.ts`. Deferred in the design.
 - Open for Mitch, not blocking: whether app images should carry Vitest so the nine VM-mounted tests can move off the built-in runner.
-- The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR cover them.
+- The trial did not run sharded CI, the serial functional files, Docker decoder tests, coverage or `contracts`. Task 1.8 and each tier's PR covered them.
+
+Final state, 2026-12-16T08:40:57+11:00: PR-A (#921), PR-B (#936), PR-C (#944), PR-D (#950), PR-E (#955) and PR-F (#959) are merged. The four packages run on Vitest. Ten files stay on the built-in runner: the nine `vm-mounted` intake tests and the test kit's `owned.test.ts`. The overlap check found no conflict, and the change has no delta specs to sync.
 
 ## Implementation
 

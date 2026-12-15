@@ -5,7 +5,7 @@
 - [Proposal](proposal.md) and [design assessment](design.md). No new dependency: Vitest 5.0.5 is already in the workspace.
 - No delta specs: the change declares `skip_specs: true`, because it changes the test runner and no product behaviour.
 - Change name: `node-tests-on-vitest`. Every branch and commit or PR subject includes it.
-- Linked item: BI-064 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
+- Linked item: BI-064 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md), which owns its status.
 - Fixes no known issue.
 
 ## Completion and commit ordering
@@ -115,9 +115,9 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Outcome: Every box is checked, the final open items are in `notes.md`, the change is archived and BI-064 points to the archive.
 - Verification: `pnpm openspec:overlap --change node-tests-on-vitest` and no unchecked box.
 
-- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Do not check work that has not been done.
-- [ ] 7.2 Run `pnpm openspec:overlap --change node-tests-on-vitest`. There is nothing to sync.
-- [ ] 7.3 Record the final open items in `notes.md`, archive the change, and update BI-064's status and links. Post-merge cleanup follows `openspec/schemas/bench-intake/guides/archive.md`.
+- [x] 7.1 Reconcile `tasks.md` so every box outside this task is checked. Do not check work that has not been done.
+- [x] 7.2 Run `pnpm openspec:overlap --change node-tests-on-vitest`. There is nothing to sync.
+- [x] 7.3 Record the final open items in `notes.md`, archive the change, and update BI-064's status and links. Post-merge cleanup follows `openspec/schemas/bench-intake/guides/archive.md`.
 
 ## Delivery evidence and lifecycle follow-up
 
