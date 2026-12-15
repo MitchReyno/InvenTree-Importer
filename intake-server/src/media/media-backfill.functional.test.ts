@@ -1,3 +1,4 @@
+import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -138,6 +139,9 @@ describe('media-backfill', () => {
   }
 
   const later = (minutes: number) => () => new Date(Date.now() + minutes * 60 * 1000)
+  /** The system clock, with the wall time a test steps past a backoff window. */
+  const at = (wallNow: () => Date = () => systemClock.wallNow()) => ({ ...systemClock, wallNow })
+  const quiet = { log: discardLog(systemClock), clock: systemClock }
 
   test(
     'a retained page gains its renditions without touching previews, versions or commands',
@@ -155,7 +159,7 @@ describe('media-backfill', () => {
         const counted = await fixture.counts()
 
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           'completed',
         )
         const after = await fixture.repository.snapshot(fixture.batch.id)
@@ -169,7 +173,7 @@ describe('media-backfill', () => {
         const full = await content.preview(fixture.batch.id, page.preview_id, 'full')
         assert.equal(full.digest, fallback.digest)
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           null,
         )
       } finally {
@@ -193,12 +197,18 @@ describe('media-backfill', () => {
         await fixture.upload('Medium', await jpeg(900, 600))
         await fixture.forgetRenditions()
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           'completed',
         )
         for (let index = 0; index < 3; index++) {
           assert.equal(
-            await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+            await backfillRenditions(
+              fixture.decoder,
+              fixture.store,
+              fixture.binding,
+              image!,
+              quiet,
+            ),
             null,
           )
         }
@@ -229,7 +239,7 @@ describe('media-backfill', () => {
         await jpeg(1200, 800),
       )
       assert.equal(
-        await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!),
+        await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
         'decoded',
       )
       // The decode finished before any backfill ran.
@@ -238,11 +248,11 @@ describe('media-backfill', () => {
       )!
       assert.equal(decoded.versions[0].state, 'ready')
       assert.equal(
-        await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!),
+        await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
         'completed',
       )
       assert.equal(
-        await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!),
+        await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
         'idle',
       )
     } finally {
@@ -259,7 +269,10 @@ describe('media-backfill', () => {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
         const run = (target: string, now?: () => Date) =>
-          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now })
+          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, {
+            ...quiet,
+            clock: at(now),
+          })
         assert.equal(await run(missingImage), 'interrupted')
         // Repeated polling inside the backoff never re-claims the page.
         assert.equal(await run(image!), null)
@@ -295,7 +308,11 @@ describe('media-backfill', () => {
         const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const run = (target: string, now?: () => Date) =>
-          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, { now, runs })
+          backfillRenditions(fixture.decoder, fixture.store, fixture.binding, target, {
+            ...quiet,
+            clock: at(now),
+            runs,
+          })
         assert.equal(await run(missingImage), 'interrupted')
         const [interrupted] = log.records
         assert.equal(interrupted?.event, 'rendition_backfill_interrupted')
@@ -339,7 +356,11 @@ describe('media-backfill', () => {
         const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
         const step = (store: BlobStore, now?: () => Date) =>
-          mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, { now, runs })
+          mediaWorkerStep(fixture.decoder, store, fixture.binding, image!, {
+            ...quiet,
+            clock: at(now),
+            runs,
+          })
         assert.equal(await step(failing), 'interrupted')
         // The claim waits out its expiry: these passes read cleanly but have recovered nothing.
         assert.equal(await step(fixture.store), 'idle')
@@ -393,6 +414,7 @@ describe('media-backfill', () => {
         const runs = backfillRuns(log)
         assert.equal(
           await mediaWorkerStep(refusing, fixture.store, fixture.binding, image!, {
+            ...quiet,
             runs,
             beforeClaim: async () => {
               armed = true
@@ -405,7 +427,10 @@ describe('media-backfill', () => {
           [['rendition_backfill_interrupted', 'string']],
         )
         assert.equal(
-          await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!, { runs }),
+          await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!, {
+            ...quiet,
+            runs,
+          }),
           'completed',
         )
         assert.deepEqual(
@@ -424,8 +449,8 @@ describe('media-backfill', () => {
       await fixture.upload('Photo', await jpeg(2400, 1600))
       await fixture.forgetRenditions()
       const outcomes = await Promise.all([
-        backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
-        backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+        backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
+        backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
       ])
       assert.deepEqual(outcomes.sort(), ['completed', null].sort())
       assert.deepEqual(await fixture.attempts(), [{ outcome: 'completed', attempt: 1 }])
@@ -456,20 +481,22 @@ describe('media-backfill', () => {
         )
         // Still inside its expiry, the claim belongs to a live worker.
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           null,
         )
         // Past expiry it is recovered as interrupted, then retried once its backoff passes.
         assert.equal(
           await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(3),
+            ...quiet,
+            clock: at(later(3)),
           }),
           null,
         )
         assert.deepEqual(await fixture.attempts(), [{ outcome: 'interrupted', attempt: 1 }])
         assert.equal(
           await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(15),
+            ...quiet,
+            clock: at(later(15)),
           }),
           'completed',
         )
@@ -500,7 +527,10 @@ describe('media-backfill', () => {
         await fixture.upload('Photo', await jpeg(2400, 1600))
         await fixture.forgetRenditions()
         const other = { ...fixture.binding, targetContextId: randomUUID() }
-        assert.equal(await backfillRenditions(fixture.decoder, fixture.store, other, image!), null)
+        assert.equal(
+          await backfillRenditions(fixture.decoder, fixture.store, other, image!, quiet),
+          null,
+        )
         assert.deepEqual(await fixture.attempts(), [])
         const preview = (
           await fixture.db.pool.query<{ id: string; batch_id: string }>(
@@ -512,7 +542,10 @@ describe('media-backfill', () => {
        VALUES($1,$2,$3,1,'claimed',$4,now() - interval '1 hour')`,
           [randomUUID(), preview.batch_id, preview.id, randomUUID()],
         )
-        assert.equal(await backfillRenditions(fixture.decoder, fixture.store, other, image!), null)
+        assert.equal(
+          await backfillRenditions(fixture.decoder, fixture.store, other, image!, quiet),
+          null,
+        )
         assert.deepEqual(await fixture.attempts(), [{ outcome: 'claimed', attempt: 1 }])
       } finally {
         await fixture.dispose()
@@ -546,6 +579,7 @@ describe('media-backfill', () => {
         for (let index = 0; index < 3; index++) {
           outcomes.push(
             await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
+              ...quiet,
               runs,
             }),
           )
@@ -554,14 +588,16 @@ describe('media-backfill', () => {
         await chmod(path(unreadable), 0o400)
         assert.equal(
           await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(11),
+            ...quiet,
+            clock: at(later(11)),
             runs,
           }),
           'completed',
         )
         assert.equal(
           await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(120),
+            ...quiet,
+            clock: at(later(120)),
             runs,
           }),
           null,
@@ -644,6 +680,7 @@ describe('media-backfill', () => {
         const log = recordingLog({ clock: systemClock })
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
+            ...quiet,
             runs: backfillRuns(log),
           }),
           'interrupted',
@@ -706,6 +743,7 @@ describe('media-backfill', () => {
         const log = recordingLog({ clock: systemClock })
         assert.equal(
           await backfillRenditions(refusing, store, fixture.binding, image!, {
+            ...quiet,
             runs: backfillRuns(log),
           }),
           'interrupted',
@@ -747,7 +785,9 @@ describe('media-backfill', () => {
           if (step === 'fail') {
             throw new Error('dispatcher unreachable')
           }
-          return step === 'busy' ? busy : withDecoderAdmission(admitImage, kind, busy, action)
+          return step === 'busy'
+            ? busy
+            : withDecoderAdmission(admitImage, kind, busy, action, systemClock)
         }) as unknown as typeof withDecoderAdmission
         const log = recordingLog({ clock: systemClock })
         const runs = backfillRuns(log)
@@ -755,6 +795,7 @@ describe('media-backfill', () => {
         for (let index = 0; index < 4; index++) {
           outcomes.push(
             await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
+              ...quiet,
               runs,
               admit,
             }),
@@ -816,7 +857,7 @@ describe('media-backfill', () => {
           return typeof value === 'function' ? value.bind(target) : value
         },
       })
-      first = backfillRenditions(fixture.decoder, paused, fixture.binding, image!)
+      first = backfillRenditions(fixture.decoder, paused, fixture.binding, image!, quiet)
       const waiting = new AbortController()
       try {
         // The first worker settling before it reads, or failing, ends the wait at once.
@@ -835,7 +876,8 @@ describe('media-backfill', () => {
       // A second worker, past the claim's expiry, recovers it as abandoned.
       assert.equal(
         await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-          now: later(3),
+          ...quiet,
+          clock: at(later(3)),
         }),
         null,
       )
@@ -884,11 +926,17 @@ describe('media-backfill', () => {
         await fixture.upload('Document', twoPagePdf())
         await fixture.forgetRenditions()
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           'completed',
         )
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, missingImage),
+          await backfillRenditions(
+            fixture.decoder,
+            fixture.store,
+            fixture.binding,
+            missingImage,
+            quiet,
+          ),
           'interrupted',
         )
         const pages = await fixture.db.pool.query<{ page: number; renditions: number }>(
@@ -926,6 +974,7 @@ describe('media-backfill', () => {
             fixture.binding,
             image!,
             {
+              ...quiet,
               beforeClaim: async () => {
                 selected()
                 await gate
@@ -934,7 +983,7 @@ describe('media-backfill', () => {
           )
           await picked
           assert.equal(
-            await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, other),
+            await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, other, quiet),
             label,
           )
           release()
@@ -967,12 +1016,13 @@ describe('media-backfill', () => {
           client.release()
         }
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           'skipped_mismatch',
         )
         assert.equal(
           await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
-            now: later(120),
+            ...quiet,
+            clock: at(later(120)),
           }),
           null,
         )
@@ -1017,15 +1067,15 @@ describe('media-backfill', () => {
         await decodeQueuedMedia(fixture.decoder, fixture.store, fixture.binding, image!)
         await fixture.forgetRenditions()
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           'completed',
         )
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           'completed',
         )
         assert.equal(
-          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),
+          await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, quiet),
           null,
         )
         const sized = await fixture.db.pool.query<{

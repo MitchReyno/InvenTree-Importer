@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -92,6 +94,8 @@ async function serveLaunches(socket: string, launch: DecoderLaunch) {
     HOST_TEST_DECODER_IMAGE,
     HOST_DECODER_CAPACITY,
     tracked,
+    discardLog(systemClock),
+    systemClock,
   )
   await new Promise<void>((resolve, reject) => {
     dispatcher.once('error', reject)

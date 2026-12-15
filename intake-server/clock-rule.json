@@ -55,17 +55,7 @@
     "src/agents/shared-vm/worker-turn.ts",
     "src/agents/tools/handlers.ts",
     "src/agents/tools/inbox.ts",
-    "src/agents/tools/outbox.service.ts",
-    "src/media/backfill.service.ts",
-    "src/media/blob-store.service.ts",
-    "src/media/decoder-admission.ts",
-    "src/media/decoder-dispatcher.ts",
-    "src/media/dispatcher-client.ts",
-    "src/media/drain.ts",
-    "src/media/figure-render-consumer.ts",
-    "src/media/figure-renders.service.ts",
-    "src/media/gc-main.ts",
-    "src/media/local-launcher.ts"
+    "src/agents/tools/outbox.service.ts"
   ],
   "realTime": []
 }

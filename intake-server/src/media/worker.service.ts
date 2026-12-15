@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import { randomUUID } from 'node:crypto'
@@ -184,6 +185,7 @@ export type MediaCommandOutcome = 'decoded' | 'deferred' | 'busy' | 'idle'
 /** How a media command dispatches, and where an interrupted decode is recorded. */
 export interface MediaCommandOptions extends DispatchOptions {
   log: EventLog
+  clock: Pick<Clock, 'epochMs' | 'now'>
 }
 
 /**
@@ -197,8 +199,12 @@ export async function runMediaCommand(
   image: string,
   dispatch: MediaCommandOptions,
 ): Promise<MediaCommandOutcome> {
-  return withDecoderAdmission<MediaCommandOutcome>(image, 'decode', 'busy', () =>
-    processAdmittedCommand(pool, store, binding, image, dispatch),
+  return withDecoderAdmission<MediaCommandOutcome>(
+    image,
+    'decode',
+    'busy',
+    () => processAdmittedCommand(pool, store, binding, image, dispatch),
+    dispatch.clock,
   )
 }
 

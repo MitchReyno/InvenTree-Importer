@@ -38,7 +38,7 @@ async function main(log: EventLog) {
       store,
       { actorId, targetId, targetContextId },
       image,
-      { log },
+      { log, clock: systemClock },
     )
     writeMarker('stdout', OUTCOME_MESSAGES[outcome])
   } finally {

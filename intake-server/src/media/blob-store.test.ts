@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -72,7 +73,7 @@ describe('blob-store', async () => {
     await fixture(async (_root, store) => {
       const blob = await store.publish(client, Buffer.from('retained'))
       await assert.rejects(
-        store.collect(client, blob.digest, new Date(), async () => false),
+        store.collect(client, blob.digest, new Date(), async () => false, systemClock),
         /unsafe_gc_age/,
       )
       assert.equal(
@@ -81,6 +82,7 @@ describe('blob-store', async () => {
           blob.digest,
           new Date(Date.now() - 172800000),
           async () => true,
+          systemClock,
         ),
         false,
       )

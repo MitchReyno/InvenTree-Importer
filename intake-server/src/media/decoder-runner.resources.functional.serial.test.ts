@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -27,11 +28,15 @@ describe('media-resources', () => {
   function probe(mode: string) {
     assert.ok(image)
     const bytes = Buffer.from(mode)
-    return decodeIsolated(image, {
-      version: 'media-decode/1',
-      digest: createHash('sha256').update(bytes).digest('hex'),
-      bytes,
-    })
+    return decodeIsolated(
+      image,
+      {
+        version: 'media-decode/1',
+        digest: createHash('sha256').update(bytes).digest('hex'),
+        bytes,
+      },
+      { clock: systemClock },
+    )
   }
 
   async function containers() {

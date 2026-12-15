@@ -360,7 +360,7 @@ async function main(log: EventLog) {
       cropCacheDir: join(host.stateRoot, 'region-crops'),
       config,
       store,
-      imageOperations: configuredImageOperations(process.env),
+      imageOperations: configuredImageOperations(process.env, systemClock),
     })
     // TODO(#537): no process test shows retention off runs no raw output work.
     // With retention off no raw output work runs, so it opens no connection. On, every other

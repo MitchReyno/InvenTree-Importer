@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { launchDecoder } from './docker-decoder.ts'
 import { reservedLauncher } from './decoder-admission.ts'
 import { requestDecode } from './dispatcher-client.ts'
@@ -34,7 +35,7 @@ import {
 export async function decodeIsolated(
   image: string,
   input: DecodeInput,
-  dispatch: DispatchOptions = {},
+  dispatch: DispatchOptions,
 ): Promise<DecodedMedia> {
   checkedInput(input)
   const header = { version: input.version, digest: input.digest, recipe: input.recipe ?? null }
@@ -45,6 +46,7 @@ export async function decodeIsolated(
 export async function renderIsolated(
   image: string,
   input: RenditionInput,
+  dispatch: DispatchOptions,
 ): Promise<RenditionResult> {
   checkedRenditionInput(input)
   const header = {
@@ -53,7 +55,7 @@ export async function renderIsolated(
     width: input.width,
     height: input.height,
   }
-  return parseRenditionOutput(await runIsolated(image, header, input.bytes), input)
+  return parseRenditionOutput(await runIsolated(image, header, input.bytes, dispatch), input)
 }
 
 /**
@@ -63,7 +65,7 @@ export async function renderIsolated(
 export async function renderViewIsolated(
   image: string,
   input: ViewInput,
-  dispatch: DispatchOptions = {},
+  dispatch: DispatchOptions,
 ): Promise<ViewResult> {
   checkedViewInput(input)
   const header = {
@@ -84,7 +86,7 @@ export async function renderViewIsolated(
 export async function previewIsolated(
   image: string,
   input: PreviewInput,
-  dispatch: DispatchOptions = {},
+  dispatch: DispatchOptions,
 ): Promise<PreviewResult> {
   checkedPreviewInput(input)
   const { header, pages } = previewPacket(input)
@@ -114,7 +116,7 @@ export function previewPacket(input: PreviewInput) {
 export async function gridIsolated(
   image: string,
   input: GridInput,
-  dispatch: DispatchOptions = {},
+  dispatch: DispatchOptions,
 ): Promise<GridResult> {
   checkedGridInput(input)
   const { bytes, ...header } = input
@@ -125,7 +127,7 @@ export async function gridIsolated(
 export async function logoMatchIsolated(
   image: string,
   input: LogoMatchInput,
-  dispatch: DispatchOptions = {},
+  dispatch: DispatchOptions,
 ): Promise<LogoMatchResult> {
   checkedLogoMatchInput(input)
   const { bytes, ...header } = input
@@ -135,13 +137,14 @@ export async function logoMatchIsolated(
 /** How long a request waits for the dispatcher's slot; see `requestDecode`. */
 export interface DispatchOptions {
   busyWaitMs?: number
+  clock: Pick<Clock, 'epochMs'>
 }
 
 async function runIsolated(
   image: string,
   header: object,
   bytes: Buffer,
-  dispatch: DispatchOptions = {},
+  dispatch: DispatchOptions,
 ): Promise<Buffer> {
   if (image.length !== 71 || !/^sha256:[a-f0-9]{64}$/.test(image)) {
     throw new Error('immutable_decoder_image_required')
@@ -153,6 +156,6 @@ async function runIsolated(
   }
   const socket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
   return socket
-    ? requestDecode(socket, image, packet, dispatch.busyWaitMs)
+    ? requestDecode(socket, image, packet, dispatch.busyWaitMs, dispatch.clock)
     : launchDecoder(image, packet)
 }

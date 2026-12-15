@@ -37,14 +37,20 @@ describe('media-admission', () => {
       const started = barrier()
       const release = barrier()
       let dispatched = 0
-      const server = createDecoderDispatcher(image!, 2, async (pinned, packet) => {
-        dispatched++
-        if (dispatched === 1) {
-          started.resolve()
-          await release.promise
-        }
-        return launchDecoder(pinned, packet)
-      })
+      const server = createDecoderDispatcher(
+        image!,
+        2,
+        async (pinned, packet) => {
+          dispatched++
+          if (dispatched === 1) {
+            started.resolve()
+            await release.promise
+          }
+          return launchDecoder(pinned, packet)
+        },
+        discardLog(systemClock),
+        systemClock,
+      )
       const pending: Promise<boolean>[] = []
       try {
         const identity = await seedAuthority(db.pool)
@@ -77,7 +83,10 @@ describe('media-admission', () => {
         for (let i = 1; i <= 3; i++)
           await repo.upload(batch.id, randomUUID(), String(i), `Photo ${i}`, photo)
         const run = () =>
-          processMediaCommand(db.pool, store, binding, image!, { log: discardLog(systemClock) })
+          processMediaCommand(db.pool, store, binding, image!, {
+            clock: systemClock,
+            log: discardLog(systemClock),
+          })
         const first = run()
         pending.push(first)
         await Promise.race([
@@ -107,10 +116,10 @@ describe('media-admission', () => {
               },
             })
           const local = join(root, 'direct')
-          const directFigure = await reserveLocalDecoder(image!, 'figure', local)
+          const directFigure = await reserveLocalDecoder(image!, 'figure', local, systemClock)
           assert.ok(directFigure)
           try {
-            assert.equal(await reserveLocalDecoder(image!, 'decode', local), null)
+            assert.equal(await reserveLocalDecoder(image!, 'decode', local, systemClock), null)
             const outcomes = await Promise.all([
               cli(socket),
               cli(socket),

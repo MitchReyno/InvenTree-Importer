@@ -31,7 +31,16 @@ async function main(log: EventLog) {
       targetId: state.identity.target,
       targetContextId: state.identity.context,
     }
-    await drainMedia(db.pool, store, binding, image, await localSlots(), stop.signal, log)
+    await drainMedia(
+      db.pool,
+      store,
+      binding,
+      image,
+      await localSlots(),
+      stop.signal,
+      log,
+      systemClock,
+    )
   } catch (error) {
     stopped = error
   }

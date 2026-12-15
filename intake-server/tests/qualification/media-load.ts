@@ -1,3 +1,4 @@
+import { figureRenderRuns } from '#/media/figure-renders.service.ts'
 import { systemClock } from '#/time/clock.ts'
 import { cameraPhotos, recordPublicationTimes } from './media-load-fixtures.ts'
 // Explicit disposable workload. Invoke once per profile so each run gets fresh database and RSS counters.
@@ -126,28 +127,34 @@ async function run() {
           pathToFileURL(join(baselineRoot, 'intake-server/src/media/decoder-runner.ts')).href
         )
       : undefined
-  const dispatcher = createDecoderDispatcher(image!, slots, async (pinned, packet) => {
-    active++
-    peakActive = Math.max(active, peakActive)
-    const start = performance.now()
-    const id = randomUUID()
-    const monitor = new AbortController()
-    if (!previousRunner)
-      resourceTasks.push(
-        resources.observe('bench-media-' + id, monitor.signal).catch((error) => {
-          metricFailure = error
-        }),
-      )
-    try {
-      return previousRunner
-        ? await previousRunner.launchDecoder(pinned, packet)
-        : await launchDecoder(pinned, packet, id)
-    } finally {
-      monitor.abort()
-      active--
-      durations.push(performance.now() - start)
-    }
-  })
+  const dispatcher = createDecoderDispatcher(
+    image!,
+    slots,
+    async (pinned, packet) => {
+      active++
+      peakActive = Math.max(active, peakActive)
+      const start = performance.now()
+      const id = randomUUID()
+      const monitor = new AbortController()
+      if (!previousRunner)
+        resourceTasks.push(
+          resources.observe('bench-media-' + id, monitor.signal).catch((error) => {
+            metricFailure = error
+          }),
+        )
+      try {
+        return previousRunner
+          ? await previousRunner.launchDecoder(pinned, packet)
+          : await launchDecoder(pinned, packet, id)
+      } finally {
+        monitor.abort()
+        active--
+        durations.push(performance.now() - start)
+      }
+    },
+    discardLog(systemClock),
+    systemClock,
+  )
   const socket = join(root, 'worker.sock')
   dispatcher.listen(socket)
   await once(dispatcher, 'listening')
@@ -202,6 +209,7 @@ async function run() {
     const seed = await upload(maintenance.id, 1, data)
     assert.equal(
       await processMediaCommand(media.pool, store, binding, image!, {
+        clock: systemClock,
         log: discardLog(systemClock),
       }),
       true,
@@ -323,11 +331,21 @@ async function run() {
     const previous = profile === 'original' ? await loadLegacy() : undefined
     async function legacy() {
       assert.ok(previous)
-      const render = isolatedViewRenderer(image!)
-      await sweepFigureRenders(media.pool, store, binding)
+      const render = isolatedViewRenderer(image!, systemClock)
+      await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock)
       while (!stop.signal.aborted) {
-        const step = await previous.mediaWorkerStep(media.pool, store, binding, image!)
-        const figure = await renderFigureStep(media.pool, store, binding, render)
+        const step = await previous.mediaWorkerStep(media.pool, store, binding, image!, {
+          log: discardLog(systemClock),
+          clock: systemClock,
+        })
+        const figure = await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          render,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        )
         if (previous.pauseAfter(step) && figure === 'idle') await delay(500)
       }
     }
@@ -349,6 +367,7 @@ async function run() {
             slots,
             stop.signal,
             discardLog(systemClock),
+            systemClock,
           )
     ).catch((e) => {
       workerFailure ??= e

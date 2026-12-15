@@ -60,7 +60,7 @@ describe('worker', () => {
             store,
             fixture.config,
             `sha256:${'0'.repeat(64)}`,
-            { log: discardLog(systemClock) },
+            { clock: systemClock, log: discardLog(systemClock) },
           ),
           false,
         )
@@ -72,7 +72,7 @@ describe('worker', () => {
           store,
           fixture.config,
           `sha256:${'0'.repeat(64)}`,
-          { log: discardLog(systemClock) },
+          { clock: systemClock, log: discardLog(systemClock) },
         )
         void processing.catch(() => undefined)
         const deadline = Date.now() + 3000

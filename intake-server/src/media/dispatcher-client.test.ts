@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
@@ -38,7 +39,13 @@ describe('dispatcher-client', () => {
   test('a request waits while another decode holds the dispatcher, then runs', async () => {
     const held = await dispatcher(2)
     try {
-      const output = await requestDecode(held.socket, 'decoder', Buffer.from('packet'), 5_000)
+      const output = await requestDecode(
+        held.socket,
+        'decoder',
+        Buffer.from('packet'),
+        5_000,
+        systemClock,
+      )
       assert.equal(output.toString(), 'decoded')
       assert.equal(held.requests(), 3)
     } finally {
@@ -50,7 +57,7 @@ describe('dispatcher-client', () => {
     const held = await dispatcher(Number.POSITIVE_INFINITY)
     try {
       await assert.rejects(
-        requestDecode(held.socket, 'decoder', Buffer.from('packet'), 200),
+        requestDecode(held.socket, 'decoder', Buffer.from('packet'), 200, systemClock),
         DecoderDispatcherBusyError,
       )
     } finally {
@@ -96,17 +103,35 @@ describe('dispatcher-client', () => {
     const dispatch = await singleSlotDispatcher(300)
     try {
       // A render holds the slot; the upload decode behind it waits and then runs.
-      const render = requestDecode(dispatch.socket, 'decoder', Buffer.from('render'), 0)
+      const render = requestDecode(
+        dispatch.socket,
+        'decoder',
+        Buffer.from('render'),
+        0,
+        systemClock,
+      )
       await new Promise((resolve) => setTimeout(resolve, 50))
-      const upload = requestDecode(dispatch.socket, 'decoder', Buffer.from('upload'))
+      const upload = requestDecode(
+        dispatch.socket,
+        'decoder',
+        Buffer.from('upload'),
+        undefined,
+        systemClock,
+      )
       assert.equal((await render).toString(), 'decoded')
       assert.equal((await upload).toString(), 'decoded')
 
       // An upload decode holds the slot; a render asks once and is told it is busy.
-      const holding = requestDecode(dispatch.socket, 'decoder', Buffer.from('upload 2'))
+      const holding = requestDecode(
+        dispatch.socket,
+        'decoder',
+        Buffer.from('upload 2'),
+        undefined,
+        systemClock,
+      )
       await new Promise((resolve) => setTimeout(resolve, 50))
       await assert.rejects(
-        requestDecode(dispatch.socket, 'decoder', Buffer.from('render 2'), 0),
+        requestDecode(dispatch.socket, 'decoder', Buffer.from('render 2'), 0, systemClock),
         DecoderDispatcherBusyError,
       )
       await holding

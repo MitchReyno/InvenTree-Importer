@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { toolPage, type ToolPageRow } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { MediaLitViewRecipeDto, ValidationIssue } from '@invimport/contracts'
@@ -30,8 +31,11 @@ export interface SessionImageOperations {
  */
 export const IMAGE_TOOL_BUSY_WAIT_MS = 20_000
 
-export function isolatedImageOperations(image: string): SessionImageOperations {
-  const dispatch = { busyWaitMs: IMAGE_TOOL_BUSY_WAIT_MS }
+export function isolatedImageOperations(
+  image: string,
+  clock: Pick<Clock, 'epochMs'>,
+): SessionImageOperations {
+  const dispatch = { busyWaitMs: IMAGE_TOOL_BUSY_WAIT_MS, clock }
   return {
     grid: (input) => gridIsolated(image, input, dispatch),
     preview: (input) => previewIsolated(image, input, dispatch),
@@ -43,16 +47,19 @@ export function isolatedImageOperations(image: string): SessionImageOperations {
  * Image operations that take each decode's slot from the host's shared local owner, which the
  * local media worker's decodes also use, so the host's slot limit covers both.
  */
-export function sharedOwnerImageOperations(image: string): SessionImageOperations {
+export function sharedOwnerImageOperations(
+  image: string,
+  clock: Pick<Clock, 'epochMs' | 'now'>,
+): SessionImageOperations {
   const admitted =
     <T>(run: () => Promise<T>) =>
     () =>
-      withWaitingAdmission(image, 'figure', IMAGE_TOOL_BUSY_WAIT_MS, run)
+      withWaitingAdmission(image, 'figure', IMAGE_TOOL_BUSY_WAIT_MS, run, undefined, clock)
 
   return {
-    grid: (input) => admitted(() => gridIsolated(image, input))(),
-    preview: (input) => admitted(() => previewIsolated(image, input))(),
-    logo: (input) => admitted(() => logoMatchIsolated(image, input))(),
+    grid: (input) => admitted(() => gridIsolated(image, input, { clock }))(),
+    preview: (input) => admitted(() => previewIsolated(image, input, { clock }))(),
+    logo: (input) => admitted(() => logoMatchIsolated(image, input, { clock }))(),
   }
 }
 
@@ -62,16 +69,19 @@ export function sharedOwnerImageOperations(image: string): SessionImageOperation
  * host's shared local owner when `pnpm dev` selects it. Otherwise they are refused.
  */
 // TODO(#501): the runner reads the socket again when called, instead of this checked one.
-export function configuredImageOperations(env: NodeJS.ProcessEnv) {
+export function configuredImageOperations(
+  env: NodeJS.ProcessEnv,
+  clock: Pick<Clock, 'epochMs' | 'now'>,
+) {
   const image = env.INTAKE_MEDIA_DECODER_IMAGE
   if (!image) {
     return undefined
   }
   if (env.INTAKE_MEDIA_DISPATCH_SOCKET) {
-    return isolatedImageOperations(image)
+    return isolatedImageOperations(image, clock)
   }
   return env.INTAKE_MEDIA_LOCAL_DECODER_OWNER === 'shared'
-    ? sharedOwnerImageOperations(image)
+    ? sharedOwnerImageOperations(image, clock)
     : undefined
 }
 

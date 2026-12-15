@@ -1,3 +1,4 @@
+import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { test } from 'node:test'
@@ -48,10 +49,16 @@ describe('figure-renders', () => {
     const directory = await mkdtemp('/tmp/fr-dispatch-')
     const socket = join(directory, 'worker.sock')
     let launched = 0
-    const server = createDecoderDispatcher(pinned, 1, async (image, packet) => {
-      launched++
-      return launchDecoder(image, packet)
-    })
+    const server = createDecoderDispatcher(
+      pinned,
+      1,
+      async (image, packet) => {
+        launched++
+        return launchDecoder(image, packet)
+      },
+      discardLog(systemClock),
+      systemClock,
+    )
     server.listen(socket)
     await once(server, 'listening')
     return {

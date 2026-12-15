@@ -1,3 +1,6 @@
+import { figureRenderRuns } from '#/media/figure-renders.service.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -391,7 +394,14 @@ describe('image-tools', () => {
       const ask = (id: string) => session.ask(token, figureQuestion(id, figures, true))
       assert.equal((await result(ask(a.lot.id))).error, 'preview_not_ready')
       assert.equal(
-        await renderFigureStep(fixture.db.pool, batch.store!, fixture.config, fakeRenderer()),
+        await renderFigureStep(
+          fixture.db.pool,
+          batch.store!,
+          fixture.config,
+          fakeRenderer(),
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
         'rendered',
       )
       context.figurePreviewWaitMs = 3000
@@ -605,7 +615,14 @@ describe('image-tools', () => {
     }
     for (let step = 0; step < 3; step += 1) {
       assert.equal(
-        await renderFigureStep(fixture.db.pool, batch.store!, binding, render),
+        await renderFigureStep(
+          fixture.db.pool,
+          batch.store!,
+          binding,
+          render,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
         'rendered',
       )
     }

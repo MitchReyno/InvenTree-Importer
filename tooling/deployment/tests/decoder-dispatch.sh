@@ -47,16 +47,19 @@ import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { decodeIsolated } from './src/media/decoder-runner.ts'
+// An image from before the clock module takes no clock; one that has it is passed the system clock.
+const clock = await import('./src/time/clock.ts').then((module) => module.systemClock, () => undefined)
+const dispatch = clock ? [{clock}] : []
 assert.equal(existsSync('/var/run/docker.sock'), false)
 const bytes = await sharp({create:{width:16,height:12,channels:3,background:'red'}}).png().toBuffer()
 const input = {version:'media-decode/1',digest:createHash('sha256').update(bytes).digest('hex'),bytes}
-await assert.rejects(decodeIsolated('sha256:'+'0'.repeat(64),input),/decoder_dispatch_refused/)
+await assert.rejects(decodeIsolated('sha256:'+'0'.repeat(64),input,...dispatch),/decoder_dispatch_refused/)
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-const decode = () => decodeIsolated(image,input)
+const decode = () => decodeIsolated(image,input,...dispatch)
 let result
 if (process.env.SMOKE_MODE === 'reserve') {
   const {withDecoderAdmission} = await import('./src/media/decoder-admission.ts')
-  result = await withDecoderAdmission(image,'decode',null,decode)
+  result = await withDecoderAdmission(image,'decode',null,decode,clock)
 } else {
   result = await decode()
 }

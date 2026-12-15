@@ -62,7 +62,7 @@ try {
     if (decoding || stopped) {
       return
     }
-    decoding = processMediaCommand(fixture.db.pool, store, fixture.config, image, {
+    decoding = processMediaCommand(fixture.db.pool, store, fixture.config, image, { clock: systemClock,
       log: discardLog(systemClock),
     })
       .catch(() => process.stderr.write('Owned preview decoder interrupted.\n'))

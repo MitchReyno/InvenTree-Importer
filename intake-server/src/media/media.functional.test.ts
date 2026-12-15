@@ -402,6 +402,7 @@ describe('media', () => {
         published.digest,
         new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
         blobReferenced,
+        systemClock,
       )
       let blocked = false
       for (let attempt = 0; attempt < 100; attempt++) {
@@ -433,6 +434,7 @@ describe('media', () => {
           unreferenced.digest,
           new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
           blobReferenced,
+          systemClock,
         ),
         true,
       )
@@ -551,6 +553,7 @@ describe('media', () => {
           receipt.version.digest,
           new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
           blobReferenced,
+          systemClock,
         )
         let blocked = false
         for (let attempt = 0; attempt < 100; attempt++) {

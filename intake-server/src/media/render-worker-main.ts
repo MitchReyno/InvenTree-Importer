@@ -45,6 +45,7 @@ async function main(log: EventLog) {
         slots,
         stop.signal,
         log,
+        systemClock,
       )
       return
     }
@@ -56,9 +57,10 @@ async function main(log: EventLog) {
       store,
       binding: { actorId: actorId!, targetId: targetId!, targetContextId: targetContextId! },
       image,
-      render: isolatedViewRenderer(image),
+      render: isolatedViewRenderer(image, systemClock),
       signal: stop.signal,
       log,
+      clock: systemClock,
       onOutcome: (outcome) => {
         if (outcome !== 'idle') {
           log.write('figure_render', { outcome })

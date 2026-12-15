@@ -17,7 +17,10 @@ async function main() {
     throw new Error('explicit_media_gc_candidate_required')
   }
   const cutoff = new Date(suppliedCutoff)
-  if (!Number.isFinite(cutoff.getTime()) || cutoff.getTime() > Date.now() - MIN_GC_AGE_MS) {
+  if (
+    !Number.isFinite(cutoff.getTime()) ||
+    cutoff.getTime() > systemClock.epochMs() - MIN_GC_AGE_MS
+  ) {
     throw new Error('safe_media_gc_cutoff_required')
   }
   const db = database(config.databaseUrl)
@@ -26,7 +29,7 @@ async function main() {
       await prepareMediaTransaction(client)
       const storeId = await readMediaStoreIdentity(client)
       const store = await BlobStore.initialize(config.blobRoot, storeId)
-      return store.collect(client, digest, cutoff, blobReferenced)
+      return store.collect(client, digest, cutoff, blobReferenced, systemClock)
     })
     writeResult('stdout', { digest, cutoff: cutoff.toISOString(), collected })
   } finally {

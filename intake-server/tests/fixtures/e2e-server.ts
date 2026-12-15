@@ -188,7 +188,7 @@ function startMediaConsumer(
         store,
         fixture.config,
         decoder.image,
-        { log: discardLog(systemClock) },
+        { clock: systemClock, log: discardLog(systemClock) },
       ).catch((error: unknown) => {
         say(`media decode failed: ${String(error)}`)
         return false

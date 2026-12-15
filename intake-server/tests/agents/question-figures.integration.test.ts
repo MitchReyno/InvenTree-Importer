@@ -247,6 +247,8 @@ describe('question-figures', () => {
   function consumer(setup: Setup, render: RenderView) {
     const stop = new AbortController()
     const running = runFigureRenderConsumer({
+      log: discardLog(systemClock),
+      clock: systemClock,
       pool: setup.media.pool,
       store: setup.store,
       binding: setup.binding,
@@ -1058,7 +1060,10 @@ describe('question-figures', () => {
       } finally {
         await stop()
       }
-      assert.equal((await sweepFigureRenders(media.pool, store, binding)).deleted, 0)
+      assert.equal(
+        (await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock)).deleted,
+        0,
+      )
       assert.equal((await renderRows(setup, 'preview')).length, 1)
     })
   })
@@ -1102,7 +1107,7 @@ describe('question-figures', () => {
       try {
         await holder.query('BEGIN')
         await lockBlob(holder, expired!.digest)
-        sweeping = sweepFigureRenders(media.pool, store, binding)
+        sweeping = sweepFigureRenders(media.pool, store, binding, systemClock, systemClock)
         assert.ok(await waitingOn('%pg_advisory_xact_lock%'), 'the sweep waits at the blob lock')
         // The identical ask meets the row the sweep is deleting and waits for its outcome.
         asking = tools.ask(token, figureQuestion(lot, [photoFigure()], true))
@@ -1366,11 +1371,13 @@ describe('question-figures', () => {
       // The consumer's renders go through the dispatcher without waiting, as the deployed one does.
       const fake = fakeRenderer()
       const throughDispatcher: RenderView = async (input) => {
-        await requestDecode(socket, 'decoder', Buffer.from('render'), 0)
+        await requestDecode(socket, 'decoder', Buffer.from('render'), 0, systemClock)
         return fake(input)
       }
       const stop = new AbortController()
       const running = runFigureRenderConsumer({
+        log: discardLog(systemClock),
+        clock: systemClock,
         pool: setup.media.pool,
         store: setup.store,
         binding: setup.binding,
@@ -1404,7 +1411,13 @@ describe('question-figures', () => {
       try {
         await firstStarted
         // An upload's decode arrives while the first render holds the slot.
-        const upload = await requestDecode(socket, 'decoder', Buffer.from('upload'))
+        const upload = await requestDecode(
+          socket,
+          'decoder',
+          Buffer.from('upload'),
+          undefined,
+          systemClock,
+        )
         assert.equal(upload.toString(), 'decoded')
         for (let tries = 0; ran.length < 4 && tries < 200; tries += 1) {
           await new Promise((resolve) => setTimeout(resolve, 50))
@@ -1457,6 +1470,8 @@ describe('question-figures', () => {
         try {
           await assert.rejects(
             runFigureRenderConsumer({
+              log: discardLog(systemClock),
+              clock: systemClock,
               pool: failing,
               store: setup.store,
               binding: setup.binding,
@@ -1514,7 +1529,7 @@ describe('question-figures', () => {
       const renderLog = recordingLog({ clock: systemClock })
       const renderRuns = figureRenderRuns(renderLog)
       const step = (clock: () => Date, render: RenderView = ok) =>
-        renderFigureStep(media.pool, store, binding, render, clock, renderRuns)
+        renderFigureStep(media.pool, store, binding, render, { wallNow: clock }, renderRuns)
 
       assert.equal(await step(at(0)), 'idle', 'every lease is held')
       let events = await processingChanged(fixture, setup.batchId)
@@ -1641,7 +1656,7 @@ describe('question-figures', () => {
         kind: 'remove',
         evidence_ids: [setup.document.evidence],
       })
-      const first = await sweepFigureRenders(media.pool, store, binding)
+      const first = await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock)
       assert.deepEqual(first, { deleted: 0, requeued: 1, collected: 0 })
       assert.deepEqual(
         await figureRender(setup, asked.id!, 2),
@@ -1649,7 +1664,7 @@ describe('question-figures', () => {
         'a question still shows it, so it waits for the photo to come back',
       )
       assert.deepEqual(
-        await sweepFigureRenders(media.pool, store, binding),
+        await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock),
         { deleted: 0, requeued: 0, collected: 0 },
         'a view already back in the queue is left alone',
       )
@@ -1671,7 +1686,13 @@ describe('question-figures', () => {
         await utimes(blobPath(sha), old, old)
       }
       const later = () => new Date(Date.now() + 25 * 60 * 60 * 1000)
-      const second = await sweepFigureRenders(media.pool, store, binding, later)
+      const second = await sweepFigureRenders(
+        media.pool,
+        store,
+        binding,
+        { wallNow: later },
+        systemClock,
+      )
       const releasedDigests = new Set(released.flatMap((row) => row.digests))
       assert.deepEqual(second, { deleted: 2, requeued: 0, collected: releasedDigests.size })
       assert.deepEqual(await releaseRows(), [])
@@ -1697,7 +1718,17 @@ describe('question-figures', () => {
       const asked = accepted(await tools.ask(token, figureQuestion(lot, [photoFigure()])))
       const questionId = asked.id!
       const renderer = fakeRenderer()
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          renderer,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'rendered',
+      )
       const first = (await figureRender(setup, questionId, 1))!
       const editor = mediaEditor(fixture.api.pool, fixture.config, setup.batchId)
       const figureState = async () => {
@@ -1713,14 +1744,24 @@ describe('question-figures', () => {
       }
 
       await editor.applied({ kind: 'remove', evidence_ids: [setup.photo.evidence] })
-      assert.deepEqual(await sweepFigureRenders(media.pool, store, binding), {
-        deleted: 0,
-        requeued: 1,
-        collected: 0,
-      })
+      assert.deepEqual(
+        await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock),
+        {
+          deleted: 0,
+          requeued: 1,
+          collected: 0,
+        },
+      )
       assert.equal(await figureState(), 'removed')
       assert.equal(
-        await renderFigureStep(media.pool, store, binding, renderer),
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          renderer,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
         'idle',
         'nothing renders a removed photo',
       )
@@ -1732,7 +1773,17 @@ describe('question-figures', () => {
       assert.equal(waiting.status, 409)
       assert.match(waiting.bytes.toString('utf8'), /figure_preparing/)
 
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          renderer,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'rendered',
+      )
       assert.equal(await figureState(), 'ready')
       const again = (await figureRender(setup, questionId, 1))!
       assert.deepEqual([again.id, again.state, again.attempts], [first.id, 'ready', 1])
@@ -1747,11 +1798,14 @@ describe('question-figures', () => {
       for (const sha of [again.view!, again.thumb!]) {
         await utimes(join(setup.root, 'blobs', 'objects', sha.slice(0, 2), sha), old, old)
       }
-      assert.deepEqual(await sweepFigureRenders(media.pool, store, binding, later), {
-        deleted: 0,
-        requeued: 0,
-        collected: 0,
-      })
+      assert.deepEqual(
+        await sweepFigureRenders(media.pool, store, binding, { wallNow: later }, systemClock),
+        {
+          deleted: 0,
+          requeued: 0,
+          collected: 0,
+        },
+      )
       assert.equal((await served()).status, 200)
     })
   })
@@ -1761,7 +1815,17 @@ describe('question-figures', () => {
       const { fixture, tools, token, lot, photoFigure, media, store, binding } = setup
       await fetched(setup, setup.photo)
       const asked = accepted(await tools.ask(token, figureQuestion(lot, [photoFigure()])))
-      assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          fakeRenderer(),
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'rendered',
+      )
       const ready = (await figureRender(setup, asked.id!, 1))!
       await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
         kind: 'remove',
@@ -1769,15 +1833,18 @@ describe('question-figures', () => {
       })
 
       const swept = await whileBatchEdited(setup, false, () =>
-        sweepFigureRenders(media.pool, store, binding),
+        sweepFigureRenders(media.pool, store, binding, systemClock, systemClock),
       )
       assert.deepEqual(swept, { deleted: 0, requeued: 0, collected: 0 }, 'not waited for')
       assert.deepEqual(await figureRender(setup, asked.id!, 1), ready)
-      assert.deepEqual(await sweepFigureRenders(media.pool, store, binding), {
-        deleted: 0,
-        requeued: 0,
-        collected: 0,
-      })
+      assert.deepEqual(
+        await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock),
+        {
+          deleted: 0,
+          requeued: 0,
+          collected: 0,
+        },
+      )
       assert.deepEqual(await figureRender(setup, asked.id!, 1), ready)
     })
   })
@@ -1790,10 +1857,27 @@ describe('question-figures', () => {
       const renderer = fakeRenderer()
 
       const during = await whileBatchEdited(setup, true, () =>
-        renderFigureStep(media.pool, store, binding, renderer),
+        renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          renderer,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
       )
       assert.equal(during, 'idle', 'the batch being edited is skipped, not waited for')
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'idle')
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          renderer,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'idle',
+      )
       assert.equal(renderer.calls.length, 0)
       const waitingView = (await figureRender(setup, asked.id!, 1))!
       assert.deepEqual([waitingView.state, waitingView.attempts], ['queued', 0])
@@ -1823,7 +1907,17 @@ describe('question-figures', () => {
          ORDER BY (purpose='preview') DESC, created_at, id LIMIT 1 FOR UPDATE`,
         )
         held = first.rows[0]!.id
-        assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+        assert.equal(
+          await renderFigureStep(
+            media.pool,
+            store,
+            binding,
+            fakeRenderer(),
+            systemClock,
+            figureRenderRuns(discardLog(systemClock)),
+          ),
+          'rendered',
+        )
       } finally {
         await holding.query('ROLLBACK').catch(() => undefined)
         holding.release()
@@ -1879,7 +1973,17 @@ describe('question-figures', () => {
           "SELECT pg_advisory_xact_lock(hashtextextended('bench-media-batch/1:' || $1, 0))",
           [setup.batchId],
         )
-        assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+        assert.equal(
+          await renderFigureStep(
+            media.pool,
+            store,
+            binding,
+            fakeRenderer(),
+            systemClock,
+            figureRenderRuns(discardLog(systemClock)),
+          ),
+          'rendered',
+        )
       } finally {
         await editing.query('ROLLBACK').catch(() => undefined)
         editing.release()
@@ -1929,7 +2033,17 @@ describe('question-figures', () => {
       })
       await enqueue(setup.batchId, { recipe: recipe(setup.photo, 2), marks: [] })
 
-      assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          fakeRenderer(),
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'rendered',
+      )
       const ready = await fixture.db.pool.query<{ id: string }>(
         "SELECT id FROM processing_figure_render WHERE state='ready'",
       )
@@ -1945,7 +2059,17 @@ describe('question-figures', () => {
       const { fixture, tools, token, lot, photoFigure, media, store, binding } = setup
       await fetched(setup, setup.photo)
       const asked = accepted(await tools.ask(token, figureQuestion(lot, [photoFigure()])))
-      assert.equal(await renderFigureStep(media.pool, store, binding, fakeRenderer()), 'rendered')
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          fakeRenderer(),
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'rendered',
+      )
       const ready = (await figureRender(setup, asked.id!, 1))!
       await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
         kind: 'remove',
@@ -1957,17 +2081,23 @@ describe('question-figures', () => {
         await holding.query('SELECT 1 FROM processing_figure_render WHERE id=$1 FOR UPDATE', [
           ready.id,
         ])
-        assert.deepEqual(await sweepFigureRenders(media.pool, store, binding), {
-          deleted: 0,
-          requeued: 0,
-          collected: 0,
-        })
+        assert.deepEqual(
+          await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock),
+          {
+            deleted: 0,
+            requeued: 0,
+            collected: 0,
+          },
+        )
       } finally {
         await holding.query('ROLLBACK').catch(() => undefined)
         holding.release()
       }
       assert.deepEqual(await figureRender(setup, asked.id!, 1), ready)
-      assert.equal((await sweepFigureRenders(media.pool, store, binding)).requeued, 1)
+      assert.equal(
+        (await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock)).requeued,
+        1,
+      )
     })
   })
 
@@ -2150,7 +2280,16 @@ describe('question-figures', () => {
         )
         await writer.query('BEGIN')
         await writer.query('SELECT 1 FROM ui_stream WHERE id=$1 FOR UPDATE', [otherStream])
-        claiming = outcomeOf(renderFigureStep(media.pool, store, binding, fakeRenderer()))
+        claiming = outcomeOf(
+          renderFigureStep(
+            media.pool,
+            store,
+            binding,
+            fakeRenderer(),
+            systemClock,
+            figureRenderRuns(discardLog(systemClock)),
+          ),
+        )
         await untilBlockedBy(setup, await backendPid(writer), 'the exhausted render’s settlement')
         const probe = await fixture.db.pool.connect()
         try {
@@ -2188,7 +2327,16 @@ describe('question-figures', () => {
       try {
         await writer.query('BEGIN')
         await writer.query('SELECT 1 FROM ui_stream WHERE id=$1 FOR UPDATE', [otherStream])
-        claiming = outcomeOf(renderFigureStep(claim.pool, store, binding, fakeRenderer()))
+        claiming = outcomeOf(
+          renderFigureStep(
+            claim.pool,
+            store,
+            binding,
+            fakeRenderer(),
+            systemClock,
+            figureRenderRuns(discardLog(systemClock)),
+          ),
+        )
         paused = await untilPaused(claim, claiming)
         assert.equal(paused, first, 'the claim paused on the removed photo’s render')
         await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
@@ -2219,8 +2367,28 @@ describe('question-figures', () => {
         marks: [],
       })
       const renderer = fakeRenderer()
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
-      assert.equal(await renderFigureStep(media.pool, store, binding, renderer), 'rendered')
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          renderer,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'rendered',
+      )
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          renderer,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'rendered',
+      )
       const previewDigest = await fixture.db.pool.query<{ digest: string }>(
         "SELECT encode(preview_digest,'hex') AS digest FROM processing_figure_render WHERE id=$1",
         [preview],
@@ -2239,7 +2407,9 @@ describe('question-figures', () => {
       try {
         await collector.query('BEGIN')
         await lockBlob(collector, previewDigest.rows[0]!.digest)
-        sweeping = outcomeOf(sweepFigureRenders(media.pool, store, binding))
+        sweeping = outcomeOf(
+          sweepFigureRenders(media.pool, store, binding, systemClock, systemClock),
+        )
         await untilBlockedBy(setup, await backendPid(collector), 'the sweep’s deletion')
         deadline = timeout(5_000, 'deadline' as const)
         editing = outcomeOf(
@@ -2285,7 +2455,16 @@ describe('question-figures', () => {
       let claiming: Promise<PromiseSettledResult<string>> | undefined
       let paused: string | undefined
       try {
-        claiming = outcomeOf(renderFigureStep(claim.pool, store, binding, renderer))
+        claiming = outcomeOf(
+          renderFigureStep(
+            claim.pool,
+            store,
+            binding,
+            renderer,
+            systemClock,
+            figureRenderRuns(discardLog(systemClock)),
+          ),
+        )
         paused = await untilPaused(claim, claiming)
         assert.equal(paused, removed, 'the claim paused on the removed photo’s render')
         await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
@@ -2397,7 +2576,13 @@ describe('question-figures', () => {
       try {
         await collector.query('BEGIN')
         await lockBlob(collector, view)
-        const deferred = await sweepFigureRenders(media.pool, store, binding)
+        const deferred = await sweepFigureRenders(
+          media.pool,
+          store,
+          binding,
+          systemClock,
+          systemClock,
+        )
         assert.equal(deferred.requeued, 0, 'the requeue does not wait for the collection’s lock')
         assert.equal((await figureRender(setup, asked.id!, 1))!.view, view)
         await collector.query('DELETE FROM public.processing_figure_blob_release WHERE digest=$1', [
@@ -2407,7 +2592,10 @@ describe('question-figures', () => {
       } finally {
         collector.release()
       }
-      assert.equal((await sweepFigureRenders(media.pool, store, binding)).requeued, 1)
+      assert.equal(
+        (await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock)).requeued,
+        1,
+      )
 
       const recorded = () =>
         fixture.db.pool.query('SELECT 1 FROM processing_figure_blob_release WHERE digest=$1', [
@@ -2417,13 +2605,20 @@ describe('question-figures', () => {
 
       // Due a day later, but its file was written just now: it waits, still recorded.
       const later = () => new Date(Date.now() + 25 * 60 * 60 * 1000)
-      assert.equal((await sweepFigureRenders(media.pool, store, binding, later)).collected, 0)
+      assert.equal(
+        (await sweepFigureRenders(media.pool, store, binding, { wallNow: later }, systemClock))
+          .collected,
+        0,
+      )
       assert.equal((await recorded()).rowCount, 1)
 
       const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
       const file = join(setup.root, 'blobs', 'objects', view.slice(0, 2), view)
       await utimes(file, old, old)
-      assert.ok((await sweepFigureRenders(media.pool, store, binding, later)).collected >= 1)
+      assert.ok(
+        (await sweepFigureRenders(media.pool, store, binding, { wallNow: later }, systemClock))
+          .collected >= 1,
+      )
       assert.equal((await recorded()).rowCount, 0)
       await assert.rejects(stat(file), { code: 'ENOENT' })
     })
@@ -2462,19 +2657,22 @@ describe('question-figures', () => {
 
       // Two collectors select the same release; the first collects it.
       const selected = await release(published.digest, old)
-      assert.equal(await collectReleasedBlob(media.pool, store, selected), true)
+      assert.equal(await collectReleasedBlob(media.pool, store, selected, systemClock), true)
       await assert.rejects(stat(file), { code: 'ENOENT' })
 
       // Republished and released again before the second acts on its stale selection.
       await transaction(fixture.db.pool, (client) => store.publish(client, bytes))
       await release(published.digest, new Date())
-      assert.equal(await collectReleasedBlob(media.pool, store, selected), false)
+      assert.equal(await collectReleasedBlob(media.pool, store, selected, systemClock), false)
       assert.ok((await stat(file)).isFile())
       assert.equal(await recorded(published.digest), 1)
 
       // A release whose file is already gone is cleared, so it can't hold the queue.
       const absent = createHash('sha256').update('never written').digest('hex')
-      assert.equal(await collectReleasedBlob(media.pool, store, await release(absent, old)), false)
+      assert.equal(
+        await collectReleasedBlob(media.pool, store, await release(absent, old), systemClock),
+        false,
+      )
       assert.equal(await recorded(absent), 0)
     })
   })
@@ -2507,7 +2705,17 @@ describe('question-figures', () => {
         }
         return rendered
       }
-      assert.equal(await renderFigureStep(media.pool, store, binding, same), 'rendered')
+      assert.equal(
+        await renderFigureStep(
+          media.pool,
+          store,
+          binding,
+          same,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+        'rendered',
+      )
 
       // The second render's settlement stops at its first publish until the sweep is waiting.
       let reached!: () => void
@@ -2525,7 +2733,16 @@ describe('question-figures', () => {
         return store.publish(client, bytes)
       }
       // Each operation is observed as it starts, so a failure is drained here, never unhandled.
-      const settlement = outcomeOf(renderFigureStep(media.pool, gated, binding, same))
+      const settlement = outcomeOf(
+        renderFigureStep(
+          media.pool,
+          gated,
+          binding,
+          same,
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
+        ),
+      )
       type SweepResult = Awaited<ReturnType<typeof sweepFigureRenders>>
       let sweep: Promise<PromiseSettledResult<SweepResult>> | undefined
       let settled: PromiseSettledResult<string>
@@ -2541,7 +2758,7 @@ describe('question-figures', () => {
         })
         // The settling render holds its row and the shared blobs' locks, so the sweep skips the
         // one and rolls the batch back at the other, without waiting for either.
-        sweep = outcomeOf(sweepFigureRenders(media.pool, store, binding))
+        sweep = outcomeOf(sweepFigureRenders(media.pool, store, binding, systemClock, systemClock))
         swept = await sweep
         // The sweep holds the batch's media revision lock no longer, so an edit commits at once.
         await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({
@@ -2562,7 +2779,7 @@ describe('question-figures', () => {
       const kept = await fixture.db.pool.query('SELECT 1 FROM processing_figure_blob_release')
       assert.equal(kept.rowCount, 0, 'the rolled-back batch released nothing')
 
-      const later = await sweepFigureRenders(media.pool, store, binding)
+      const later = await sweepFigureRenders(media.pool, store, binding, systemClock, systemClock)
       assert.deepEqual([later.deleted, later.requeued], [0, 2])
       const left = await fixture.db.pool.query<{ state: string; view: Buffer | null }>(
         'SELECT state, view_digest AS view FROM processing_figure_render',
@@ -2616,7 +2833,16 @@ describe('question-figures', () => {
       })
       const outcomes = []
       for (let n = 0; n < 4; n += 1) {
-        outcomes.push(await renderFigureStep(media.pool, store, binding, renderer))
+        outcomes.push(
+          await renderFigureStep(
+            media.pool,
+            store,
+            binding,
+            renderer,
+            systemClock,
+            figureRenderRuns(discardLog(systemClock)),
+          ),
+        )
       }
       assert.deepEqual(outcomes.sort(), ['failed', 'idle', 'rendered', 'rendered'])
       await mediaEditor(fixture.api.pool, fixture.config, setup.batchId).applied({

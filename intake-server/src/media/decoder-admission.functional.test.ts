@@ -1,3 +1,4 @@
+import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { barrier } from '#test/support/test-barrier.ts'
@@ -24,10 +25,16 @@ describe('decoder-admission', () => {
 
   test('two clients can reserve before sending bytes and a third stays unadmitted', async (t) => {
     const executed: string[] = []
-    const server = createDecoderDispatcher(image, 2, async (_image, packet) => {
-      executed.push(packet.toString())
-      return packet
-    })
+    const server = createDecoderDispatcher(
+      image,
+      2,
+      async (_image, packet) => {
+        executed.push(packet.toString())
+        return packet
+      },
+      discardLog(systemClock),
+      systemClock,
+    )
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const clients = Array.from({ length: 3 }, () => new Agent({ keepAlive: true, maxSockets: 1 }))
@@ -84,7 +91,13 @@ describe('decoder-admission', () => {
   test('a worker releases an unused reservation and the next worker can decode', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'media-admit-'))
     const socket = join(root, 'worker.sock')
-    const server = createDecoderDispatcher(image, 1, async (_image, packet) => packet)
+    const server = createDecoderDispatcher(
+      image,
+      1,
+      async (_image, packet) => packet,
+      discardLog(systemClock),
+      systemClock,
+    )
     server.listen(socket)
     await once(server, 'listening')
     t.after(async () => {
@@ -111,7 +124,13 @@ describe('decoder-admission', () => {
   test('activated staging survives the unused-offer deadline and holds output capacity until release', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'media-active-'))
     const socket = join(root, 'worker.sock')
-    const server = createDecoderDispatcher(image, 1, async (_image, packet) => packet)
+    const server = createDecoderDispatcher(
+      image,
+      1,
+      async (_image, packet) => packet,
+      discardLog(systemClock),
+      systemClock,
+    )
     server.listen(socket)
     await once(server, 'listening')
     t.after(async () => {
@@ -155,11 +174,17 @@ describe('decoder-admission', () => {
     const socket = join(root, 'worker.sock')
     const started = barrier()
     const exited = barrier()
-    const server = createDecoderDispatcher(image, 1, async (_image, bytes) => {
-      started.resolve()
-      await exited.promise
-      return bytes
-    })
+    const server = createDecoderDispatcher(
+      image,
+      1,
+      async (_image, bytes) => {
+        started.resolve()
+        await exited.promise
+        return bytes
+      },
+      discardLog(systemClock),
+      systemClock,
+    )
     server.listen(socket)
     await once(server, 'listening')
     try {
@@ -207,11 +232,16 @@ describe('decoder-admission', () => {
     const other = 'sha256:' + 'b'.repeat(64)
     try {
       for (const selected of [image, other, image, other]) {
-        const offer = await reserveLocalDecoder(selected, 'decode', directory)
+        const offer = await reserveLocalDecoder(selected, 'decode', directory, systemClock)
         assert.ok(offer)
         try {
           assert.equal(
-            await reserveLocalDecoder(selected === image ? other : image, 'decode', directory),
+            await reserveLocalDecoder(
+              selected === image ? other : image,
+              'decode',
+              directory,
+              systemClock,
+            ),
             null,
           )
         } finally {
@@ -227,10 +257,16 @@ describe('decoder-admission', () => {
     const root = await mkdtemp(join(tmpdir(), 'media-admit-'))
     const socket = join(root, 'worker.sock')
     const executed: string[] = []
-    const server = createDecoderDispatcher(image, 1, async (_image, packet) => {
-      executed.push(packet.toString())
-      return packet
-    })
+    const server = createDecoderDispatcher(
+      image,
+      1,
+      async (_image, packet) => {
+        executed.push(packet.toString())
+        return packet
+      },
+      discardLog(systemClock),
+      systemClock,
+    )
     server.listen(socket)
     await once(server, 'listening')
     t.after(async () => {
@@ -243,12 +279,12 @@ describe('decoder-admission', () => {
     const upload = await reserveDispatcher(socket, image, 'decode')
     assert.ok(upload)
     await assert.rejects(
-      withWaitingAdmission(image, 'figure', 300, decode, reserve),
+      withWaitingAdmission(image, 'figure', 300, decode, reserve, systemClock),
       DecoderDispatcherBusyError,
     )
     assert.deepEqual(executed, [])
     // The slot frees while the tool waits, and the tool's decode runs through the owner.
-    const waiting = withWaitingAdmission(image, 'figure', 5000, decode, reserve)
+    const waiting = withWaitingAdmission(image, 'figure', 5000, decode, reserve, systemClock)
     setTimeout(() => upload.release(), 200)
     assert.equal((await waiting).toString(), 'tool')
     assert.deepEqual(executed, ['tool'])
@@ -262,7 +298,7 @@ describe('decoder-admission', () => {
       return { run: async (packet: Buffer) => packet, release: () => void released++ }
     }
     await assert.rejects(
-      withWaitingAdmission(image, 'figure', 50, async () => void ran++, late),
+      withWaitingAdmission(image, 'figure', 50, async () => void ran++, late, systemClock),
       DecoderDispatcherBusyError,
     )
     assert.equal(ran, 0)
@@ -278,6 +314,7 @@ describe('decoder-admission', () => {
         throw Object.assign(new Error('No such image'), { code: 'ERR_DECODER_IMAGE' })
       },
       log,
+      systemClock,
     )
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')

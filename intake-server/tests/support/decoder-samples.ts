@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { MediaViewRecipeDto } from '@invimport/contracts/media'
@@ -52,7 +53,11 @@ export async function decodeSummary(
 ) {
   const digest = sha256Hex(original)
   const decoded = await request(() =>
-    decodeIsolated(image, { version: 'media-decode/1', digest, bytes: original }),
+    decodeIsolated(
+      image,
+      { version: 'media-decode/1', digest, bytes: original },
+      { clock: systemClock },
+    ),
   )
   const pages = decoded.pages.map((page) => ({
     width: page.width,
@@ -70,7 +75,7 @@ export async function decodeSummary(
     height: first.height,
   }
   const rendered = await request(() =>
-    renderIsolated(image, { version: 'media-renditions/1', ...retained }),
+    renderIsolated(image, { version: 'media-renditions/1', ...retained }, { clock: systemClock }),
   )
   const recipe: MediaViewRecipeDto = {
     version: 'bench-intake-view/1',
@@ -86,7 +91,11 @@ export async function decodeSummary(
     },
   }
   const viewed = await request(() =>
-    renderViewIsolated(image, { version: 'media-view/1', ...retained, recipe, marks: null }),
+    renderViewIsolated(
+      image,
+      { version: 'media-view/1', ...retained, recipe, marks: null },
+      { clock: systemClock },
+    ),
   )
   return {
     state: decoded.state,

@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -203,16 +204,22 @@ describe('host-decoder', () => {
    */
   function reserved(kind: DecoderWork): DecoderRequest {
     return async (send) => {
-      const outcome = await withDecoderAdmission(HOST_TEST_DECODER_IMAGE, kind, null, async () => {
-        const socket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET ?? ''
-        await assert.rejects(
-          requestDecode(socket, HOST_TEST_DECODER_IMAGE, Buffer.from('{}\n'), 0),
-          {
-            message: 'decoder_dispatch_busy',
-          },
-        )
-        return { result: await send() }
-      })
+      const outcome = await withDecoderAdmission(
+        HOST_TEST_DECODER_IMAGE,
+        kind,
+        null,
+        async () => {
+          const socket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET ?? ''
+          await assert.rejects(
+            requestDecode(socket, HOST_TEST_DECODER_IMAGE, Buffer.from('{}\n'), 0, systemClock),
+            {
+              message: 'decoder_dispatch_busy',
+            },
+          )
+          return { result: await send() }
+        },
+        systemClock,
+      )
       assert.ok(outcome, `the ${kind} reservation was admitted`)
       return outcome.result
     }
@@ -807,11 +814,15 @@ describe('host-decoder', () => {
           const samples = await decoderSamples()
           const digest = createHash('sha256').update(samples.photo).digest('hex')
           await assert.rejects(
-            decodeIsolated(installed.image, {
-              version: 'media-decode/1',
-              digest,
-              bytes: samples.photo,
-            }),
+            decodeIsolated(
+              installed.image,
+              {
+                version: 'media-decode/1',
+                digest,
+                bytes: samples.photo,
+              },
+              { clock: systemClock },
+            ),
             { message: 'decoder_dispatch_refused' },
           )
           assert.equal(launched, false, 'a request alone at the rendezvous is not decoded')
@@ -849,11 +860,15 @@ describe('host-decoder', () => {
       const samples = await decoderSamples()
       const digest = createHash('sha256').update(samples.photo).digest('hex')
       await assert.rejects(
-        decodeIsolated(installed.image, {
-          version: 'media-decode/1',
-          digest,
-          bytes: samples.photo,
-        }),
+        decodeIsolated(
+          installed.image,
+          {
+            version: 'media-decode/1',
+            digest,
+            bytes: samples.photo,
+          },
+          { clock: systemClock },
+        ),
         { message: 'decoder_dispatch_refused' },
       )
     })

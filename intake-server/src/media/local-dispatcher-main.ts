@@ -1,3 +1,5 @@
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { chmod, lstat, rm } from 'node:fs/promises'
@@ -45,6 +47,8 @@ async function main() {
       undefined,
       await localSlots(directory),
       (pinned, packet) => launchDecoder(pinned, packet, undefined, owner),
+      discardLog(systemClock),
+      systemClock,
     )
     server.listen(path)
     await once(server, 'listening')

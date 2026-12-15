@@ -26,6 +26,7 @@ export async function decodeQueuedMedia(
   const deadline = performance.now() + DECODE_WAIT_MS
   for (;;) {
     const outcome = await runMediaCommand(pool, store, binding, image, {
+      clock: systemClock,
       log: discardLog(systemClock),
     })
     if (outcome === 'decoded') {
@@ -54,6 +55,7 @@ export async function expectNoQueuedMedia(
   const deadline = performance.now() + DECODE_WAIT_MS
   for (;;) {
     const outcome = await runMediaCommand(pool, store, binding, image, {
+      clock: systemClock,
       log: discardLog(systemClock),
     })
     if (outcome === 'idle') {

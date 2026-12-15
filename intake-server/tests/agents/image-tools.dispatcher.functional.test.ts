@@ -1,3 +1,6 @@
+import { figureRenderRuns } from '#/media/figure-renders.service.ts'
+import { discardLog } from '#/events/log.ts'
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -27,10 +30,16 @@ describe('image-tools.dispatcher', () => {
     const directory = await mkdtemp('/tmp/it-dispatch-')
     const socket = join(directory, 'worker.sock')
     let launched = 0
-    const server = createDecoderDispatcher(pinned, 1, async (decoder, packet) => {
-      launched++
-      return launchDecoder(decoder, packet)
-    })
+    const server = createDecoderDispatcher(
+      pinned,
+      1,
+      async (decoder, packet) => {
+        launched++
+        return launchDecoder(decoder, packet)
+      },
+      discardLog(systemClock),
+      systemClock,
+    )
     server.listen(socket)
     await once(server, 'listening')
     return {
@@ -64,10 +73,13 @@ describe('image-tools.dispatcher', () => {
       const batch = await formedBatch({ after: own }, { stageInputs: true, images: true })
       const { fixture } = batch
       // The session worker's own wiring: the pinned image and the dispatcher's socket.
-      const operations = configuredImageOperations({
-        INTAKE_MEDIA_DECODER_IMAGE: image,
-        INTAKE_MEDIA_DISPATCH_SOCKET: dispatcher.socket,
-      })!
+      const operations = configuredImageOperations(
+        {
+          INTAKE_MEDIA_DECODER_IMAGE: image,
+          INTAKE_MEDIA_DISPATCH_SOCKET: dispatcher.socket,
+        },
+        systemClock,
+      )!
       const session = sessionTools({
         pool: fixture.runner.pool,
         writerPool: fixture.writer.pool,
@@ -153,12 +165,20 @@ describe('image-tools.dispatcher', () => {
           fixture.db.pool,
           batch.store!,
           binding,
-          isolatedViewRenderer(image!),
+          isolatedViewRenderer(image!, systemClock),
+          systemClock,
+          figureRenderRuns(discardLog(systemClock)),
         ),
         'rendered',
       )
       const later = () => new Date(Date.now() + 2 * DAY_MS)
-      const swept = await sweepFigureRenders(fixture.db.pool, batch.store!, binding, later)
+      const swept = await sweepFigureRenders(
+        fixture.db.pool,
+        batch.store!,
+        binding,
+        { wallNow: later },
+        systemClock,
+      )
       assert.equal(swept.deleted, 0)
       const after = await readImagesReview(fixture.api.pool, fixture.config, batch.batchId)
       assert.deepEqual(

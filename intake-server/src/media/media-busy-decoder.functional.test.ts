@@ -78,6 +78,7 @@ describe('media-busy-decoder', () => {
         },
         work(worker = 0) {
           return processMediaCommand(pools[worker]!.pool, store, binding, image ?? unusedImage, {
+            clock: systemClock,
             log: discardLog(systemClock),
           })
         },

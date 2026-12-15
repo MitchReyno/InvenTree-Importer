@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { bindMediaStore } from './store-binding.ts'
 import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
@@ -244,9 +245,13 @@ export class BlobStore {
     digest: string,
     olderThan: Date,
     referenced: (client: PoolClient, digest: string) => Promise<boolean>,
+    clock: Pick<Clock, 'epochMs'>,
   ): Promise<boolean> {
     checkedDigest(digest)
-    if (!Number.isFinite(olderThan.getTime()) || olderThan.getTime() > Date.now() - MIN_GC_AGE_MS) {
+    if (
+      !Number.isFinite(olderThan.getTime()) ||
+      olderThan.getTime() > clock.epochMs() - MIN_GC_AGE_MS
+    ) {
       throw new Error('unsafe_gc_age')
     }
     await lockBlob(client, digest)

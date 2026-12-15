@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -84,7 +85,7 @@ describe('decoder-runner', () => {
         height: 2,
         quarter_turns: 1,
       }
-      const decoded = await decodeIsolated(decoderImage(), request)
+      const decoded = await decodeIsolated(decoderImage(), request, { clock: systemClock })
       assert.equal(decoded.state, 'ready')
       assert.equal(decoded.pages.length, 1)
       const output = decoded.pages[0]
@@ -92,7 +93,7 @@ describe('decoder-runner', () => {
       assert.equal(output.height, 2)
       const pixels = await sharp(output.bytes).removeAlpha().raw().toBuffer()
       assert.deepEqual([...pixels], [255, 0, 255, 0, 255, 0, 255, 255, 0, 0, 0, 255])
-      const repeated = await decodeIsolated(decoderImage(), request)
+      const repeated = await decodeIsolated(decoderImage(), request, { clock: systemClock })
       assert.equal(repeated.pages[0].bytes.toString('hex'), output.bytes.toString('hex'))
     },
   )
@@ -110,7 +111,7 @@ describe('decoder-runner', () => {
         .withMetadata({ orientation: 6 })
         .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
         .toBuffer()
-      const result = await decodeIsolated(decoderImage(), input(jpeg))
+      const result = await decodeIsolated(decoderImage(), input(jpeg), { clock: systemClock })
       assert.equal(result.state, 'ready')
       assert.deepEqual([result.pages[0].width, result.pages[0].height], [20, 40])
       const pixels = await sharp(result.pages[0].bytes).removeAlpha().raw().toBuffer()
@@ -122,7 +123,9 @@ describe('decoder-runner', () => {
   mediaTest(
     'actual PDF page raster preserves independent left/right colours and dimensions',
     async () => {
-      const result = await decodeIsolated(decoderImage(), input(vectorPdf()))
+      const result = await decodeIsolated(decoderImage(), input(vectorPdf()), {
+        clock: systemClock,
+      })
       assert.equal(result.state, 'ready')
       assert.deepEqual([result.pages[0].width, result.pages[0].height], [80, 60])
       const pixels = await sharp(result.pages[0].bytes).removeAlpha().raw().toBuffer()
@@ -137,12 +140,14 @@ describe('decoder-runner', () => {
     const unsupported = await decodeIsolated(
       decoderImage(),
       input(Buffer.from('<svg onload="alert(1)"/>')),
+      { clock: systemClock },
     )
     assert.equal(unsupported.state, 'unsupported')
     assert.deepEqual(unsupported.pages, [])
     const malformed = await decodeIsolated(
       decoderImage(),
       input(Buffer.from('%PDF-1.4\nnot a PDF\n')),
+      { clock: systemClock },
     )
     assert.equal(malformed.state, 'malformed')
     assert.deepEqual(malformed.pages, [])
@@ -152,7 +157,7 @@ describe('decoder-runner', () => {
     const bytes = await readFile(
       new URL('../../tests/fixtures/media/encrypted.pdf', import.meta.url),
     )
-    const result = await decodeIsolated(decoderImage(), input(bytes))
+    const result = await decodeIsolated(decoderImage(), input(bytes), { clock: systemClock })
     assert.equal(result.state, 'encrypted')
     assert.deepEqual(result.pages, [])
   })
@@ -164,7 +169,7 @@ describe('decoder-runner', () => {
         const bytes = await readFile(
           new URL(`../../tests/fixtures/media/${fixture}`, import.meta.url),
         )
-        const result = await decodeIsolated(decoderImage(), input(bytes))
+        const result = await decodeIsolated(decoderImage(), input(bytes), { clock: systemClock })
         assert.equal(result.state, 'limit_exceeded', fixture)
         assert.deepEqual(result.pages, [])
       }
@@ -188,7 +193,7 @@ describe('decoder-runner', () => {
         .jpeg({ quality: 90 })
         .toBuffer()
       assert.ok(jpeg.length > 262144)
-      const result = await decodeIsolated(decoderImage(), input(jpeg))
+      const result = await decodeIsolated(decoderImage(), input(jpeg), { clock: systemClock })
       assert.equal(result.state, 'ready')
       assert.equal(result.pages[0].width, 1600)
       assert.equal(result.pages[0].height, 1200)
@@ -205,11 +210,15 @@ describe('decoder-runner', () => {
           .withMetadata({ orientation: 6 })
           .jpeg()
           .toBuffer()
-      const phone = await decodeIsolated(decoderImage(), input(await photo(8160, 6144)))
+      const phone = await decodeIsolated(decoderImage(), input(await photo(8160, 6144)), {
+        clock: systemClock,
+      })
       assert.equal(phone.state, 'ready')
       assert.equal(phone.pages[0].width, 6144)
       assert.equal(phone.pages[0].height, 8160)
-      const oversized = await decodeIsolated(decoderImage(), input(await photo(7300, 7300)))
+      const oversized = await decodeIsolated(decoderImage(), input(await photo(7300, 7300)), {
+        clock: systemClock,
+      })
       assert.equal(oversized.state, 'limit_exceeded')
       assert.deepEqual(oversized.pages, [])
     },
@@ -248,7 +257,7 @@ describe('decoder-runner', () => {
           aspect_ratio: { width: 5, height: 3 },
         },
       }
-      const result = await decodeIsolated(decoderImage(), request)
+      const result = await decodeIsolated(decoderImage(), request, { clock: systemClock })
       assert.equal(result.state, 'ready')
       assert.equal(result.pages.length, 1)
       assert.deepEqual([result.pages[0].width, result.pages[0].height], [20, 12])
@@ -268,7 +277,7 @@ describe('decoder-runner', () => {
           }
         }
       }
-      const repeat = await decodeIsolated(decoderImage(), request)
+      const repeat = await decodeIsolated(decoderImage(), request, { clock: systemClock })
       assert.deepEqual(repeat.pages[0].bytes, result.pages[0].bytes)
     },
   )
@@ -282,25 +291,29 @@ describe('decoder-runner', () => {
       const bytes = await sharp(pixels, { raw: { width: 3, height: 2, channels: 3 } })
         .png()
         .toBuffer()
-      const result = await decodeIsolated(decoderImage(), {
-        ...input(bytes),
-        recipe: {
-          version: 'documentary-rotated-region/1',
-          source_version_id: '10000000-0000-4000-8000-000000000001',
-          source_digest: input(bytes).digest,
-          page: 1,
-          source_width: 3,
-          source_height: 2,
-          center_x_micro: '1500000',
-          center_y_micro: '1000000',
-          width_micro: '2000000',
-          height_micro: '3000000',
-          rotation_millidegrees: 90000,
-          output_width: 2,
-          output_height: 3,
-          aspect_ratio: null,
+      const result = await decodeIsolated(
+        decoderImage(),
+        {
+          ...input(bytes),
+          recipe: {
+            version: 'documentary-rotated-region/1',
+            source_version_id: '10000000-0000-4000-8000-000000000001',
+            source_digest: input(bytes).digest,
+            page: 1,
+            source_width: 3,
+            source_height: 2,
+            center_x_micro: '1500000',
+            center_y_micro: '1000000',
+            width_micro: '2000000',
+            height_micro: '3000000',
+            rotation_millidegrees: 90000,
+            output_width: 2,
+            output_height: 3,
+            aspect_ratio: null,
+          },
         },
-      })
+        { clock: systemClock },
+      )
       assert.equal(result.state, 'ready')
       const output = await sharp(result.pages[0].bytes).removeAlpha().raw().toBuffer()
       assert.deepEqual(
@@ -346,7 +359,7 @@ describe('decoder-runner', () => {
       })
         .jpeg()
         .toBuffer()
-      const result = await decodeIsolated(decoderImage(), input(bytes))
+      const result = await decodeIsolated(decoderImage(), input(bytes), { clock: systemClock })
       assert.equal(result.state, 'ready')
       const [page] = result.pages
       assert.deepEqual([page.width, page.height], [2400, 1600])
@@ -369,7 +382,9 @@ describe('decoder-runner', () => {
   )
 
   mediaTest('a 30-page result with every rendition passes the real framing', async () => {
-    const result = await decodeIsolated(decoderImage(), input(pagedPdf(30, 1600, 2100)))
+    const result = await decodeIsolated(decoderImage(), input(pagedPdf(30, 1600, 2100)), {
+      clock: systemClock,
+    })
     assert.equal(result.state, 'ready')
     assert.equal(result.pages.length, 30)
     assert.ok(result.pages.every((page) => page.renditions.length === 3))
@@ -387,13 +402,17 @@ describe('decoder-runner', () => {
         .toBuffer()
       assert.ok(page.length > 20 * 1024 * 1024, `page is ${page.length} bytes`)
       const digest = createHash('sha256').update(page).digest('hex')
-      const ready = await renderIsolated(decoderImage(), {
-        version: 'media-renditions/1',
-        digest,
-        bytes: page,
-        width: 3200,
-        height: 2400,
-      })
+      const ready = await renderIsolated(
+        decoderImage(),
+        {
+          version: 'media-renditions/1',
+          digest,
+          bytes: page,
+          width: 3200,
+          height: 2400,
+        },
+        { clock: systemClock },
+      )
       assert.equal(ready.state, 'ready')
       assert.deepEqual(
         ready.renditions.map((item) => [item.size, item.width, item.height]),
@@ -403,13 +422,17 @@ describe('decoder-runner', () => {
           ['view', 2048, 1536],
         ],
       )
-      const mismatched = await renderIsolated(decoderImage(), {
-        version: 'media-renditions/1',
-        digest,
-        bytes: page,
-        width: 3199,
-        height: 2400,
-      })
+      const mismatched = await renderIsolated(
+        decoderImage(),
+        {
+          version: 'media-renditions/1',
+          digest,
+          bytes: page,
+          width: 3199,
+          height: 2400,
+        },
+        { clock: systemClock },
+      )
       assert.equal(mismatched.state, 'malformed')
       assert.deepEqual(mismatched.renditions, [])
     },

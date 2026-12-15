@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -18,31 +19,40 @@ export async function drainMedia(
   slots: 1 | 2,
   signal: AbortSignal,
   log: EventLog,
+  clock: Pick<Clock, 'wallNow' | 'epochMs' | 'now'>,
 ) {
   const failed = new AbortController()
   const stop = AbortSignal.any([signal, failed.signal])
-  const render = isolatedViewRenderer(image)
+  const render = isolatedViewRenderer(image, clock)
   const backfill = backfillRuns(log)
   const renders = figureRenderRuns(log)
   let nextSweep = 0
 
   async function primaryStep() {
-    const step = await mediaWorkerStep(pool, store, binding, image, { log, runs: backfill })
+    const step = await mediaWorkerStep(pool, store, binding, image, {
+      log,
+      runs: backfill,
+      clock,
+    })
     if (step === 'completed' || step === 'skipped_mismatch') {
       log.write(step === 'completed' ? 'renditions_backfilled' : 'renditions_skipped_mismatch', {})
     }
     if (stop.aborted) {
       return !pauseAfter(step)
     }
-    if (Date.now() >= nextSweep) {
-      await sweepFigureRenders(pool, store, binding)
-      nextSweep = Date.now() + RENDER_SWEEP_INTERVAL_MS
+    if (clock.epochMs() >= nextSweep) {
+      await sweepFigureRenders(pool, store, binding, clock, clock)
+      nextSweep = clock.epochMs() + RENDER_SWEEP_INTERVAL_MS
     }
     if (stop.aborted) {
       return !pauseAfter(step)
     }
-    const figure = await withDecoderAdmission(image, 'figure', 'idle' as const, () =>
-      renderFigureStep(pool, store, binding, render, undefined, renders),
+    const figure = await withDecoderAdmission(
+      image,
+      'figure',
+      'idle' as const,
+      () => renderFigureStep(pool, store, binding, render, clock, renders),
+      clock,
     )
     if (figure === 'idle') {
       return !pauseAfter(step)
@@ -68,7 +78,7 @@ export async function drainMedia(
 
   const lanes = [lane(primaryStep)]
   if (slots === 2) {
-    lanes.push(lane(() => processMediaCommand(pool, store, binding, image, { log })))
+    lanes.push(lane(() => processMediaCommand(pool, store, binding, image, { log, clock })))
   }
   // TODO(#745): when both lanes fail, the second lane's error is dropped.
   const results = await Promise.allSettled(lanes)

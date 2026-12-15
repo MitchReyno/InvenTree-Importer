@@ -540,7 +540,7 @@ describe('stop-report', () => {
 
   /** The elector's rejection, written as the stop record that carries it. */
   async function electionFailure(directory: string) {
-    const error = await reserveLocalDecoder(IMAGE, 'decode', directory).then(
+    const error = await reserveLocalDecoder(IMAGE, 'decode', directory, systemClock).then(
       () => assert.fail('the election succeeded'),
       (failure: unknown) => failure,
     )

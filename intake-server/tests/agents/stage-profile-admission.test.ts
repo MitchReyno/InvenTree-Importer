@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionInputDto } from '@invimport/contracts'
@@ -61,23 +62,35 @@ describe('stage-profile-admission', () => {
     // Deployment: the dispatcher's socket. Locally: the host's shared owner, which the media
     // worker's decodes also use. Either way through an owner of the host's decoder slots.
     assert.ok(
-      configuredImageOperations({
-        INTAKE_MEDIA_DECODER_IMAGE: image,
-        INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock',
-      }),
+      configuredImageOperations(
+        {
+          INTAKE_MEDIA_DECODER_IMAGE: image,
+          INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock',
+        },
+        systemClock,
+      ),
     )
     assert.ok(
-      configuredImageOperations({
-        INTAKE_MEDIA_DECODER_IMAGE: image,
-        INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared',
-      }),
+      configuredImageOperations(
+        {
+          INTAKE_MEDIA_DECODER_IMAGE: image,
+          INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared',
+        },
+        systemClock,
+      ),
     )
     // Without the pinned image, or with neither a socket nor the local owner selected, they are refused.
-    assert.equal(configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }), undefined)
     assert.equal(
-      configuredImageOperations({ INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock' }),
+      configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }, systemClock),
       undefined,
     )
-    assert.equal(configuredImageOperations({}), undefined)
+    assert.equal(
+      configuredImageOperations(
+        { INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock' },
+        systemClock,
+      ),
+      undefined,
+    )
+    assert.equal(configuredImageOperations({}, systemClock), undefined)
   })
 })

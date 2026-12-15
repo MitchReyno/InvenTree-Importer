@@ -1,3 +1,4 @@
+import type { Clock } from '#/time/clock.ts'
 import { Agent, request, type IncomingMessage } from 'node:http'
 import { MEDIA_DECODER_HEADER_MAX_BYTES } from '@invimport/contracts/media'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
@@ -31,13 +32,14 @@ export async function requestDecode(
   image: string,
   packet: Buffer,
   busyWaitMs: number = DISPATCH_BUSY_WAIT_MS,
+  clock: Pick<Clock, 'epochMs'>,
 ): Promise<Buffer> {
-  const deadline = Date.now() + busyWaitMs
+  const deadline = clock.epochMs() + busyWaitMs
   for (;;) {
     try {
       return await requestDecodeOnce(socketPath, image, packet)
     } catch (error) {
-      const waitLonger = error instanceof DecoderDispatcherBusyError && Date.now() < deadline
+      const waitLonger = error instanceof DecoderDispatcherBusyError && clock.epochMs() < deadline
       if (!waitLonger) {
         throw error
       }

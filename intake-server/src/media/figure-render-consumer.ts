@@ -1,6 +1,6 @@
-import { systemClock } from '#/time/clock.ts'
+import type { Clock } from '#/time/clock.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -25,13 +25,13 @@ export const RENDER_YIELD_MS = 1_000
 export const RENDER_SWEEP_INTERVAL_MS = 10 * 60 * 1000
 
 /** Renders views in the pinned decoder image, through the dispatcher when one is configured. */
-export function isolatedViewRenderer(image: string): RenderView {
+export function isolatedViewRenderer(image: string, clock: Pick<Clock, 'epochMs'>): RenderView {
   return async (input) => {
     // A busy dispatcher is not waited for: the render is deferred and an upload's decode goes first.
     const result = await renderViewIsolated(
       image,
       { version: 'media-view/1', ...input },
-      { busyWaitMs: 0 },
+      { busyWaitMs: 0, clock },
     )
     if (result.state !== 'ready') {
       return { state: 'malformed' }
@@ -53,7 +53,8 @@ export interface RenderConsumerOptions {
   sweepIntervalMs?: number
   onOutcome?: (outcome: string) => void
   /** Where a render retried for an infrastructure failure is recorded with its cause. */
-  log?: EventLog
+  log: EventLog
+  clock: Pick<Clock, 'wallNow' | 'epochMs' | 'now'>
 }
 
 /**
@@ -81,15 +82,21 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
     throw lost ?? error
   }
   let nextSweep = 0
-  const renders = figureRenderRuns(options.log ?? discardLog(systemClock))
+  const renders = figureRenderRuns(options.log)
   try {
     while (!options.signal.aborted) {
       if (lost) {
         throw lost
       }
-      if (Date.now() >= nextSweep) {
-        await sweepFigureRenders(options.pool, options.store, options.binding)
-        nextSweep = Date.now() + (options.sweepIntervalMs ?? RENDER_SWEEP_INTERVAL_MS)
+      if (options.clock.epochMs() >= nextSweep) {
+        await sweepFigureRenders(
+          options.pool,
+          options.store,
+          options.binding,
+          options.clock,
+          options.clock,
+        )
+        nextSweep = options.clock.epochMs() + (options.sweepIntervalMs ?? RENDER_SWEEP_INTERVAL_MS)
       }
 
       const step = () =>
@@ -98,12 +105,12 @@ export async function runFigureRenderConsumer(options: RenderConsumerOptions) {
           options.store,
           options.binding,
           options.render,
-          undefined,
+          options.clock,
           renders,
         )
 
       const outcome = options.image
-        ? await withDecoderAdmission(options.image, 'figure', 'idle' as const, step)
+        ? await withDecoderAdmission(options.image, 'figure', 'idle' as const, step, options.clock)
         : await step()
       options.onOutcome?.(outcome)
       if (outcome !== 'idle') {

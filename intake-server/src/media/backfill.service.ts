@@ -1,4 +1,4 @@
-import { systemClock } from '#/time/clock.ts'
+import type { Clock } from '#/time/clock.ts'
 import { withDecoderAdmission } from './decoder-admission.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
@@ -26,7 +26,7 @@ import { retainBlob } from './blob-reference.service.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { renderIsolated } from './decoder-runner.ts'
 import { processMediaCommand } from './worker.service.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+import type { EventLog } from '#/events/log.ts'
 import {
   failureRun,
   keyedFailureRun,
@@ -45,12 +45,12 @@ interface Claim extends BackfillCandidate {
 }
 
 export interface BackfillOptions {
-  /** The clock for claims, expiry and backoff; tests step it past a backoff window. */
-  now?: () => Date
+  /** `wallNow` dates claims, expiry and backoff; tests step it past a backoff window. */
+  clock: Pick<Clock, 'wallNow' | 'epochMs' | 'now'>
   /** Test seam: runs after candidates are selected and before each claim. */
   beforeClaim?: () => Promise<void>
   /** Where a media command's failure is recorded with its cause. */
-  log?: EventLog
+  log: EventLog
   /** The backfill's failure runs, which the worker keeps across passes. */
   runs?: BackfillRuns
   /** Test seam: takes a decoder admission, as `withDecoderAdmission` does. */
@@ -142,19 +142,24 @@ export async function backfillRenditions(
   store: BlobStore,
   binding: CaptureBinding,
   image: string,
-  options: BackfillOptions = {},
+  options: BackfillOptions,
 ): Promise<BackfillOutcome | null> {
-  const now = options.now ?? (() => new Date())
   const ownerId = randomUUID()
-  const runs = options.runs ?? backfillRuns(options.log ?? discardLog(systemClock))
-  await recoverAbandoned(pool, binding, now())
-  const candidates = await selectEligiblePreviews(pool, binding, now(), CANDIDATES_PER_PASS)
+  const runs = options.runs ?? backfillRuns(options.log)
+  await recoverAbandoned(pool, binding, options.clock.wallNow())
+  const candidates = await selectEligiblePreviews(
+    pool,
+    binding,
+    options.clock.wallNow(),
+    CANDIDATES_PER_PASS,
+  )
   const admit = options.admit ?? withDecoderAdmission
   for (const candidate of candidates) {
     await options.beforeClaim?.()
     // Only an admission that was granted recovers admission; a busy decoder leaves it failing.
     let admitted = false
-    const outcome = await admit(image, 'backfill', null, async () => {
+
+    const work = async () => {
       admitted = true
       runs.admission.succeeded()
       // A failure once a preview is chosen is that preview's: only its own completion recovers it,
@@ -162,7 +167,7 @@ export async function backfillRenditions(
       const preview = { batch_id: candidate.batch_id, preview_id: candidate.id }
       let held
       try {
-        held = await claim(pool, binding, candidate.id, ownerId, now())
+        held = await claim(pool, binding, candidate.id, ownerId, options.clock.wallNow())
       } catch (error) {
         runs.previews.failed(candidate.id, { ...preview, error })
         return 'interrupted' as const
@@ -170,17 +175,23 @@ export async function backfillRenditions(
       if (!held) {
         return null
       }
-      return run(pool, store, binding, image, held, ownerId, now, runs).catch((error: unknown) => {
-        runs.previews.failed(held.id, { ...preview, error })
+      return run(pool, store, binding, image, held, ownerId, options.clock, runs).catch(
+        (error: unknown) => {
+          runs.previews.failed(held.id, { ...preview, error })
+          return 'interrupted' as const
+        },
+      )
+    }
+
+    const outcome = await admit(image, 'backfill', null, work, options.clock).catch(
+      (error: unknown) => {
+        if (admitted) {
+          throw error
+        }
+        runs.admission.failed({ error })
         return 'interrupted' as const
-      })
-    }).catch((error: unknown) => {
-      if (admitted) {
-        throw error
-      }
-      runs.admission.failed({ error })
-      return 'interrupted' as const
-    })
+      },
+    )
     if (outcome) {
       return outcome
     }
@@ -224,7 +235,7 @@ async function run(
   image: string,
   held: Claim,
   ownerId: string,
-  now: () => Date,
+  clock: Pick<Clock, 'wallNow' | 'epochMs'>,
   runs: BackfillRuns,
 ): Promise<BackfillOutcome> {
   const preview = { batch_id: held.batch_id, preview_id: held.id }
@@ -237,7 +248,7 @@ async function run(
   async function end(outcome: 'interrupted' | 'skipped_mismatch', cause?: unknown) {
     let settled
     try {
-      settled = await settleAlone(pool, held, ownerId, outcome, now())
+      settled = await settleAlone(pool, held, ownerId, outcome, clock.wallNow())
     } catch (settleError) {
       const error =
         cause === undefined
@@ -271,13 +282,17 @@ async function run(
   }
   let rendered
   try {
-    rendered = await renderIsolated(image, {
-      version: 'media-renditions/1',
-      digest: held.digest,
-      bytes,
-      width: held.width,
-      height: held.height,
-    })
+    rendered = await renderIsolated(
+      image,
+      {
+        version: 'media-renditions/1',
+        digest: held.digest,
+        bytes,
+        width: held.width,
+        height: held.height,
+      },
+      { clock },
+    )
   } catch (error) {
     return end('interrupted', error)
   }
@@ -310,7 +325,7 @@ async function run(
         blobDigest: Buffer.from(blob.digest, 'hex'),
       })
     }
-    await settle(client, held, ownerId, 'completed', now())
+    await settle(client, held, ownerId, 'completed', clock.wallNow())
     return 'completed'
   })
   if (outcome === 'completed') {
@@ -330,11 +345,11 @@ export async function mediaWorkerStep(
   store: BlobStore,
   binding: CaptureBinding,
   image: string,
-  options: BackfillOptions = {},
+  options: BackfillOptions,
 ): Promise<WorkerStep> {
-  const log = options.log ?? discardLog(systemClock)
+  const log = options.log
   const runs = options.runs ?? backfillRuns(log)
-  if (await processMediaCommand(pool, store, binding, image, { log })) {
+  if (await processMediaCommand(pool, store, binding, image, { log, clock: options.clock })) {
     return 'decoded'
   }
   // A failing backfill never stops decoding; a decode failure still stops the worker, as before.
