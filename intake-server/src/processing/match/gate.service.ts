@@ -8,7 +8,7 @@ import {
   identityWorkPending,
   notesCurrent,
   reliesOnMovedOutcome,
-} from './modes.ts'
+} from './modes.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import {
   currentBinding,
@@ -18,7 +18,7 @@ import {
   readMatch,
   sameBinding,
   searchPending,
-} from './state.ts'
+} from './state.service.ts'
 
 /** Why Match holds a lot's stage, or that it allows it. */
 export type MatchGate =

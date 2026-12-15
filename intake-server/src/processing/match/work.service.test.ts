@@ -6,7 +6,7 @@ import {
   matchSettled,
   matchWork,
   type MatchWorkJob,
-} from '#/processing/match/work.ts'
+} from '#/processing/match/work.service.ts'
 import { describe } from 'node:test'
 
 describe('work', () => {

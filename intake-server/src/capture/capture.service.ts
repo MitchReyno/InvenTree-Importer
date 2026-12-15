@@ -463,7 +463,7 @@ async function confirmFill(
     fail('invalid_parameter_fill', 422)
   }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-  const { fillTargetOf } = await import('#/processing/match/read.ts')
+  const { fillTargetOf } = await import('#/processing/match/read.service.ts')
   const privilege = await canReadMatches(c)
   const target = privilege.rows[0]?.match ? await fillTargetOf(c, change.lot_id) : undefined
   if (!target || target.partPk !== change.part_pk) {
@@ -507,7 +507,7 @@ async function confirmFill(
  */
 async function requireLocationProposal(c: PoolClient, change: ConfirmLocationChangeDto) {
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-  const { locationProposalOf } = await import('#/processing/match/read.ts')
+  const { locationProposalOf } = await import('#/processing/match/read.service.ts')
   const privilege = await canReadMatches(c)
   const proposal = privilege.rows[0]?.match ? await locationProposalOf(c, change.lot_id) : undefined
   const proposed =
@@ -1424,7 +1424,7 @@ async function tellPartChoice(
   }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
-  const { confirmsMergedIdentity } = await import('#/processing/match/correction.ts')
+  const { confirmsMergedIdentity } = await import('#/processing/match/correction.service.ts')
   for (const lot of after.lots.filter((item) => item.part_subject_id === partId)) {
     // Confirming what the lot's merged identity already says leaves Examine's identity standing.
     if (await confirmsMergedIdentity(client, after, lot)) {

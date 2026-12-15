@@ -42,7 +42,7 @@ The owner tasks run in sequence. Each one's consumers call services that earlier
 | PR-G | `processing/match`, including `match/commands.ts` | 7 | A cohesive sub-area with its own `schema.ts` | PR-F merged | `main`, `refactor/intake-services-and-repositories-match`, `refactor(intake-services-and-repositories): split match into services and repositories` | Owner PR gates |
 | PR-H | `agents`, including `processing`'s single-owner reads and writes of agent tables | 8 | One owner; last because it consumes most others | PR-G merged | `main`, `refactor/intake-services-and-repositories-agents`, `refactor(intake-services-and-repositories): split agents into services and repositories` | Owner PR gates |
 | PR-I | <ul><li>`db` and `research` repositories</li><li>services and joined-read repositories for every remaining module that reaches the database: `header`, `inbox`, `attention`, `records`, `live`, `workers`, `dev` and `main.ts`</li><li>an empty legacy list, removed</li><li>ESLint for every module</li></ul> | 9 | Closes enforcement once every owner has moved | PR-H merged | `main`, `refactor/intake-services-and-repositories-finish`, `refactor(intake-services-and-repositories): enforce table ownership everywhere` | Owner PR gates; the legacy list is gone and every retained negative fixture still fails |
-| PR-Z | Reconcile tasks, remove `entries-shrink.cjs`, archive the change, update the index | 10 | Closes the change once its work has merged | PR-A to PR-I merged | `main`, `docs/intake-services-and-repositories-archive`, `docs(intake-services-and-repositories): sync specs and archive` | Overlap check; strict validation; no unchecked box; review; CI green |
+| PR-Z | Reconcile tasks, remove `entries-shrink.cjs`, archive the change, update the index. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | 10 | Closes the change once its work has merged | PR-A to PR-I merged | `main`, `docs/intake-services-and-repositories-archive`, `docs(intake-services-and-repositories): sync specs and archive` | Overlap check; strict validation; no unchecked box; after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived; review; CI green |
 
 ### Owner PR gates
 
@@ -220,18 +220,18 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 
 - PR delivery: PR-G.
 - Outcome: the `match` tables are reached, for single-owner statements, through match repositories and services under `processing/match`, and `match/commands.ts` is replaced by `match.service.ts` or aggregate services.
-- Scope and approach: the standard owner move for the tables declared in `processing/match/schema.ts`. Match's joined reads of capture and agent tables (`local-reads.ts`, `held.ts`, `modes.ts`) move into match repositories and are listed under `joined`, apart from listed fragment producers such as `held.ts`'s `matchHolds()` and `attemptNotHeld()`, which keep their `fragments` entries.
+- Scope and approach: the standard owner move for the tables declared in `processing/match/schema.ts`. Match's joined reads of capture and agent tables move into match repositories (`local-reads`, `attempt-modes`, `match`, `identity-work`, `outcomes`, `searches` and `stage-work`) and are listed under `joined`. `held.ts` becomes `held.repository.ts`, which holds only fragment producers. The fragment producers keep their `fragments` entries: `held.repository.ts`'s `matchHolds()` and `attemptNotHeld()`, and `MATCH_ITEMS` in `attempt-modes.repository.ts`, whose two consumers sit in the same file. `selectPendingMatchItems` there stays under `legacy` as agents' carry-over until PR-H.
 - Prerequisites: task 6.
 - Acceptance: the owner PR gates, which include the legacy conditions for `match`.
 - TDD approach: as task 2.
 - Verification: the owner PR gates. The Match validation journal (intents and results bound into the preparation seal) is covered by the review PG tests.
-- Risks and decisions: Match searches run outside locks, and validation reruns them under locks. That split must stay exactly where it is.
+- Risks and decisions: Match searches run outside locks. Validation reads the lot's standing under its locks, reruns the remote reads between transactions, then rechecks the pins under locks before publication or approval. Those phases must stay exactly where they are.
 
-- [ ] 7.1 Inventory match's SQL and group its tables.
-- [ ] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.
-- [ ] 7.3 Switch the single-owner statements of `review`'s match-gate callers and other consumers to match services.
-- [ ] 7.4 Update tests, the map's `migratedModules` and cited paths.
-- [ ] 7.5 Run the owner PR gates and record the adversarial pass in `notes.md`.
+- [x] 7.1 Inventory match's SQL and group its tables.
+- [x] 7.2 Move the statements into repositories, and the use cases into services, deleting `match/commands.ts`.
+- [x] 7.3 Switch the single-owner statements of `review`'s match-gate callers and other consumers to match services.
+- [x] 7.4 Update tests, the map's `migratedModules` and cited paths.
+- [x] 7.5 Run the owner PR gates and record the adversarial pass in `notes.md`.
 
 ## 8. `agents`
 
@@ -292,17 +292,32 @@ Tasks 2–9 each follow these steps for their owner, `O`. Each task's checklist 
 ## 10. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
-- Outcome: Every `tasks.md` box is checked, the change is archived, and the index links to the archived path.
+- Outcome: Every `tasks.md` box is checked, the change is archived, and the index links to the archived path. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
 - Prerequisites: tasks 1–9 complete and every other PR merged.
 - Verification:
   - `pnpm openspec:overlap --change intake-services-and-repositories`;
   - strict validation of the change;
-  - no unchecked box left in `tasks.md`.
+  - no unchecked box left in `tasks.md`;
+  - after this pull request merges into `main`, the change's worktrees and local branches are removed and the change is fully archived.
 
 - [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. Run `pnpm test:tooling` and the lint workflow's checks.
+- [ ] 10.2 Remove the transitional `entries-shrink.cjs`, its lint step and its tests. Run `pnpm test:tooling` and the lint workflow's checks. Removing it fixes the extraction-allowance known issues #874, #875 and #876, so PR-Z's body closes them and removes their TODOs with the file.
 - [ ] 10.3 Run `pnpm openspec:overlap --change intake-services-and-repositories`. The change declares `skip_specs: true`, so there is nothing to sync.
 - [ ] 10.4 Record the final open items in `notes.md`, including the design's follow-ups with the item that owns each. Archive the change and update BI-052's link and status.
+
+Keep the following removal rules in every change. Do not drop them when rewriting the plan. Do not make this removal a checkbox. An unchecked box blocks the archive, and the removal happens only after the archive pull request has merged.
+
+Do this only after the sync-and-archive pull request has merged into `main`. Do not remove these checkouts before that merge. Leave remote branches in place; the archive pull request keeps its remote branch. The change is fully archived only once these removals are done.
+
+A local branch belongs to this change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. The other names are the active directories under `openspec/changes/` and the archived directory names with the leading `YYYY-MM-DD-` removed. Do not judge the rest of the path.
+
+A worktree is safe to remove when it is unlocked and `git status --porcelain` is empty. A local branch is safe to remove when every commit reachable from its tip and absent from an up-to-date `origin/<base>` is in the commit list of a merged pull request for that branch, and `<base>` is that pull request's base branch. A tip already contained in `origin/<base>` has nothing ahead of its base. Fetch that base before judging. This covers a squash, a rebase, and a merge commit, because that commit list is the set that landed and it stays fixed after the merge.
+
+Remove a safe worktree with `git worktree remove` and no `--force`, then delete its safe local branch with `git branch -d`. Use `git branch -D` only after that proof, and only when `-d` refuses because a squash did not put those commits on the base. Leave remote branches, the repository's integration branch, and another change's checkout.
+
+Leave a checkout that has uncommitted or untracked files, commits outside that merged pull request, no merged pull request, a locked worktree, or a base that cannot be fetched. Report its path, its branch, and which of those it is. Remove it only after the user says to. The change is not fully archived while such a checkout remains, until the user says to leave it. If `gh` or the base cannot be checked, remove nothing.
+
+Run the removals from a checkout that is not being removed. After the pull request has merged, remove every safe belonging worktree and local branch from the main checkout. If you are in one of those checkouts and it is safe, remove the others first, then from the main checkout remove that last worktree and its local branch. A belonging checkout that remains, or one left because its name is ambiguous, means the change is not fully archived until the user says to leave it.
 
 ## Delivery evidence and lifecycle follow-up
 

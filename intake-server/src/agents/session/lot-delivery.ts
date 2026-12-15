@@ -16,7 +16,7 @@ import {
   releaseInboxItems,
 } from '#/agents/tools/inbox.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
-import { continuationOwed, owedModes } from '#/processing/match/modes.ts'
+import { continuationOwed, owedModes } from '#/processing/match/modes.service.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
 import { memberRunnable, memberWork } from './group-turn.ts'

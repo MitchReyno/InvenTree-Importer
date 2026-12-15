@@ -1070,4 +1070,61 @@ No blocking findings; the loop has converged. Sol traced all thirteen declared c
 1. Low, left for a known issue after merge: the extraction allowance spends a removed legacy occurrence even when the same statement also stays as a standalone query in the owner's repository, so one removal can fund both. No current file or planned PR-G to PR-I task does this.
 2. Low, fixed: the lot-work state-machine comment had moved to `model.ts` with the types; it is back in `lot-work.service.ts` beside the transitions it describes. The fix commit changes comment lines only (checked by filtering the diff for non-comment lines), and tsc and ESLint pass on it.
 
-Open items to file as Low known issues once PR-F merges, against `tooling/data-layer/entries-shrink.cjs`: round 3 findings 1 (normalised fingerprint is not byte identity) and 2 (same-fingerprint producers grouped under the first name), and round 4 finding 1 (a standalone copy left beside the extracted producer). PR-Z deletes the file, which closes all three.
+PR-F merged as `add977615` ([#873](https://github.com/MitchReyno/InvenTree-Importer/pull/873)) after CI passed on `c09a05e88`; a tier baseline at that commit ran the same 2251 cases as the base. Its open items are Low known issues against `tooling/data-layer/entries-shrink.cjs`, each marked with a TODO in the allowance: #874 (round 3 finding 1, the normalised fingerprint is not byte identity), #875 (round 3 finding 2, same-fingerprint producers grouped under the first name) and #876 (round 4 finding 1, a standalone copy left beside the extracted producer). PR-Z deletes the file (task 10.2), which closes all three.
+
+### PR-G: placement decisions (2026-12-15)
+
+- `processing/match` now has nine repositories (`match`, `searches`, `questions`, `outcomes`, `identity-work`, `attempt-modes`, `local-reads`, `stage-work`, `held`), 19 services and one channel adapter, `ui-events-channel.ts` (changed in round 2). `commands.ts` became `match.service.ts`; the other 17 files that touch the database became `*.service.ts`; `held.ts` became `held.repository.ts`, since it holds only fragment producers. `drift-memory`, `keys`, `outcome`, `questions`, `stored-question`, `sweep-schedule`, `schema` and `routes` hold no SQL and keep their names.
+- Fragments keep their entries: `held.repository.ts`'s `matchHolds`, `attemptNotHeld`, `currentMatchItem` and `unseenSealed`, and `MATCH_ITEMS`, which moved from `modes.ts` to `attempt-modes.repository.ts` with its text unchanged.
+- The sweep's commit subscription (`subscribeToCommits`, its LISTEN deadline and `LISTEN bench_ui_event`) is the channel adapter `ui-events-channel.ts`, with the channel name. The sweep calls it, and its subscription tests moved with it to `ui-events-channel.test.ts` (changed in round 2; round 1's commit had put the `LISTEN` alone in a repository).
+- `session-runner.ts`'s `FOR SHARE NOWAIT` lock on Match rows goes through `match/reads.service.ts` (`lockMatchRowsForShare`), still first, before the lineage and job locks.
+- Merges of functions whose text and parameters became identical: the search request read (five sites), `selectSearch` (read and validation), `updateMatchDecided` (answers and choice, once their state and waits became parameters), `selectBatchQuestion` (answers and work) and `selectMatch` (state and work). Match's answer and question inserts are named `insertMatchAnswer` and `insertMatchQuestion`, apart from processing's.
+- Literal to parameter, each passed by its service with the old value: `updateMatchHeld` state and waits; `updateMatchDecided` state and waits (`'decided'` with `[]` from answers, with `['images']` from choice); `updateMatchReopened` and `updateMatchAsked` state and waits (`'question'`, `['research','images']`); `upsertMatchSearching` first generation (`FIRST_SEARCH_GENERATION = 1`), state and waits; `updateModesContinued` continued (`true`). `updateMatch`'s `updatedAt` and `updateSearchSettled`'s `settledAt` come from the service's `new Date()`, as before.
+- Kept as storage shape: `updated_at=now()`, `question_id=NULL`, `search_generation+1` as the row's own counter, and `processing_match_binding($1)` in the upsert and binding update.
+- The map lists match's 13 new joined statements with reasons: nine reads, one locking read (`FOR UPDATE OF j` on the stage job) and three writes, each of which reads Capture through `processing_match_binding` or Capture's selection (the binding update, the search upsert and the own-Part insert). Legacy entries fell from 288 to 215 and joined rose from 57 to 70. `selectPendingMatchItems` in `attempt-modes.repository.ts` stays legacy as agents' carry-over.
+
+### PR-G: adversarial pass before round 1 (2026-12-15, by me)
+
+- SQL text: `rawsql2` against `add977615` differs only by the declared literal-to-parameter statements (seven base texts, now six, since the two decided updates merged) and the request-read merge (five copies to one). Statement order per function (`order-g`) is unchanged in 692 functions. The 11 that differ are the tool's view of the move: the four fragment consumers now expand `held.repository.ts`'s producers, whose text is unchanged; the four producers and `MATCH_ITEMS` now sit in repositories; and `session-runner.ts`'s Match-row lock moved into `lockMatchRowsForShare`, which it still calls first.
+- An earlier run showed four writes appended to processing's answer and question paths. They came from match's `insertAnswer` and `insertQuestion` sharing names with processing's, which the tool resolves by name; the imports were right. Renaming match's pair removed them.
+- Parameterised statements: `state` and `waits` take the column's type in `SET` and `VALUES`, and `waits` is cast `::text[]`, so `[]` sends `{}` as `'{}'::text[]` did. Each caller passes the old literal (checked at every call site); tsc checks the state literal types.
+- Nullable conditionals: `selectMatchLots` (`lotId === null`) and `selectAppliedMode` (`lotId === undefined`) keep the base expressions, so the filter is still dropped in exactly the same cases.
+- Merges: each merged pair read the same table from the same module with the same text, so a merge cannot change which rows a call reaches. `updateMatchDecided`'s two sources listed `SET` columns in a different order, which changes nothing.
+- Services hold no SQL beyond transaction control (`settle.service.ts`'s savepoints, `read.service.ts`'s `SET TRANSACTION`). Only the listed fragment consumers import a match repository from outside the module (ESLint clean).
+- Searches still run outside locks. Validation still reads the standing under locks, reruns the remote reads between transactions and rechecks the pins under locks (`validation.service.ts`, `review/prepare-selection.service.ts`). Both keep their call order, and `order-g` shows no change in either.
+
+### PR-G: gates before round 1 (2026-12-15)
+
+- intake-server: tsc 0 errors, ESLint clean, fast suite 1258/1258, `test:policy` 65/65, ownership check 0 failures.
+- PG files covering Match: match, match validation, identify, match drift, sweep, the match gate's identity work and header match work, 131/131. The full PG and process tiers run in CI.
+- `entries-shrink.cjs` against `add977615`: passes.
+- Prettier on every changed file: clean.
+- Root: `lint:readability`, `lint:tests`, `lint:markdown`, `test:tooling`, `test:known-issues` and `lint:unused` all pass.
+
+### PR-G: review round 1 (2026-12-15, GPT-6.2 Sol, `3c05385e4`)
+
+No runtime behaviour change found. Three blocking findings, all under the layer rules, and two Low.
+
+1. **Blocking: `applyAcknowledgedModes` ran the `MATCH_ITEMS` read in a service.** Fixed: the statement moved unchanged into `attempt-modes.repository.ts` (`selectAcknowledgedMatchItems`), called at the same point on the same client with the same decimal-string bounds. Its fingerprint is unchanged; the fragment's two consumers now both sit in the producer's file, and `MATCH_ITEMS` is no longer exported.
+2. **Blocking: the Capture edit hook's `has_table_privilege` read sat in a service.** Not moved: it names no table, and PR-B's decision (notes, "What counts as a statement to move") leaves privilege and catalogue reads where they are, as in `operations`. The service rule in `intake-server/CODE_GUIDELINES.md` did not say so; it now names those reads as allowed in a service.
+3. **Blocking: `updateRequestDeferred` embedded the doubling factor.** Fixed: the service passes `MATCH_RETRY_GROWTH = 2` as `$4::integer` beside the cap, so `power` resolves to the same overload as with the integer literal. The delay stays in the same atomic `UPDATE`, from the row's own attempt counter; the guideline's storage-shape list now names that case.
+4. **Low: the validation lock wording.** Fixed in `tasks.md` section 7 and the adversarial pass: the standing and pin rechecks run under locks, the remote reads between transactions.
+5. **Low: two colocated tests kept the old stems.** Renamed to `sweep.service.test.ts` and `work.service.test.ts`.
+
+Class check: searched every `*.service.ts` in `intake-server/src` for `.query`, `.query<`, `sql\``, `.execute(` and Drizzle query helpers. The earlier search missed `.query<T>(`. The matches outside transaction control: the two above, and `operations`' `deployment-provision`, `effects-activation` and `archive` services, which hold the role, catalogue and snapshot statements PR-B decided stay in services. No other match service runs SQL.
+
+### PR-G: review round 2 (2026-12-15, GPT-6.2 Sol, `f9f6d1364`)
+
+Round 1's fixes confirmed; no runtime behaviour change found. One blocking finding and one Low.
+
+1. **Blocking: the sweep's `LISTEN` sat in a repository while the sweep service kept its connection lifecycle.** The guidelines give notification commands and their connection's subscribe and cleanup order to a channel adapter. Fixed: `subscribeToCommits`, its deadline helper, `MATCH_LISTEN_TIMEOUT_MS`, `UI_EVENT_CHANNEL` and the `LISTEN` (inline, as in base) moved unchanged into `ui-events-channel.ts`; `ui-events.repository.ts` is gone; `sweep.service.ts` calls the adapter at the same point; its subscription tests moved to `ui-events-channel.test.ts`.
+2. **Low: task 7's scope line put `modes.ts`'s reads under `joined`.** Fixed: it names `attempt-modes.repository.ts`, the `MATCH_ITEMS` fragment with both consumers, and `selectPendingMatchItems` as agents' carry-over under `legacy`.
+
+Impact check of the fixes: readers of `subscribeToCommits` and `MATCH_LISTEN_TIMEOUT_MS` are `sweep.service.ts` and the moved test only; `UI_EVENT_CHANNEL`'s readers are the adapter and four tests, all updated. Siblings: `grep -rln "LISTEN " intake-server/src` finds the three existing channel adapters, `session-worker-main.ts` (agents, PR-H) and this adapter, and no repository or service. Order: the adapter keeps checkout, handlers, `LISTEN`, deadline and release in the same order; the sweep schedules it exactly as before.
+
+### PR-G: review round 3 (2026-12-15, GPT-6.2 Sol, `c6948c707`)
+
+No blocking findings. Round 2's fix confirmed: the adapter keeps checkout, handlers, `LISTEN`, deadline and discard in order.
+
+1. **Low: task 7 still named `held.ts` as a source of joined reads.** Fixed: the scope line names the repositories that hold joined statements and says `held.repository.ts` holds only fragment producers. Wording only, so no further round.
+2. **Out of scope: the shrink check's PR-F limits**, already #874, #875 and #876, which PR-Z closes when it retires the check. PR-G uses no extraction allowance.

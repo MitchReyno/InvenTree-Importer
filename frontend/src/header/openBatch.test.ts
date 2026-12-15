@@ -83,7 +83,7 @@ function server(rng: Random): Server {
 
 /**
  * The counts the intake server reads from a snapshot: stage counts per job, and Match work as
- * `matchWork` counts it (`intake-server/src/processing/match/work.ts`). An unsettled lot (no Match
+ * `matchWork` counts it (`intake-server/src/processing/match/work.service.ts`). An unsettled lot (no Match
  * row included) holds each successor it hasn't finished, as a choice when its question can be
  * answered or it is Something else; identifying holds only Images; every open question counts in
  * `open_questions`; a searching lot counts as searching (its search requested).

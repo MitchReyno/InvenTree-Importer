@@ -5,7 +5,6 @@ import {
   type CaptureEditDto,
   type CaptureSnapshotDto,
   type MatchCheckDto,
-  type MatchBindingDto,
   type MatchIdentityDto,
   type MatchKeyDto,
 } from '@invimport/contracts'
@@ -17,22 +16,27 @@ import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
-import { choiceChanged, chosenPartPk, recordOperatorChoice, recordOwnParts } from './choice.ts'
+import {
+  choiceChanged,
+  chosenPartPk,
+  recordOperatorChoice,
+  recordOwnParts,
+} from './choice.service.ts'
 import {
   correctedIdentity,
   correctionStands,
   followCorrections,
   recordIdentityCorrections,
-} from './correction.ts'
-import { keysOfIdentity, searchKeysOf } from './identity.ts'
-import { questionAmendmentCurrent } from './modes.ts'
+} from './correction.service.ts'
+import { keysOfIdentity, searchKeysOf } from './identity.service.ts'
+import { questionAmendmentCurrent } from './modes.service.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
 import { driftedLots } from './match.repository.ts'
 import { streamHeads } from '#/db/stream.repository.ts'
 import { matchQuestion } from './questions.ts'
-import { openMatchQuestion, standingOf } from './settle.ts'
+import { openMatchQuestion, standingOf } from './settle.service.ts'
 import {
   currentBinding,
   decodeIdentity,
@@ -43,14 +47,14 @@ import {
   sameBinding,
   searchPending,
   type MatchRow,
-} from './state.ts'
+} from './state.service.ts'
+import { selectRequestBytes, selectSearchResult } from './searches.repository.ts'
+import { selectOpenQuestionRequest } from './questions.repository.ts'
+import { updateMatchReopened } from './match.repository.ts'
 
 /** The keys the lot's latest request searched with. */
 async function requestedKeys(client: PoolClient, row: MatchRow) {
-  const latest = await client.query<{ request_bytes: Buffer }>(
-    `SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2`,
-    [row.lotId, row.searchGeneration.toString()],
-  )
+  const latest = await selectRequestBytes(client, row.lotId, row.searchGeneration.toString())
   return latest.rows[0] ? decodeRequest(latest.rows[0].request_bytes).keys : []
 }
 
@@ -139,15 +143,7 @@ async function openConflict(client: PoolClient, row: MatchRow) {
   if (!row.questionId) {
     return false
   }
-  const rows = await client.query<{
-    binding: MatchBindingDto | null
-    request_bytes: Buffer | null
-  }>(
-    `SELECT q.binding, s.request_bytes FROM public.processing_match_question q
-     LEFT JOIN public.processing_match_search s ON s.lot_id=q.lot_id AND s.generation=q.generation
-     WHERE q.id=$1 AND q.state='open'`,
-    [row.questionId],
-  )
+  const rows = await selectOpenQuestionRequest(client, row.questionId)
   const found = rows.rows[0]
   if (!found?.request_bytes) {
     return false
@@ -221,10 +217,7 @@ export async function checkMatches(
 
 /** The latest settled search's findings, for a question asked again from them. */
 async function settledResult(client: PoolClient, row: MatchRow) {
-  const rows = await client.query<{ result_bytes: Buffer | null; result_digest: Buffer | null }>(
-    'SELECT result_bytes,result_digest FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
-    [row.lotId, row.settledGeneration.toString()],
-  )
+  const rows = await selectSearchResult(client, row.lotId, row.settledGeneration.toString())
   const found = rows.rows[0]
   if (
     !found?.result_bytes ||
@@ -278,10 +271,13 @@ export async function reopenMatch(
         const label = capture.snapshot.lots.find((lot) => lot.id === lotId)?.label ?? 'this lot'
         const question = matchQuestion(kind, label, result)
         const opened = await openMatchQuestion(client, row, question, row.settledGeneration)
-        await client.query(
-          `UPDATE public.processing_match SET state='question', waits=ARRAY['research','images']::text[],
-           outcome_revision=$2, question_id=$3, updated_at=now() WHERE lot_id=$1`,
-          [lotId, opened.revision.toString(), opened.id],
+        await updateMatchReopened(
+          client,
+          lotId,
+          opened.revision.toString(),
+          opened.id,
+          'question',
+          ['research', 'images'],
         )
         await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
         return {

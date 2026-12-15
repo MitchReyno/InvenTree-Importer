@@ -12,16 +12,16 @@ import type {
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import { requestDriftedSearches } from '#/processing/match/commands.ts'
+import { requestDriftedSearches } from '#/processing/match/match.service.ts'
 import { driftMemory } from '#/processing/match/drift-memory.ts'
 import { systemClock } from '#/time/clock.ts'
-import { matchSearch } from '#/processing/match/search.ts'
-import { settlePendingSearches } from '#/processing/match/settle.ts'
+import { matchSearch } from '#/processing/match/search.service.ts'
+import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import {
   validationFindings,
   validationSearch,
   type ValidationStanding,
-} from '#/processing/match/validation.ts'
+} from '#/processing/match/validation.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { journalledReader } from '#/review/match-gate.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'

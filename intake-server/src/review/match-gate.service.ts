@@ -24,7 +24,7 @@ import {
   type ValidationFinding,
   type ValidationSearch,
   type ValidationStanding,
-} from '#/processing/match/validation.ts'
+} from '#/processing/match/validation.service.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import { resolvedTarget } from './resolved-target.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
