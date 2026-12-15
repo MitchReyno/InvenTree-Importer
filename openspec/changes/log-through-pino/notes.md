@@ -237,3 +237,7 @@ Two blocking and one non-blocking, all fixed:
 - Non-blocking: the `attach` test passed a discarding logger, which could not have shown an `attach` that still formatted through it. It passes a recorder.
 
 Impact check of the fixes: the return type has no reader that used the narrower type (`grep -rn "rawOutputEvents.attach"`: every caller discards or calls the result); the two test edits touch no source.
+
+### PR-D round 2 (GPT-6.2 Sol, head `6e90d91e4`, 2026-12-16)
+
+No blocking findings; the three round 1 fixes were confirmed. One non-blocking wording point, fixed in the next commit (docs only, not reviewed again): the guidelines said a process that discards the events "calls nothing", while the web process and `dev/setup.ts` still call the no-op `attach`. The rule now says such a process does not call `enable()`.
