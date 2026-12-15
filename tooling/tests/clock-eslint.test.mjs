@@ -43,7 +43,11 @@ const TIMERS = [
   "import * as timersNs from 'node:timers'",
   "export const t7 = () => import('node:timers/promises')",
   'export const { setTimeout: destructuredTimeout } = globalThis',
+  'export const { "setTimeout": quotedDestructuredTimeout } = globalThis',
   'export const { timeout: destructuredAbort } = AbortSignal',
+  'export const { "timeout": quotedDestructuredAbort } = AbortSignal',
+  'export const globalAbortTimeout = globalThis.AbortSignal.timeout(10)',
+  'export const { timeout: destructuredGlobalAbort } = globalThis.AbortSignal',
   "export { setTimeout as reexportedTimeout } from 'node:timers'",
   "export * from 'node:timers/promises'",
   "import { setImmediate as immediate } from 'node:timers/promises'",
@@ -53,10 +57,10 @@ const TIMERS = [
   'export const ok2 = (sock: { setTimeout(ms: number): void }) => sock.setTimeout(10)',
   'export type Handle = ReturnType<typeof setTimeout>',
   'export const ok3 = (setTimeout: () => void) => setTimeout()',
-  'export const ok4 = (globalThis: { setTimeout(): void }, AbortSignal: { timeout(): void }) => { const { setTimeout: s } = globalThis; const { timeout: t } = AbortSignal; return [s, t] }',
+  'export const ok4 = (globalThis: { setTimeout(): void; AbortSignal: { timeout(): void } }, AbortSignal: { timeout(): void }) => { const { "setTimeout": s } = globalThis; const { "timeout": t } = AbortSignal; const { timeout: gt } = globalThis.AbortSignal; return [s, t, gt, globalThis.AbortSignal.timeout()] }',
   'export const ok5 = [delay, repeat, timersNs, immediate]',
 ]
-const TIMER_LINES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+const TIMER_LINES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
 const TEST_SUPPORT = "export const support = () => import('#test/support/clocks.ts')"
 
 // File: its lines, and the line numbers ESLint must refuse.
@@ -146,7 +150,7 @@ const REFUSED = {
   'time/deadline.ts': [1, 3, 4, 5],
   'agents/library.ts': [...READ_LINES, 10, 11, 13, 14, 15, 16, 17, 20, 21, 22, 23],
   'agents/timers.ts': TIMER_LINES,
-  'agents/legacy-timer.ts': [24],
+  'agents/legacy-timer.ts': [28],
   'agents/real-timer.ts': [3],
   'agents/cross-category.ts': [2, 4],
   'agents/library.test.ts': [11, 12, 13],

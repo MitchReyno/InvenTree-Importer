@@ -130,19 +130,37 @@ async function staleFailures(root, legacyTimers, lint) {
   return failures
 }
 
-function parsedComments(text) {
+function parsedComments(file, text) {
   const ts = require('typescript')
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text)
+  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+  const seen = new Set()
   const comments = []
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    if (token === ts.SyntaxKind.SingleLineCommentTrivia) {
-      comments.push(scanner.getTokenText().slice(2))
-    } else if (token === ts.SyntaxKind.MultiLineCommentTrivia) {
-      const raw = scanner.getTokenText()
-      comments.push(raw.slice(2, raw.endsWith('*/') ? -2 : undefined))
+  const collect = (ranges) => {
+    if (!ranges) return
+    for (const range of ranges) {
+      if (seen.has(range.pos)) continue
+      seen.add(range.pos)
+      const raw = text.slice(range.pos, range.end)
+      if (range.kind === ts.SyntaxKind.SingleLineCommentTrivia) {
+        comments.push(raw.slice(2))
+      } else {
+        comments.push(raw.slice(2, raw.endsWith('*/') ? -2 : undefined))
+      }
     }
   }
+  const visit = (node) => {
+    collect(ts.getLeadingCommentRanges(text, node.pos))
+    collect(ts.getTrailingCommentRanges(text, node.end))
+    ts.forEachChild(node, visit)
+  }
+  visit(sourceFile)
+  collect(ts.getLeadingCommentRanges(text, sourceFile.endOfFileToken.pos))
   return comments
+}
+
+function unquoteRuleName(name) {
+  const trimmed = name.trim()
+  return trimmed.replace(/^(['"])(.*)\1$/, '$2')
 }
 
 /**
@@ -156,7 +174,7 @@ function timerDisableFailures(root, realTimeTimers) {
   const counted = new Map()
   for (const file of sourceFiles(root)) {
     let count = 0
-    for (const comment of parsedComments(fs.readFileSync(path.join(root, file), 'utf8'))) {
+    for (const comment of parsedComments(file, fs.readFileSync(path.join(root, file), 'utf8'))) {
       const trimmed = comment.trim()
       const inlineRule = /^eslint\s+([\s\S]*)$/.exec(trimmed)
       if (inlineRule && inlineRule[1].includes(TIMER_RULE)) {
@@ -171,10 +189,7 @@ function timerDisableFailures(root, realTimeTimers) {
       const rest = match[2] ?? ''
       const [rulesPart, ...reasonParts] = rest.split('--')
       const reason = reasonParts.join('--')
-      const ruleList = rulesPart
-        .split(',')
-        .map((rule) => rule.trim())
-        .filter(Boolean)
+      const ruleList = rulesPart.split(',').map(unquoteRuleName).filter(Boolean)
       const isBlanket = ruleList.length === 0
       const namesTimer = ruleList.includes(TIMER_RULE)
       if (!isBlanket && !namesTimer) continue
@@ -224,17 +239,26 @@ function socketTimeoutFailures(root, socketTimeouts) {
     const text = fs.readFileSync(path.join(root, file), 'utf8')
     const parsed = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false)
     let count = 0
+    const isGlobalReceiver = (expr) =>
+      ts.isIdentifier(expr) && (expr.text === 'globalThis' || expr.text === 'global')
     const visit = (node) => {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === 'setTimeout' &&
-        !(
-          ts.isIdentifier(node.expression.expression) &&
-          node.expression.expression.text === 'globalThis'
-        )
-      ) {
-        count += 1
+      if (ts.isCallExpression(node)) {
+        if (
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === 'setTimeout' &&
+          !isGlobalReceiver(node.expression.expression)
+        ) {
+          count += 1
+        } else if (
+          ts.isElementAccessExpression(node.expression) &&
+          node.expression.argumentExpression &&
+          (ts.isStringLiteral(node.expression.argumentExpression) ||
+            ts.isNoSubstitutionTemplateLiteral(node.expression.argumentExpression)) &&
+          node.expression.argumentExpression.text === 'setTimeout' &&
+          !isGlobalReceiver(node.expression.expression)
+        ) {
+          count += 1
+        }
       }
       ts.forEachChild(node, visit)
     }

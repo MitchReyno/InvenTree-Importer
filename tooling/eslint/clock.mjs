@@ -27,15 +27,18 @@ const TIMER_MODULES = /^(?:node:)?timers(?:\/promises)?$/
 
 function staticPropertyName(node) {
   if (!node.computed && node.property.type === 'Identifier') return node.property.name
-  if (node.computed && node.property.type === 'Literal' && typeof node.property.value === 'string')
+  if (node.property.type === 'Literal' && typeof node.property.value === 'string')
     return node.property.value
+  if (node.property.type === 'TemplateLiteral' && node.property.expressions.length === 0)
+    return node.property.quasis[0]?.value?.cooked ?? null
   return null
 }
 
 function staticPatternKey(prop) {
   if (!prop.computed && prop.key.type === 'Identifier') return prop.key.name
-  if (prop.computed && prop.key.type === 'Literal' && typeof prop.key.value === 'string')
-    return prop.key.value
+  if (prop.key.type === 'Literal' && typeof prop.key.value === 'string') return prop.key.value
+  if (prop.key.type === 'TemplateLiteral' && prop.key.expressions.length === 0)
+    return prop.key.quasis[0]?.value?.cooked ?? null
   return null
 }
 
@@ -46,6 +49,26 @@ function isUnshadowedGlobal(scope, node, name) {
     if (variable) return variable.defs.length === 0
   }
   return true
+}
+
+function isGlobalObject(scope, node) {
+  if (isUnshadowedGlobal(scope, node, 'globalThis') || isUnshadowedGlobal(scope, node, 'global')) {
+    return true
+  }
+  if (node?.type === 'MemberExpression') {
+    const prop = staticPropertyName(node)
+    return (prop === 'globalThis' || prop === 'global') && isGlobalObject(scope, node.object)
+  }
+  return false
+}
+
+function isGlobalAbortSignal(scope, node) {
+  if (isUnshadowedGlobal(scope, node, 'AbortSignal')) return true
+  return (
+    node?.type === 'MemberExpression' &&
+    staticPropertyName(node) === 'AbortSignal' &&
+    isGlobalObject(scope, node.object)
+  )
 }
 
 /**
@@ -69,10 +92,8 @@ export const noDirectTimersRule = {
     const checkDestructuring = (pattern, source) => {
       if (!pattern || pattern.type !== 'ObjectPattern' || !source) return
       const scope = context.sourceCode.getScope(pattern)
-      const isGlobalObj =
-        isUnshadowedGlobal(scope, source, 'globalThis') ||
-        isUnshadowedGlobal(scope, source, 'global')
-      const isAbortSignal = isUnshadowedGlobal(scope, source, 'AbortSignal')
+      const isGlobalObj = isGlobalObject(scope, source)
+      const isAbortSignal = isGlobalAbortSignal(scope, source)
       if (!isGlobalObj && !isAbortSignal) return
       for (const prop of pattern.properties) {
         if (prop.type !== 'Property') continue
@@ -95,14 +116,11 @@ export const noDirectTimersRule = {
         }
       },
       MemberExpression(node) {
-        if (node.object.type !== 'Identifier') return
         const prop = staticPropertyName(node)
         const scope = context.sourceCode.getScope(node)
         if (
-          ((isUnshadowedGlobal(scope, node.object, 'globalThis') ||
-            isUnshadowedGlobal(scope, node.object, 'global')) &&
-            TIMER_GLOBALS.has(prop)) ||
-          (isUnshadowedGlobal(scope, node.object, 'AbortSignal') && prop === 'timeout')
+          (isGlobalObject(scope, node.object) && TIMER_GLOBALS.has(prop)) ||
+          (isGlobalAbortSignal(scope, node.object) && prop === 'timeout')
         ) {
           context.report({ node, message: TIMER_MESSAGE })
         }

@@ -130,3 +130,12 @@
   5. Important: `manualClock.stepNow()` accepted negative/non-finite deltas and could rewind monotonic time. Added `RangeError` guard for `!Number.isFinite(ms) || ms < 0` and regression assertions.
   6. Minor: Updated Task 2.2 count in `tasks.md` from 58 to 60 files to match `clock-rule.json` and `notes.md`.
 - **Pre-review impact check (Round 2):** Checked all callers of `timer-legacy-shrinks.cjs` `main()` (`.github/workflows/lint.yml`, `clock-timer-legacy.test.cjs`), `clock/no-direct-timers` across the entire repo (`pnpm lint:readability`), `clock.ts` (`addAbortListener` + `Disposable` under TypeScript 6 / Node 24), and `clocks.ts` (`stepNow` positive-only invariant).
+
+### 2026-12-16 — PR-A Review Round 2 (Codex `gpt-6.2-sol`, reviewed `a5040f37d`)
+
+- **Findings (0 Critical, 3 Important, 1 Minor, 0 Nitpick):**
+  1. Important: `timerDisableFailures` missed quoted rule names (`/* eslint-disable "clock/no-direct-timers" */`) and `ts.createScanner` lost comment positions after interpolated template literals. Switched to `ts.createSourceFile` AST comment ranges (`getLeadingCommentRanges`/`getTrailingCommentRanges` + `endOfFileToken`) and unquoted ESLint rule names, with paired fixtures.
+  2. Important: `clock/no-direct-timers` missed uncomputed string keys in destructuring (`const { "setTimeout": timer } = globalThis`, `const { "timeout": timeout } = AbortSignal`) and `globalThis.AbortSignal.timeout(10)`. Updated `staticPatternKey`/`staticPropertyName` and added recursive `isGlobalObject`/`isGlobalAbortSignal` helpers with shadowed controls.
+  3. Important: `socketTimeoutFailures` only counted dot-property `.setTimeout()` and missed bracket-form `sock["setTimeout"](100)`. Extended walker to count static string/no-substitution-template element-access calls too.
+  4. Minor: Updated Task 2 acceptance and 2.1 in `tasks.md` to reflect the post-BI-055 configuration (no `legacy` list).
+- **Pre-review impact check (Round 3):** Verified `clock-eslint.test.mjs`, `clock-timer-legacy.test.cjs`, `clock-rule-checks.test.cjs`, `timer-legacy-shrinks.cjs`, `lint:readability`, `lint:tooling`, `lint:markdown`, and `format:check` on the updated tree.

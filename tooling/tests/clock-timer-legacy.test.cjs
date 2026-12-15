@@ -191,10 +191,28 @@ test('timerDisableFailures counts clock/no-direct-timers and blanket disables wi
   ])
   rmSync(join(cwd, 'intake-server/src/file-wide.ts'))
 
-  // An inline rule override is refused.
+  // Quoted rule IDs in file-wide disables are refused just like unquoted ones.
+  write(
+    'intake-server/src/quoted-disable.ts',
+    '/* eslint-disable "clock/no-direct-timers" */\nexport const a = setTimeout(() => {}, 10)\n',
+  )
+  assert.deepEqual(timerDisableFailures(cwd, [entry(1)]), [
+    'intake-server/src/quoted-disable.ts: only "eslint-disable-next-line clock/no-direct-timers -- real time timer: <reason>" is allowed',
+  ])
+  rmSync(join(cwd, 'intake-server/src/quoted-disable.ts'))
+
+  // An inline rule override after an interpolated template literal is still caught, while
+  // directive-like text inside a template literal is ignored.
+  write(
+    'intake-server/src/template-text.ts',
+    'export const doc = `row ${1} /* eslint-disable clock/no-direct-timers */`\n',
+  )
+  assert.deepEqual(timerDisableFailures(cwd, [entry(1)]), [])
+  rmSync(join(cwd, 'intake-server/src/template-text.ts'))
+
   write(
     'intake-server/src/inline-off.ts',
-    '/* eslint clock/no-direct-timers: off */\nexport const a = setTimeout(() => {}, 10)\n',
+    'export const banner = `row ${1} complete`\n/* eslint clock/no-direct-timers: off */\nexport const a = setTimeout(() => {}, 10)\n',
   )
   assert.deepEqual(timerDisableFailures(cwd, [entry(1)]), [
     'intake-server/src/inline-off.ts: inline eslint rule override for clock/no-direct-timers is forbidden; use eslint-disable-next-line',
@@ -233,8 +251,9 @@ test('socketTimeoutFailures verifies member .setTimeout counts and ignores globa
     [
       'export function f(s: { setTimeout(ms: number): void }) {',
       '  s.setTimeout(100)',
-      '  s.setTimeout(0)',
+      "  s['setTimeout'](0)",
       '  globalThis.setTimeout(() => {}, 10)',
+      "  globalThis['setTimeout'](() => {}, 10)",
       '}',
       '',
     ].join('\n'),
