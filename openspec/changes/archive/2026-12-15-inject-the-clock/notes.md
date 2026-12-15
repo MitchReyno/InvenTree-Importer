@@ -64,7 +64,7 @@ None.
 
 ## Open items
 
-- `withLegacyClock` and `legacyClockOption` in `tests/support/clocks.ts` stay while a smoke-tested app image may still take clock arguments (one built between #895 and PR-G2). Task 12 removes them or names who does.
+- `withLegacyClock` and `legacyClockOption` in `tests/support/clocks.ts` stay while a smoke-tested app image may still take clock arguments (one built between #895 and #919). Whether such an image is still in use was not established at archive, so they were not removed; BI-011 (`remove-unused-legacy-code`) owns their removal, and its index entry names them.
 - #901 (PR-C, the argument-style media conversion) stays an unmerged draft by Mitch's choice; PR-G1 redoes its ten files on the process-wide clock. Closing it is Mitch's call.
 - #902 (a staging test whose timer tick cannot fire the expiry) stays open; `TODO(#902)` is at its site in `decoder-admission.functional.test.ts`.
 - #928 (a placement entry that misdescribes `shared-vm-codex-threads.functional.test.ts`) is open, found in PR-E's review and unrelated to the clock.
@@ -251,3 +251,11 @@ No blocking finding; four non-blocking. 2026-12-15T02:05+11:00, fixed in one bat
 - Fixed: the guidelines now say tests may import `systemClock`, that `src/time/install.ts` is exempt from the import refusal, and that the three `src/time` files may load the install module as well as the entry points; that a test script needs an install only if it reaches a clock read, and that a missing install shows at the first read; the architecture qualifies "every module reads `clock`" with the `realTime` reads.
 - Two rounds found the same class (the exact coverage of the two checks, in one guideline paragraph and one architecture paragraph), so the loop stopped here under the standing rule for wording-only findings: the fixes were made in one batch and not reviewed again.
 
+### PR-F, merge
+
+- **2026-12-15T21:42+11:00:** merged as #934 on head `abd7726ad` with every CI job green, the intake unit, integration, functional, policy and end-to-end jobs included.
+
+## Archive
+
+- **2026-12-15T21:42+11:00, task 12.** Every box outside task 12 was already checked. `pnpm openspec:overlap --change inject-the-clock` reported no conflict; the change has no delta specs. Delivered in #870, #895, #903, #919, #924, #930 and #934. The open items above are final: each one about merged behaviour has an open issue (#481, #508, #519, #902, #928, #931, #933), the legacy clock helpers are BI-011's, and wall-clock deadlines and timers are BI-062's.
+- **Review of the archive PR (GPT-6.2 Sol, on `d1f97b4d7`):** one finding, fixed: BI-055's Size line said six delivery PRs where seven delivered it. The reviewer confirmed the seven PRs are in `main`, every box is checked, the links resolve, and strict validation of the archived change passes.

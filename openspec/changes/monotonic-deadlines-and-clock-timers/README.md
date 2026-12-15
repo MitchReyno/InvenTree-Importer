@@ -2,7 +2,7 @@
 
 Put intake-server deadlines on the monotonic clock and their timers on the injected clock. Placeholder only, no proposal or implementation planned yet.
 
-Deferred from [`inject-the-clock`](../inject-the-clock/) (BI-055) by Mitch on 2026-12-14, after two review rounds of that plan found that each deadline has its own readers and semantics. That change injects every time read and leaves each on the clock it uses; this one changes which clock a deadline uses, one budget at a time. It owns #481 (`AgentChild.close()` times its reap on the wall clock).
+Deferred from [`inject-the-clock`](../archive/2026-12-15-inject-the-clock/) (BI-055) by Mitch on 2026-12-14, after two review rounds of that plan found that each deadline has its own readers and semantics. That change injects every time read and leaves each on the clock it uses; this one changes which clock a deadline uses, one budget at a time. It owns #481 (`AgentChild.close()` times its reap on the wall clock).
 
 ## What the review rounds found
 
