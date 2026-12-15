@@ -2,9 +2,9 @@
 
 ## Plan context
 
-Change `inject-the-clock`, linked to BI-055 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md). See the [proposal and reuse assessment](proposal.md) and the [design](design.md); decisions are cited as D1 to D8. D8 (2026-12-15) replaces D2's clock argument with a process-wide clock; tasks 1 to 5 were done under D2 and are kept as the record of that work. No spec delta (`skip_specs: true`): the change is a behaviour-preserving refactor with a lint rule.
+Change `inject-the-clock`, linked to BI-055 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md). See the [proposal and reuse assessment](proposal.md) and the [design](design.md); decisions are cited as D1 to D8. D8 (2026-12-15) replaces D2's clock argument with a process-wide clock; tasks 1 to 5 were done under D2 and are kept as the record of that work. No spec delta (`skip_specs: true`): the change is a behaviour-preserving refactor with a lint rule.
 
-Before the first edit in any task, read the [shared](../../../CODE_GUIDELINES.md) and [intake-server](../../../intake-server/CODE_GUIDELINES.md) code guidelines and both testing guides ([root](../../../TESTING.md), [intake server](../../../intake-server/TESTING.md)).
+Before the first edit in any task, read the [shared](../../../../CODE_GUIDELINES.md) and [intake-server](../../../../intake-server/CODE_GUIDELINES.md) code guidelines and both testing guides ([root](../../../../TESTING.md), [intake server](../../../../intake-server/TESTING.md)).
 
 ## Completion and commit ordering
 
@@ -272,9 +272,9 @@ PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main
 - Prerequisites: Every other task is complete and every other PR bundle has merged.
 - Verification: `pnpm openspec:overlap --change inject-the-clock`, strict validation of the change, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
-- [ ] 12.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 12.2 Run `pnpm openspec:overlap --change inject-the-clock`. The change declares `skip_specs: true`, so there is nothing to sync.
-- [ ] 12.3 Record the final open items in `notes.md`, archive the change, and update to the archived path the BI-055 index entry's status and links, BI-062's index link to this change, and the link in `openspec/changes/monotonic-deadlines-and-clock-timers/README.md`. Check each resolves after the move.
+- [x] 12.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
+- [x] 12.2 Run `pnpm openspec:overlap --change inject-the-clock`. The change declares `skip_specs: true`, so there is nothing to sync.
+- [x] 12.3 Record the final open items in `notes.md`, archive the change, and update to the archived path the BI-055 index entry's status and links, BI-062's index link to this change, and the link in `openspec/changes/monotonic-deadlines-and-clock-timers/README.md`. Check each resolves after the move.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
