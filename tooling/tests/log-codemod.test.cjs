@@ -347,6 +347,7 @@ test('the server\u2019s converted source type-checks, apart from locals it names
   )
   const levels = catalogueLevels(readFileSync(resolve(server, 'src/events/catalogue.ts'), 'utf8'))
   const results = new Map()
+  let examined = 0
   for (const file of config.fileNames) {
     const inSource = file.startsWith(resolve(server, 'src') + '/') && !file.endsWith('.test.ts')
     if (!inSource || file.endsWith('.d.ts')) {
@@ -354,11 +355,13 @@ test('the server\u2019s converted source type-checks, apart from locals it names
     }
     const text = readFileSync(file, 'utf8')
     const result = convert(file, text, levels)
+    examined += 1
     if (result.text !== text) {
       results.set(file, result)
     }
   }
-  assert.ok(results.size > 20, `converted ${results.size} files`)
+  // Fewer files change as each area is converted, so the floor is on what was read.
+  assert.ok(examined > 300, `examined ${examined} files`)
 
   const host = ts.createCompilerHost(config.options, true)
   const readFile = host.readFile.bind(host)
