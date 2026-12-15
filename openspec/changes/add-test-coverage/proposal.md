@@ -50,7 +50,7 @@ In scope:
 
 Non-goals:
 
-- No coverage threshold and no failing check. The first aim is to see the numbers.
+- No coverage threshold and no new required check. The first aim is to see the numbers.
 - No coverage inside the existing test jobs. The measurements above show it would put required checks and time gates at risk.
 - The Python backend, which is to be decommissioned.
 - The end-to-end journeys, the tooling tests under `tooling/tests/` and the nightly `deep.yml` run.

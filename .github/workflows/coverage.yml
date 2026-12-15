@@ -16,7 +16,8 @@ on:
 
 # Coverage is measured by its own runs, so it never changes a test job's result or timing.
 # These jobs are not required checks: a test that fails only under coverage is named in the
-# summary and does not fail the job, and neither does a refused upload. See TESTING.md, "Coverage".
+# summary and does not fail the job, and neither does a Coveralls step that fails, whether Coveralls
+# refuses the upload or the action cannot install its reporter. See TESTING.md, "Coverage".
 jobs:
   frontend:
     name: Frontend
@@ -37,6 +38,7 @@ jobs:
         run: pnpm coverage --tolerate-test-failures --summary-file "$GITHUB_STEP_SUMMARY" frontend
       - name: Upload frontend coverage to Coveralls
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
           file: coverage/frontend/lcov.info
@@ -75,6 +77,7 @@ jobs:
           contracts test-kit media-decoder intake-server
       - name: Upload contracts coverage to Coveralls
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
           file: coverage/contracts/lcov.info
@@ -85,6 +88,7 @@ jobs:
           fail-on-error: false
       - name: Upload test kit coverage to Coveralls
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
           file: coverage/test-kit/lcov.info
@@ -95,6 +99,7 @@ jobs:
           fail-on-error: false
       - name: Upload media decoder coverage to Coveralls
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
           file: coverage/media-decoder/lcov.info
@@ -105,6 +110,7 @@ jobs:
           fail-on-error: false
       - name: Upload intake server unit coverage to Coveralls
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
           file: coverage/intake-server/lcov.info
@@ -132,6 +138,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Close the Coveralls build
+        continue-on-error: true
         uses: coverallsapp/github-action@v2
         with:
           parallel-finished: true

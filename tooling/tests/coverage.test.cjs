@@ -56,6 +56,12 @@ test('lcov totals sum each file’s found and hit counts, in either order', () =
   })
 })
 
+test('a record cut off after a complete one adds nothing to the totals', () => {
+  const truncated = `${TWO_FILES}SF:src/c.ts\nLF:10\nLH:10\nFNF:4\nBRF:2\n`
+
+  assert.deepEqual(lcovTotals(truncated), lcovTotals(TWO_FILES))
+})
+
 test('an empty report has no files and zero counts', () => {
   assert.deepEqual(lcovTotals(''), {
     files: 0,
@@ -191,6 +197,10 @@ test('every suite uploads under its own flag, and the closing step carries each 
     assert.equal(upload['base-path'], suite.directory)
     assert.equal(upload['fail-on-error'], 'false')
   }
+  // The action can fail while it installs its reporter, before fail-on-error applies.
+  for (const step of steps) {
+    assert.equal(step['continue-on-error'], 'true')
+  }
 
   assert.equal(closing.length, 1)
   const carried = closing[0].carryforward.replace(/^"|"$/g, '').split(',')
@@ -211,4 +221,22 @@ test('each suite’s script exists in its package and writes to the suite’s re
       )
     }
   }
+})
+
+test('every push to main measures every suite, and no push cancels or replaces another’s run', () => {
+  const main = readFileSync(join(ROOT, '.github/workflows/coverage-main.yml'), 'utf8')
+  const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')
+
+  assert.match(main, /^on:\n {2}push:\n {4}branches: \[main\]\n/m)
+  // A concurrency group would cancel a run in progress or drop a queued one.
+  assert.doesNotMatch(main, /concurrency:/)
+  assert.match(
+    main,
+    /uses: \.\/\.github\/workflows\/coverage\.yml\n {4}with:\n {6}frontend: true\n {6}intake: true\n {6}draft: false\n/,
+  )
+  // One build per event: ci.yml measures pull requests only.
+  assert.match(
+    ci,
+    /^ {2}coverage:\n {4}name: Coverage\n {4}needs: changes\n {4}if: \$\{\{ github\.event_name == 'pull_request' \}\}$/m,
+  )
 })

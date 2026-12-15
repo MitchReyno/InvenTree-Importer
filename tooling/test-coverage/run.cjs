@@ -88,22 +88,34 @@ const COUNTS = {
   BRH: ['branches', 'hit'],
 }
 
-/** Sums an lcov report's per-file summary records. A file counts once its record is complete. */
-function lcovTotals(text) {
-  const totals = {
-    files: 0,
+function noCounts() {
+  return {
     lines: { found: 0, hit: 0 },
     functions: { found: 0, hit: 0 },
     branches: { found: 0, hit: 0 },
   }
+}
+
+/**
+ * Sums an lcov report's per-file summary records. A record counts once it is complete, so one
+ * cut off before its `end_of_record` adds nothing.
+ */
+function lcovTotals(text) {
+  const totals = { files: 0, ...noCounts() }
+  let record = noCounts()
   for (const line of text.split('\n')) {
     const split = line.indexOf(':')
     const key = line.slice(0, split)
     if (line === 'end_of_record') {
       totals.files += 1
+      for (const kind of Object.keys(record)) {
+        totals[kind].found += record[kind].found
+        totals[kind].hit += record[kind].hit
+      }
+      record = noCounts()
     } else if (Object.hasOwn(COUNTS, key)) {
       const [kind, count] = COUNTS[key]
-      totals[kind][count] += Number(line.slice(split + 1))
+      record[kind][count] += Number(line.slice(split + 1))
     }
   }
 

@@ -4,7 +4,7 @@ PR-A delivers the local `pnpm coverage` command, the CI coverage jobs and the Co
 
 ## Changes to the plan
 
-None.
+- **2026-12-15T14:07+11:00, task 6 (PR-A2):** added task 6 and PR-A2 ahead of the tier work. After PR-A merged, `main` had no build at Coveralls: the CI run for the merge commit was cancelled by the next push to `main`, and that push's own changed paths selected no coverage job. Without a build on `main`, task 4.1 cannot read a comparison with the base. `coverage-main.yml` now measures every suite on every push to `main`, uncancelled, and `ci.yml` measures pull requests only. PR-A2 also fixes review round 4's four Low findings instead of leaving them for PR-B, since it changes the same files.
 
 ## Unexpected challenges
 
@@ -42,8 +42,12 @@ None.
   - Surprise: the closing call answered `"jobs":0` although the build holds the uploads. Task 4.1 checks whether the flags are listed and carried forward.
   - Coveralls records the pull request's merge commit (`828ed191d`), not the branch head.
 
+- **2026-12-15T14:14+11:00, PR-A2 round 1 (GPT-6.2 Sol, `56a2bcdc5`):** two blocking findings, two Low. The concurrency group in `coverage-main.yml` kept a run in progress but still dropped a queued run when a third push arrived, so a pull request based on that commit had no build to compare with: the group is removed, and each push has its own run. `TESTING.md` promised a report on the pull request without its two conditions (the repository claimed at Coveralls; a build for the base commit): stated. Low: the Markdown example was too broad, and the design's withdrawal step named one caller. Impact check of the fixes: `coverage-main.yml` is read only by its test, which now refuses any concurrency group; searched `TESTING.md` and the plan for "cancel", "latest" and "in progress" and aligned each statement; runs for different commits upload to different Coveralls builds, so parallel runs do not mix.
+
+- **2026-12-15T14:20+11:00, PR-A2 round 2 (GPT-6.2 Sol, `acb789ea3`):** one blocking finding and one Low, both wording. `TESTING.md` implied that a green coverage run leaves a Coveralls build, but every Coveralls step tolerates failure: the guide now says to check Coveralls for the base commit's build. Task 4.1 still pointed at PR-A's runs, which had no base build: it now reads a pull request whose base task 6.4 confirmed. No code changed, so there is no reader to check beyond the two documents.
+
 ## Open items
 
 - Coveralls sends nothing to a pull request until the repository is claimed there (see the first coverage run). Its comment, its base comparison and carried-forward flags are still unread; task 4.1 reads them.
-- From review round 4, for PR-B, which already changes these files: an unterminated final lcov record still adds to the totals when an earlier record is complete; a Coveralls step can fail while the action downloads its reporter, before `fail-on-error` applies, so the upload steps should also be `continue-on-error`; the design's parser description still names `SF` where the code counts `end_of_record`; the proposal says "no failing check" where it means no threshold and no new required check.
+- Whether Coveralls now reports on pull requests, after the owner signed in, is unread until the next coverage run on a ready pull request. Task 4.1 reads it.
 - The design's limits (Node packages count only loaded files; no HTML report for Node packages) stand and are stated in `TESTING.md`.
