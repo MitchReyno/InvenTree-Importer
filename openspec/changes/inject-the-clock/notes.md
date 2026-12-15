@@ -245,3 +245,9 @@ No blocking finding; four non-blocking. 2026-12-15T02:05+11:00, fixed in one bat
 - Fixed, out of scope but one word: the agents architecture said `AgentChild` stamps events with `performance.now()`; it reads `clock.now()` since PR-E.
 - These are wording only and were not reviewed again, by the standing rule for wording-only findings.
 
+### PR-F, round 2 (GPT-6.2 Sol, on `0809ce02d`)
+
+- **2026-12-15T21:29+11:00: round 1's scope finding resolved; three more wording findings in the same paragraphs, marked blocking by the reviewer.** No tooling, CI or source finding in either round.
+- Fixed: the guidelines now say tests may import `systemClock`, that `src/time/install.ts` is exempt from the import refusal, and that the three `src/time` files may load the install module as well as the entry points; that a test script needs an install only if it reaches a clock read, and that a missing install shows at the first read; the architecture qualifies "every module reads `clock`" with the `realTime` reads.
+- Two rounds found the same class (the exact coverage of the two checks, in one guideline paragraph and one architecture paragraph), so the loop stopped here under the standing rule for wording-only findings: the fixes were made in one batch and not reviewed again.
+
