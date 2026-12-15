@@ -303,6 +303,100 @@ describe('vm-catalog', () => {
     assert.equal((await read()).state, 'stale_sign_in')
   })
 
+  test('an invalidation stays unconfirmed through a failed discovery, and a retry asks the guest again', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    t.after(() => fixture.dispose())
+    const pool = fixture.runner.pool
+    const kind = { provider: 'claude', authentication: 'subscription' } as const
+    const a = 'a'.repeat(32)
+    let outdated = false
+    let asked = 0
+    let reads = 0
+    const worker = modelCatalogWorker({
+      versioned: true,
+      pool,
+      scope: fixture.config,
+      providers: async () => assert.fail('scope settings were read'),
+      reader: () => ({
+        readIn: 'vm',
+        source: 'cli',
+        fenced: true,
+        async generation() {
+          asked++
+          if (outdated) {
+            throw new CatalogReadError('guest_outdated')
+          }
+          return a
+        },
+        async read(_signal, version) {
+          reads++
+          return { generation: version!, cliVersion: null, models: [listed] }
+        },
+      }),
+    })
+    t.after(() => worker.close())
+    const round = async () => {
+      await worker.pass()
+      await worker.idle()
+      return (await readModelCatalog(fixture.api.pool, fixture.config)).claude
+    }
+    await observeDefault(pool, kind, { epoch: a, generation: 1, version_id: a }, 1n)
+    assert.equal((await round()).state, 'current')
+    assert.equal(reads, 1)
+
+    outdated = true
+    await refreshModelCatalog(fixture.api.pool, fixture.config, {
+      provider: 'claude',
+      invalidate: true,
+    })
+    // The discovery fails and answers its request; the earlier version's list is not read again.
+    assert.equal((await round()).state, 'stale_sign_in')
+    assert.equal((await round()).state, 'stale_sign_in')
+    assert.equal(reads, 1)
+
+    // Try again, with no invalidation of its own, still goes to the guest first.
+    outdated = false
+    const before = asked
+    const receipt = await refreshModelCatalog(fixture.api.pool, fixture.config, {
+      provider: 'claude',
+    })
+    assert.equal(receipt.stale_sign_in, true)
+    assert.equal((await round()).state, 'current')
+    assert.equal(asked, before + 1)
+    assert.equal(reads, 2)
+  })
+
+  test('a stop during the write that starts a discovery asks the guest nothing', async (t) => {
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    t.after(() => fixture.dispose())
+    let closing: Promise<void> | undefined
+    const worker = modelCatalogWorker({
+      versioned: true,
+      pool: fixture.runner.pool,
+      scope: fixture.config,
+      providers: async () => assert.fail('scope settings were read'),
+      // Chosen just before the write, so the stop lands while it is pending.
+      reader: () => {
+        closing ??= worker.close()
+        return {
+          readIn: 'vm',
+          source: 'cli',
+          fenced: true,
+          generation: async () => assert.fail('the guest was asked after the stop'),
+          read: async () => assert.fail('a read started without a version'),
+        }
+      },
+    })
+    await refreshModelCatalog(fixture.api.pool, fixture.config, { provider: 'claude' })
+    await worker.pass()
+    await closing
+    const row = await fixture.db.pool.query(
+      'SELECT refresh_requested_at, reading_since FROM agent_model_catalog',
+    )
+    assert.notEqual(row.rows[0].refresh_requested_at, null)
+    assert.equal(row.rows[0].reading_since, null)
+  })
+
   test('the worker reads all selected methods even with a fresh list for a different version', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
     t.after(() => fixture.dispose())

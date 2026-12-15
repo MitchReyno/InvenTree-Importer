@@ -265,7 +265,8 @@ export async function endCatalogDiscovery(
   key: CatalogKey,
   started: ReadStart,
 ) {
-  await updateCatalogReadEnded(pool, keyParams(scope, key), started.refreshSeq)
+  // The guest has said what its default is, so no sign-in change is left unconfirmed.
+  await updateCatalogReadEnded(pool, keyParams(scope, key), started, false)
 }
 
 /** A default discovery the guest was too busy for: the request stays for the next round. */

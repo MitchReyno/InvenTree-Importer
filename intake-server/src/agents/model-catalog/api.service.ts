@@ -152,26 +152,18 @@ export async function refreshModelCatalog(
       (row) => row.provider === request.provider && row.authentication === authentication,
     )
     if (current?.latestGeneration) {
-      await requestVersionRead(pool, {
-        provider: request.provider,
-        authentication,
-        version_id: current.latestGeneration,
-      })
-      if (request.invalidate !== true) {
-        return { provider: request.provider, authentication, stale_sign_in: current.staleSignIn }
-      }
-      // The changed sign-in is not observed yet: the scope request has the worker ask the guest.
-      await requestCatalogRefresh(
-        pool,
-        config,
-        { provider: request.provider, authentication },
-        true,
+      const key = { provider: request.provider, authentication }
+      const scope = (await readCatalogRows(pool, config)).find(
+        (row) => row.provider === key.provider && row.authentication === key.authentication,
       )
-      return {
-        provider: request.provider,
-        authentication,
-        stale_sign_in: current.staleSignIn || current.models !== null,
+      // A sign-in change the guest has not confirmed: the worker asks it for its default, and
+      // reads the list of whichever version that names. A retry goes the same way.
+      if (request.invalidate === true || scope?.staleSignIn) {
+        await requestCatalogRefresh(pool, config, key, request.invalidate === true)
+        return { ...key, stale_sign_in: current.staleSignIn || current.models !== null }
       }
+      await requestVersionRead(pool, { ...key, version_id: current.latestGeneration })
+      return { ...key, stale_sign_in: current.staleSignIn }
     }
   }
   const stale = await requestCatalogRefresh(

@@ -4,6 +4,7 @@ import { clearStaleVersionReads, requestVersionRead } from './vm-catalog.reposit
 // read is published under the sign-in it belongs to.
 import { clock } from '#/time/clock.ts'
 import type { Pool } from 'pg'
+import { VERSION_ID_PATTERN } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
@@ -210,9 +211,18 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
         continue
       }
       const started = await beginCatalogRead(pool, scope, key, reader.readIn, clock.wallNow())
+      // A stop that came during that write: nothing is asked, and the request stays.
+      if (stopping.signal.aborted) {
+        await deferCatalogDiscovery(pool, scope, key)
+        return
+      }
       const signal = generationSignal()
       try {
-        await reader.generation(signal)
+        const found = await reader.generation(signal)
+        // The list of the version the guest named is read in this round.
+        if (found && VERSION_ID_PATTERN.test(found)) {
+          await requestVersionRead(pool, { ...key, version_id: found })
+        }
         await endCatalogDiscovery(pool, scope, key, started)
       } catch (error) {
         if (stopping.signal.aborted) {

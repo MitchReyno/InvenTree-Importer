@@ -185,7 +185,8 @@ export function guestReader(
         throw error
       }
     },
-    async generation() {
+    async generation(signal) {
+      signal?.throwIfAborted()
       return (await guestDefaultVersion(catalog, provider, method)) ?? GUEST_SIGNED_OUT_GENERATION
     },
   }

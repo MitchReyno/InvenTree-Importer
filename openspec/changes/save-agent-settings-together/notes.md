@@ -1716,3 +1716,24 @@ If a further round finds this class again, the alternative is to move discovery'
 
 In the fast suite after this merge one test in `src/live/projection-gate.service.test.ts` failed on an elapsed-time bound while the machine was loaded, and passed three times alone. It is not PR-C's code; it is recorded as #926, and both assertions of that bound are marked. The merge commit's message says it adds the mark; the mark is in the commit after it.
 
+### PR-C review 7 (501d59341) and impact before review 8 (2026-12-15)
+
+Independent read-only review of `501d59341` confirmed round 6's fixes 1 and 4 and returned `CHANGES_REQUESTED` with one Important finding in two parts, and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1a | Important | An invalidating refresh asked for both a discovery and a list read of the version known before. If the discovery failed, its request was answered and the list read of the earlier version could clear the mark; Try again then read the earlier version again. | The invalidation lives on the scope's row until a discovery succeeds. While it stands, a refresh asks for a discovery and no list read, the stored list reads as from an earlier sign-in, and a successful discovery asks for the list of the version the guest named. |
+| 1b | Important | A stop that arrived during the write that starts a discovery could still reach the guest, and the guest reader dropped the signal. | Discovery checks the stop signal after that write, leaves the request standing and asks nothing; the guest reader checks its signal before the command. |
+| 2 | Minor, out of scope | The agents architecture still said a version 2 greeting clears the outdated mark. | Corrected to `/1` or `/2` refused, version 3 admitted. |
+
+**The scope-request class, fifth round.** The rule from round 6 gains one bullet, which is what 1a lacked: an invalidation is settled only by a successful discovery. The earlier bullets treated a discovery's request as the whole of its state; the sign-in mark is state too and had no stated clearer on a VM profile. The mark's row in the state table: set by an invalidating refresh; cleared by a discovery that succeeds with no later invalidation (`invalidation_seq` unchanged since it started); read by the catalogue's answer and by the refresh route. The fallback design named in round 6 stands if round 8 finds the class again.
+
+**Impact check.** Searches used: `endCatalogDiscovery`, `updateCatalogReadEnded` and `withDiscovery(` across `intake-server/src` (one caller each: the versioned worker's discovery, the service wrapper, the catalogue view); `staleSignIn` readers in `model-catalog/`; `generation(` implementations in `readers.ts`.
+
+- **Siblings.** The scope-level worker (other profiles) does not call `endCatalogDiscovery`, so its mark is still cleared only by a published list. The host readers' `generation` already ignore the signal and start no command.
+- **Readers.** `refreshModelCatalog` now reads the scope's row when a version is known. The receipt's `stale_sign_in` is true whenever the route chose discovery and a list is stored.
+- **Order.** The list read of the named version is requested before the discovery's request is answered, so a crash between them leaves the request standing and the next round repeats both.
+- **State.** No field is added. The mark on a VM profile's scope row gains its clearer, above.
+
+**Adversarial pass.** An invalidation followed by a failed discovery, then two more rounds (list stays marked, the earlier version is not read); Try again without invalidation (goes to the guest, then reads the named version); a second invalidation during a discovery (the mark stays, by `invalidation_seq`; checked by reading the statement, not by a test); a discovery naming no sign-in (no list read is requested); a stop during the starting write (guest not asked, request stands, `reading_since` cleared); the scope-level worker's functional tests under a VM profile (unchanged, pass). Found nothing further.
+
