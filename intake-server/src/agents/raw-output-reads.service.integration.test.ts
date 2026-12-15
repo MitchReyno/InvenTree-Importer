@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -16,6 +17,8 @@ import { RawOutputRecorder } from '#/agents/raw-output.ts'
 import { retainRawOutput } from '#/agents/raw-output-storage.service.ts'
 import { retainedSince } from '#/agents/raw-output.repository.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output-reads', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -11,6 +12,8 @@ import { pendingSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.se
 import { latestSessionFailures } from '#/agents/failures.service.ts'
 import { transaction } from '#/db/database.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-retirement', () => {
   const retiredProfile = {

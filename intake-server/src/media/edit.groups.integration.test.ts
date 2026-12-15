@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,6 +8,8 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-groups', () => {
   test('bulk grouping, rename, notes and ungroup preserve evidence and reject partial moves', async () => {

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -10,6 +11,8 @@ import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.serv
 import { loadProcessingAuthority } from '#/processing/authority.service.ts'
 import { processingAttempts, processingMessages } from '#/processing/schema.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('drizzle-processing-bigint', () => {
   const ABOVE_SAFE_INTEGER = '9007199254740993'

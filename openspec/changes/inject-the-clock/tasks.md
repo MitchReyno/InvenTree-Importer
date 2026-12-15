@@ -2,7 +2,7 @@
 
 ## Plan context
 
-Change `inject-the-clock`, linked to BI-055 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md). See the [proposal and reuse assessment](proposal.md) and the [design](design.md); decisions are cited as D1 to D7. No spec delta (`skip_specs: true`): the change is a behaviour-preserving refactor with a lint rule.
+Change `inject-the-clock`, linked to BI-055 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md). See the [proposal and reuse assessment](proposal.md) and the [design](design.md); decisions are cited as D1 to D8. D8 (2026-12-15) replaces D2's clock argument with a process-wide clock; tasks 1 to 5 were done under D2 and are kept as the record of that work. No spec delta (`skip_specs: true`): the change is a behaviour-preserving refactor with a lint rule.
 
 Before the first edit in any task, read the [shared](../../../CODE_GUIDELINES.md) and [intake-server](../../../intake-server/CODE_GUIDELINES.md) code guidelines and both testing guides ([root](../../../TESTING.md), [intake server](../../../intake-server/TESTING.md)).
 
@@ -19,22 +19,24 @@ Verify each action, check it and stage the `tasks.md` update with the commit tha
 | 3. Guidelines and the Match sweep | Documentation and refactor | 1, 2 |
 | 4. Logging and request timing | Refactor | 3 |
 | 5. Server modules | Refactor | 3 |
-| 6. Media | Refactor | 3 |
-| 7. Agent sessions, tools and channels | Refactor | 3 |
-| 8. Agent child and the VM guest | Refactor | 3 |
-| 9. Close the legacy list | Tooling and documentation | 4 to 8 |
-| 10. Sync specs and archive | Lifecycle | 9 |
+| 6. The process-wide clock | Enabling code, tooling and documentation | 5 |
+| 7. Media | Refactor | 6 |
+| 8. Remove the threaded clock from logging and the server modules | Refactor | 6 |
+| 9. Agent sessions, tools and channels | Refactor | 6 |
+| 10. Agent child and the VM guest | Refactor | 6 |
+| 11. Close the legacy list | Tooling and documentation | 7 to 10 |
+| 12. Sync specs and archive | Lifecycle | 11 |
 
-Tasks 4 to 8 do not depend on each other's code, but a conversion reaches outside its own file list: the clock is passed down from every entry point that reaches a converted function, in the same PR (D2). A legacy file on that path may pass `systemClock` until its own task; a file that is not on the list cannot (D3). A file takes the clock from its caller instead wherever the caller already has one, so tasks 4 to 8 can land in any order (D1).
+From task 7 on, a conversion edits only the files that read time and their tests: nothing is threaded (D8), so tasks 7 to 10 land in any order. The rest of this paragraph describes tasks 4 and 5 as they were done under D2. Tasks 4 to 8 as first planned did not depend on each other's code, but a conversion reaches outside its own file list: the clock is passed down from every entry point that reaches a converted function, in the same PR (D2). A legacy file on that path may pass `systemClock` until its own task; a file that is not on the list cannot (D3). A file takes the clock from its caller instead wherever the caller already has one, so tasks 4 to 8 can land in any order (D1).
 
 ### Steps every conversion task follows
 
-Tasks 4 to 8 each convert a set of files. For each file:
+Tasks 7, 9 and 10 each convert a set of files (tasks 4 and 5 followed the same steps with a clock argument where these say the process-wide clock). For each file:
 
 1. **Count first.** List the direct reads that sit inside a database write, with `node tooling/data-layer/ownership.cjs report <module>`; each moves with its statement to the owner's repository function, which takes the clock's wall reader and calls it where the read is today (D4). List the functions that will take a clock, and for each that has an injected time today the direct reads reachable from it (D1's separate inputs). Then trace each function's callers up to every entry point that reaches it, searching the whole repository and not only `intake-server/src`: scripts, `tooling/` and the inline Node programs in shell tests import intake source too. Then count the files on those paths and the test call sites. A function with many direct test callers gets a builder in `tests/support` first, or takes a value argument instead (D2). Record the counts in the PR body. Record anything that cannot be converted without hundreds of edits in `notes.md` and raise it before going on.
-2. **Convert, one expression at a time.** `new Date()` becomes `clock.wallNow()`, `Date.now()` becomes `clock.epochMs()`, and `performance.now()` becomes `clock.now()` (D1). Change nothing else: no read changes clock or moves to a different point in the code, no deadline changes unit, no rounding is added or removed, and no timer is touched (D4, D5). A function with an injected time whose callees also read a global keeps the two as separate clocks (D1). Replace an existing `now` parameter with the clock as D1's second table says, and remove its default. Thread the clock from the entry point. Put the clock in the function's options or dependencies object, or last; never before an existing positional parameter, and never so that an argument a caller may omit becomes present (D2).
+2. **Convert, one expression at a time.** `new Date()` becomes `clock.wallNow()`, `Date.now()` becomes `clock.epochMs()`, and `performance.now()` becomes `clock.now()` (D1). Change nothing else: no read changes clock or moves to a different point in the code, no deadline changes unit, no rounding is added or removed, and no timer is touched (D4, D5). A function with an injected time whose callees also read a global keeps the two as separate clocks (D1). Remove an existing `now` parameter, reading the member D1's second table gives from the process-wide clock, after checking it is not a same-member split (D8). Put the clock in the function's options or dependencies object, or last; never before an existing positional parameter, and never so that an argument a caller may omit becomes present (D2).
 3. **Tally.** Per file, count the reads of each kind removed and the clock reads of each kind added, and note any replaced by a value argument and any that moved with a database statement, each as a pair of the file it left and the repository file it arrived in. After matching those pairs the two must match per file (D4). Put the table in the PR body.
-4. **Tests.** Pass `systemClock` where a test calls a converted function, so its mocks and expectations are unchanged (D6). A test that passed a fake `now` passes a `Clock` with the same readings, or a `manualClock`. A test that replaces a global after building a subject that captured it by reference passes a `capturedClock()` made beforehand. Change no expectation; a test that needs one changed is a finding, not an edit.
+4. **Tests.** A test file that reaches a converted read calls `useSystemClock()` once, so its mocks and expectations are unchanged (D6, D8). A test that passed a fake `now` installs a clock with the same readings through `useClock` or `withClock`. A test that replaces a global after building a subject that captured it by reference installs a `capturedClock()` made beforehand. Change no expectation; a test that needs one changed is a finding, not an edit.
 5. **Delist.** Remove the file from `legacy` in `intake-server/clock-rule.json` once it has no direct read left, and remove its `systemClock` import if it had a bridging one.
 
 Each conversion PR runs, and records in its body with the commit they ran on:
@@ -43,7 +45,8 @@ Each conversion PR runs, and records in its body with the commit they ran on:
 - `node tooling/data-layer/ownership.cjs check` and `node tooling/data-layer/entries-shrink.cjs <base-sha>`, after regenerating the map if a statement moved.
 - `pnpm test:intake` (unit and policy) and `pnpm test:tooling`.
 - `pnpm db:intake test:files <file>...` for each integration and functional file that covers a converted file. The full PostgreSQL and process tiers run in CI only.
-- For a converted function that the deployment smoke tests call against a previous image, a check that the old signature still accepts the new call: `createServer` and `registerCapture` through `tests/support/processing.ts`, `startSessionBridge` and `runSessionTurn` through `shared-vm-cancellation.functional`, and `decodeIsolated` in `decoder-dispatch.sh`. Compare each call with the signature at `main` before the PR and list them in the PR body. No CI job runs those smoke tests; say whether they were run.
+- A start of each entry point the PR touches that can be started locally, or the process test that starts it, to show nothing reads time before the install.
+- For a function whose signature the PR changes and that the deployment smoke tests call against a previous image, a check that the old signature still accepts the new call: `createServer` and `registerCapture` through `tests/support/processing.ts`, `startSessionBridge` and `runSessionTurn` through `shared-vm-cancellation.functional`, and `decodeIsolated` in `decoder-dispatch.sh`. Compare each call with the signature at `main` before the PR and list them in the PR body. No CI job runs those smoke tests; say whether they were run.
 - The mutation check from the design: one direct read reintroduced in a converted file fails lint. Restore from a copy made beforehand.
 
 ## PR delivery map
@@ -53,13 +56,15 @@ Each conversion PR runs, and records in its body with the commit they ran on:
 | Plan PR | This plan, the index entry and the BI-062 follow-up scaffold | – | The plan is reviewed before any code | None | Base `main`; branch `docs/inject-the-clock-plan`; `docs(inject-the-clock): plan the injected clock and its lint rule` | Plan review rounds until no blocking finding; Markdown lint; `openspec validate` |
 | PR-A | The extended `Clock`, the test doubles, the rule with every unconverted file listed, the guidelines, and the Match sweep taking its clock from `main.ts` | 1, 2, 3 | The rule needs the type, and the guidelines must describe a rule that exists. The Match sweep is the smallest real conversion and proves the pattern end to end | Plan PR merged | Base `main`; branch `refactor/inject-the-clock-rule`; `refactor(inject-the-clock): add the clock rule and legacy list (PR-A)` | Rule and list tests; fast suite; the Match integration files individually; review rounds until clean on the exact head; green CI |
 | PR-B | Logging, request timing and the server-only modules read time from the clock | 4, 5 | These files run in the web process or are shared plumbing | PR-A | Base `main`; branch `refactor/inject-the-clock-server`; `refactor(inject-the-clock): pass the clock to server modules (PR-B)` | The conversion checks above; review; green CI including the full tiers |
-| PR-C | Media reads time from the clock | 6 | One owner | PR-A | Base `main`; branch `refactor/inject-the-clock-media`; `refactor(inject-the-clock): pass the clock to media (PR-C)` | As PR-B, plus the decoder process files individually |
-| PR-D | Agent sessions, tools, raw output and the host-side channels read time from the clock | 7 | The session worker's files call each other | PR-A | Base `main`; branch `refactor/inject-the-clock-sessions`; `refactor(inject-the-clock): pass the clock to agent sessions (PR-D)` | As PR-B, plus the seeded harnesses that cover the converted files |
-| PR-E | `AgentChild` and the VM guest files read time from the clock | 8 | These files are bundled into the guest, so they share one piece of evidence: the bundle builds and runs | PR-A | Base `main`; branch `refactor/inject-the-clock-vm`; `refactor(inject-the-clock): pass the clock to the agent child and VM guest (PR-E)` | As PR-B, plus the guest bundle build and, with Mitch's go-ahead, a real-VM smoke run |
-| PR-F | The legacy list is empty and its machinery is gone; the documents describe the finished rule | 9 | It can only be done once every conversion has merged | PR-B to PR-E | Base `main`; branch `refactor/inject-the-clock-close`; `refactor(inject-the-clock): remove the legacy list (PR-F)` | Lint over the whole tree with no list; tooling tests; review; green CI |
-| PR-Z | Archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | 10 | It closes the change once its delivered work has merged | Every other bundle merged | Base `main`; branch `docs/inject-the-clock-archive`; `docs(inject-the-clock): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
+| PR-C | Superseded. [#901](https://github.com/MitchReyno/InvenTree-Importer/pull/901) converted media under D2 and is kept as an unmerged draft for comparison | – | D8 replaced its approach | – | Branch `refactor/inject-the-clock-media` | Not merged |
+| PR-G1 | This plan revision, the process-wide clock with its install, helpers and rule, and media reading time from it | 6, 7 | The mechanism needs one real conversion to prove it, and media is the area D2's version of the same work covers, so the two can be compared | PR-B | Base `main`; branch `refactor/inject-the-clock-global`; `refactor(inject-the-clock): add the process-wide clock and convert media (PR-G1)` | The conversion checks; the clock and rule tests; the media and decoder files individually; review; green CI including the full tiers |
+| PR-G2 | Logging, request timing and the server modules read the process-wide clock, and no longer take one | 8 | It undoes one decision across the files two PRs touched | PR-G1 | Base `main`; branch `refactor/inject-the-clock-unthread`; `refactor(inject-the-clock): read the process-wide clock in logging and the server modules (PR-G2)` | As PR-G1, with PR-B's test files |
+| PR-D | Agent sessions, tools, raw output and the host-side channels read time from the clock | 9 | The session worker's files call each other | PR-G1 | Base `main`; branch `refactor/inject-the-clock-sessions`; `refactor(inject-the-clock): read the clock in agent sessions (PR-D)` | As PR-G1, plus the seeded harnesses that cover the converted files |
+| PR-E | `AgentChild` and the VM guest files read time from the clock | 10 | These files are bundled into the guest, so they share one piece of evidence: the bundle builds and runs | PR-G1 | Base `main`; branch `refactor/inject-the-clock-vm`; `refactor(inject-the-clock): read the clock in the agent child and VM guest (PR-E)` | As PR-G1, plus the guest bundle build and, with Mitch's go-ahead, a real-VM smoke run |
+| PR-F | The legacy list is empty and its machinery is gone; the documents describe the finished rule | 11 | It can only be done once every conversion has merged | PR-G1, PR-G2, PR-D, PR-E | Base `main`; branch `refactor/inject-the-clock-close`; `refactor(inject-the-clock): remove the legacy list (PR-F)` | Lint over the whole tree with no list; tooling tests; review; green CI |
+| PR-Z | Archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | 12 | It closes the change once its delivered work has merged | Every other bundle merged | Base `main`; branch `docs/inject-the-clock-archive`; `docs(inject-the-clock): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
 
-PR-B to PR-E merge in any order. Each takes a merge of `main` before review if another has landed, and re-runs its checks. Because no read changes clock, a value produced in one PR's files and read in another's stays on one clock whichever lands first.
+PR-G2, PR-D and PR-E merge in any order after PR-G1. Each takes a merge of `main` before review if another has landed, and re-runs its checks. Because no read changes clock, a value produced in one PR's files and read in another's stays on one clock whichever lands first.
 
 ## 1. Clock and test doubles
 
@@ -152,91 +157,124 @@ PR-B to PR-E merge in any order. Each takes a merge of `main` before review if a
 - [x] 5.5 Convert the three Match files. `settle.ts` stamps time inside database writes, which move to the Match repository with the clock's wall reader, called at the same expression, after the result digest as today (D4). The sweep's clock and settlement's wall reading are separate inputs today (D1): `match.integration`'s lost-listener case drives the sweep with a `fastClock` while `settle.ts` stamps real time. Keep them separate, with production passing one clock for both.
 - [x] 5.6 Run the conversion checks and delist all fourteen files.
 
-## 6. Media
+## 6. The process-wide clock
 
-- PR delivery: PR-C.
-- Outcome: media reads time only through the clock.
-- Scope and approach: `media/backfill.service.ts`, `media/blob-store.service.ts`, `media/decoder-admission.ts`, `media/decoder-dispatcher.ts`, `media/dispatcher-client.ts`, `media/drain.ts`, `media/figure-render-consumer.ts`, `media/figure-renders.service.ts`, `media/gc-main.ts`, `media/local-launcher.ts`, and the media entry points that pass the clock.
-- Prerequisites: Task 3.
+- PR delivery: PR-G1.
+- Outcome: `time/clock.ts` exports the process-wide `clock` and `installClock`; every entry point and fixture process installs `systemClock` first; tests have the install helpers; the rule and the guidelines describe D8.
+- Scope and approach: `intake-server/src/time/clock.ts`, a new `src/time/install.ts`, the 25 entry points in `clock-rule.json`, the fixture processes under `intake-server/tests/fixtures` and `tests/qualification`, `tests/support/clocks.ts`, `tooling/eslint/clock.mjs`, `eslint.config.mjs`, `intake-server/CODE_GUIDELINES.md`, `intake-server/ARCHITECTURE.md`, both testing guides.
+- Prerequisites: Task 5 (merged).
+- Acceptance: design D8.
+- TDD approach: unit tests first for the install guard, the throw before install and the facade following a swap; rule fixtures first for the new import refusals.
+- Verification: `src/time/clock.test.ts`, `tests/app/clocks.test.ts`, `tooling/tests/clock-eslint.test.mjs`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm test:intake`, and one process test per kind of entry point this task can start locally.
+- Risks and decisions: the code PR-A and PR-B converted keeps its clock parameters until task 8, so both styles exist side by side: a parameter named `clock` shadows the import, and both read `systemClock` in production. An entry point that both installs and passes `systemClock` is correct in the meantime.
+
+- [x] 6.1 RED then GREEN: `installClock` refuses a second install and returns the function that removes the clock; each `clock` member throws `clock_not_installed` before an install and follows the installed clock after a swap, including through a member kept in a variable.
+- [x] 6.2 Add `time/install.ts` and import it first in every entry point in `clock-rule.json` and in every fixture or qualification script that runs as its own process. Find the fixture processes from how tests spawn them, not by name.
+- [x] 6.3 Add `useSystemClock()`, `useClock(t, clock)` and `withClock(clock, work)` to `tests/support/clocks.ts`, with tests that `useClock` restores the earlier clock after the test and can be called twice in one test.
+- [x] 6.4 RED then GREEN in the rule's fixture test: a library file may import `clock`; `installClock` and `time/install.ts` are refused outside entry points; a test file other than `tests/support/clocks.ts` is refused both.
+- [x] 6.5 Rewrite the guidelines' "Time" section, the architecture's "Time" section and both testing guides for D8, saying which code still takes a clock argument until task 8.
+
+## 7. Media
+
+- PR delivery: PR-G1.
+- Outcome: media reads time only through the process-wide clock.
+- Scope and approach: `media/backfill.service.ts`, `media/blob-store.service.ts`, `media/decoder-admission.ts`, `media/decoder-dispatcher.ts`, `media/dispatcher-client.ts`, `media/drain.ts`, `media/figure-render-consumer.ts`, `media/figure-renders.service.ts`, `media/gc-main.ts`, `media/local-launcher.ts`.
+- Prerequisites: Task 6.
 - Acceptance: the conversion steps for each file.
-- TDD approach: a refactor under existing coverage; `media-backfill.functional`, `question-figures.integration` and `image-tools.dispatcher.functional` already pass a fake `() => Date` and pass a `Clock` with the same readings.
-- Verification: the conversion checks; the media and decoder files individually, with the decoder images built first; `tooling/deployment/tests/decoder-dispatch.sh`, which no CI job runs: run it as `tooling/deployment/README.md` describes if a disposable Linux engine is available, and otherwise say in the PR body that its edited program was not run.
-- Risks and decisions: `sweepFigureRenders` has two time inputs today: the injected date that picks due releases, and the `Date.now()` in `collectReleasedBlob` that sets the deletion cutoff. They stay two clocks (D1), production passes one clock for both, and `question-figures.integration`'s 25-hour case passes its fake for the first and `systemClock` for the second. #508 stays open: keep its `TODO(#508)`.
+- TDD approach: a refactor under existing coverage. `media-backfill.functional`, `question-figures.integration` and `image-tools.dispatcher.functional` pass a fake `() => Date` today and install a clock with that `wallNow` instead.
+- Verification: the conversion checks; the media and decoder files individually, with the decoder images built first. `tooling/deployment/tests/decoder-dispatch.sh` keeps its calls, since `decodeIsolated` and `withDecoderAdmission` keep their signatures. Its inline program is the entry module of the app image it runs in, so it imports `./src/time/install.ts` when the image has that file.
+- Risks and decisions: `sweepFigureRenders` has two time inputs today: the injected date that picks due releases, and the `Date.now()` in `collectReleasedBlob` that sets the deletion cutoff. They are different members (`wallNow()` and `epochMs()`), so `question-figures.integration`'s 25-hour case installs `{ ...systemClock, wallNow: later }` (D8). The injected `() => Date` parameters and `BackfillOptions.now` are removed. The four `discardLog(systemClock)` bridges become `discardLog(clock)`: a delisted file may not import `systemClock`, and the process-wide clock reads the same clock in production. #508 stays open: keep its `TODO(#508)`. #902 stays open: keep its `TODO` if the staging test is touched.
 
-- [ ] 6.1 Convert `backfill.service.ts` and `figure-renders.service.ts`, replacing their `() => Date` parameters.
-- [ ] 6.2 Convert `blob-store.service.ts` and `gc-main.ts`.
-- [ ] 6.3 Convert the admission, dispatcher, client and launcher files. `tooling/deployment/tests/decoder-dispatch.sh` calls `decodeIsolated` from an inline Node program that it runs in both the candidate image and the previous one for the rolling-upgrade check, and `withDecoderAdmission` in the candidate only. The program chooses by what its image has, not by its mode (D2): it tries a dynamic import of `src/time/clock.ts`, and when that succeeds passes `{ clock: systemClock }` as the existing third options argument on every `decodeIsolated` call, the wrong-image refusal included, and to `withDecoderAdmission`; when the module is absent it calls as today. That covers a previous image from before the clock module, one from before this PR, and one that includes it.
-- [ ] 6.4 Convert `drain.ts` and `figure-render-consumer.ts`.
-- [ ] 6.5 Run the conversion checks and delist all ten files.
+- [x] 7.1 Convert `backfill.service.ts` and `figure-renders.service.ts`, removing their `() => Date` parameters.
+- [x] 7.2 Convert `blob-store.service.ts` and `gc-main.ts`.
+- [x] 7.3 Convert the admission, dispatcher, client and launcher files. Give `decoder-dispatch.sh`'s inline program the conditional import of `./src/time/install.ts`: it imports the file when the image has it.
+- [x] 7.4 Convert `drain.ts` and `figure-render-consumer.ts`.
+- [x] 7.5 Run the conversion checks and delist all ten files.
 
-## 7. Agent sessions, tools and channels
+## 8. Remove the threaded clock from logging and the server modules
+
+- PR delivery: PR-G2.
+- Outcome: nothing PR-A or PR-B converted takes a clock argument; those files read the process-wide clock.
+- Scope and approach: every signature PR-A and PR-B gave a clock: `events/log.ts`, `events/entrypoint.ts`, `events/request-recorder.ts`, `api/server.ts`, `agents/tools/server.ts`, the capture, records, header, live, review, attention and Match files and their routes, the Match sweep (`SweepOptions.clock` and `settleClock`), and the entry points that pass `systemClock`. `git diff ceccb7fde..c21838d3f --stat -- intake-server/src` lists them.
+- Prerequisites: Task 6.
+- Acceptance: design D8; no non-test file under `intake-server/src` outside `time/` and the `legacy` list names `systemClock`.
+- TDD approach: a refactor under existing coverage.
+- Verification: the conversion checks; the integration and functional files PR-B's body lists, individually.
+- Risks and decisions: this is a second wide diff over PR-B's files and tests. Each removed parameter is checked for a same-member split first (D8): the Match sweep's schedule and settlement clocks and `connectionStatus`'s clock are the known two-input cases. The remaining `discardLog(systemClock)` bridges go, and `RawOutputEvents` may take its logger at load again only if that reads no time before an install; otherwise it keeps `attach`. The signatures the deployment smoke tests call against a previous image (`createServer`, `registerCapture`) return to their shape before PR-B, which a previous image from before or after PR-B both accept, since an extra trailing argument is ignored.
+
+- [ ] 8.1 List every parameter and option member PR-A and PR-B added, from the two merge commits' diffs, with its callers.
+- [ ] 8.2 Remove them from logging, the entry-point helper and request timing, and from every caller.
+- [ ] 8.3 Remove them from the server modules and the Match sweep, and from every caller.
+- [ ] 8.4 Replace the tests' `systemClock` arguments with `useSystemClock()`, and their clock objects with `useClock`.
+- [ ] 8.5 Run the conversion checks. Update the guidelines to drop the wording about code that still takes a clock.
+
+## 9. Agent sessions, tools and channels
 
 - PR delivery: PR-D.
-- Outcome: the session worker's own files, the agent tools, raw output and the host-side channels read time only through the clock.
-- Scope and approach: `agents/credential-commands.ts`, `agents/credential-command-channel.ts`, `agents/provider-status.ts`, `agents/provider-status-channel.ts`, `agents/failure-model.ts`, `agents/model-catalog/worker.ts`, `agents/raw-output.ts`, `agents/raw-output-storage.ts`, `agents/session/session-execution.ts`, `session-runner.ts`, `session-worker-main.ts`, `sessions.ts`, `slots.ts`, `agents/tools/handlers.ts`, `inbox.ts`, `outbox.ts`.
-- Prerequisites: Task 3.
+- Outcome: the session worker's own files, the agent tools, raw output and the host-side channels read time only through the process-wide clock.
+- Scope and approach: `agents/credential-commands.ts`, `agents/credential-command-channel.ts`, `agents/provider-status.ts`, `agents/provider-status-channel.ts`, `agents/failure-model.ts`, `agents/model-catalog/worker.ts`, `agents/raw-output.ts`, `agents/raw-output-storage.ts`, `agents/session/session-execution.service.ts`, `session-runner.ts`, `session-worker-main.ts`, `sessions.ts`, `slots.service.ts`, `agents/tools/handlers.ts`, `inbox.ts`, `outbox.service.ts`.
+- Prerequisites: Task 6.
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under existing coverage.
 - Verification: the conversion checks; the seeded harnesses that cover these files (turn errors, raw-output redaction and storage, continuation) at the quick profile locally and the CI profile in CI; the session and channel integration and functional files individually.
-- Risks and decisions: `sessions.ts` and `failure-model.ts` have many test importers; count first and prefer a value argument for a single stamp. `raw-output.ts`'s `RawOutputSink` is also built in `guest-turn.ts` and `worker-turn.ts`. If task 8 has merged they already hold a clock and pass it; otherwise they are legacy files and pass `systemClock` until task 8 (D1). The slicer keeps its real-time reads and gains its disable comments and `realTime` entry here (7.5). `nondecreasingClock` wraps `clock.epochMs()`, since it wraps `Date.now()` today.
+- Risks and decisions: the injected time parameters these files have today (`nondecreasingClock`'s `now`, `workerStatusSource`'s `now` and `monotonicNow`, the model catalog worker's `now`, `RawOutputRecorderOptions.now`, `RawOutputSink`'s `now`) are removed, each after the same-member check. `RawOutputSink`'s cutoff is a value and stays one. The slicer keeps its real-time reads and gains its disable comments and `realTime` entry here (9.4). A `new Date()` inside a database write still moves with its statement to the owner's repository (D4), which reads `clock.wallNow()` there.
 
-- [ ] 7.1 Count callers of the widely used functions and decide, per function, between a clock and a value argument. Record the decisions in the PR body.
-- [ ] 7.2 Convert `failure-model.ts`, `sessions.ts`, `slots.ts`, `inbox.ts`, `outbox.ts` and `session-execution.ts`. The slot claim stamps time inside a database write, which moves to its owner's repository with the clock's wall reader (D4).
-- [ ] 7.3 Convert `model-catalog/worker.ts` and `provider-status.ts`, replacing their `() => Date` and monotonic parameters with one clock.
-- [ ] 7.4 Convert the two channels and `credential-commands.ts`.
-- [ ] 7.5 Convert `raw-output.ts` and `raw-output-storage.ts`. As `raw-output.ts` leaves `legacy`, put the slicer's two reads under their disable comments and add its `realTime` entry.
-- [ ] 7.6 Convert `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`. Session completion stamps time inside a database write, which moves to its owner's repository with the clock's wall reader (D4).
-- [ ] 7.7 Run the conversion checks and delist all sixteen files.
+- [ ] 9.1 Convert `failure-model.ts`, `sessions.ts`, `slots.service.ts`, `inbox.ts`, `outbox.service.ts` and `session-execution.service.ts`. The slot claim stamps time inside a database write, which moves to its owner's repository (D4).
+- [ ] 9.2 Convert `model-catalog/worker.ts` and `provider-status.ts`, removing their `() => Date` and monotonic parameters.
+- [ ] 9.3 Convert the two channels and `credential-commands.ts`.
+- [ ] 9.4 Convert `raw-output.ts` and `raw-output-storage.ts`. As `raw-output.ts` leaves `legacy`, put the slicer's two reads under their disable comments and add its `realTime` entry.
+- [ ] 9.5 Convert `session-runner.ts`, `session-worker-main.ts` and `handlers.ts`. Session completion stamps time inside a database write, which moves to its owner's repository (D4).
+- [ ] 9.6 Run the conversion checks and delist all sixteen files.
 
-## 8. Agent child and the VM guest
+## 10. Agent child and the VM guest
 
 - PR delivery: PR-E.
-- Outcome: `AgentChild` and the shared-VM files read time only through the clock.
-- Scope and approach: `agents/child.ts` and `agents/shared-vm/` `api-key.ts` (two reads, added to `main` by #828 while PR-A was in review), `claude-credential.ts`, `codex-login.ts`, `coordinator.ts`, `credential-command.ts`, `credential-process.ts`, `credential-versions.ts`, `guest-turn.ts`, `lane-offers.ts`, `raw-output-trailer.ts`, `turn-timing.ts`, `worker-turn.ts`, with the five guest entry points passing `systemClock`.
-- Prerequisites: Task 3.
+- Outcome: `AgentChild` and the shared-VM files read time only through the process-wide clock.
+- Scope and approach: `agents/child.ts` and `agents/shared-vm/` `api-key.ts`, `claude-credential.ts`, `codex-login.ts`, `coordinator.ts`, `credential-command.ts`, `credential-process.ts`, `credential-versions.ts`, `guest-turn.ts`, `lane-offers.ts`, `raw-output-trailer.ts`, `turn-timing.ts`, `worker-turn.ts`.
+- Prerequisites: Task 6.
 - Acceptance: the conversion steps for each file.
 - TDD approach: a refactor under the child lifecycle and differential harnesses.
 - Verification: the conversion checks; the child lifecycle, child differential and shared-VM unit and functional files individually; `node intake-server/scripts/build-guest.cjs`; a real-VM smoke run on `bench-agent-m1-local` if Mitch gives the go-ahead, otherwise state that guest evidence is the bundle build and in-process tests.
-- Risks and decisions: #481 stays open: `close()`'s reap deadline keeps its wall reading and its `TODO(#481)`. `child-differential.functional` mocks `Date.now`, `performance.now` and a global at once; it passes `systemClock` and keeps all three.
+- Risks and decisions: #481 stays open: `close()`'s reap deadline keeps its wall reading and its `TODO(#481)`. `child-differential.functional` mocks `Date.now`, `performance.now` and a global at once; it installs `systemClock` and keeps all three. The guest bundle's entry points import `time/install.ts` first, from task 6; this task proves the bundle runs with it.
 
-- [ ] 8.1 Convert `child.ts`.
-- [ ] 8.2 Convert `lane-offers.ts` and `coordinator.ts` together, since the coordinator passes the lanes their time. `startSessionBridge` takes its clock as a new last parameter, after its three timing parameters, and a caller with no options passes `undefined` for them explicitly, so a bridge started without them still refuses a tool turn before admission; `shared-vm-policy.functional`'s case for that keeps its assertion. Its 30 call sites on 2026-12-15 are counted in step 1.
-- [ ] 8.3 Convert the raw-output trailer and the two turn files, with the frozen greeting and acceptance readings as value arguments.
-- [ ] 8.4 Convert the credential files and `codex-login.ts`, replacing their `() => Date` and monotonic options with one clock.
-- [ ] 8.5 Add `processStartedAt()` to `time/clock.ts` with a unit test. `credential-process.ts` takes it as a function from its entry point and calls it in `writeReady`, where it reads the origin today. The marker's content is unchanged.
-- [ ] 8.6 Convert `turn-timing.ts`; `at_ms` keeps its monotonic reading.
-- [ ] 8.7 Build the guest bundle and run the guest unit and functional files.
-- [ ] 8.8 Run the conversion checks and delist all twelve files.
-- [ ] 8.9 Ask Mitch for a real-VM smoke run and record its result, or record that it was not run.
+- [ ] 10.1 Convert `child.ts`.
+- [ ] 10.2 Convert `lane-offers.ts` and `coordinator.ts` together. `startSessionBridge` keeps its signature.
+- [ ] 10.3 Convert the raw-output trailer and the two turn files, with the frozen greeting and acceptance readings as value arguments.
+- [ ] 10.4 Convert the credential files and `codex-login.ts`, removing their `() => Date` and monotonic options.
+- [ ] 10.5 Add `processStartedAt()` to `time/clock.ts` with a unit test. `credential-process.ts`'s entry point passes it, and the process calls it in `writeReady`, where it reads the origin today. The marker's content is unchanged.
+- [ ] 10.6 Convert `turn-timing.ts`; `at_ms` keeps its monotonic reading.
+- [ ] 10.7 Build the guest bundle and run the guest unit and functional files.
+- [ ] 10.8 Run the conversion checks and delist all twelve files.
+- [ ] 10.9 Ask Mitch for a real-VM smoke run and record its result, or record that it was not run.
 
-## 9. Close the legacy list
+## 11. Close the legacy list
 
 - PR delivery: PR-F.
 - Outcome: no legacy list exists; the rule covers every non-test intake-server source file.
 - Scope and approach: `intake-server/clock-rule.json`, `tooling/eslint/clock.mjs`, `tooling/clock/legacy-shrinks.cjs` and its tests, the guidelines, the index entry.
-- Prerequisites: Tasks 4 to 8 merged.
+- Prerequisites: Tasks 7 to 10 merged.
 - Acceptance: proposal outcome 2; design D3's end state.
 - TDD approach: tooling; its tests change with it.
-- Verification: `pnpm lint:readability` over the whole tree, `pnpm test:tooling`, and the closing search in 9.4.
+- Verification: `pnpm lint:readability` over the whole tree, `pnpm test:tooling`, and the closing search in 11.4.
 - Risks and decisions: a file added to the list by a move during the change must be converted here if nothing else did.
 
-- [ ] 9.1 Confirm `legacy` is empty; convert any straggler under the conversion steps.
-- [ ] 9.2 Remove the `legacy` key, its handling in `clock.mjs`, and `legacy-shrinks.cjs` with its lint-job step. In `clock-legacy.test.cjs` remove the shrink-script and staleness cases and keep the `realTime` disable-comment check. In `clock-eslint.test.mjs` turn the legacy-file control into a case that expects reports, and keep the `#test/` and `realTime` cases.
-- [ ] 9.3 Confirm no non-test file under `intake-server/src` other than an entry point imports `systemClock` or `processStartedAt`. Tests and test support may.
-- [ ] 9.4 Search non-test `intake-server/src` for the proposal's three patterns, for `Date.now` and `performance.now` without a call, for `performance.timeOrigin`, and for D3's known gaps: an inline `eslint` configuration comment naming these rules, an alias of `Date` or `performance`, and `globalThis.Date` or `globalThis.performance`. Expect only `time/clock.ts` and the slicer. Put the commands and results in the PR body.
-- [ ] 9.5 Update the guidelines to drop the legacy wording.
-- [ ] 9.6 Check each open item in `notes.md` about merged behaviour has a known issue.
+- [ ] 11.1 Confirm `legacy` is empty; convert any straggler under the conversion steps.
+- [ ] 11.2 Remove the `legacy` key, its handling in `clock.mjs`, and `legacy-shrinks.cjs` with its lint-job step. In `clock-legacy.test.cjs` remove the shrink-script and staleness cases and keep the `realTime` disable-comment check. In `clock-eslint.test.mjs` turn the legacy-file control into a case that expects reports, and keep the `#test/` and `realTime` cases.
+- [ ] 11.3 Confirm no non-test file under `intake-server/src` other than an entry point or `time/install.ts` imports `systemClock`, `installClock` or `processStartedAt`, and that no function outside `time/` takes a `Clock` parameter that task 8 did not record as a same-member split. Tests and test support may.
+- [ ] 11.4 Search non-test `intake-server/src` for the proposal's three patterns, for `Date.now` and `performance.now` without a call, for `performance.timeOrigin`, and for D3's known gaps: an inline `eslint` configuration comment naming these rules, an alias of `Date` or `performance`, and `globalThis.Date` or `globalThis.performance`. Expect only `time/clock.ts` and the slicer. Put the commands and results in the PR body.
+- [ ] 11.5 Update the guidelines to drop the legacy wording.
+- [ ] 11.6 Check each open item in `notes.md` about merged behaviour has a known issue.
 
-## 10. Sync specs and archive
+## 12. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
 - Outcome: every `tasks.md` box is checked and the change is moved to `openspec/changes/archive/`. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
 - Prerequisites: Every other task is complete and every other PR bundle has merged.
 - Verification: `pnpm openspec:overlap --change inject-the-clock`, strict validation of the change, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
-- [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
-- [ ] 10.2 Run `pnpm openspec:overlap --change inject-the-clock`. The change declares `skip_specs: true`, so there is nothing to sync.
-- [ ] 10.3 Record the final open items in `notes.md`, archive the change, and update to the archived path the BI-055 index entry's status and links, BI-062's index link to this change, and the link in `openspec/changes/monotonic-deadlines-and-clock-timers/README.md`. Check each resolves after the move.
+- [ ] 12.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask Mitch how to handle it.
+- [ ] 12.2 Run `pnpm openspec:overlap --change inject-the-clock`. The change declares `skip_specs: true`, so there is nothing to sync.
+- [ ] 12.3 Record the final open items in `notes.md`, archive the change, and update to the archived path the BI-055 index entry's status and links, BI-062's index link to this change, and the link in `openspec/changes/monotonic-deadlines-and-clock-timers/README.md`. Check each resolves after the move.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { test } from 'node:test'
@@ -37,6 +38,8 @@ import { captureService } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('figure-renders', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

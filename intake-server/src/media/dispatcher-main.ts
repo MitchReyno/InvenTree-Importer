@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { decoderSlots } from './local-launcher.ts'
 import { retireOwnerDecoders } from './decoder-cleanup.ts'

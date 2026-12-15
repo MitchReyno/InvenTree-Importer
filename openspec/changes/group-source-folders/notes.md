@@ -2,6 +2,7 @@
 
 ## Open items
 
+- #910 and #911 (Low, Testing): two CI flakes seen once on PR-A's first run, in the end-to-end fixture's shutdown and the request-targets check's dev-server pass. Neither touched moved code; a rerun passed.
 - The BI-052 session answered on 2026-12-15: it leaves the `agents`, `media` and `processing` folders to task 3, to start after its archive PR merges, and it does not touch `agents/shared-vm`.
 - The `inject-the-clock` session answered on 2026-12-15: its open #903 edits the shared-vm entry points, and its later PR-E converts the shared-vm files. Task 2 runs after #903 merges and before PR-E starts; that session was told.
 - Open for Mitch, not blocking: whether `clock-rule.json`'s `entryPoints` should match a pattern such as `*-main.ts`. The clock session advises against a pattern for `legacy`, which its PR-F deletes.
@@ -88,7 +89,7 @@ The reviewer verified all 87 renames and 73 rewritten imports. Three blocking fi
 
 The shared rule: read each test's assertions, not its imports, before placing it. The earlier note that a parent is only a harness was wrong for these three and is withdrawn. Non-blocking, fixed: `history-styles.ts` and `history-row-styles.ts` are used by several groups and stay at the top level.
 
-Follow-up, after PR-A merges (Mitch asked on 2026-12-15 whether these could be split): move `SessionPage.test.tsx`'s brief cases into `BriefCard.test.tsx` and `HistoryEntry.test.tsx`'s answer case into a session test, so each remainder can join its group, and rename `ProcessingMatch.test.tsx` to `ProcessingWorkspace.match.test.tsx`. That rewrites test code, so it is its own small PR with a before-and-after case comparison.
+Superseded by the test-names PR below. Follow-up as first recorded, after PR-A merges (Mitch asked on 2026-12-15 whether these could be split): move `SessionPage.test.tsx`'s brief cases into `BriefCard.test.tsx` and `HistoryEntry.test.tsx`'s answer case into a session test, so each remainder can join its group, and rename `ProcessingMatch.test.tsx` to `ProcessingWorkspace.match.test.tsx`. That rewrites test code, so it is its own small PR with a before-and-after case comparison.
 
 Impact check of these fixes: the five files moved back and thirteen files' specifiers changed again; nothing else. Siblings, by `ls frontend/src/components/processing/*/*.test.tsx`: the eleven tests still in a group each mount their named subject directly, or a sibling in the same group (`AnsweredQuestion.test.tsx`, `SteppedAnswerForm.test.tsx`), and none mounts a parent from another group, which is what the three misplaced ones had in common.
 
@@ -107,3 +108,17 @@ Non-blocking, left: `QuestionDetails.tsx` is in `questions` by its name; its one
 ### Round 3 (PR-A, commit 0ee30b934, 2026-12-15)
 
 No blocking finding; all 28 component tests follow the revised rule. One wording note, fixed: task 1.1 now points at the design's placement rule.
+
+## Test names after PR-A
+
+PR-A merged as `5586e659f`. Under the rule round 2 settled (a component test sits beside the component it mounts), splitting the three top-level tests is not needed. Two mount the whole workspace, so they stay beside `ProcessingWorkspace` whatever they are split into; the third mounts `SessionConversation` and can move beside it whole. Naming each for what it mounts fixes them without rewriting test code:
+
+- `ProcessingMatch.test.tsx` becomes `ProcessingWorkspace.match.test.tsx`.
+- `SessionPage.test.tsx` becomes `ProcessingWorkspace.session-page.test.tsx`.
+- `HistoryEntry.test.tsx` becomes `session/SessionConversation.history.test.tsx`.
+
+`InterruptedSessionSurfaces.test.tsx` mounts components at the top level and in `session`, and stays.
+
+Adversarial pass: looked for readers of the three old names (one historical line in another change's notes, left as a record of that change); checked the moved test's one relative import; compared `vitest list` before and after with paths mapped.
+
+Reviewed on `eecb3b7b4` (2026-12-15): no blocking finding; one wording note on the paragraph above, fixed.

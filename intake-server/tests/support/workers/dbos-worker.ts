@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { DBOS } from '@dbos-inc/dbos-sdk'
 import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 

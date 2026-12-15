@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -10,6 +11,8 @@ import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-slots', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

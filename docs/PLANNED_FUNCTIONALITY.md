@@ -654,10 +654,20 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 Several source folders hold 50 to 125 files directly, which makes one feature's files hard to find. This change groups them into subfolders by responsibility, starting with the frontend's processing components and the agents' shared-vm folder, then the intake server's agents, media and processing modules. Each move is a rename with import rewrites, and every test still runs with the same outcome.
 
 - Change: `group-source-folders`
-- Status: Planned
+- Status: In progress — the frontend move (PR-A) merged on 2026-12-15; the shared-vm and intake module moves wait on their prerequisites.
 - Size: M — three move PRs, each a mapping, an import rewrite and a before-and-after test comparison.
 - Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/).
 - OpenSpec: [group-source-folders](../openspec/changes/group-source-folders/)
+
+#### BI-064 — Node packages' tests on Vitest
+
+The intake server, contracts, media decoder and test kit run their tests on Node's built-in runner, while the frontend uses Vitest, so mocking, fake timers, the placement guard and the CI reports exist twice. This change moves those four packages to Vitest with assertions unchanged. A trial on 2026-12-15 converted 153 files, all passing, and ran the intake unit files in 31–39 s against 48–65 s. The nine tests that run inside app images stay on the built-in runner.
+
+- Change: `node-tests-on-vitest`
+- Status: Planned
+- Size: L — about 450 test files by codemod, 11 by hand, and the CI shard, report, budget and coverage tooling.
+- Prerequisites: None for the shared pieces and small packages. The intake-server work follows the archive of [BI-052](../openspec/changes/intake-services-and-repositories/), the intake moves of [BI-063](../openspec/changes/group-source-folders/) and the test changes of [BI-055](../openspec/changes/inject-the-clock/).
+- OpenSpec: [node-tests-on-vitest](../openspec/changes/node-tests-on-vitest/)
 
 ### Unassessed
 
@@ -683,10 +693,10 @@ Fifteen intake-server files read `process.env` although they are neither `config
 
 #### BI-055 — Inject the clock
 
-Fifty-three intake-server files, 27 of them in `agents`, read the time directly with `Date.now()`, `new Date()` or `performance.now()` (153 calls), and 19 already take time as an argument in four different shapes, nearly all falling back to the real clock inside the library. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. Services and domain code take one `Clock` with no default, only entry points pass the real one, and an ESLint rule with a legacy list that can only shrink refuses direct reads elsewhere. Every read keeps the clock it uses today, so no behaviour changes; the raw-output slicer, which must measure real work, keeps a documented exception. The change extends the `Clock` in `intake-server/src/time/clock.ts` that `isolate-match-sweep` added.
+Fifty-three intake-server files, 27 of them in `agents`, read the time directly with `Date.now()`, `new Date()` or `performance.now()` (153 calls), and 19 already take time as an argument in four different shapes, nearly all falling back to the real clock inside the library. BI-041 makes fake timers the rule in unit tests, but enabling them there does not affect a child process or worker, and seeded sequence tests need time they control to replay a seed. Services and domain code read one process-wide `Clock` that has no default, only entry points install the real one, and an ESLint rule with a legacy list that can only shrink refuses direct reads elsewhere. Every read keeps the clock it uses today, so no behaviour changes; the raw-output slicer, which must measure real work, keeps a documented exception. The change extends the `Clock` in `intake-server/src/time/clock.ts` that `isolate-match-sweep` added.
 
 - Change: `inject-the-clock`
-- Status: In progress — PR-A (the clock's wall readings, the lint rule and its list, the guidelines, the Match sweep) is merged; PR-B (logging, request timing, and the capture, records, header, live, review and Match modules) is in review; three conversion PRs and the list's removal remain. Mitch narrowed the change to the reads on 2026-12-14; he confirmed requiring the clock with no default and covering `performance.now()` on 2026-12-15.
+- Status: In progress — PR-A (the clock's wall readings, the lint rule and its list, the guidelines, the Match sweep) and PR-B (logging, request timing, and the capture, records, header, live, review and Match modules) are merged, with the clock passed as an argument. On 2026-12-15 Mitch replaced the argument with a process-wide clock that throws when none is installed; PR-G1 (that clock, and media) is in progress, and removing the arguments, sessions, the VM and the list's removal remain. Mitch narrowed the change to the reads on 2026-12-14.
 - Size: L — 54 source files, their callers and 25 entry points on 2026-12-14, in six delivery PRs (rule and list, four conversions by area, list removal) and a final archive PR; no product change.
 - Prerequisites: None. Coordinates with [BI-041](../openspec/changes/archive/2026-12-12-test-kinds-and-test-kit/), whose test kit and fake-timer rule it complements, with [BI-052](../openspec/changes/archive/2026-12-15-intake-services-and-repositories/), whose owner PRs move some of the same files and whose services take the clock, and with BI-054 (`read-config-at-the-edges`), which names the same entry points.
 - OpenSpec: [inject-the-clock](../openspec/changes/inject-the-clock/)

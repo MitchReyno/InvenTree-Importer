@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -23,6 +24,8 @@ import {
   SESSION_IMAGE_BUDGET_BYTES,
 } from '#/agents/tools/handlers.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-evidence-citations', () => {
   for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {

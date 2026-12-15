@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -15,6 +16,8 @@ import {
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('raw-output-runner', () => {
   /** A driver that prints one frame through a recorder, as an adapter does, then fails. */

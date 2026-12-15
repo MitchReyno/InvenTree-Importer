@@ -2,7 +2,9 @@
 
 // `node tooling/clock/legacy-shrinks.cjs <base-sha>`: the list of files that still read time
 // directly (`legacy` in intake-server/clock-rule.json) may only shrink against the pull request's
-// base. See the inject-the-clock design and intake-server/CODE_GUIDELINES.md.
+// base. Also holds the list's other checks, which the tooling test runs on the tree: stale entries,
+// counted disables, and that only the listed entry points install the clock, first. See the
+// inject-the-clock design and intake-server/CODE_GUIDELINES.md.
 
 const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
@@ -138,6 +140,46 @@ function disableFailures(root, realTime) {
   return failures
 }
 
+const INSTALL_MODULE = `${PACKAGE}/src/time/install.ts`
+
+/** The module a source's first import or re-export loads, when that is a bare import. */
+function firstLoaded(file, text) {
+  const ts = require('typescript')
+  const parsed = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false)
+  const first = parsed.statements.find(
+    (statement) =>
+      ts.isImportDeclaration(statement) ||
+      (ts.isExportDeclaration(statement) && statement.moduleSpecifier),
+  )
+  // Only a bare import counts: one that binds a name is there for what it imports.
+  return first && ts.isImportDeclaration(first) && !first.importClause
+    ? first.moduleSpecifier.text
+    : null
+}
+
+/** Entry points whose first import does not install the clock, so a later import may read it first. */
+function installFailures(root, entryPoints) {
+  const failures = []
+  for (const file of entryPoints) {
+    const source = path.join(root, PACKAGE, file)
+    if (!fs.existsSync(source)) {
+      failures.push(`entry point ${file}: no such file`)
+      continue
+    }
+    const specifier = firstLoaded(source, fs.readFileSync(source, 'utf8'))
+    const loaded =
+      specifier?.startsWith('#/') === true
+        ? `${PACKAGE}/src/${specifier.slice(2)}`
+        : specifier?.startsWith('.') === true
+          ? path.relative(root, path.resolve(path.dirname(source), specifier)).replaceAll('\\', '/')
+          : null
+    if (loaded !== INSTALL_MODULE) {
+      failures.push(`entry point ${file}: its first import must be '#/time/install.ts'`)
+    }
+  }
+  return failures
+}
+
 /**
  * Every listed file that should leave the list: one that does not exist, or one the clock's read
  * rules no longer report. `lint` takes repository paths and returns each path's report count.
@@ -176,7 +218,57 @@ function main(argv, cwd = process.cwd()) {
   return failures.length === 0 ? 0 : 1
 }
 
-module.exports = { compare, disableFailures, main, staleFailures }
+const INSTALLERS = ['src/time/clock.ts', 'src/time/install.ts', 'src/time/clock.test.ts']
+const TEST_HELPERS = 'tests/support/clocks.ts'
+
+function sourcesUnder(directory) {
+  if (!fs.existsSync(directory)) return []
+  return fs
+    .readdirSync(directory, { recursive: true, withFileTypes: true })
+    .flatMap((entry) =>
+      entry.isFile() && /\.(?:ts|mts|cts|mjs|cjs|js)$/.test(entry.name)
+        ? [path.join(entry.parentPath, entry.name)]
+        : [],
+    )
+}
+
+/**
+ * Files that name `installClock` or the install module without being allowed to. A text search, so
+ * it covers every import form at once; a comment that names either is refused too.
+ */
+function ownershipFailures(root, entryPoints) {
+  const allowed = new Set([...INSTALLERS, ...entryPoints])
+  const failures = []
+  for (const top of ['src', 'tests']) {
+    for (const source of sourcesUnder(path.join(root, PACKAGE, top)).sort()) {
+      const file = path.relative(path.join(root, PACKAGE), source).replaceAll('\\', '/')
+      const text = fs.readFileSync(source, 'utf8')
+      const isTest = /\.test\.[cm]?ts$/.test(file)
+      const mayInstall = allowed.has(file)
+      if (text.includes('installClock') && !INSTALLERS.includes(file) && file !== TEST_HELPERS) {
+        failures.push(`${file}: only src/time and ${TEST_HELPERS} may name installClock`)
+      }
+      // A suffix such as `?again` loads the module a second time.
+      const namesInstall =
+        /time\/install(?:\.ts)?(?:[?#][^'"`]*)?['"`]/.test(text) ||
+        (file.startsWith('src/time/') &&
+          /['"`]\.\/install(?:\.ts)?(?:[?#][^'"`]*)?['"`]/.test(text))
+      if (namesInstall && !mayInstall) {
+        failures.push(`${file}: only an entry point may load time/install.ts`)
+      }
+    }
+  }
+  return failures
+}
+
+module.exports = {
+  compare,
+  disableFailures,
+  installFailures,
+  main,
+  ownershipFailures,
+  staleFailures,
+}
 
 if (require.main === module) {
   try {

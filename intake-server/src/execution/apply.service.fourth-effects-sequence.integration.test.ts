@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { transaction } from '#/db/database.ts'
@@ -7,6 +8,8 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('fourth-effects-sequence', () => {
   /**

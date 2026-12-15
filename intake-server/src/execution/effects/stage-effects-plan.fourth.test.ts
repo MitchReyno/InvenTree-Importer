@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { canonical } from '@invimport/contracts/json'
@@ -13,6 +14,8 @@ import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-ef
 import { contributionBarcode } from '#/execution/plan.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('fourth-effects-plan', () => {
   const SOURCE = '00000000-0000-4000-8000-000000000031'

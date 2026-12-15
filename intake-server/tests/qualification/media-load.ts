@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { cameraPhotos, recordPublicationTimes } from './media-load-fixtures.ts'
 // Explicit disposable workload. Invoke once per profile so each run gets fresh database and RSS counters.

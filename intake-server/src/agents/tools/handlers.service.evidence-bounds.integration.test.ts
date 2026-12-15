@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -21,6 +22,8 @@ import {
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('session-evidence-bounds', () => {
   // Larger than the 2,576 px bound on its long edge, in the 3:4 shape of the photos that failed.

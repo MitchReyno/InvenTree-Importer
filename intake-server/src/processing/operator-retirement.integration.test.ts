@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +15,8 @@ import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.serv
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('operator-retirement', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

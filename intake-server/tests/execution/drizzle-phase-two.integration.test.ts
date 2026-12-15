@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import {
   executorAttachmentIntents,
   executorAttachmentResults,
@@ -55,6 +56,8 @@ import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { stockDeployment } from '#/execution/source.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('drizzle-phase-two', () => {
   test('domain driver mappings match the migrated PostgreSQL columns, keys and defaults', async () => {

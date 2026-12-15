@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -27,6 +28,8 @@ import { journalledReader } from '#/review/match-gate.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('match-validation', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

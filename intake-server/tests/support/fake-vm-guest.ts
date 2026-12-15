@@ -4,6 +4,7 @@
 // holds each turn for FAKE_GUEST_HOLD_MS and logs when it launches, starts, is admitted and ends.
 // It greets with the lane its launch arguments name, as the keeper resolves it with a default
 // version always held.
+import '#/time/install.ts'
 import { appendFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { join } from 'node:path'

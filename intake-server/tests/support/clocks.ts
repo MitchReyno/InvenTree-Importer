@@ -1,4 +1,6 @@
+import type { TestContext } from 'node:test'
 import type { Clock } from '../../src/time/clock.ts'
+import * as time from '../../src/time/clock.ts'
 
 /** Where a manual clock's wall readings start unless the test says: 2026-01-01T00:00:00Z. */
 export const MANUAL_WALL_START = 1_767_225_600_000
@@ -108,5 +110,75 @@ export function capturedClock(): Clock {
       const timer = realSetTimeout(fire, ms)
       return () => realClearTimeout(timer)
     },
+  }
+}
+
+// The deployment smoke tests run these helpers over a previous image's sources. One from before the
+// process-wide clock has no `installClock`, and its code reads no installed clock.
+const installClock: ((clock: Clock) => () => void) | undefined = Reflect.get(time, 'installClock')
+
+let installed: { clock: Clock; remove: () => void } | undefined
+
+function install(clock: Clock | undefined) {
+  installed?.remove()
+  installed = clock && installClock ? { clock, remove: installClock(clock) } : undefined
+}
+
+/** A stretch of a test with its own clock: what to put back when it ends. */
+interface Scope {
+  earlier: Clock | undefined
+}
+
+const scopes: Scope[] = []
+
+function open(): Scope {
+  const scope = { earlier: installed?.clock }
+  scopes.push(scope)
+  return scope
+}
+
+/** Ends `scope` and any opened inside it. One already ended with an outer scope changes nothing. */
+function close(scope: Scope) {
+  const at = scopes.indexOf(scope)
+  if (at === -1) {
+    return
+  }
+  scopes.length = at
+  install(scope.earlier)
+}
+
+/**
+ * Installs the real clock for the rest of this test file's process. Call it once at the top of a
+ * file whose subject reads time and whose tests leave time alone or mock the globals.
+ */
+export function useSystemClock() {
+  install(time.systemClock)
+}
+
+const testScopes = new WeakMap<object, Scope>()
+
+/**
+ * Installs `clock` until the test ends, then puts back whichever clock was installed before the
+ * test's first call. Call it again within a test to change the clock between steps.
+ */
+export function useClock(t: Pick<TestContext, 'after'>, clock: Clock) {
+  const live = testScopes.get(t)
+  // A scope that ended with an outer `withClock` no longer restores anything; start another.
+  if (!live || !scopes.includes(live)) {
+    const scope = open()
+    testScopes.set(t, scope)
+    t.after(() => close(scope))
+  }
+  install(clock)
+}
+
+/** Runs `work` with `clock` installed, then puts back whichever clock was installed before. */
+export async function withClock<T>(clock: Clock, work: () => Promise<T>): Promise<T> {
+  const scope = open()
+  install(clock)
+  try {
+    return await work()
+  } finally {
+    close(scope)
   }
 }

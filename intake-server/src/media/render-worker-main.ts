@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { drainMedia } from './drain.ts'
 import { decoderSlots, localSlots } from './local-launcher.ts'

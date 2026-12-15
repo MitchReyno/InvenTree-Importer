@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -14,6 +15,8 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { protocol } from '#/agents/shared-vm/frames.ts'
 import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-terminal', () => {
   test(

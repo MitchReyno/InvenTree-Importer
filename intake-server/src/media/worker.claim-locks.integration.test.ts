@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { describe, test } from 'node:test'
@@ -9,6 +10,8 @@ import { backendPid, release } from '#test/support/pg-locks.ts'
 import { withPrivateDispatcher } from '#test/support/stand-in-dispatcher.ts'
 import { DECODER_BUILD } from './media.service.ts'
 import { processMediaCommand } from './worker.service.ts'
+
+useSystemClock()
 
 describe('worker', () => {
   // A private dispatcher, so the claim reaches its lock barrier however busy the host's decoder is.

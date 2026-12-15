@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -30,6 +31,8 @@ import { claudeVersionRunner, startCommandService } from '#/agents/shared-vm/cre
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { lastSignInFailures } from '#/agents/sign-in-failures.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('provider-status', () => {
   const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')

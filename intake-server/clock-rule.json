@@ -26,6 +26,28 @@
     "src/operations/retained-apply-main.ts",
     "src/review/runner-main.ts"
   ],
+  "testEntryPoints": [
+    "tests/fixtures/capture-browser.ts",
+    "tests/fixtures/claude-store-stall.ts",
+    "tests/fixtures/e2e-server.ts",
+    "tests/fixtures/host-decoder-parent.ts",
+    "tests/fixtures/log-child.ts",
+    "tests/fixtures/manual-browser.ts",
+    "tests/fixtures/media-browser.ts",
+    "tests/fixtures/part-attachment-browser.ts",
+    "tests/fixtures/processing-browser.ts",
+    "tests/fixtures/research-processing-worker.ts",
+    "tests/fixtures/session-browser.ts",
+    "tests/fixtures/stalled-restore.ts",
+    "tests/qualification/host-decoder-parity.ts",
+    "tests/qualification/media-load.ts",
+    "tests/support/fake-vm-guest.ts",
+    "tests/support/global-setup.ts",
+    "tests/support/workers/dbos-worker.ts",
+    "tests/support/workers/executor-supervisor.ts",
+    "tests/support/workers/executor-worker.ts",
+    "tests/support/workers/processing-worker.ts"
+  ],
   "legacy": [
     "src/agents/child.ts",
     "src/agents/credential-command-channel.ts",
@@ -55,17 +77,7 @@
     "src/agents/shared-vm/worker-turn.ts",
     "src/agents/tools/handlers.service.ts",
     "src/agents/tools/inbox.service.ts",
-    "src/agents/tools/outbox.service.ts",
-    "src/media/backfill.service.ts",
-    "src/media/blob-store.service.ts",
-    "src/media/decoder-admission.ts",
-    "src/media/decoder-dispatcher.ts",
-    "src/media/dispatcher-client.ts",
-    "src/media/drain.ts",
-    "src/media/figure-render-consumer.ts",
-    "src/media/figure-renders.service.ts",
-    "src/media/gc-main.ts",
-    "src/media/local-launcher.ts"
+    "src/agents/tools/outbox.service.ts"
   ],
   "realTime": []
 }

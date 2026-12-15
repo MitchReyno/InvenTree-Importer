@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -10,6 +11,8 @@ import { researchBroker } from '#/research/broker.ts'
 import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
 import { researchInputFixture } from '#test/support/research-input.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('research-broker', () => {
   function memoryReceipts() {

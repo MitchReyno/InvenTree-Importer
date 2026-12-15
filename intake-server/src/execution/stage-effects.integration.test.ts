@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +15,8 @@ import { manualFixture } from '#test/support/manual.ts'
 import { stageEffectsFixture } from '#test/support/stage-effects.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-effects', () => {
   const pdf = (label: string) => Buffer.from(`%PDF-1.7\n% ${label}\n%%EOF\n`)

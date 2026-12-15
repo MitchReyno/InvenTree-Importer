@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -34,15 +35,15 @@ export async function drainMedia(
     if (stop.aborted) {
       return !pauseAfter(step)
     }
-    if (Date.now() >= nextSweep) {
+    if (clock.epochMs() >= nextSweep) {
       await sweepFigureRenders(pool, store, binding)
-      nextSweep = Date.now() + RENDER_SWEEP_INTERVAL_MS
+      nextSweep = clock.epochMs() + RENDER_SWEEP_INTERVAL_MS
     }
     if (stop.aborted) {
       return !pauseAfter(step)
     }
     const figure = await withDecoderAdmission(image, 'figure', 'idle' as const, () =>
-      renderFigureStep(pool, store, binding, render, undefined, renders),
+      renderFigureStep(pool, store, binding, render, renders),
     )
     if (figure === 'idle') {
       return !pauseAfter(step)

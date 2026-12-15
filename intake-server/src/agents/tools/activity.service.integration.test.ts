@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -12,6 +13,8 @@ import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { readBatchActivity } from '#/agents/tools/activity.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('batch-activity', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

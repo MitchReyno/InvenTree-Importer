@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -18,6 +19,8 @@ import {
   type LeadWriter,
 } from '#/capture/evidence-observations.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('evidence-observations', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

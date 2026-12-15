@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -31,6 +32,8 @@ import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
 import { recordingLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-profile-vm', () => {
   const protectedHosts = ['127.0.0.1', 'inventory.example.com']

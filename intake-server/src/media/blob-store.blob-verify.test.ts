@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -6,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BlobCorruptError, BlobStore } from '#/media/blob-store.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('blob-store.blob-verify', () => {
   test('BlobStore.verify reuses stat-identical verification and catches corruption, removal and mode changes', async () => {

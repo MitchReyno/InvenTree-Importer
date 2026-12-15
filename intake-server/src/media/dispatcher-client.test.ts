@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
@@ -6,6 +7,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DecoderDispatcherBusyError, requestDecode } from '#/media/dispatcher-client.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('dispatcher-client', () => {
   /** A dispatcher on a private socket that is busy for its first `busy` requests. */

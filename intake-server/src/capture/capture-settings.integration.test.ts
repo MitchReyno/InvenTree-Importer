@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,6 +7,8 @@ import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { validate, type CaptureSnapshotDto, type CaptureContextDto } from '@invimport/contracts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('capture-settings', () => {
   async function checked(value: Promise<unknown>): Promise<CaptureSnapshotDto> {

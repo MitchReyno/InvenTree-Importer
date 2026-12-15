@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { readMediaStoreIdentity } from './store-identity.service.ts'
 import { mediaRuntimeConfig } from './runtime-config.ts'

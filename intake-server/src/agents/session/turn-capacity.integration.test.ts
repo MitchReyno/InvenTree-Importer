@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -13,6 +14,8 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('turn-capacity', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

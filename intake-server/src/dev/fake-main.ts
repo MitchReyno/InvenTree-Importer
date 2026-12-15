@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { inventoryFake } from '../../tests/fixtures/inventory-fake.ts'
 import { database } from '#/db/database.ts'

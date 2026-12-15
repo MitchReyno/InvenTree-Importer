@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -30,6 +31,8 @@ import {
 } from '#/agents/session/session-runner.service.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-profile', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

@@ -2,6 +2,7 @@
 // as its first argument. The child writes its process ID to the file named by the second argument
 // once it is running. This process prints both process groups as one JSON line, so a test can
 // kill this process alone.
+import '#/time/install.ts'
 import { HOST_DECODER_LIMITS, runDecoderChild } from '../support/decoder-child.ts'
 
 const RUNNING_DECODER = [

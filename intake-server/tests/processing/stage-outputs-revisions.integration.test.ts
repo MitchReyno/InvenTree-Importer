@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // The revision notices sent to sessions, and how they name what changed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,6 +25,8 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('stage-outputs-revisions', () => {
   test('an operator’s reading correction tells the /7 lead and the lot’s sessions, and stales what relied on it', async (t) => {

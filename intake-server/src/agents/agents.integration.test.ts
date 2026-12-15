@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { validate, type ProcessingReceiptDto } from '@invimport/contracts'
@@ -21,6 +22,8 @@ import { stageNativePrompt } from '#/agents/prompt.service.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
 import type { BlobStore } from '#/media/blob-store.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('agents', () => {
   const first = {

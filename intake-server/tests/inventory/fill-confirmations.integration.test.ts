@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -13,6 +14,8 @@ import { applyPendingIdentityWork } from '#/processing/match/identity-work.servi
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('fill-confirmations', () => {
   /** A reel whose note names its MPN and maker, so Match searches it with a strong key. */

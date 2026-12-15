@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -13,6 +14,8 @@ import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('concurrent-relay-turns', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

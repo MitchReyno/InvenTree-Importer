@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -23,6 +24,8 @@ import type { PoolClient } from 'pg'
 import { randomUUID } from 'node:crypto'
 import { describe } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('held-capacity', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

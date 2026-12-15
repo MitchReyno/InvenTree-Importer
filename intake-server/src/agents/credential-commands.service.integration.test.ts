@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -25,6 +26,8 @@ import {
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('credential-commands', () => {
   const token = 'sk-ant-oat01-pg-credential-sentinel-token'

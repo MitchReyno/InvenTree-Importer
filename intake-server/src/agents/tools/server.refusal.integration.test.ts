@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -15,6 +16,8 @@ import { Agent, request as httpRequest } from 'node:http'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { until } from '@invimport/test-kit/io'
 import { recordingLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('session-tool-refusal', () => {
   // The Ajv copy the contracts package compiles with, reached from that package.

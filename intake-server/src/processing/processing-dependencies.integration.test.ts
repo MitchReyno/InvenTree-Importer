@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type {
@@ -16,6 +17,8 @@ import {
 } from '#/processing/runner.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('processing-dependencies', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -22,6 +23,8 @@ import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.serv
 import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
 import { answerMemberBytes } from '#/processing/answer-summary.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('answered-questions', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

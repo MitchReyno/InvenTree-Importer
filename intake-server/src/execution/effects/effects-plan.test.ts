@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -26,6 +27,8 @@ import { contributionBarcode } from '#/execution/plan.ts'
 import { validatePartSpec } from '#/capture/part-spec.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('effects-plan', () => {
   function fixture() {

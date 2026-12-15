@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import type { ErrorRecord } from '#/events/error-record.ts'
@@ -11,6 +12,8 @@ import { canonical } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('manual', () => {
   async function reviewedPreparation(

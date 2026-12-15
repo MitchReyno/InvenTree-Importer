@@ -1,3 +1,4 @@
+import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
 import { discardLog } from '#/events/log.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
@@ -12,6 +13,8 @@ import { runSessionTurn, type SessionDriver } from '#/agents/session/session-run
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('shared-vm-tools', () => {
   type Provider = 'claude' | 'codex'

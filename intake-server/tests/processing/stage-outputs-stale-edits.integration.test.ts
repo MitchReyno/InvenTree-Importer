@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 // Edits to observations in Capture and Review, and what they make stale.
 import { systemClock } from '#/time/clock.ts'
 import { receiptAttempts } from '#test/support/stage-sessions.ts'
@@ -35,6 +36,8 @@ import {
 } from '#test/support/stage-outputs.ts'
 import { describe } from 'node:test'
 import { discardLog } from '#/events/log.ts'
+
+useSystemClock()
 
 describe('stage-outputs-stale-edits', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {

@@ -1,3 +1,4 @@
+import { useSystemClock } from '#test/support/clocks.ts'
 import type { PoolClient } from 'pg'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -23,6 +24,8 @@ import {
 import { readProviderStatus, workerStatusSource } from '#/agents/provider-status.service.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
+
+useSystemClock()
 
 describe('provider-status', () => {
   const revision = '9f7a2b3c-1d4e-4f5a-8b6c-7d8e9f0a1b2c'
