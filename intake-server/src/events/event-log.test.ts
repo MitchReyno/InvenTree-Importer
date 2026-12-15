@@ -393,11 +393,15 @@ describe('event-log', () => {
     run.succeeded()
     run.failed({ error: new TestFailure('d') })
     assert.deepEqual(
-      captured.records.map((record) => [record.level, record.event]),
+      captured.records.map((record) => [
+        record.level,
+        record.event,
+        (record.error as { message?: string } | undefined)?.message,
+      ]),
       [
-        ['warn', 'match_scan_failed'],
-        ['info', 'match_scan_recovered'],
-        ['warn', 'match_scan_failed'],
+        ['warn', 'match_scan_failed', 'a'],
+        ['info', 'match_scan_recovered', undefined],
+        ['warn', 'match_scan_failed', 'd'],
       ],
     )
   })

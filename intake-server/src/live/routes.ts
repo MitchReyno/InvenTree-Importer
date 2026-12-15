@@ -241,7 +241,7 @@ export function registerLive(
 
         socket.on('close', cleanup)
         // A socket error ends only this subscriber. The upgrade's record was already written, and
-        // @fastify/websocket logs the error itself as a framework_error.
+        // @fastify/websocket logs the error itself.
         socket.on('error', () => {
           socket.terminate()
           cleanup()

@@ -287,3 +287,8 @@ No blocking findings; the three round 1 fixes were confirmed. One non-blocking w
 
 Impact check of the fixes: the helpers' only users were the three mounted files (search `withLegacyClock|legacyClockOption` over the repository: none left outside archived plans). A current build ignored the extra argument, so removing it changes nothing for a current image; typecheck, the two unit files and six integration and functional files that use `tests/support/processing.ts` pass.
 
+### PR-E round 2 (GPT-6.2 Sol, on `d356bc4dd`): two blocking, one non-blocking
+
+- **Blocking, fixed: the unkeyed failure-run test no longer checked the error.** It asserts each failed record's error message again.
+- **Blocking, fixed: a comment in `live/routes.ts` named the removed `framework_error` event.** A search of `src` and `tests` for `framework_` finds no other.
+- **Non-blocking, fixed:** the guidelines heading says registered credentials, which include a database URL's password.
