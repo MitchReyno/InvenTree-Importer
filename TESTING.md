@@ -136,7 +136,7 @@ Run from the repository root.
 | `pnpm test:intake:functional` | Intake process tests, parallel then serial (full run in CI only) |
 | `pnpm test:policy` | Every package's policy tests, including the intake server's source audits |
 | `pnpm coverage` | The frontend and the local intake checks with coverage on ([Coverage](#coverage)) |
-| `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own |
+| `pnpm test:tooling` | Every tooling test except those CI runs in a step of its own. A file still running after five minutes is killed and named, and the run fails |
 | `pnpm lint:tests` | The static placement check and its ESLint rule |
 | `pnpm test:formatting` | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`) |
 | `pnpm test:deployment:smoke` | Syntax of the manual VM smoke scripts |
