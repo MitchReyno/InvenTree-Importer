@@ -26,7 +26,7 @@ Runner features the four packages use, counted on `8270c6df7`: 518 files import 
 | --- | --- |
 | `import { describe, test, it } from 'node:test'`, or the default `test` | Named imports from `vitest` |
 | `before`, `after` in a `describe` | `beforeAll`, `afterAll` |
-| `t.after(fn)` | `t.onTestFinished(fn)` |
+| `t.after(fn)` | `testCleanup(t).after(fn)`, imported from `@invimport/test-kit`, which keeps the hooks in registration order |
 | `t.mock.method(obj, name, impl)`, `mock.method` | `vi.spyOn(obj, name).mockImplementation(impl)` |
 | `mock.method(obj, name, impl, { times: 1 })` | `vi.spyOn(obj, name).mockImplementationOnce(impl)` |
 | `spy.mock.restore()` | `spy.mockRestore()` |
@@ -36,7 +36,7 @@ Runner features the four packages use, counted on `8270c6df7`: 518 files import 
 | `{ skip: 'reason' }` | `{ skip: true }`, with the reason as a comment on the line, since Vitest's option is a boolean |
 | `timers.reset()` | `vi.useRealTimers()` |
 | `spy.mock.calls[i].arguments`, `spy.mock.callCount()` | `spy.mock.calls[i]`, `spy.mock.calls.length` |
-| `{ concurrency }` on a suite | The shared runner refuses concurrent cases, so the option is removed; a file whose time depends on it is recorded with its timing in its PR |
+| `{ concurrency }` on a suite or test | The shared runner refuses concurrent cases, so the option is removed; a file whose time depends on it is recorded with its timing in its PR |
 | `await t.test(name, fn)` | A `describe` with one `test` per case, shared setup moved to `beforeAll`; by hand |
 
 A codemod applies every row but the last two. Typecheck catches a mock or context API the table misses. It is kept under `tooling/` while the change is open and deleted by the last conversion PR. Each PR lists the files it edited by hand.
@@ -51,7 +51,7 @@ Rejected: `restoreMocks: true` alone. It restores before the next test rather th
 
 `ownedResources` and the support helpers accept the small shape they use, `{ after(fn) }`, which is what `test-kit` already declares. A new `testCleanup(t)` in `test-kit` returns that shape from either runner's context. Under the built-in runner it calls `t.after`. Under Vitest it registers one `onTestFinished` hook per context and runs the helper's hooks from it in the order they were registered, so a helper that registers several keeps the built-in runner's order. Support modules import nothing from `vitest`, so the nine VM-mounted tests can keep loading them under the built-in runner.
 
-The built-in runner runs `after` hooks in registration order and Vitest runs `onTestFinished` hooks in reverse. `ownedResources` registers one hook and releases in reverse itself, so its order does not change. Task 1 searches for tests that register several cleanup hooks and depend on their order, and writes a characterisation test of the order the shared runner gives: a test's `onTestFinished` hooks, then the return to real timers, then a suite's `afterAll`.
+The built-in runner runs `after` hooks in registration order and Vitest runs `onTestFinished` hooks in reverse. `ownedResources` registers one hook and releases in reverse itself, so its order does not change. A test's own `t.after` hooks would reverse if they became `onTestFinished` hooks, and 57 intake test files register two or more, some beside a helper's. The codemod therefore sends them through `testCleanup` too, so a converted test and its helpers share one queue in the order the built-in runner gave. `contracts` has no such hook. Task 1 writes a characterisation test of the order the shared runner gives: a test's `onTestFinished` hooks, then the return to real timers, then a suite's `afterAll`.
 
 `test-kit`'s own tests of `ownedResources` use subtests to show cleanup runs when a real test ends. Under Vitest they become a pair of consecutive cases, the first acquiring and the second asserting what the first's end released, so the real test boundary is still what is tested. The existing `node:test` file stays as well, in the allowed list, because the nine mounted tests use the helper under that runner.
 
@@ -61,7 +61,7 @@ Each package gets a `vitest.config.ts` with one project per kind it has, selecte
 
 `pool: 'forks'` is chosen over worker threads because these tests change the working directory, signal handlers and process-wide state, and start children.
 
-The database sweep in `tests/support/global-setup.ts` becomes the `integration` and `functional` projects' `globalSetup`, and stays out of `functional-serial`. That setup skips the sweep when `INTAKE_TEST_NO_SWEEP` is set, which the launcher sets for `--no-sweep`, so `run-media-pg.cjs` still sweeps nothing on the shared development server.
+The database sweep in `tests/support/global-setup.ts` becomes the `globalSetup` of the `integration`, `functional` and `functional-serial` projects. That setup skips the sweep when `INTAKE_TEST_NO_SWEEP` is set. The launcher sets it for `--no-sweep`, so `run-media-pg.cjs` still sweeps nothing on the shared development server, and for every step after the first that reaches the database, so a selection is swept once, a serial-only one included. `test:process:serial` sets it too, because the serial tier does not sweep today; the collection check learns to read that one assignment in the PR that adds it.
 
 ### The placement guard and the one-suite rule
 
@@ -79,7 +79,7 @@ Alternative: install Vitest in app images. Rejected here because it grows every 
 
 Each test file is run by exactly one leaf script, and each aggregate script and CI job reaches each of its files exactly once. The collection check enforces this for the four packages from PR-A on: it expands every package script, aggregate included, and every CI entry point into the files it runs and under which runner, and fails a file run twice, by neither runner, or by the wrong one. It reads each script and follows the scripts it calls, so a script that calls another twice is caught. It fails on a command or argument it cannot read, because an argument such as a shard or a file name narrows a run, and reading that run as complete would hide the files it leaves out. 
 
-The check proves the scripts, not the workflows. A package or root script is read whole, and an argument passed on to a package script from a root script is refused. A workflow is only read for mistakes that are cheap to see: a call to a test script the package does not have, an argument after a script's name, and a shard list that is not every shard of one count. It does not model jobs, conditions or environment bindings, so it cannot show that CI ran every file. That proof comes from the runs. In the packages job, the speed report fails a file in the collection list that its runner's report leaves out. For the sharded tiers, from PR-D the shard summary fails when the files in the shards' case lists differ from the tier's files in the collection list.
+The check proves the scripts, not the workflows. A package or root script is read whole, an argument passed on to a package script from a root script is refused at every hop, and the root aggregates (`test`, `test:all`, `test:intake`) must reach every package. A workflow is only read for mistakes that are cheap to see: a call to a test script the package does not have, an argument after a script's name, and a shard list that is not every shard of one count. It does not model jobs, conditions or environment bindings, so it cannot show that CI ran every file. That proof comes from the runs. In the packages job, the speed report fails a file in the collection list that its runner's report leaves out. For the sharded tiers, from PR-D the shard summary fails when the files in the shards' case lists differ from the tier's files in the collection list.
 
 Two consequences are fixed here rather than left to the check. `test:process` stays parallel then serial, and `test:process:serial` is the only caller of the mounted script. The `node:test` file kept in `test-kit` for `ownedResources` is run by `test-kit`'s `test` script through the built-in runner, beside the Vitest projects, and its JUnit report carries its cases to the speed report.
 

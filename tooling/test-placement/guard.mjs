@@ -399,6 +399,8 @@ export function activate(file) {
   state.policy = intakePolicy(file)
   if (state.policy && !process.execve?.[GUARDED]) {
     wrap(process, 'execve', 'process', 'process.execve')
+    // So `import { execve } from 'node:process'` gets the wrapper too.
+    syncBuiltinESMExports()
   }
   state.violations = []
   state.fileViolations = []

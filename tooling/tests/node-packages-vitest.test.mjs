@@ -361,21 +361,25 @@ test('writes beside itself', () => {
 test('an intake unit file cannot replace its process, even when it catches the refusal', () => {
   const { status, report, output } = runIntakeProbe(`
 import assert from 'node:assert/strict'
+import { execve } from 'node:process'
 import { describe, test } from 'vitest'
 
 describe('probe', () => {
-test('tries to exec', () => {
+for (const [name, replace] of [['the global', process.execve], ['the named import', execve]] as const) {
+test('tries to exec through ' + name, () => {
   let refused = false
   try {
-    process.execve('/usr/bin/true', ['true'], {})
+    replace.call(process, '/usr/bin/true', ['true'], {})
   } catch (error) {
     refused = (error as { code?: string }).code === 'TEST_PLACEMENT_GUARD'
   }
   assert.equal(refused, true)
 })
+}
 })
 `)
-  assert.equal(report.numTotalTests, 1, output)
+  assert.equal(report.numTotalTests, 2, output)
+  assert.equal(report.numFailedTests, 2, output)
   assert.notEqual(status, 0, output)
   assert.match(output, /test_placement_guard: process in .*\(process\.execve\)/)
 })

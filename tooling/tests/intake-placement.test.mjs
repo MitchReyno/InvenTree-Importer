@@ -143,6 +143,13 @@ test('unit UDP sends require an owned destination', (t) => {
   refuses(run(t, unit, udp + "d.send('x',1,'127.0.0.1')"), 'network')
 })
 
+test('unit cannot replace its process through the global or the named import', (t) => {
+  const header = "import { execve } from 'node:process'"
+  for (const call of ['process.execve', 'execve']) {
+    refuses(run(t, unit, `try{${call}('/usr/bin/true',['true'],{})}catch{}`, { header }), 'process')
+  }
+})
+
 test('integration permits database transport and writes but refuses a child', (t) => {
   const pg = createRequire(join(intake, 'package.json')).resolve('pg')
   // A PostgreSQL startup response with AuthenticationOk and ReadyForQuery.

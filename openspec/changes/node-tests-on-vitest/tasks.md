@@ -95,7 +95,7 @@ Complete and verify a checkbox action, then check it before committing the work,
 - Verification: as task 4, with the smoke scripts unchanged.
 
 - [ ] 5.1 Fetch the base's tier reports.
-- [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, and move the scripts. Make the runner give the functional rule's verdict, with its three fixtures.
+- [ ] 5.2 Convert the files except the nine mounted ones, add the `functional` and `functional-serial` projects, both with the sweep as `globalSetup`, and move the scripts; `test:process:serial` sets `INTAKE_TEST_NO_SWEEP`, which the collection check learns to read. Show through the launcher that a serial-only selection is swept once. Make the runner give the functional rule's verdict, with its three fixtures.
 - [ ] 5.3 Add `test:process:mounted`, called only from `test:process:serial`, with the merge and its test, and list the nine files in the collection check.
 - [ ] 5.5 Dispatch the deep workflow on the PR's head, run the contention check with one checkout on each runner, and replay a pre-conversion commit and the head through the baseline workflow.
 - [ ] 5.4 Move the functional shard jobs, compare the case lists from CI and record the timing.

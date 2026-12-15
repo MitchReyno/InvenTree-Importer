@@ -94,12 +94,86 @@ function spyCalls(source) {
   return result
 }
 
-function suiteOptions(source) {
-  return source
-    .replace(/,\s*\{\s*concurrency:\s*[^,}\s]+\s*\}/g, '')
-    .replace(/\bconcurrency:\s*[^,}\s]+,\s*/g, '')
-    .replace(/,\s*concurrency:\s*[^,}\s]+(?=\s*\})/g, '')
-    .replace(/\bskip:\s*('[^']*'|"[^"]*")/g, 'skip: true /* $1 */')
+/** Where the text ends that opens at `start`: a quote's partner, or the bracket that closes it. */
+function closing(source, start) {
+  let depth = 0
+  let quote = null
+  for (let index = start; index < source.length; index += 1) {
+    const char = source[index]
+    if (quote) {
+      if (char === '\\') {
+        index += 1
+      } else if (char === quote) {
+        quote = null
+      }
+    } else if (char === "'" || char === '"' || char === '`') {
+      quote = char
+    } else if (char === '(' || char === '[' || char === '{') {
+      depth += 1
+    } else if (char === ')' || char === ']' || char === '}') {
+      depth -= 1
+      if (depth <= 0) {
+        return index
+      }
+    } else if (char === ',' && depth === 0) {
+      return index
+    }
+  }
+  return -1
+}
+
+const RUNNER_CALL = /(?<![.\w])(?:describe|suite|test|it)(?:\.(?:skip|only|todo))?\(/g
+
+/**
+ * The runner's own options, on a suite or a test: `concurrency` goes and a skip reason becomes a
+ * comment. An option of the same name on any other call is the test's own and stays.
+ */
+function runnerOptions(source) {
+  let result = source
+  RUNNER_CALL.lastIndex = 0
+  for (let match = RUNNER_CALL.exec(result); match; match = RUNNER_CALL.exec(result)) {
+    const comma = closing(result, match.index + match[0].length)
+    const open = comma + 1 + /^\s*/.exec(result.slice(comma + 1))[0].length
+    if (comma === -1 || result[comma] !== ',' || result[open] !== '{') {
+      continue
+    }
+    const end = closing(result, open) + 1
+    const options = result
+      .slice(comma, end)
+      .replace(/,\s*\{\s*concurrency:\s*[^,}\s]+\s*\}/, '')
+      .replace(/\bconcurrency:\s*[^,}\s]+,\s*/, '')
+      .replace(/,\s*concurrency:\s*[^,}\s]+(?=\s*\})/, '')
+      .replace(/\bskip:\s*('[^']*'|"[^"]*")/, 'skip: true /* $1 */')
+    result = result.slice(0, comma) + options + result.slice(end)
+    RUNNER_CALL.lastIndex = comma + options.length
+  }
+  return result
+}
+
+const TEST_KIT_IMPORT = /^import \{([^}]*)\} from '@invimport\/test-kit'\n/m
+
+/**
+ * A test's `after` hooks run in the order they were registered, which Vitest's `onTestFinished`
+ * reverses. `testCleanup` keeps the order, together with the helpers that already use it.
+ */
+function cleanupHooks(source) {
+  const result = source.replace(
+    new RegExp(`(${CONTEXT})` + String.raw`\.after\(`, 'g'),
+    'testCleanup($1).after(',
+  )
+  if (result === source || /\btestCleanup\b/.test(source)) {
+    return result
+  }
+  const kit = TEST_KIT_IMPORT.exec(result)
+  if (kit) {
+    const names = [...kit[1].split(',').map((name) => name.trim()), 'testCleanup'].filter(Boolean)
+    return result.replace(kit[0], `import { ${names.join(', ')} } from '@invimport/test-kit'\n`)
+  }
+  const runner = /^import [^\n]* from 'vitest'\n/m.exec(result)
+  return result.replace(
+    runner[0],
+    `${runner[0]}import { testCleanup } from '@invimport/test-kit'\n`,
+  )
 }
 
 /** Converts one file's source. `notes` lists what is left for a person. */
@@ -124,12 +198,9 @@ function convert(source) {
     .replace(/\.mock\.restore\(\)/g, '.mockRestore()')
     .replace(/\.mock\.calls\[([^\]]+)\]\.arguments\b/g, '.mock.calls[$1]')
     .replace(/\.mock\.callCount\(\)/g, '.mock.calls.length')
-    .replace(new RegExp(CONTEXT + String.raw`\.after\(`, 'g'), (call) =>
-      call.replace('.after(', '.onTestFinished('),
-    )
     .replace(/(?<![.\w])before\(/g, 'beforeAll(')
     .replace(/(?<![.\w])after\(/g, 'afterAll(')
-  result = suiteOptions(result)
+  result = runnerOptions(result)
 
   if (/\bvi\./.test(result) && !names.includes('vi')) {
     names.push('vi')
@@ -141,6 +212,7 @@ function convert(source) {
       index === 0 ? `import { ${names.join(', ')} } from 'vitest'\n` : '',
     )
   })
+  result = cleanupHooks(result)
 
   const notes = []
   if (new RegExp(CONTEXT + String.raw`\.test\(`).test(result)) {

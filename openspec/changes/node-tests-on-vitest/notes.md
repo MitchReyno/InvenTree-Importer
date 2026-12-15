@@ -119,6 +119,35 @@ Tried, and what each found:
 - Workflow lines that end in a redirect, a pipe, `&&` or the closing quote of a timed command. Read as before. `-- <file>` and `--project unit` after a script. Refused.
 - A filtered functional probe under Vitest. Refused. An all-skipped one still passes.
 
+#### Round 3 (commit 39b46bcf8, 2026-12-15)
+
+2026-12-15T19:29:34+11:00, PR-A, task 1. Reviewer: gpt-6.2-sol. Seven blocking findings and one non-blocking.
+
+1. An argument could still reach a package script through a root alias (`pnpm run kit --project unit`) or a conditional word. Fixed: any call from a root script that reaches a package's tests may carry nothing after the script's name, set or conditional, at every hop. This is the class of rounds 1 and 2, within the scope the design kept (scripts).
+2. A root aggregate could drop a package unseen. Fixed: `test`, `test:all` and `test:intake` must reach every package.
+3. `import { execve } from 'node:process'` was reported to bypass the guard's wrapper. Not reproduced: fixtures under both runners show the named import refused with and without the change. The guard now re-syncs the built-in exports after wrapping anyway, and both fixtures stay.
+4. A serial-only Vitest selection would not be swept, because the design gave `functional-serial` no `globalSetup`. Fixed in the plan, where the behaviour is still unbuilt: that project gets the sweep too, `test:process:serial` turns it off for the tier, and task 5.2 shows a serial-only selection swept once. The launcher's code already treats every project that reaches the database as sweeping.
+5. The codemod removed `{ concurrency: 1 }` from a fixture call. Fixed: runner options change only on `describe`, `suite`, `test` and `it` calls.
+6. The codemod turned a test's `t.after` hooks into `onTestFinished`, which reverses them; 57 intake files register two or more. Fixed by changing the conversion: `t.after(fn)` becomes `testCleanup(t).after(fn)`, which keeps the order and shares one queue with the helpers. The design's table and hook-order section say so.
+7. The packages job left `contracts` out of the report reconciliation. Fixed: `--package contracts`. Run locally with both contracts reports: passes; without the deep report: fails.
+8. Non-blocking: `testCleanup` kept its queue across a Vitest retry. Fixed, with a test.
+
+#### Impact check and adversarial pass before round 4 (2026-12-15)
+
+2026-12-15T19:29:34+11:00, PR-A, task 1.
+
+Readers: `rootRuns` is called from `checkCollection` and itself. The codemod's `runnerOptions` and `cleanupHooks` from `convert` only. `testCleanup` from `ownedResources` and seven intake support modules; each registers within one attempt, so dropping the queue when its hook runs changes nothing for them. The guard's extra sync runs once a process, where the wrapper is installed. Found with `git grep -n "rootRuns\|runnerOptions\|cleanupHooks\|testCleanup(" -- tooling test-kit/src intake-server/tests/support`.
+
+Siblings: a root call to a package script and a root call to a root alias go through one helper, so both refuse the same arguments.
+
+Tried, and what each found:
+
+- The codemod over all 431 intake and contracts test files. None throws. On `vm-agent-drain.integration.test.ts` both fixture `concurrency` options stay and its two `t.after` hooks go through `testCleanup`.
+- A file that already imports `testCleanup`, one that imports another name from the test kit, and `time.clock.after(1)`. Import reused, name added, call left.
+- `pnpm run lint --fix` in a root script. Not refused, because it reaches no package test.
+- Removing the guard's new sync. Both `execve` fixtures still pass, which is why finding 3 is recorded as not reproduced.
+- The speed report with `--package contracts` and one report missing. Fails and names the deep file.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)

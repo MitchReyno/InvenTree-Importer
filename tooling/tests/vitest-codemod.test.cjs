@@ -37,8 +37,21 @@ test('suite hooks are renamed, and other calls named before or after are left', 
   assert.equal(body, 'beforeAll(() => {})\nafterAll(async () => {})\nclock.after(5)\nrunBefore()\n')
 })
 
-test("a test's cleanup hook becomes onTestFinished", () => {
-  assert.equal(converted('t.after(() => close())\n').body, 't.onTestFinished(() => close())\n')
+test("a test's cleanup hooks keep their order through testCleanup", () => {
+  const kit = "import { testCleanup } from '@invimport/test-kit'\n"
+  assert.equal(
+    converted('t.after(() => close())\nt.after(() => stop())\n').body,
+    `${kit}testCleanup(t).after(() => close())\ntestCleanup(t).after(() => stop())\n`,
+  )
+  // An import the file already has takes the name; one that names it is left.
+  assert.equal(
+    converted("import { ownedResources } from '@invimport/test-kit'\nt.after(close)\n").body,
+    "import { ownedResources, testCleanup } from '@invimport/test-kit'\ntestCleanup(t).after(close)\n",
+  )
+  const named =
+    "import { testCleanup } from '@invimport/test-kit'\ntestCleanup(t).after(a)\nt.after(b)\n"
+  assert.equal(converted(named).body, named.replace('t.after(b)', 'testCleanup(t).after(b)'))
+  assert.equal(converted('time.clock.after(1)\n').body, 'time.clock.after(1)\n')
 })
 
 test('a mocked method becomes a spy with the same implementation', () => {
@@ -160,10 +173,11 @@ test('a context of another name converts as `t` does', () => {
   assert.equal(
     body,
     [
+      "import { testCleanup } from '@invimport/test-kit'",
       'test("x", async (context) => {',
       '  vi.spyOn(globalThis, "fetch").mockImplementation(async () => reply)',
       '  vi.useFakeTimers({ toFake: ["Date"] })',
-      '  context.onTestFinished(() => close())',
+      '  testCleanup(context).after(() => close())',
       '  vi.restoreAllMocks()',
       '})',
     ].join('\n'),
@@ -215,4 +229,28 @@ test('a type-only import line leaves the file for a person', () => {
   const { source, notes } = convert(original)
   assert.equal(source, original)
   assert.deepEqual(notes, ['no single-line value import from node:test'])
+})
+
+test("an option of the same name on another call is the test's own and stays", () => {
+  const body = [
+    "describe('drain', { concurrency: 1 }, () => {",
+    "  test('one slot', { concurrency: 2, timeout: 5 }, async (t) => {",
+    '    const fixture = await drainFixture(t, { concurrency: 1 })',
+    "    await run({ skip: 'later', concurrency: 4 })",
+    '  })',
+    '})',
+    '',
+  ].join('\n')
+  assert.equal(
+    converted(body).body,
+    [
+      "describe('drain', () => {",
+      "  test('one slot', { timeout: 5 }, async (t) => {",
+      '    const fixture = await drainFixture(t, { concurrency: 1 })',
+      "    await run({ skip: 'later', concurrency: 4 })",
+      '  })',
+      '})',
+      '',
+    ].join('\n'),
+  )
 })

@@ -108,3 +108,22 @@ describe('cleanup registered through testCleanup', () => {
     assert.throws(() => testCleanup({}), /test_cleanup_context/)
   })
 })
+
+describe('a retried test registers its cleanup again', () => {
+  test('each attempt gets its own hook', async () => {
+    // Vitest reuses a test's context for a retry and drops the hooks of the attempt before.
+    const finished: (() => void | Promise<void>)[] = []
+    const context = {
+      onTestFinished(fn: () => void | Promise<void>) {
+        finished.push(fn)
+      },
+    }
+    const ran: string[] = []
+    testCleanup(context).after(() => ran.push('first attempt'))
+    await finished[0]?.()
+    testCleanup(context).after(() => ran.push('second attempt'))
+    assert.equal(finished.length, 2)
+    await finished[1]?.()
+    assert.deepEqual(ran, ['first attempt', 'second attempt'])
+  })
+})

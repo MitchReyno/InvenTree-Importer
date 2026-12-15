@@ -166,6 +166,27 @@ test('every root script is followed into the package scripts it calls', () => {
       'root narrowed passes test-kit test an argument this check cannot read: unit',
     ],
   )
+  // An argument reaches the package script through an alias, or only when a variable is set.
+  assert.deepEqual(
+    problemsOf(scripts, {
+      rootScripts: { kit: `${call} test`, narrowed: 'pnpm run kit --project unit' },
+    }),
+    [
+      'root narrowed passes kit an argument this check cannot read: --project',
+      'root narrowed passes kit an argument this check cannot read: unit',
+    ],
+  )
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { narrowed: `${call} test \${ONLY:+--project unit}` } }),
+    [
+      'root narrowed passes test-kit test an argument this check cannot read: --project',
+      'root narrowed passes test-kit test an argument this check cannot read: unit',
+    ],
+  )
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { other: 'pnpm run lint --fix', lint: 'eslint .' } }),
+    [],
+  )
   assert.deepEqual(problemsOf(scripts, { rootScripts: { any: `${call} test:gone` } }), [
     'test-kit has no script test:gone',
   ])
@@ -181,6 +202,25 @@ test('every root script is followed into the package scripts it calls', () => {
       rootScripts: { quoted: `pnpm --filter '@invimport/test-kit' test:gone` },
     }),
     ['test-kit has no script test:gone'],
+  )
+})
+
+test('a root aggregate reaches every package', () => {
+  const scripts = { test: `vitest run && ${KEPT_RUN}` }
+  const call = 'pnpm --filter @invimport/test-kit test'
+  assert.deepEqual(
+    problemsOf(scripts, { rootScripts: { test: 'pnpm run test:intake', 'test:intake': call } }),
+    [],
+  )
+  assert.deepEqual(
+    problemsOf(scripts, {
+      rootScripts: {
+        test: 'pnpm run test:intake',
+        'test:intake': 'pnpm run lint',
+        lint: 'eslint .',
+      },
+    }),
+    ['root test runs no test of test-kit', 'root test:intake runs no test of test-kit'],
   )
 })
 

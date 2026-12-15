@@ -181,6 +181,7 @@ jobs:
           --vitest "test-kit=$RUNNER_TEMP/test-reports/test-kit.json"
           --junit "test-kit=$RUNNER_TEMP/test-reports/test-kit.xml"
           --collection "$RUNNER_TEMP/test-reports/node-collection.json"
+          --package contracts
           --package media-decoder
           --package test-kit
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"

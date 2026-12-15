@@ -30,6 +30,9 @@ const PACKAGES = [
 
 const TEST_SCRIPT = /^test(?::|$)/
 
+/** Root scripts documented as running every package's tests. */
+const ROOT_AGGREGATES = ['test', 'test:all', 'test:intake']
+
 function testFiles(directory, root = directory) {
   if (!existsSync(directory)) {
     return []
@@ -214,7 +217,6 @@ function filteredScript(tokens) {
     return null
   }
   const at = tokens[3] === 'run' ? 4 : 3
-  // pnpm hands anything after the script name to the script's last command.
   return { package: filtered[1], script: tokens[at], forwarded: tokens.slice(at + 1) }
 }
 
@@ -234,25 +236,40 @@ function rootRuns(context, scriptName, seen = []) {
     runs.push(...inner.runs)
     unknown.push(...inner.unknown)
   }
+  // pnpm hands anything after a script's name to that script's last command, so a call that
+  // reaches a package's tests may carry nothing else, set or conditional.
+  const followCall = (called, inner, forwarded) => {
+    follow(inner)
+    if (inner.runs.length > 0) {
+      for (const argument of forwarded) {
+        unknown.push(
+          `root ${scriptName} passes ${called} an argument this check cannot read: ${argument}`,
+        )
+      }
+    }
+  }
   for (const command of script.split('&&')) {
-    const { tokens } = words(command)
+    const { tokens, conditional } = words(command)
     const filtered = filteredScript(tokens)
     if (filtered) {
       if (!context.packages.has(filtered.package)) {
         continue
       }
       if (TEST_SCRIPT.test(filtered.script ?? '')) {
-        follow(scriptRuns(context, filtered.package, filtered.script))
-        for (const argument of filtered.forwarded) {
-          unknown.push(
-            `root ${scriptName} passes ${filtered.package} ${filtered.script} an argument this check cannot read: ${argument}`,
-          )
-        }
+        followCall(
+          `${filtered.package} ${filtered.script}`,
+          scriptRuns(context, filtered.package, filtered.script),
+          [...filtered.forwarded, ...conditional],
+        )
       } else if (tokens.includes('vitest') || tokens.includes('--test')) {
         unknown.push(`root ${scriptName} starts a runner in ${filtered.package}: ${command.trim()}`)
       }
     } else if (tokens[0] === 'pnpm') {
-      follow(rootRuns(context, tokens[1] === 'run' ? tokens[2] : tokens[1], [...seen, scriptName]))
+      const at = tokens[1] === 'run' ? 2 : 1
+      followCall(tokens[at], rootRuns(context, tokens[at], [...seen, scriptName]), [
+        ...tokens.slice(at + 1),
+        ...conditional,
+      ])
     } else if (
       (isVitestRun(tokens) || isNodeTest(tokens)) &&
       [...context.packages.keys()].some((name) => command.includes(`${name}/`))
@@ -402,7 +419,14 @@ function checkCollection({ packages = PACKAGES, root = ROOT, workflows = [] } = 
   }
 
   for (const script of Object.keys(context.rootScripts)) {
-    checkRuns(`root ${script}`, rootRuns(context, script))
+    const expanded = rootRuns(context, script)
+    checkRuns(`root ${script}`, expanded)
+    if (ROOT_AGGREGATES.includes(script)) {
+      const reached = new Set(expanded.runs.map((run) => run.package))
+      for (const name of [...context.packages.keys()].filter((name) => !reached.has(name))) {
+        problems.push(`root ${script} runs no test of ${name}`)
+      }
+    }
   }
   for (const workflow of workflows) {
     problems.push(...workflowProblems(context, workflow))

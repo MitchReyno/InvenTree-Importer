@@ -31,6 +31,8 @@ export function testCleanup(t: TestHooks): TestCleanup {
     hooks = inOrder
     registered.set(t, inOrder)
     onTestFinished.call(t, async () => {
+      // Vitest reuses the context for a retry and drops this hook, so the next attempt starts over.
+      registered.delete(t)
       for (const hook of inOrder) {
         await hook()
       }
