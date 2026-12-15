@@ -14,8 +14,8 @@ import {
   type WorkState,
 } from '#/components/ui'
 import { Card, CardTitle, Muted, QuestionRows } from './ProcessingParts'
-import { SessionRows } from './SessionRows'
-import type { OpenSession, RowRecovery } from './SessionRowItem'
+import { SessionRows } from './session/SessionRows'
+import type { OpenSession, RowRecovery } from './session/SessionRowItem'
 import type { MoreSessions } from '#/components/agents/LoadMore'
 
 type Props = {

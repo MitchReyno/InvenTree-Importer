@@ -21,7 +21,7 @@ import { RawOutputButton } from '#/components/agents/RawOutputButton'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { workPill } from '#/header/workSegments'
 import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
-import { STEP_LABEL } from './ProcessingParts'
+import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 import { SessionLots } from './SessionLots'
 
 /** What a failed session's row offers to recover it. */

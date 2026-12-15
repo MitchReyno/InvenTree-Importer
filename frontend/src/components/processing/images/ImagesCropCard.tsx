@@ -12,7 +12,7 @@ import {
   type ConfirmedPlacement,
 } from '#/processing/images-review'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
-import { CropPicture } from './CropPicture'
+import { CropPicture } from '#/components/processing/figures/CropPicture'
 
 /** The crop's attach control: the Part image radio, the stock checkbox, or none for an extra. */
 export type CropControl =

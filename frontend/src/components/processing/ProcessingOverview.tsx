@@ -17,11 +17,11 @@ import {
 import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
-import { SessionRows } from './SessionRows'
-import type { OpenSession, RowRecovery } from './SessionRowItem'
+import { SessionRows } from './session/SessionRows'
+import type { OpenSession, RowRecovery } from './session/SessionRowItem'
 import type { MoreSessions } from '#/components/agents/LoadMore'
 import { LotTable } from './LotTable'
-import { NeedsYouCard } from './NeedsYouCard'
+import { NeedsYouCard } from './questions/NeedsYouCard'
 
 type Props = {
   batchId: string

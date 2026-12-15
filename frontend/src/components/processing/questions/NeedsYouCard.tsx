@@ -5,7 +5,7 @@ import type { ProcessingSource } from '#/processing/source'
 import { space } from '#/theme/generated/tokens'
 import { NeedsYou } from '#/components/ui'
 import { NeedsYouList } from '#/components/batches/NeedsYouList'
-import { Muted, STEP_LABEL } from './ProcessingParts'
+import { Muted, STEP_LABEL } from '#/components/processing/ProcessingParts'
 
 /**
  * Everything the batch header counts, from the same attention read and list. Without that read,

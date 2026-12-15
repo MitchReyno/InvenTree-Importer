@@ -59,3 +59,51 @@ Tried the older-image rule on each planned folder: the frontend is not in an app
 ### Round 3 (commit 48a310553, 2026-12-15)
 
 No blocking finding. One wording note, fixed: the older-image rule now covers the tests the smoke run executes rather than every file under `tests/`, and task 2's outcome depends on that list.
+
+## PR-A: frontend processing components
+
+Base `8270c6df7`. After round 1, 82 files are in groups: `brief` 15, `match` 9, `session` 22, `questions` 12, `figures` 11, `images` 8, `history` 5. As first committed, 87 of the folder's 125 files moved into `brief` (15), `match` (10), `session` (23), `questions` (12), `figures` (11), `images` (8) and `history` (8); 38 stay at the top level, with `fixtures/` unmoved. 37 files had import specifiers rewritten, 22 of them unmoved importers.
+
+Decisions:
+
+- A test that renders its subject through a parent (`HistoryEntry.test.tsx` through `SessionConversation`, `ProcessingMatch.test.tsx` and `SessionPage.test.tsx` through `ProcessingWorkspace`) moves with the subject it is named for and asserts on. The parent is the harness, not a second subject.
+- `InterruptedSessionSurfaces.test.tsx` asserts on files at the top level and in `session`, so it stays at the top level.
+- No moved file works out a path from its own location, so no line other than an import changed.
+
+### Adversarial pass before round 1 (PR-A)
+
+- Specifiers the typecheck cannot see: `vi.mock` paths and dynamic imports in and of the folder. The one relative mock (`ProcessingStage.test.tsx`) and its target both stay at the top level; no dynamic import names a moved file.
+- Readers outside `frontend/src`: `frontend/ARCHITECTURE.md`, `docs/agent-sessions.md`, `docs/tech-debt.md` and the active `push-agent-activity-live` plan named moved files and are updated. `frontend/tests/fixtures/processing.html` and `tooling/test-budgets/allow.json` name only `fixtures/`, which did not move. Archived plans are left as they are.
+- The import rule: no `../` import exists under the folder after the move; a top-level importer reaches a group with `./group/File`, and a moved file reaches the top level with `#/components/processing/File`.
+- Test preservation: `vitest list --json` gives 2,897 tests before and after, equal as a multiset of file (mapped), project and name.
+- Checks on the moved tree: typecheck, `lint:frontend`, `lint:tests`, `lint:unused`, format and markdown checks pass; `pnpm test:frontend` passes (300 files, 3,267 tests and 1 expected failure); `pnpm build` succeeds. The staged diff is 87 renames and 22 modified importers, and every changed source line is an import.
+
+### Round 1 (PR-A, commit 8a7427fdf, 2026-12-15)
+
+The reviewer verified all 87 renames and 73 rewritten imports. Three blocking findings of one class, a test placed by its name although it asserts on two groups, all fixed by keeping the test at the top level:
+
+1. `ProcessingMatch.test.tsx` asserts on the overview's step links and the workspace's fallbacks and never mounts `ProcessingMatch`.
+2. `HistoryEntry.test.tsx` also asserts on `AnswerBubble` (`session`).
+3. `SessionPage.test.tsx` also asserts on `BriefCard` (`brief`).
+
+The shared rule: read each test's assertions, not its imports, before placing it. The earlier note that a parent is only a harness was wrong for these three and is withdrawn. Non-blocking, fixed: `history-styles.ts` and `history-row-styles.ts` are used by several groups and stay at the top level.
+
+Follow-up, after PR-A merges (Mitch asked on 2026-12-15 whether these could be split): move `SessionPage.test.tsx`'s brief cases into `BriefCard.test.tsx` and `HistoryEntry.test.tsx`'s answer case into a session test, so each remainder can join its group, and rename `ProcessingMatch.test.tsx` to `ProcessingWorkspace.match.test.tsx`. That rewrites test code, so it is its own small PR with a before-and-after case comparison.
+
+Impact check of these fixes: the five files moved back and thirteen files' specifiers changed again; nothing else. Siblings, by `ls frontend/src/components/processing/*/*.test.tsx`: the eleven tests still in a group each mount their named subject directly, or a sibling in the same group (`AnsweredQuestion.test.tsx`, `SteppedAnswerForm.test.tsx`), and none mounts a parent from another group, which is what the three misplaced ones had in common.
+
+Rechecked after the fix: typecheck, `lint:frontend`, `lint:tests`, `lint:unused` and format pass. The folder's tests (29 files, 440 tests) failed one test on the first run, made while other checks were running, and passed on two reruns; the failing test's name was not captured. `vitest list` is equal to the base again.
+
+### Round 2 (PR-A, commit edef5bd5a, 2026-12-15)
+
+The fix was confirmed. Five more findings of round 1's class: tests in a group whose assertions also touch a child component from another group (`AnsweredQuestion`, `SteppedAnswerForm`, `ProcessingImages`, `SessionPanel`, `QuestionFigures`). Two rounds in a row found this class, so the rule was changed instead of moving five more files.
+
+Departure from the plan: the design said a test goes where the files it asserts on have a common folder. Read strictly, almost every component test would leave its component, because a rendered component shows its children. The design now says a frontend component test sits beside the component it mounts, which is the frontend testing guide's rule, and only a test that mounts a component from another folder to reach its subject goes to the common folder. Under that rule the five stay where they are, and round 1's three (which mount `ProcessingWorkspace` or `SessionConversation` from another folder) stay at the top level.
+
+Check of every grouped test against the new rule, by the component each mounts: `AnsweredQuestion` mounts `AnsweredQuestions` and `ClosedQuestion` (questions); `SteppedAnswerForm` mounts `QuestionAnswer` (questions); the other nine mount the component they are named for. All eleven sit beside what they mount.
+
+Non-blocking, left: `QuestionDetails.tsx` is in `questions` by its name; its one importer is in `history`. The name rule is kept so a search by prefix finds it.
+
+### Round 3 (PR-A, commit 0ee30b934, 2026-12-15)
+
+No blocking finding; all 28 component tests follow the revised rule. One wording note, fixed: task 1.1 now points at the design's placement rule.

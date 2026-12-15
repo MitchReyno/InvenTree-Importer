@@ -3,9 +3,9 @@ import { Link } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import { answerEffectsText, answerPayloadText } from '#/processing/question-summary'
 import { ChatBubble } from './ChatBubble'
-import type { HistoryContext } from './HistoryLink'
-import { HistoryLinks } from './HistoryLinks'
-import { STEP_LABEL } from './ProcessingParts'
+import type { HistoryContext } from '#/components/processing/history/HistoryLink'
+import { HistoryLinks } from '#/components/processing/history/HistoryLinks'
+import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 
 /** An answer as the operator's bubble, quoting the question it answers with a link to it. */
 export function AnswerBubble({

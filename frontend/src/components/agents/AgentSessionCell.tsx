@@ -13,7 +13,7 @@ import { RawOutputButton } from './RawOutputButton'
 import type { RawOutputReader } from './RawOutputDialog'
 import type { BatchNames } from './AgentSessions'
 import type { SessionLot } from '#/processing/source'
-import { SessionLots } from '#/components/processing/SessionLots'
+import { SessionLots } from '#/components/processing/session/SessionLots'
 
 /** Attempt states that have ended; a worker may still hold the slot of one. */
 export const ENDED = new Set(['ready', 'failed', 'cancelled', 'superseded', 'interrupted'])

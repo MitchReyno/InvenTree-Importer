@@ -1,14 +1,14 @@
 import type { SessionHistoryDetailsDto, SessionHistoryEntryDto } from '@invimport/contracts'
 import { Button, EventTime } from '#/components/ui'
 import { answerEffectsText } from '#/processing/question-summary'
-import { DetailLabel, Muted } from './history-styles'
+import { DetailLabel, Muted } from '#/components/processing/history-styles'
 import type { HistoryContext } from './HistoryLink'
-import { LotDetails } from './LotDetails'
-import { ObservationReading } from './ObservationReading'
-import { PhotoViewDetails } from './PhotoViewDetails'
-import { ProposalDetails } from './ProposalDetails'
-import { QuestionDetails } from './QuestionDetails'
-import { RegroupDetails } from './RegroupDetails'
+import { LotDetails } from '#/components/processing/LotDetails'
+import { ObservationReading } from '#/components/processing/ObservationReading'
+import { PhotoViewDetails } from '#/components/processing/PhotoViewDetails'
+import { ProposalDetails } from '#/components/processing/ProposalDetails'
+import { QuestionDetails } from '#/components/processing/questions/QuestionDetails'
+import { RegroupDetails } from '#/components/processing/RegroupDetails'
 
 /** The kinds whose details add nothing to their one-line summary. */
 const ONE_LINE = new Set<SessionHistoryDetailsDto['kind']>(['status', 'chat', 'reply'])

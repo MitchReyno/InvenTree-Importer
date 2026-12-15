@@ -139,7 +139,7 @@ The rules behind the diagram:
 - **Output:** a V5 proposal with no image content. No session tool creates or selects media.
   - `fetch_evidence` crops go to a private cache and "are never evidence versions" (`intake-server/src/media/region-crops.ts:12-16`).
   - Retained crops (`documentary-crop/1`, `documentary-rotated-region/1`, `contracts/src/media.ts:98-134`) come only from the operator's `derive` and `select_attachment` edits.
-- **Consumers:** Inventory's gate, which any non-stale proposal satisfies, and Records' catalogue selection, which prefers current proposals (falling back to all when none is current) and ranks Part proposals before lot proposals, whatever the stage (`contracts/src/records-projection.ts:672-746`). Processing › Images (`frontend/src/components/processing/ProcessingImages.tsx`) lists Capture's originals and crops, not session output.
+- **Consumers:** Inventory's gate, which any non-stale proposal satisfies, and Records' catalogue selection, which prefers current proposals (falling back to all when none is current) and ranks Part proposals before lot proposals, whatever the stage (`contracts/src/records-projection.ts:672-746`). Processing › Images (`frontend/src/components/processing/images/ProcessingImages.tsx`) lists Capture's originals and crops, not session output.
 - **Observed (dev batch `0b02578a…`, 2026-11-22/23):** both Images attempts read the markings, counted 25 diodes, tried to research the part and published a catalogue proposal (category "Diodes", description, quantity estimate). Neither produced an image.
 
 ### Inventory (per lot)

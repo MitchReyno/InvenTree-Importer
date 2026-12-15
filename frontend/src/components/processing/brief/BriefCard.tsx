@@ -8,8 +8,8 @@ import { briefRefSummary, briefSummaryId } from '#/processing/brief-view'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { BriefBody } from './BriefBody'
-import type { HistoryContext } from './HistoryLink'
-import { HistoryText, HistoryTime } from './history-row-styles'
+import type { HistoryContext } from '#/components/processing/history/HistoryLink'
+import { HistoryText, HistoryTime } from '#/components/processing/history-row-styles'
 
 export type BriefLoader = (
   batchId: string,

@@ -9,7 +9,7 @@ import type {
 import { KeyValue, SourceChip, type KeyValueRow } from '#/components/ui'
 import { evidenceWords } from '#/operator/value-evidence'
 import { DetailLabel, DetailList } from './history-styles'
-import { HistoryLink, type HistoryContext } from './HistoryLink'
+import { HistoryLink, type HistoryContext } from './history/HistoryLink'
 import { ProcessingSources } from './ProcessingSources'
 
 type Details = Extract<SessionHistoryDetailsDto, { kind: 'proposal' }>

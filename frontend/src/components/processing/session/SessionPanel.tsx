@@ -21,7 +21,7 @@ import { Link, ReadState, Small, VisuallyHidden } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
 import { startFreshReason } from '#/processing/start-fresh'
 import { SessionChatPanel } from './SessionChatPanel'
-import { STEP_LABEL } from './ProcessingParts'
+import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 import { SessionSkeleton } from './SessionSkeleton'
 import { SessionConversation } from './SessionConversation'
 
