@@ -18,10 +18,10 @@ A change delivers its work in one or several delivery PRs, followed by the PR-Z 
 
 Each top-level task belongs wholly to exactly one PR; never split its subtasks or checklist work across PRs. A PR may include one or several whole top-level tasks. If a task is too broad for a sensible PR, refine it into meaningful top-level tasks before assigning bundles.
 
-| Bundle | Outcome and included work                      | Task/checklist coverage                | Why this boundary is sensible          | Prerequisites and merge order      | Base, branch and subject                                | Verification and merge gates                |
-| ------ | ---------------------------------------------- | -------------------------------------- | -------------------------------------- | ---------------------------------- | ------------------------------------------------------- | ------------------------------------------- |
-| PR-A   | Replace with a concrete reviewable deliverable | Identify the covered task IDs and work | Explain why this work belongs together | State actual prerequisites or None | Include the canonical change name in branch and subject | Define the required evidence and conditions |
-| PR-Z   | Sync the delta specs into the main specs and archive the change | The final sync-and-archive task (name its number) | It closes the change once its delivered work has merged | Every other bundle merged | Base: the trunk the change targets; branch `docs/<change-name>-archive`; subject `docs(<change-name>): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
+| Bundle | Outcome and included work                                                                                  | Task/checklist coverage                           | Why this boundary is sensible                           | Prerequisites and merge order      | Base, branch and subject                                                                                                       | Verification and merge gates                                                                                                                                       |
+| ------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PR-A   | Replace with a concrete reviewable deliverable                                                             | Identify the covered task IDs and work            | Explain why this work belongs together                  | State actual prerequisites or None | Include the canonical change name in branch and subject                                                                        | Define the required evidence and conditions                                                                                                                        |
+| PR-Z   | Sync the delta specs into the main specs, archive the change, then remove its worktrees and local branches | The final sync-and-archive task (name its number) | It closes the change once its delivered work has merged | Every other bundle merged          | Base: the trunk the change targets; branch `docs/<change-name>-archive`; subject `docs(<change-name>): sync specs and archive` | Overlap check, strict validation, no unchecked box in the pull request head's `tasks.md`, worktrees and local branches removed after the archive, review, CI green |
 
 Every change ends with the sync-and-archive bundle. Keep its row as the last entry in the map.
 
@@ -90,11 +90,11 @@ Keep this task in every change, numbered as its last task. Renumber it when the 
 
 - PR delivery: PR-Z, the change's final PR.
 
-- Outcome: The change's delta specs are merged into the main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`.
+- Outcome: The change's delta specs are merged into the main specs, every `tasks.md` box is checked, the change is moved to `openspec/changes/archive/`, and the worktrees and local branches used by the change are then removed.
 
 - Prerequisites: Every other task is complete and every other PR bundle has merged.
 
-- Verification: `pnpm openspec:overlap --change <change-name>`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
+- Verification: `pnpm openspec:overlap --change <change-name>`, strict validation of the change and the main specs, no unchecked box left in the pull request head's `tasks.md`, and the change's worktrees and local branches removed after the archive.
 
 - [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 
@@ -102,7 +102,19 @@ Keep this task in every change, numbered as its last task. Renumber it when the 
 
 - [ ] 3.3 Record the final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
 
-<!-- Replace all illustrative descriptions with this change's actual plan. Repeat, split or remove task sections according to real outcomes; do not manufacture a second implementation task for a trivial change. Every retained task has a substantive checkbox list and enough context to execute. Use nested checkbox numbers for meaningful substeps, not one checkbox per function or test. Documentation needs reference/consistency checks; refactors may use existing/characterization coverage. Test-first exceptions need a reason and equivalent verification, not another permission ceremony. -->
+- [ ] 3.4 After the change is archived and that commit is pushed, remove the worktrees and local branches used by the change. Follow the removal rules below. Check this box only once every belonging checkout except this one is gone.
+
+Keep the following removal rules in every change. Do not drop them when rewriting the plan.
+
+Do this only after the change directory is under `openspec/changes/archive/` and the commit that put it there has been pushed. Do not remove these checkouts before the archive. Leave remote branches in place; the archive pull request keeps its remote branch.
+
+A local branch belongs to this change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. The other names are the active directories under `openspec/changes/` and the archived directory names with the leading `YYYY-MM-DD-` removed. Do not judge the rest of the path.
+
+Remove each belonging worktree with `git worktree remove` and no `--force`, then delete each belonging local branch with `git branch -d`. Use `git branch -D` only when `-d` refuses a branch that has no commit missing from its upstream, or whose upstream ref is gone and whose tip is the head of a merged pull request for this change. Leave the trunk, another change's checkout, a dirty or locked worktree, and any branch that is ahead of its upstream or that has commits not on a remote.
+
+Run the removals from a checkout that is not being removed. Remove every belonging worktree and local branch except the checkout that will push this box. Check the box, commit and push, then from the main checkout remove that last worktree and its local branch. If a removal is refused, report it and do not force it. If the last removal fails after this box was pushed, say so on the archive pull request; the step is not finished. A belonging checkout that remains, or one left because its name is ambiguous, keeps this box unchecked until the user says to leave it.
+
+<!-- Replace all illustrative descriptions with this change's actual plan. Repeat, split or remove task sections according to real outcomes; do not manufacture a second implementation task for a trivial change. Every retained task has a substantive checkbox list and enough context to execute. Keep the final task's cleanup checkbox and removal rules. Use nested checkbox numbers for meaningful substeps, not one checkbox per function or test. Documentation needs reference/consistency checks; refactors may use existing/characterization coverage. Test-first exceptions need a reason and equivalent verification, not another permission ceremony. -->
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -119,4 +131,4 @@ Before syncing or archiving, make sure every box in `tasks.md` outside the final
 - An unchecked line whose action has already been done is checked in the sync-and-archive PR itself, not in a separate commit or PR. This corrects the record; the work still belongs to its original bundle.
 - An unchecked line whose work has not been done is never checked to clear the list. Finish the work first, or stop and ask the user how to handle it.
 
-The final task's own boxes are checked as its steps complete, in the same PR, so the archived `tasks.md` has no unchecked box. Update index links when the archive moves the change.
+The final task's own boxes are checked as its steps complete, in the same PR. The cleanup box stays unchecked until every belonging worktree and local branch except this checkout is gone, then it is checked and pushed. The pull request head has no unchecked box. From the main checkout, remove that last worktree and its local branch after the push. Update index links when the archive moves the change.

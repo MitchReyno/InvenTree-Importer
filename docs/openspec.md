@@ -28,7 +28,7 @@ The task plan also supplies an explicit PR delivery map with scope, included tas
 
 ### Final step: sync and archive
 
-Every change ends with a sync-and-archive task, delivered as the last PR once every other task is complete and its PRs have merged. The PR is named `docs(change-name): sync specs and archive`. It is planned work, not an optional extra; obey any hold the user places on it. The `openspec-archive-change` skill still asks its own sync and archive questions.
+Every change ends with a sync-and-archive task, delivered as the last PR once every other task is complete and its PRs have merged. The PR is named `docs(change-name): sync specs and archive`. It is planned work, not an optional extra; obey any hold the user places on it. The `openspec-archive-change` skill still asks its own sync and archive questions. After the archive commit is pushed, that same task removes the worktrees and local branches used by the change.
 
 Before syncing or archiving, make sure every box in `tasks.md` outside the final task is checked:
 
@@ -41,8 +41,15 @@ Work through the final task in this order. The generated sync and archive skills
 2. Run the overlap check below.
 3. Sync the delta specs and confirm none is left pending. A `skip_specs` change has none. If the sync is blocked or declined, stop: do not archive.
 4. Record the final open items in `notes.md`, archive the change and update its index links.
+5. Commit and push that archive. Do not remove worktrees or local branches before this push.
+6. Remove the worktrees and local branches used by the change, except the checkout that holds this pull request. Follow the removal rules below.
+7. Check the cleanup box, commit and push it. The pull request head has no unchecked box. Then, from the main checkout, remove that last worktree and its local branch.
 
-The final task's own boxes are checked as its steps complete, so the archived `tasks.md` has no unchecked box.
+The cleanup box stays unchecked until step 6 has removed every belonging checkout except this one. A belonging checkout that remains, or one left because its name is ambiguous, keeps the box unchecked until the user says to leave it. A plan written before this rule still does steps 5 to 7 and records the removals on the archive pull request.
+
+A local branch belongs to the change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`. A worktree checked out on a branch belongs to that branch's change, and its directory name does not count. A detached worktree belongs by its own directory name, using the same rule. If two names of the same length both match, the checkout belongs to neither. Leave it and report it. The other names are the active directories under `openspec/changes/` and the archived directory names with the leading `YYYY-MM-DD-` removed. Do not judge the rest of the path.
+
+Remove each belonging worktree with `git worktree remove` and no `--force`, then delete each belonging local branch with `git branch -d`. Use `git branch -D` only when `-d` refuses a branch that has no commit missing from its upstream, or whose upstream ref is gone and whose tip is the head of a merged pull request for this change. Leave remote branches, the trunk, another change's checkout, a dirty or locked worktree, and any branch that is ahead of its upstream or that has commits not on a remote. If a removal is refused, report it and do not force it. If the last removal fails after the cleanup box was pushed, say so on the archive pull request; the step is not finished.
 
 ## Agent and CLI entry points
 
