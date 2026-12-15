@@ -121,11 +121,7 @@ def predates_collection_list(report_dir: Path) -> bool:
     Only a tier baseline measures a commit other than the workflow's own, so
     only there can the list be rightly absent.
     """
-    directories = [
-        directory
-        for directory in shard_directories(report_dir)
-        if (directory / "shard.json").is_file()
-    ]
+    directories = shard_directories(report_dir)
     return bool(directories) and all(
         shard_metadata(directory).get("collection") == "unsupported"
         and not (directory / "collection.json").exists()
@@ -226,7 +222,8 @@ def collection_files(path: Path, kinds: tuple[str, ...]) -> set[str] | None:
 def inventory_files(path: Path) -> set[str] | None:
     """The files a case list names, or None if it is missing or unreadable."""
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        # The reporters end a row with a line feed; a name may hold any other line break.
+        lines = path.read_text(encoding="utf-8").split("\n")
     except OSError:
         return None
     files: set[str] = set()

@@ -298,16 +298,23 @@ class TierFilesTests(unittest.TestCase):
         self.assertEqual(own_commit, 1)
 
     def test_a_baseline_is_held_to_a_list_any_shard_could_write(self) -> None:
-        for change in ("one shard supports it", "a list was uploaded"):
+        for change in (
+            "one shard supports it",
+            "a list was uploaded",
+            "one shard says nothing",
+        ):
             with self.subTest(change=change), TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 two_shards(root, TIER[:2], TIER[:2])
                 for directory in ("pg-0", "pg-1"):
                     mark_collection(root, directory, "unsupported")
                 (root / "pg-0" / "collection.json").unlink()
-                if change == "one shard supports it":
+                if change != "a list was uploaded":
                     (root / "pg-1" / "collection.json").unlink()
+                if change == "one shard supports it":
                     mark_collection(root, "pg-1", "uploaded")
+                if change == "one shard says nothing":
+                    (root / "pg-1" / "shard.json").unlink()
                 markdown, code = publish(
                     root,
                     "success",
@@ -318,6 +325,23 @@ class TierFilesTests(unittest.TestCase):
                 )
                 self.assertEqual(code, 1)
                 self.assertNotIn("predates the collection list", markdown)
+
+    def test_a_case_name_may_hold_a_line_separator(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            two_shards(root, TIER[:2], TIER[2:])
+            row = {
+                "file": TIER[2],
+                "names": ["suite", "keeps\u2028both lines"],
+                "type": "case",
+                "outcome": "pass",
+            }
+            (root / "pg-1" / "inventory.jsonl").write_text(
+                json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+            _markdown, code = self.rollup(root)
+
+        self.assertEqual(code, 0)
 
     def test_a_long_list_of_files_is_cut(self) -> None:
         files = [f"src/f{index:02}.integration.test.ts" for index in range(30)]

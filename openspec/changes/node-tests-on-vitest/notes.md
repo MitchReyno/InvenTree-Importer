@@ -454,6 +454,16 @@ Impact check of the fixes:
 
 Mutations of the exemption (applied outside a baseline; one unsupported shard enough) each fail a test. On real reports: the base's four integration shards with the list removed and marked unsupported pass as a baseline and fail otherwise.
 
+#### Round 2 (PR-D)
+
+2026-12-16T03:53:43+11:00, PR-D, task 4. gpt-6.2-sol on `cefba5d44`. One finding it called blocking, two low ones.
+
+1. **Not fixed, and not blocking: `pnpm tier:reports <head>` with no `--workflow-ref` cannot collect this PR's head before it merges.** A head commit is measured by a baseline run, which uses `main`'s workflow unless told otherwise. `main`'s workflow names the integration reports for the built-in runner only, so the converted tier would pass and write none. The reviewer proposed reading the old names in the Vitest configuration too. I left it: `--workflow-ref <branch>` is the documented way to measure with a branch's own workflow and task 4.4 uses it; the gap closes when this PR merges, since `main`'s workflow then sets both pairs, and it reopens for no later commit. A fallback would be code to remove again in PR-E, and it would make any Vitest run started under a functional shard append to that shard's case list. PR-E has the same window for the functional names, and task 5.4 says to pass `--workflow-ref` there too.
+2. Low, fixed: a shard with reports and no `shard.json` was left out of the "every shard says unsupported" test, so three declarations could exempt four shards. Every report directory must now say so.
+3. Low, fixed: the case-list reader split rows with `splitlines()`, which also splits inside a name that holds U+2028. It splits on the line feed the reporters write.
+
+Impact check of the fixes: `predates_collection_list` and `inventory_files` are each called from one place, by `grep -n "predates_collection_list\|inventory_files(" .github/scripts`. A last line without a line feed, an empty file and blank lines still read as before: the blank-line skip is unchanged. A Windows line ending cannot occur, since both reporters write `\n`; if one did, `json.loads` accepts the trailing carriage return as whitespace.
+
 ## Plan review
 
 ### Adversarial pass before round 1 (2026-12-15)
