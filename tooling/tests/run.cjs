@@ -36,55 +36,75 @@ function suiteFiles() {
  */
 const FILE_TIMEOUT_MS = 5 * 60_000
 
-/** The process group of each file that is running. */
-const running = new Set()
-
 /** How long listing the processes may take before the kill goes on without it. */
 const PROCESS_LIST_MS = 5000
 
-/** Every live descendant of `pid` that its chain of parents still links to it. */
-function descendants(pid) {
-  const listed = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], {
+/** How many times a kill looks for groups started since its last look. */
+const MAX_GROUP_SCANS = 10
+
+/** Every process, as its ID, its parent's and its process group's. */
+function listProcesses() {
+  const listed = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], {
     encoding: 'utf8',
     timeout: PROCESS_LIST_MS,
   })
-  const childrenOf = new Map()
-  for (const line of (listed.stdout ?? '').split('\n')) {
-    const [child, parent] = line.trim().split(/\s+/).map(Number)
-    if (child) {
-      childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), child])
-    }
-  }
-  const found = []
-  const queue = [pid]
-  while (queue.length > 0) {
-    const children = childrenOf.get(queue.shift()) ?? []
-    found.push(...children)
-    queue.push(...children)
-  }
-  return found
+  return (listed.stdout ?? '')
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter((ids) => ids.length === 3 && ids.every((id) => Number.isInteger(id) && id > 0))
+    .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }))
 }
 
-function kill(pid) {
+/**
+ * The groups of every process in `owned` and of every descendant of one, as the parent links
+ * show them. The runner's own group is never one of them.
+ */
+function groupsReachedFrom(owned, processes) {
+  const childrenOf = new Map()
+  for (const entry of processes) {
+    childrenOf.set(entry.ppid, [...(childrenOf.get(entry.ppid) ?? []), entry])
+  }
+  const reached = new Set(owned)
+  const queue = processes.filter((entry) => owned.has(entry.pgid))
+  while (queue.length > 0) {
+    for (const child of childrenOf.get(queue.shift().pid) ?? []) {
+      reached.add(child.pgid)
+      queue.push(child)
+    }
+  }
+  const runner = processes.find((entry) => entry.pid === process.pid)
+  reached.delete(runner?.pgid)
+  return reached
+}
+
+function signalGroup(group, signal) {
   try {
-    process.kill(pid, 'SIGKILL')
+    process.kill(-group, signal)
   } catch {
     /* Already gone. */
   }
 }
 
-/** Kills a file's process group, and the children that left the group for one of their own. */
-function killFile(pid) {
-  const detached = descendants(pid)
-  kill(-pid)
-  for (const child of detached) {
-    kill(child)
+/**
+ * Kills a file's process group and every group its descendants started. Each group is stopped
+ * first, so none can start another between the look that finds it and the kill.
+ */
+function killFile(group) {
+  const owned = new Set([group])
+  signalGroup(group, 'SIGSTOP')
+  for (let scan = 0; scan < MAX_GROUP_SCANS; scan++) {
+    const reached = groupsReachedFrom(owned, listProcesses())
+    const started = [...reached].filter((found) => !owned.has(found))
+    if (started.length === 0) {
+      break
+    }
+    for (const found of started) {
+      owned.add(found)
+      signalGroup(found, 'SIGSTOP')
+    }
   }
-}
-
-function killRunningFiles() {
-  for (const pid of running) {
-    killFile(pid)
+  for (const found of owned) {
+    signalGroup(found, 'SIGKILL')
   }
 }
 
@@ -93,7 +113,7 @@ function shown(file) {
 }
 
 /** Runs one file in a process group of its own; resolves how it ended, with what it printed. */
-function runFile(file, { args, env, outputDirectory, timeoutMs }) {
+function runFile(file, { args, env, outputDirectory, running, timeoutMs }) {
   const outputPath = join(outputDirectory, `${basename(file)}.log`)
   // A file rather than a pipe: a child the test leaves behind can't hold the runner's read open.
   const output = openSync(outputPath, 'w')
@@ -125,12 +145,14 @@ function runFile(file, { args, env, outputDirectory, timeoutMs }) {
 /**
  * Runs each file under `node --test`, several at a time, printing a file's output when it ends.
  * A file still running after `timeoutMs` is killed with the processes it started and counts as
- * failed. Resolves the files that failed and, among them, those that timed out.
+ * failed. When `cancel` aborts, the running files are killed and no other file starts. Resolves
+ * the files that failed and, among them, those that timed out.
  */
 async function runSuite(
   files,
   {
     args = [],
+    cancel,
     concurrency = Math.max(1, availableParallelism() - 1),
     env = process.env,
     timeoutMs = FILE_TIMEOUT_MS,
@@ -141,10 +163,19 @@ async function runSuite(
   const queue = [...files]
   const failed = []
   const timedOut = []
+  /** The process group of each file that is running. */
+  const running = new Set()
+
+  cancel?.addEventListener('abort', () => {
+    for (const group of running) {
+      killFile(group)
+    }
+  })
 
   async function worker() {
-    while (queue.length > 0) {
-      const result = await runFile(queue.shift(), { args, env, outputDirectory, timeoutMs })
+    while (queue.length > 0 && !cancel?.aborted) {
+      const file = queue.shift()
+      const result = await runFile(file, { args, env, outputDirectory, running, timeoutMs })
       write(result.output)
       if (result.timedOut) {
         timedOut.push(result.file)
@@ -161,25 +192,37 @@ async function runSuite(
   } finally {
     rmSync(outputDirectory, { recursive: true, force: true })
   }
-  write(`\ntooling tests: ${files.length} files, ${failed.length} failed\n`)
+  const cancelled = cancel?.aborted ?? false
+  const ran = files.length - queue.length
+  write(`\ntooling tests: ${ran} of ${files.length} files ran, ${failed.length} failed\n`)
   for (const file of failed) {
     write(`✖ ${shown(file)}${timedOut.includes(file) ? ' (timed out)' : ''}\n`)
   }
-  return { failed, timedOut }
+  if (cancelled) {
+    write('cancelled: the running files were killed\n')
+  }
+  return { cancelled, failed, timedOut }
 }
 
-module.exports = { OWN_STEP, runSuite, suiteFiles, toolingTests }
-
-if (require.main === module) {
+/** Runs the files as the command does: a first signal cancels the run, a second exits at once. */
+async function runCommand(files, args) {
+  const cancel = new AbortController()
   // The files lead their own process groups, so a signal to the runner's group doesn't reach them.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-    process.once(signal, () => {
-      killRunningFiles()
-      process.exit(1)
+    process.on(signal, () => {
+      if (cancel.signal.aborted) {
+        process.exit(1)
+      }
+      cancel.abort()
     })
   }
+  const { cancelled, failed } = await runSuite(files, { args, cancel: cancel.signal })
+  process.exitCode = cancelled || failed.length > 0 ? 1 : 0
+}
+
+module.exports = { OWN_STEP, runCommand, runSuite, suiteFiles, toolingTests }
+
+if (require.main === module) {
   const files = suiteFiles().map((name) => join(TESTS, name))
-  runSuite(files, { args: process.argv.slice(2) }).then(({ failed }) => {
-    process.exitCode = failed.length > 0 ? 1 : 0
-  })
+  void runCommand(files, process.argv.slice(2))
 }
