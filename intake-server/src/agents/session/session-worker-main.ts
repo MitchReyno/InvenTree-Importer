@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import {
   CLEANUP_CHANNEL,
   cleanCredentials,
@@ -449,6 +450,7 @@ async function main(log: EventLog) {
             shutdown.signal,
           ),
         () => log.write('credential_cleanup_failed'),
+        systemClock,
       )
     }
     statusRequests = serveProviderStatusRequests(

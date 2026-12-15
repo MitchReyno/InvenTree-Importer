@@ -102,7 +102,7 @@ export function registerCredentialRoutes(
     async (request, reply) => {
       holdConnection(request, reply, 'claude')
       const released = await releaseCredential(context, request.body, commandDeadline('claude'))
-      requestCleanup(context.pool, context.config.profileId)
+      requestCleanup(context.pool, context.config.profileId, context.clock)
       return released
     },
   )

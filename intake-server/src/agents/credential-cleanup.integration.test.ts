@@ -380,7 +380,9 @@ describe('credential-cleanup', () => {
 
     // Before 10-minute retirement grace and 1-hour lost-reply window, nothing is deleted.
     await cleanCredentialKind(dbA.runner.pool, kind, guestSend)
-    assert.equal((await store.list()).versions.length, 5)
+    const beforeGrace = (await store.list()).versions.map((v) => v.version_id)
+    assert.equal(beforeGrace.length, 5)
+    assert.ok(beforeGrace.includes(vLost))
 
     // Past 10-minute retirement grace, while keeper holds vA1 in_use: A marks deleting, guest refuses.
     await dbA.db.pool.query(

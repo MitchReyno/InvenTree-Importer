@@ -2,10 +2,15 @@ import type { Pool, PoolClient } from 'pg'
 import { discardClient } from '#/db/database.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
 import { ProcessingError } from '#/processing/model.ts'
+import type { Clock } from '#/time/clock.ts'
 
 /** The owner must discard any connection still doing work when the race expires. */
-export async function beforeCredentialDeadline<T>(deadline: number, start: () => Promise<T>) {
-  const remaining = deadline - performance.now()
+export async function beforeCredentialDeadline<T>(
+  deadline: number,
+  start: () => Promise<T>,
+  clock: Pick<Clock, 'now'>,
+) {
+  const remaining = deadline - clock.now()
   if (remaining <= 0) {
     throw new ProcessingError('credential_unavailable', 503)
   }
@@ -15,7 +20,7 @@ export async function beforeCredentialDeadline<T>(deadline: number, start: () =>
   })
   try {
     const value = await Promise.race([start(), expiry])
-    if (performance.now() >= deadline) {
+    if (clock.now() >= deadline) {
       throw new ProcessingError('credential_unavailable', 503)
     }
     return value
@@ -30,6 +35,7 @@ export async function credentialReceipt<T>(
   deadline: number,
   phase: 'lookup' | 'acknowledged' | 'local',
   work: (client: PoolClient) => Promise<T>,
+  clock: Pick<Clock, 'now'>,
 ): Promise<T> {
   let opening: Promise<PoolClient> | undefined
   let client: PoolClient | undefined
@@ -41,18 +47,22 @@ export async function credentialReceipt<T>(
   }
 
   try {
-    client = await beforeCredentialDeadline(deadline, () => {
-      opening = pool.connect()
-      return opening
-    })
+    client = await beforeCredentialDeadline(
+      deadline,
+      () => {
+        opening = pool.connect()
+        return opening
+      },
+      clock,
+    )
     const connection = client
     connection.on('error', lost)
     if (phase !== 'lookup') {
-      await beforeCredentialDeadline(deadline, () => connection.query('BEGIN'))
+      await beforeCredentialDeadline(deadline, () => connection.query('BEGIN'), clock)
     }
-    const result = await beforeCredentialDeadline(deadline, () => work(connection))
+    const result = await beforeCredentialDeadline(deadline, () => work(connection), clock)
     if (phase !== 'lookup') {
-      await beforeCredentialDeadline(deadline, () => connection.query('COMMIT'))
+      await beforeCredentialDeadline(deadline, () => connection.query('COMMIT'), clock)
     }
     reusable = !disconnected
     return result

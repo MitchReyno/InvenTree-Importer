@@ -28,6 +28,7 @@ import { isSessionProfile } from '#/processing/session-policy.ts'
 import type { CredentialCommand } from './shared-vm/credential-command.ts'
 import type { StatusProvider } from './shared-vm/provider-status.ts'
 import type { CredentialCommandClient, WorkerCommandAnswer } from './credential-command-channel.ts'
+import { systemClock, type Clock } from '#/time/clock.ts'
 
 /** The receipt action shared by every credential command, so one key serves one change. */
 const RECEIPT_ACTION = 'agent_credential'
@@ -38,6 +39,7 @@ export interface CredentialCommandContext {
   config: ProcessingConfig
   worker: Pick<CredentialCommandClient, 'send'>
   locks: CommandLocks
+  clock: Pick<Clock, 'now' | 'wallNow' | 'epochMs'>
 }
 
 /**
@@ -80,13 +82,16 @@ export function commandLocks(lockPool: Pool) {
 
   const tryLock = async (identity: string, deadline: number) => {
     const opening = lockSession()
-    const client = await beforeCredentialDeadline(deadline, () => opening)
+    const client = await beforeCredentialDeadline(deadline, () => opening, systemClock)
     try {
-      const result = await beforeCredentialDeadline(deadline, () =>
-        client.query<{ locked: boolean }>(
-          'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
-          [identity],
-        ),
+      const result = await beforeCredentialDeadline(
+        deadline,
+        () =>
+          client.query<{ locked: boolean }>(
+            'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
+            [identity],
+          ),
+        systemClock,
       )
       return result.rows[0]?.locked === true ? { opening } : undefined
     } catch (error) {
@@ -100,8 +105,10 @@ export function commandLocks(lockPool: Pool) {
       return
     }
     const client = await opening
-    await beforeCredentialDeadline(deadline, () =>
-      client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [identity]),
+    await beforeCredentialDeadline(
+      deadline,
+      () => client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [identity]),
+      systemClock,
     ).catch(() => drop(opening, client))
   }
 
@@ -244,14 +251,18 @@ export async function mutateCredential<T>(
   return context.locks.hold(
     scope,
     async (held) => {
-      const prior = await credentialReceipt(context.pool, deadline, 'lookup', (client) =>
-        retainedResponse(client, scope, input.semantic),
+      const prior = await credentialReceipt(
+        context.pool,
+        deadline,
+        'lookup',
+        (client) => retainedResponse(client, scope, input.semantic),
+        context.clock,
       )
       if (prior !== undefined) {
         return prior as T
       }
       if (input.beforeSend) {
-        await credentialReceipt(context.pool, deadline, 'local', input.beforeSend)
+        await credentialReceipt(context.pool, deadline, 'local', input.beforeSend, context.clock)
       }
       // Another API process may hold the scope once this one's lock session is lost; checked again
       // just before publishing. Losing it later is safe: the worker sends a key to the guest once,
@@ -263,8 +274,12 @@ export async function mutateCredential<T>(
       const answer = await context.worker.send(input.command, input.key, budgetMs, held)
       const result = input.acknowledge(answer)
       // The first receipt for the key is the answer, should another process have stored one.
-      return (await credentialReceipt(context.pool, deadline, 'acknowledged', (client) =>
-        idempotent(client, scope, input.semantic, async () => result),
+      return (await credentialReceipt(
+        context.pool,
+        deadline,
+        'acknowledged',
+        (client) => idempotent(client, scope, input.semantic, async () => result),
+        context.clock,
       )) as T
     },
     deadline,

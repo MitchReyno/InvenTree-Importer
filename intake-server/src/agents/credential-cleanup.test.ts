@@ -21,7 +21,7 @@ describe('credential-cleanup', () => {
       (error) => {
         throw error
       },
-      Date.now,
+      { now: Date.now },
     )
     t.mock.timers.tick(61000)
     scheduler.request()
@@ -43,7 +43,7 @@ describe('credential-cleanup', () => {
       (error) => {
         throw error
       },
-      Date.now,
+      { now: Date.now },
     )
     await setImmediate()
     assert.deepEqual(times, [0])

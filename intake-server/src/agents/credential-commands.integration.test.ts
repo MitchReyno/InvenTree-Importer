@@ -1,3 +1,4 @@
+import { systemClock } from '#/time/clock.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -132,6 +133,7 @@ describe('credential-commands', () => {
       config: fixture.config,
       worker: client,
       locks: commandLocks(locks.pool),
+      clock: systemClock,
     }
     fixture.defer(async () => {
       await client.close()

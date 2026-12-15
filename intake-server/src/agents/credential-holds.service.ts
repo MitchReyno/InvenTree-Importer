@@ -22,6 +22,7 @@ import {
   type CredentialCommandContext,
 } from './credential-commands.ts'
 import { credentialReceipt } from './credential-receipt.service.ts'
+import type { Clock } from '#/time/clock.ts'
 import {
   type CredentialKind,
   activeHolds,
@@ -44,17 +45,23 @@ function requireGuest(context: CredentialCommandContext) {
 
 export async function listHolds(context: CredentialCommandContext, deadline: number) {
   requireGuest(context)
-  return credentialReceipt(context.pool, deadline, 'local', async (client) => {
-    await lockVmCredentials(client)
-    const rows = await activeHolds(client)
-    return {
-      holds: rows.map((row) => ({
-        ...row,
-        checked_at: row.checked_at.toISOString(),
-        expires_at: row.expires_at.toISOString(),
-      })),
-    }
-  })
+  return credentialReceipt(
+    context.pool,
+    deadline,
+    'local',
+    async (client) => {
+      await lockVmCredentials(client)
+      const rows = await activeHolds(client)
+      return {
+        holds: rows.map((row) => ({
+          ...row,
+          checked_at: row.checked_at.toISOString(),
+          expires_at: row.expires_at.toISOString(),
+        })),
+      }
+    },
+    context.clock,
+  )
 }
 
 async function checkCapacity(client: PoolClient, input: CredentialKind) {
@@ -71,6 +78,7 @@ async function checkCapacity(client: PoolClient, input: CredentialKind) {
 function checkedHold(
   input: CredentialCheckDto,
   answer: WorkerCommandAnswer | undefined,
+  clock: Pick<Clock, 'wallNow'>,
 ): CredentialHoldDto {
   if (answer?.outcome === 'refused') {
     throw new ProcessingError('credential_refused', 422)
@@ -86,7 +94,7 @@ function checkedHold(
   ) {
     throw refusedAnswer(answer, true)
   }
-  const checkedAt = new Date()
+  const checkedAt = clock.wallNow()
   return {
     provider: input.provider,
     authentication: input.authentication,
@@ -119,14 +127,20 @@ export async function checkCredential(
   return context.locks.hold(
     scope,
     async (held) => {
-      const prior = await credentialReceipt(context.pool, deadline, 'local', async (client) => {
-        const replay = await retainedResponse(client, scope, semantic)
-        if (replay !== undefined) {
-          return { replay: replay as CredentialHoldDto, ownerId: '' }
-        }
-        await checkCapacity(client, input)
-        return { replay: undefined, ownerId: await credentialOwnerId(client) }
-      })
+      const prior = await credentialReceipt(
+        context.pool,
+        deadline,
+        'local',
+        async (client) => {
+          const replay = await retainedResponse(client, scope, semantic)
+          if (replay !== undefined) {
+            return { replay: replay as CredentialHoldDto, ownerId: '' }
+          }
+          await checkCapacity(client, input)
+          return { replay: undefined, ownerId: await credentialOwnerId(client) }
+        },
+        context.clock,
+      )
       if (prior.replay !== undefined) {
         return prior.replay
       }
@@ -155,14 +169,19 @@ export async function checkCredential(
         budgetLeft(deadline, RECEIPT_RESERVE_MS),
         held,
       )
-      const hold = checkedHold(input, answer)
-      return (await credentialReceipt(context.pool, deadline, 'acknowledged', (client) =>
-        idempotent(client, scope, semantic, async () => {
-          // Another check can finish while the guest is working. Never evict its hold.
-          await checkCapacity(client, input)
-          await insertHold(client, hold)
-          return hold
-        }),
+      const hold = checkedHold(input, answer, context.clock)
+      return (await credentialReceipt(
+        context.pool,
+        deadline,
+        'acknowledged',
+        (client) =>
+          idempotent(client, scope, semantic, async () => {
+            // Another check can finish while the guest is working. Never evict its hold.
+            await checkCapacity(client, input)
+            await insertHold(client, hold)
+            return hold
+          }),
+        context.clock,
       )) as CredentialHoldDto
     },
     deadline,
@@ -181,14 +200,19 @@ export async function releaseCredential(
     resourceKey: 'release',
     key: input.idempotency_key,
   }
-  return credentialReceipt(context.pool, deadline, 'local', (client) =>
-    idempotent(client, scope, { hold_id: input.hold_id }, async () => {
-      await lockVmCredentials(client)
-      if (!(await markReleased(client, input.hold_id))) {
-        throw new ProcessingError('credential_hold_unavailable', 409)
-      }
-      return { hold_id: input.hold_id, released: true }
-    }),
+  return credentialReceipt(
+    context.pool,
+    deadline,
+    'local',
+    (client) =>
+      idempotent(client, scope, { hold_id: input.hold_id }, async () => {
+        await lockVmCredentials(client)
+        if (!(await markReleased(client, input.hold_id))) {
+          throw new ProcessingError('credential_hold_unavailable', 409)
+        }
+        return { hold_id: input.hold_id, released: true }
+      }),
+    context.clock,
   )
 }
 
@@ -198,8 +222,12 @@ export async function codexHoldCommand(
   deadline: number,
 ) {
   requireGuest(context)
-  const ownerId = await credentialReceipt(context.pool, deadline, 'local', (client) =>
-    credentialOwnerId(client),
+  const ownerId = await credentialReceipt(
+    context.pool,
+    deadline,
+    'local',
+    (client) => credentialOwnerId(client),
+    context.clock,
   )
   const command: CredentialCommand =
     body.action === 'start'
@@ -231,7 +259,11 @@ export async function codexHoldCommand(
   )
 }
 
-async function rememberSignIn(client: PoolClient, version: string): Promise<CredentialHoldDto> {
+async function rememberSignIn(
+  client: PoolClient,
+  version: string,
+  clock: Pick<Clock, 'wallNow'>,
+): Promise<CredentialHoldDto> {
   await lockVmCredentials(client)
   const rows = await activeHolds(client)
   const signIns = rows.filter(
@@ -252,7 +284,7 @@ async function rememberSignIn(client: PoolClient, version: string): Promise<Cred
   if (signIns.length >= MAX_HELD_PER_KIND) {
     throw new ProcessingError('credential_hold_limit', 409)
   }
-  const now = new Date()
+  const now = clock.wallNow()
   const hold: CredentialHoldDto = {
     provider: 'codex',
     authentication: 'subscription',
@@ -272,8 +304,12 @@ export async function pollCodexHold(
   deadline: number,
 ): Promise<CodexHoldStatusDto> {
   requireGuest(context)
-  const ownerId = await credentialReceipt(context.pool, deadline, 'local', (client) =>
-    credentialOwnerId(client),
+  const ownerId = await credentialReceipt(
+    context.pool,
+    deadline,
+    'local',
+    (client) => credentialOwnerId(client),
+    context.clock,
   )
   const answer = await context.worker.send(
     { provider: 'codex', action: 'poll_sign_in_hold', login_id: body.login_id, owner_id: ownerId },
@@ -295,8 +331,12 @@ export async function pollCodexHold(
     }
   }
   if (answer.outcome === 'held') {
-    const hold = await credentialReceipt(context.pool, deadline, 'acknowledged', (client) =>
-      rememberSignIn(client, answer.version_id),
+    const hold = await credentialReceipt(
+      context.pool,
+      deadline,
+      'acknowledged',
+      (client) => rememberSignIn(client, answer.version_id, context.clock),
+      context.clock,
     )
     return { state: 'held', hold }
   }

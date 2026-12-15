@@ -287,7 +287,7 @@ async function main(log: EventLog) {
         worker: credentialCommandClient(commandReplyDb.pool, db.pool, processing),
         locks: commandLocks(commandLockDb.pool),
       }
-      registerAgents(server, db.pool, processing, undefined, credentials)
+      registerAgents(server, db.pool, processing, undefined, credentials, systemClock)
       healthDb = database(process.env.INTAKE_DATABASE_URL!, 1)
       // Fixed for this process: the deployment it was started with and its designation.
       const writes = await applyTarget(db.pool, runtime.deploymentId, config.targetId)

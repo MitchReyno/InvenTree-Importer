@@ -4,6 +4,7 @@ import { vmAgentProfile } from '#/processing/session-policy.ts'
 import type { Pool } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
+import type { Clock } from '#/time/clock.ts'
 import type { CommandRunner } from './credential-command-channel.ts'
 import {
   credentialOwnerId,
@@ -137,7 +138,7 @@ const PERIOD_MS = 10 * MIN_PASS_MS
 export function scheduleCleanup(
   run: () => Promise<void>,
   failed: (error: unknown) => void,
-  now = () => performance.now(),
+  clock: Pick<Clock, 'now'>,
 ) {
   let active: Promise<void> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
@@ -149,7 +150,7 @@ export function scheduleCleanup(
     if (closed || retry) {
       return
     }
-    const wait = last + MIN_PASS_MS - now()
+    const wait = last + MIN_PASS_MS - clock.now()
     if (wait > 0) {
       retry = setTimeout(() => {
         retry = undefined
@@ -162,7 +163,7 @@ export function scheduleCleanup(
       queued = true
       return
     }
-    last = now()
+    last = clock.now()
     active = run()
       .catch(failed)
       .finally(() => {
@@ -200,8 +201,12 @@ export async function cleanCredentials(pool: Pool, send: CommandRunner, signal: 
 }
 
 /** Best-effort wakeup. The worker also runs on its own schedule. */
-export function requestCleanup(pool: Pool, profile?: string) {
+export function requestCleanup(
+  pool: Pool,
+  profile: string | undefined,
+  clock: Pick<Clock, 'epochMs'>,
+) {
   if (vmAgentProfile(profile)) {
-    void notifyBefore(pool, CLEANUP_CHANNEL, '', Date.now() + 1000).catch(() => {})
+    void notifyBefore(pool, CLEANUP_CHANNEL, '', clock.epochMs() + 1000).catch(() => {})
   }
 }

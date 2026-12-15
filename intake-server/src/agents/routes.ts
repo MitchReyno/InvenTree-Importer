@@ -32,6 +32,7 @@ import {
 } from './provider-status.ts'
 import { registerCredentialRoutes } from './credential-routes.ts'
 import type { CredentialCommandContext } from './credential-commands.ts'
+import type { Clock } from '#/time/clock.ts'
 
 /** Refusals a reload of what is saved resolves: a conflict, or a save whose outcome is unknown. */
 const RELOAD_RECOVERY = new Set([
@@ -51,6 +52,7 @@ export function registerAgents(
   config: ProcessingConfig,
   guestStatus: GuestStatusSource = workerStatusSource(pool, config),
   credentials?: Pick<CredentialCommandContext, 'worker' | 'locks'>,
+  clock?: Pick<Clock, 'now' | 'wallNow' | 'epochMs'>,
 ) {
   app.register(async (scope) => {
     scope.setErrorHandler((error, request, reply) => {
@@ -69,7 +71,9 @@ export function registerAgents(
       '/api/v1/agent-settings',
       { schema: { response: { 200: schemas.AgentSettings } } },
       () => {
-        requestCleanup(pool, config.profileId)
+        if (clock) {
+          requestCleanup(pool, config.profileId, clock)
+        }
         return readAgentSettings(pool, config)
       },
     )
@@ -87,7 +91,9 @@ export function registerAgents(
             ? ((await guestStatus(false)).statuses?.hostKeys ?? {})
             : undefined
         const result = await saveAgentSettings(pool, config, request.body, hostKeys)
-        requestCleanup(pool, config.profileId)
+        if (clock) {
+          requestCleanup(pool, config.profileId, clock)
+        }
         guestStatus.invalidate?.()
         return result
       },
@@ -96,7 +102,9 @@ export function registerAgents(
       '/api/v1/agents/readiness',
       { schema: { response: { 200: schemas.AgentReadiness } } },
       () => {
-        requestCleanup(pool, config.profileId)
+        if (clock) {
+          requestCleanup(pool, config.profileId, clock)
+        }
         return readReadiness(pool, config, guestStatus, credentials?.worker)
       },
     )
@@ -117,8 +125,12 @@ export function registerAgents(
           request.query.credentials === 'true' ? { worker: credentials?.worker } : undefined,
         ),
     )
-    if (credentials) {
-      registerCredentialRoutes(scope, { pool, config, ...credentials }, guestStatus.invalidate)
+    if (credentials && clock) {
+      registerCredentialRoutes(
+        scope,
+        { pool, config, ...credentials, clock },
+        guestStatus.invalidate,
+      )
     }
     // Stored session state only, so a live hint can refresh it without probing a provider.
     scope.get(

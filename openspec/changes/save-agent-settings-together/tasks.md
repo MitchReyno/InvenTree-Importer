@@ -225,7 +225,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - [x] 4.2 RED: add the failing route and PG tests.
 - [x] 4.3 GREEN: implement contracts, the migration, hold records and routes, with each route's deadline passed through its lock and receipt write.
 - [x] 4.4 Refactor within the credential command module.
-- [ ] 4.5 Run the checks above, and record results and limits in the PR description. PR-C closes #475 (`Fixes #475`), because task 4 bounds all pool, lock and receipt writes on both the new and legacy credential command paths and removes its TODO.
+- [x] 4.5 Run the checks above, and record results and limits in the PR description. PR-C closes #475 (`Fixes #475`), because task 4 bounds all pool, lock and receipt writes on both the new and legacy credential command paths and removes its TODO.
 
 ## 5. Whole-page validation, the one-transaction save and clean-up
 
@@ -282,7 +282,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - [x] 5.2.8 A host-profile save with a working worker-environment key saves an unrelated edit, and one with no key is refused as today.
 - [x] 5.3 GREEN: implement validation, the marker gate, the transaction, dispatch by version and clean-up.
 - [x] 5.4 Refactor the save into named stages (replay and revision, validate, write, after-commit), keeping their order visible.
-- [ ] 5.5 Run the checks above, including the seed search, and record results and limits in the PR description.
+- [x] 5.5 Run the checks above, including the seed search, and record results and limits in the PR description.
 
 ## 6. Readiness read
 
@@ -307,7 +307,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 - [x] 6.1 Confirm the provider status cache, the sign-in failure read, and where task 2 and 3's turn identities are stored.
 - [x] 6.2 RED: add the failing readiness tests.
 - [x] 6.3 GREEN: implement the read and route.
-- [ ] 6.4 Run the checks above, and record results in the PR description.
+- [x] 6.4 Run the checks above, and record results in the PR description.
 
 ## 7. One page form and the Save bar
 

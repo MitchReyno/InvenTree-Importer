@@ -38,26 +38,32 @@ export async function checkProvider(
   const key = { provider, ...input }
 
   const verify = (completed?: { order?: string; result: ProviderCheckResultDto['result'] }) =>
-    credentialReceipt(context.pool, deadline, 'local', async (client) => {
-      await lockVmCredentials(client)
-      const rows = await credentialResolutions(client)
-      const selected = rows.find(
-        (row) => row.provider === provider && row.authentication === input.authentication,
-      )
-      if (selected?.version_id !== input.version_id) {
-        throw new ProcessingError('credential_changed', 409)
-      }
-      if (!completed) {
-        return provider === 'claude' && input.authentication === 'subscription'
-          ? nextTokenCheck(client)
-          : undefined
-      }
-      if (completed.order) {
-        await recordTokenCheck(client, input.version_id, completed.order, completed.result)
-      }
-      await requestVersionRead(client, key)
-      return undefined
-    })
+    credentialReceipt(
+      context.pool,
+      deadline,
+      'local',
+      async (client) => {
+        await lockVmCredentials(client)
+        const rows = await credentialResolutions(client)
+        const selected = rows.find(
+          (row) => row.provider === provider && row.authentication === input.authentication,
+        )
+        if (selected?.version_id !== input.version_id) {
+          throw new ProcessingError('credential_changed', 409)
+        }
+        if (!completed) {
+          return provider === 'claude' && input.authentication === 'subscription'
+            ? nextTokenCheck(client)
+            : undefined
+        }
+        if (completed.order) {
+          await recordTokenCheck(client, input.version_id, completed.order, completed.result)
+        }
+        await requestVersionRead(client, key)
+        return undefined
+      },
+      context.clock,
+    )
 
   const order = await verify()
   const answer = await context.worker.send(

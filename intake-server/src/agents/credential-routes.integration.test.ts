@@ -9,6 +9,7 @@ import { processingFixture } from '#test/support/processing.ts'
 import type { Pool } from 'pg'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
+import { systemClock } from '#/time/clock.ts'
 import { registerAgents } from '#/agents/routes.ts'
 import {
   commandLocks,
@@ -76,10 +77,17 @@ describe('credential-routes', () => {
       },
     }
     const locks = commandLocks(pool)
-    registerAgents(app, pool, profile, async () => ({ statuses: undefined, readAt: new Date() }), {
-      worker,
-      locks,
-    })
+    registerAgents(
+      app,
+      pool,
+      profile,
+      async () => ({ statuses: undefined, readAt: new Date() }),
+      {
+        worker,
+        locks,
+      },
+      systemClock,
+    )
     t.after(() => app.close())
     t.after(() => locks.close())
     return { app, sent }
@@ -621,6 +629,7 @@ describe('credential-routes', () => {
         },
       },
       locks: commandLocks(noDatabase),
+      clock: systemClock,
     }
     await assert.rejects(readClaudeCredential(context, performance.now() - 1), {
       code: 'credential_unavailable',
