@@ -14,7 +14,7 @@ import {
   sessionFailure,
 } from '#/agents/failure-model.ts'
 import { decideContinuation } from '#/agents/session/continuation.service.ts'
-import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
+import { nativeTurnOutcome } from './shared-vm/turns/native-outcome.ts'
 import { describe } from 'node:test'
 
 describe('session-failures', () => {

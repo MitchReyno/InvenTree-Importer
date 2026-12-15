@@ -1068,7 +1068,7 @@ it('preserves the unconfirmed lock across seeded sequences of reopening, boundar
       onChanged.mockReset()
 
       const gate = historyGate()
-      // The guest's account, as intake-server/src/agents/shared-vm/codex-login.ts `perform` keeps it.
+      // The guest's account, as intake-server/src/agents/shared-vm/credentials/codex-login.ts `perform` keeps it.
       let vmState: 'disconnected' | 'pending' | 'connected' =
         seed % 2 === 0 ? 'connected' : 'disconnected'
       let pendingLoginId: string | undefined

@@ -71,7 +71,7 @@ import {
   type HeldCapacityChecks,
 } from '#/agents/held-capacity.service.ts'
 import { evidenceImageMode } from '#/agents/tools/handlers.service.ts'
-import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
+import { evidenceDelivery } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'
 import { drivingTurns } from './driving-turns.ts'
@@ -94,7 +94,7 @@ import {
   credentialCommandServer,
   type WorkerCommandAnswer,
 } from '#/agents/credential-command-channel.ts'
-import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'

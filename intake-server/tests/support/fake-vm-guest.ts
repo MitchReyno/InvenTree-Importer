@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { connect } from 'node:tls'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
-import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
+import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turns/turn-claimed.ts'
 
 const pair = process.env.FAKE_GUEST_PAIR!
 const log = process.env.FAKE_GUEST_LOG!

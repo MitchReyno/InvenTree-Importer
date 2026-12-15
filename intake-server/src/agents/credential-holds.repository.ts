@@ -1,4 +1,4 @@
-import type { DefaultFact } from './shared-vm/credential-versions.ts'
+import type { DefaultFact } from './shared-vm/credentials/credential-versions.ts'
 import type { Pool, PoolClient } from 'pg'
 import type { CredentialHoldDto } from '@invimport/contracts'
 

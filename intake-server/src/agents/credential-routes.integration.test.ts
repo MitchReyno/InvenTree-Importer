@@ -18,7 +18,7 @@ import {
   readClaudeCredential,
 } from '#/agents/credential-commands.service.ts'
 import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts'
-import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -116,7 +116,7 @@ describe('credential-routes', () => {
     const { app } = server(
       t,
       async ({ command }) => {
-        // shared-vm/credential-command.ts checks the named Claude token without promoting it.
+        // shared-vm/credentials/credential-command.ts checks the named Claude token without promoting it.
         assert.deepEqual(command, { provider, kind: 'token', action: 'recheck', version_id })
         return { provider, outcome: 'rechecked', version_id, result }
       },
@@ -157,7 +157,7 @@ describe('credential-routes', () => {
     const { app, sent } = server(
       t,
       async ({ command }) => {
-        // shared-vm/api-key.ts rechecks the exact stored ID and retains the result there.
+        // shared-vm/credentials/api-key.ts rechecks the exact stored ID and retains the result there.
         assert.deepEqual(command, { provider, kind: 'key', action: 'recheck', version_id })
         return {
           provider,
@@ -219,7 +219,7 @@ describe('credential-routes', () => {
       })
     await save('0', first)
     let replace = false
-    // shared-vm/credential-command.ts returns only this version's cached check on key status.
+    // shared-vm/credentials/credential-command.ts returns only this version's cached check on key status.
     const { app } = server(
       t,
       async ({ command }) => {
@@ -422,7 +422,7 @@ describe('credential-routes', () => {
       outcome: 'held',
       version_id: version,
     }
-    // shared-vm/codex-login.ts keeps completion until its deadline. Another poll
+    // shared-vm/credentials/codex-login.ts keeps completion until its deadline. Another poll
     // can return that ID after this page has released the credential.
     const replies = [pending, pending, completed, completed, completed]
     const { app, sent } = server(t, async () => replies.shift(), fixture.config, fixture.api.pool)

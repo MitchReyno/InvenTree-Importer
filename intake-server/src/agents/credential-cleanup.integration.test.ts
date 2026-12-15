@@ -8,8 +8,8 @@ import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { cleanCredentialKind } from './credential-cleanup.service.ts'
 import type { CommandRunner } from './credential-command-channel.ts'
-import { VersionStore } from './shared-vm/credential-versions.ts'
-import { claudeVersionRunner } from './shared-vm/credential-command.ts'
+import { VersionStore } from './shared-vm/credentials/credential-versions.ts'
+import { claudeVersionRunner } from './shared-vm/credentials/credential-command.ts'
 
 describe('credential-cleanup', () => {
   test('a save while listing protects the adopted version and a deleted expired hold stays expired', async (t) => {
@@ -42,7 +42,7 @@ describe('credential-cleanup', () => {
         problems: [{ field: 'credentials.claude.api_key', code: 'expired_hold' }],
       })
     const deleted: string[] = []
-    // shared-vm/api-key.ts lists checked versions and answers a successful delete by ID.
+    // shared-vm/credentials/api-key.ts lists checked versions and answers a successful delete by ID.
     await cleanCredentialKind(
       fixture.runner.pool,
       { provider, authentication },
@@ -106,7 +106,7 @@ describe('credential-cleanup', () => {
     let lose = true
     const send: CommandRunner = async (command) => {
       const provider = 'claude'
-      // shared-vm/credential-command.ts list and idempotent delete after a guest reset.
+      // shared-vm/credentials/credential-command.ts list and idempotent delete after a guest reset.
       if (command.action === 'list') {
         const lock = await pool.query(
           "SELECT pg_try_advisory_xact_lock(hashtextextended('agent-vm-credentials',0)) AS free",
@@ -228,7 +228,7 @@ describe('credential-cleanup', () => {
       [lostFromA, { owner_id: ownerA, checked: 'provider', age_ms: () => lostAgeMs }],
     ])
 
-    // Models shared-vm/api-key.ts list and ownership-checked delete.
+    // Models shared-vm/credentials/api-key.ts list and ownership-checked delete.
     const guestSend: CommandRunner = async (command) => {
       if (command.action === 'list') {
         return {

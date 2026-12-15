@@ -7,10 +7,10 @@ import type { SessionDriverContext } from '#/agents/session/session-runner.servi
 import { nativeDriver } from '#/agents/session/turn-runtime.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { join } from 'node:path'
-import { TOKEN_FILENAME } from './claude-token-reader.ts'
-import { keepClaudeTranscripts } from './claude-transcripts.ts'
-import { startMcpProxy } from './mcp-proxy.ts'
-import type { EvidenceDelivery } from './stage-evidence.ts'
+import { TOKEN_FILENAME } from '#/agents/shared-vm/credentials/claude-token-reader.ts'
+import { keepClaudeTranscripts } from '#/agents/shared-vm/claude-transcripts.ts'
+import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
+import type { EvidenceDelivery } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 
 /**
  * The items the provider accepted this turn. A lot group numbers its items per turn across its

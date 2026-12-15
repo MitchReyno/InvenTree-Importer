@@ -15,7 +15,7 @@ import {
 import { credentialReceipt } from './credential-receipt.service.ts'
 import { credentialResolutions, lockVmCredentials } from './credential-holds.repository.ts'
 import { requestVersionRead, type VersionKey } from './model-catalog/vm-catalog.repository.ts'
-import type { CredentialCommand } from './shared-vm/credential-command.ts'
+import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 
 function recheckCommand({ provider, authentication, version_id }: VersionKey): CredentialCommand {
   if (authentication === 'api_key') {

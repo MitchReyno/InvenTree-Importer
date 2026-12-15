@@ -7,7 +7,7 @@ import {
   replaceObservedDefault,
   type CredentialKind,
 } from './credential-holds.repository.ts'
-import type { DefaultFact } from './shared-vm/credential-versions.ts'
+import type { DefaultFact } from './shared-vm/credentials/credential-versions.ts'
 
 /**
  * Records the guest default a reply reported. Generations compare only inside an epoch; across

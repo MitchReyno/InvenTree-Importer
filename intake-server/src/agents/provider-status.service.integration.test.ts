@@ -68,7 +68,7 @@ describe('provider-status', () => {
                 version_id,
               })
               if (rotate) await select(replacement)
-              // shared-vm/api-key.ts reads the last result for the requested version without checking again.
+              // shared-vm/credentials/api-key.ts reads the last result for the requested version without checking again.
               return {
                 provider: 'claude',
                 kind: 'key',
@@ -96,7 +96,7 @@ describe('provider-status', () => {
       checked_at: null,
       saved_at: null,
     })
-    // shared-vm/api-key.ts returns missing when a reset has lost the selected version.
+    // shared-vm/credentials/api-key.ts returns missing when a reset has lost the selected version.
     const missing = await readReadiness(
       fixture.api.pool,
       fixture.config,

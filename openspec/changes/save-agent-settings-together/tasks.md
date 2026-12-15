@@ -93,7 +93,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - Claude's subscription list in the guest is read from the models endpoint with the token version in use, falling back to the CLI `initialize` read on the OAuth refusal.
 
 - Scope and approach:
-  - `intake-server/src/agents/shared-vm/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`, `native-turn.ts` (read the token from the mounted version) and `credential-status.ts`.
+  - `intake-server/src/agents/shared-vm/credentials/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`, `native-turn.ts` (read the token from the mounted version) and `credential-status.ts`.
   - Bridge scripts: `personal-claude.sh` creates `claude-versions` and mounts it, with the egress directory, only into `bench-claude-management`, which starts `providerProxy` for its checks, and read-only into the Claude catalogue container. The Codex counterpart creates `codex-versions` and mounts it only into `bench-codex-management`. Each mounts its directories by name.
   - Turns mount the guest default through the turn keeper (task 13), which resolves `default` when it journals a run and holds the version until the run's containers are gone; `session/session-adapters.ts` drops its `use.lock` `flock` wrapper (design decision 7). Task 14 adds `go <version_id>` and `go probe`.
   - The rollback conversion (design decision 7).

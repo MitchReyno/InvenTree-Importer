@@ -10,7 +10,7 @@ import type {
 } from '@invimport/contracts'
 import { idempotent, retainedResponse } from '#/db/authority.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import type { CredentialCommand } from './shared-vm/credential-command.ts'
+import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
 import type { WorkerCommandAnswer } from './credential-command-channel.ts'
 import {
   codexAcknowledgement,

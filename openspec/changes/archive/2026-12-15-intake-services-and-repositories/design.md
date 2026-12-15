@@ -6,8 +6,8 @@ The [proposal](proposal.md) gives the measurements. In short: 186 of the intake 
 
 The relevant rules already exist, but nothing checks them:
 
-- [`intake-server/ARCHITECTURE.md`](../../../intake-server/ARCHITECTURE.md) says modules coordinate "rather than query each other's SQL internals", sets one global lock order, and keeps authority SQL (advisory locks, stream heads, grants, the dependency-closure CTE) explicit.
-- [`intake-server/CODE_GUIDELINES.md`](../../../intake-server/CODE_GUIDELINES.md) requires that "transactions should show ordered steps with named results, including authorization, locks, committed intent, send and checkpoint".
+- [`intake-server/ARCHITECTURE.md`](../../../../intake-server/ARCHITECTURE.md) says modules coordinate "rather than query each other's SQL internals", sets one global lock order, and keeps authority SQL (advisory locks, stream heads, grants, the dependency-closure CTE) explicit.
+- [`intake-server/CODE_GUIDELINES.md`](../../../../intake-server/CODE_GUIDELINES.md) requires that "transactions should show ordered steps with named results, including authorization, locks, committed intent, send and checkpoint".
 - `db/database.ts` gives every query the caller's client, with no nested transaction or retry.
 
 This change and its layer rules cover the intake PostgreSQL data layer only. Two SQLite stores are out of scope and stay untouched: the guest credential store (`agents/shared-vm/claude-credential.ts`), which is guest-facing, and the media dispatcher's process lock (`media/local-dispatcher-main.ts`). PR-E and PR-H confirm they are unchanged.
@@ -20,7 +20,7 @@ This change adds no runtime behaviour. Its complexity is in the size of the move
 - Use cases live in `*.service.ts` files, and other modules reach an owner's data only through those services, apart from the listed exceptions.
 - **Behaviour neutrality.** Statement text, results, locks, transaction boundaries and statement order are unchanged. The [non-goals](proposal.md#scope-and-non-goals) list what is out.
 - The lock order and the "intent, send, checkpoint" sequence stay readable in the service that runs them.
-- Tests move with their code under the [intake tests-by-name layout](../archive/2026-12-13-intake-tests-by-name/design.md#location-rules), and every tier keeps the same tests.
+- Tests move with their code under the [intake tests-by-name layout](../2026-12-13-intake-tests-by-name/design.md#location-rules), and every tier keeps the same tests.
 - Each PR is reviewable as a mechanical move, and conflicts with in-flight work stay short.
 
 ## Decisions and alternatives
@@ -236,7 +236,7 @@ The rule the refactor keeps is: **every statement runs unchanged, with the same 
 
 1. **The tests run the same and pass.** Every test runs with the same outcome on the exact base and the exact head, in every tier. The PostgreSQL and process tiers run the real transactions, locks and workers, as [tests move with their code](#tests-move-with-their-code-into-the-test-kinds-layout) sets out.
 2. **The diff reads as a move.** The SQL text sent to PostgreSQL moves byte for byte, including the whitespace inside a multiline literal; only the TypeScript around it may be re-indented. Reviewers read them with `git diff --color-moved=dimmed-zebra`. Any moved line that is not dimmed is a change, and the PR body explains it. The expected explanations are an exact-duplicate merge, a renamed parameter, or a changed import.
-   Where moving a statement unchanged would break the [written-values rule](../../../intake-server/CODE_GUIDELINES.md), the rule wins. A literal or SQL-computed value the statement wrote or limited a read by becomes a bound parameter that the service passes, equal to the old value. Each such text change is listed in `notes.md` and the PR body, with the old and new text and why the bound value is the same.
+   Where moving a statement unchanged would break the [written-values rule](../../../../intake-server/CODE_GUIDELINES.md), the rule wins. A literal or SQL-computed value the statement wrote or limited a read by becomes a bound parameter that the service passes, equal to the old value. Each such text change is listed in `notes.md` and the PR body, with the old and new text and why the bound value is the same.
 3. **An adversarial pass compares each service function with the code it replaced.** It is recorded in `notes.md` and checks:
    - the lock calls and their order;
    - where the transaction opens and closes, including savepoints;

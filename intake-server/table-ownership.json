@@ -410,6 +410,29 @@
     {
       "producer": {
         "owner": "agents",
+        "file": "src/agents/session/group-lanes.repository.ts",
+        "name": "laneConditions",
+        "fingerprint": "9cc3ddbb8dc8af77"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/agents/session/group-lanes.repository.ts",
+          "function": "selectLaneItems",
+          "fingerprint": "b810f3c50ca090e5",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/group-lanes.repository.ts",
+          "function": "selectLanePendingCount",
+          "fingerprint": "b982af28db5fb69c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "agents",
         "file": "src/agents/session/session-list.repository.ts",
         "name": "CLASSIFIED_SESSIONS",
         "fingerprint": "d22aa416279cfac6"
@@ -531,6 +554,29 @@
           "file": "src/agents/tools/inbox.repository.ts",
           "function": "selectPendingCount",
           "fingerprint": "eede0f68a0ed67ae",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "agents",
+        "file": "src/agents/tools/inbox.repository.ts",
+        "name": "MATCH_ITEMS",
+        "fingerprint": "2eec6dd719f60ab4"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "selectAcknowledgedMatchItems",
+          "fingerprint": "17f0c5a0bca71a53",
+          "count": 1
+        },
+        {
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "selectPendingMatchItems",
+          "fingerprint": "ed6b79345bc9080c",
           "count": 1
         }
       ]

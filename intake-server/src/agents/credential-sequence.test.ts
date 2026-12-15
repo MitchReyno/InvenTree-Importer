@@ -68,7 +68,7 @@ function run(seed: number, trace: string[]) {
     for (const entry of guest.values()) {
       entry.age_ms += 60000
     }
-    // shared-vm/credential-command.ts check creates an immutable guest version bound to owner_id.
+    // shared-vm/credentials/credential-command.ts check creates an immutable guest version bound to owner_id.
     // A lost answer creates no server hold. Removal needs matching owner_id and keeper retirement.
     switch (event) {
       case 'check':

@@ -1457,6 +1457,7 @@ function analyse({ files, migrations, map }) {
 
   // Fragment edges match the map exactly.
   // TODO(#823): producers group by owner and fingerprint, so a same-module copy passes as the original.
+  // TODO(#918): a producer called inside a helper's standalone condition gets no edge.
   const computedEdges = new Map()
   for (const edge of tree.edges) {
     const producerKey = `${edge.producer.owner}\0${edge.producer.fingerprint}`

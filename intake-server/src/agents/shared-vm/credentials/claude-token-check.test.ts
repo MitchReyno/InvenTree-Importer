@@ -1,7 +1,7 @@
 import { systemClock } from '#/time/clock.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkClaudeToken } from '#/agents/shared-vm/claude-token-check.ts'
+import { checkClaudeToken } from './claude-token-check.ts'
 import { describe } from 'node:test'
 import { recordingLog } from '#/events/log.ts'
 

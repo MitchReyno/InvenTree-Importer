@@ -120,7 +120,7 @@ const relayTurns = Number(relayTurnsSetting)
 
 // A subscription relay also carries its provider's status connection, its credential command
 // connection and its model catalogue connections. The credential service is the TLS client on
-// each (see intake-server/src/agents/shared-vm/provider-status.ts, credential-command.ts and
+// each (see intake-server/src/agents/shared-vm/provider-status.ts, credentials/credential-command.ts and
 // model-catalog.ts, which also name the sockets); this end only moves bytes.
 // `INTAKE_VM_STATUS_FORWARDING=0` carries turns only, and starts nothing in the credential and
 // catalogue services.
@@ -276,7 +276,7 @@ const status = statusContainer
       carryStatus(catalogContainer, catalogSocket).catch(() => {}),
     ])
   : undefined
-/** The guest's claim report: TURN_CLAIMED_MARKER in intake-server/src/agents/shared-vm/turn-claimed.ts. */
+/** The guest's claim report: TURN_CLAIMED_MARKER in intake-server/src/agents/shared-vm/turns/turn-claimed.ts. */
 const TURN_CLAIMED_MARKER = 'bench-turn-claimed'
 /** How long a lane that ended unclaimed waits, so a refusing coordinator can't make it spin. */
 const UNCLAIMED_RETRY_MS = 500

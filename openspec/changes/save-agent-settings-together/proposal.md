@@ -66,7 +66,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
 **Credentials**
 
 - Credential changes take effect when the dialog confirms them: Claude token save and remove (`ClaudeTokenDialog.tsx`), and ChatGPT sign-in, cancel and disconnect (`ChatGPTSignInDialog.tsx`).
-- They travel through the intake API's credential commands (`intake-server/src/agents/credential-commands.service.ts`), sealed Postgres notifications and the paired worker, to the guest credential processes (`intake-server/src/agents/shared-vm/credential-command.ts`).
+- They travel through the intake API's credential commands (`intake-server/src/agents/credential-commands.service.ts`), sealed Postgres notifications and the paired worker, to the guest credential processes (`intake-server/src/agents/shared-vm/credentials/credential-command.ts`).
 - A Claude token gets only a shape check (`^sk-ant-oat01-…`) before it is stored in the guest's SQLite store under a revision compare-and-swap (`claude-credential.ts`).
 - The Claude management container, which runs these commands, sits on Docker's default network and has no egress socket. Only the catalogue container reaches Anthropic, through the Anthropic-only egress socket (`tooling/deployment/bridge/personal-claude.sh`).
 - A ChatGPT sign-in is staged in `/run/codex-state/login-*` and renamed onto `/run/codex-state/account` as soon as the device flow completes (`codex-login.ts:531-583`).
@@ -171,7 +171,7 @@ None. The behaviour extends existing capabilities.
 - `agents/environment.ts` and `shared-vm/native-turn.ts`: guest API keys.
 - `model-catalog`: API-key reads in the guest, and `guestReader` taking the list's source (`api` or `cli`) from the guest's answer.
 - `shared-vm/credential-catalog.ts`: the Claude reader calls the models endpoint with the saved token, falling back to the CLI read.
-- Guest credential processes (`shared-vm/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`) and a new guest key store.
+- Guest credential processes (`shared-vm/credentials/credential-command.ts`, `claude-credential.ts`, `codex-login.ts`) and a new guest key store.
 - A migration adding hold records, the in-use rows and each VM attempt's credential version.
 
 **Deployment**

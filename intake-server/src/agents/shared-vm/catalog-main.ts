@@ -3,10 +3,10 @@
 // container's network. It mounts the token versions read-only.
 import '#/time/install.ts'
 import { systemClock } from '#/time/clock.ts'
-import { catalogByMethod, keyCatalogReader } from './api-key.ts'
+import { catalogByMethod, keyCatalogReader } from './credentials/api-key.ts'
 import { providerProxy } from './provider-proxy.ts'
-import { claudeCatalogReader, startCatalogService } from './credential-catalog.ts'
-import { VersionStore } from './credential-versions.ts'
+import { claudeCatalogReader, startCatalogService } from './credentials/credential-catalog.ts'
+import { VersionStore } from './credentials/credential-versions.ts'
 import { CATALOG_SOCKET } from './model-catalog.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
