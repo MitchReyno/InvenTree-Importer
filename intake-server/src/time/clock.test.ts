@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { clock, installClock, systemClock, type Clock } from './clock.ts'
+import { clock, installClock, processStartedAt, systemClock, type Clock } from './clock.ts'
+
+describe('processStartedAt', () => {
+  it("reads the process's time origin, which a mocked Date does not move", (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 86_400_000 })
+
+    assert.equal(processStartedAt().getTime(), Math.trunc(performance.timeOrigin))
+  })
+})
 
 describe('systemClock', () => {
   it('reads epoch milliseconds through Date.now and leaves the date reading on the real clock', (t) => {

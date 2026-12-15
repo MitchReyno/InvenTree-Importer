@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -9,7 +10,7 @@ export const CLAUDE_STORE_FILENAME = 'claude.sqlite'
  * holds each change's time with the revision it made: a side table, because an older image inserts
  * into `credential` positionally and ignores it, so its changes leave no matching time.
  */
-export function credentialStore(directory: string, now = () => new Date()) {
+export function credentialStore(directory: string) {
   const db = new DatabaseSync(join(directory, CLAUDE_STORE_FILENAME))
   db.exec(`PRAGMA secure_delete=ON;
     CREATE TABLE IF NOT EXISTS credential (
@@ -38,7 +39,7 @@ export function credentialStore(directory: string, now = () => new Date()) {
       try {
         const changed = update.run(next, token, revision).changes === 1
         if (changed) {
-          record.run(next, now().toISOString())
+          record.run(next, clock.wallNow().toISOString())
         }
         db.exec('COMMIT')
         return changed

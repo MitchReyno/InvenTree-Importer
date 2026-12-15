@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { useClock, useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
 import type { KeyCommand, GuestCommandAnswer } from './credentials/credential-command.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -509,13 +510,14 @@ describe('shared-vm-credential-command', () => {
     )
     const homes: string[] = []
     let now = 0
+    useClock(t, { ...systemClock, now: () => now })
     const account = new CodexAccount(
       store,
       (home) => {
         homes.push(home)
         return fakeCodexRpc().rpc()
       },
-      { status: { now: () => now, minRefreshIntervalMs: 1000 } },
+      { status: { minRefreshIntervalMs: 1000 } },
     )
     const socketPath = await commandService(
       t,

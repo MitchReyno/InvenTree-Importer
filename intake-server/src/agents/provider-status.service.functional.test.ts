@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, useClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -102,9 +103,8 @@ exec sleep 600
       await chmod(join(bin, 'limactl'), 0o755)
 
       // The two credential services, as the provisioning scripts start them.
-      const tokens = new VersionStore(join(root, 'claude-versions', 'token'), {
-        now: () => new Date('2026-11-23T22:00:00.000Z'),
-      })
+      useClock(t, { ...systemClock, wallNow: () => new Date('2026-11-23T22:00:00.000Z') })
+      const tokens = new VersionStore(join(root, 'claude-versions', 'token'))
       await tokens.setDefault(
         await tokens.createSecret({
           secret: 'sk-ant-oat01-topology-sentinel-token',

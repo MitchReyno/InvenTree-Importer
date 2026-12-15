@@ -1,4 +1,5 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { systemClock } from '#/time/clock.ts'
+import { useSystemClock, useClock } from '#test/support/clocks.ts'
 import { discardLog } from '#/events/log.ts'
 import { test, type TestContext } from 'node:test'
 import { recordingLog, type EventLog } from '#/events/log.ts'
@@ -222,12 +223,13 @@ describe('shared-vm-provider-status', () => {
   test('the Claude save time is shown only for the revision the newer image recorded it for', async (t) => {
     const directory = await scratch(t, 'claude-meta-')
     const savedAt = new Date('2026-11-23T22:00:00.000Z')
+    useClock(t, { ...systemClock, wallNow: () => savedAt })
 
     // A token saved by an older image has no recorded time.
     const older = olderImageStore(directory)
     assert.equal(older.change(older.revision(), token), true)
     older.close()
-    const upgraded = credentialStore(directory, () => savedAt)
+    const upgraded = credentialStore(directory)
     assert.deepEqual(readClaudeStatus(directory), {
       configured: true,
       revision: upgraded.status().revision,
@@ -255,7 +257,8 @@ describe('shared-vm-provider-status', () => {
     assert.equal(readClaudeToken(directory), token + '-older')
 
     // Upgraded again, the time recorded for an earlier revision is not shown.
-    const reupgraded = credentialStore(directory, () => new Date('2026-11-24T01:00:00.000Z'))
+    useClock(t, { ...systemClock, wallNow: () => new Date('2026-11-24T01:00:00.000Z') })
+    const reupgraded = credentialStore(directory)
     assert.equal(reupgraded.status().configured, true)
     assert.equal(readClaudeStatus(directory).saved_at, null)
     assert.equal(readClaudeToken(directory), token + '-older')
@@ -277,7 +280,7 @@ describe('shared-vm-provider-status', () => {
 
   test('a Claude status read is read-only and runs beside a turn reading the token', async (t) => {
     const directory = await scratch(t, 'claude-status-')
-    const store = credentialStore(directory, () => new Date('2026-11-23T22:00:00.000Z'))
+    const store = credentialStore(directory)
     t.after(() => store.close())
     assert.equal(readClaudeStatus(directory).configured, false)
     assert.equal(store.change(store.status().revision, token), true)
@@ -419,8 +422,9 @@ describe('shared-vm-provider-status', () => {
     await signIn(store)
     const held = heldAccountRpc()
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const account = new CodexAccount(store, held.factory, {
-      status: { freshMs: 200, minRefreshIntervalMs: 0, now: () => clock },
+      status: { freshMs: 200, minRefreshIntervalMs: 0 },
     })
 
     // The first reads have no result yet: they say so at once, and start one check between them.
@@ -459,6 +463,7 @@ describe('shared-vm-provider-status', () => {
     let starts = 0
     let failing = false
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const log = recordingLog()
     const account = new CodexAccount(
       store,
@@ -476,7 +481,7 @@ describe('shared-vm-provider-status', () => {
           request: async () => device,
         }
       },
-      { status: { freshMs: 0, minRefreshIntervalMs: 300, now: () => clock }, log },
+      { status: { freshMs: 0, minRefreshIntervalMs: 300 }, log },
     )
     assert.equal((await checked(account)).state, 'signed_in')
     failing = true
@@ -512,8 +517,9 @@ describe('shared-vm-provider-status', () => {
     await signIn(store)
     const held = heldAccountRpc()
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const account = new CodexAccount(store, held.factory, {
-      status: { minRefreshIntervalMs: 300, now: () => clock },
+      status: { minRefreshIntervalMs: 300 },
     })
     void account.readStatus()
     await waitFor(() => held.releases.length === 1, 'the first check')
@@ -700,6 +706,7 @@ describe('shared-vm-provider-status', () => {
     let failing = false
     let failCheck: (() => void) | undefined
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const account = new CodexAccount(
       store,
       () => {
@@ -718,7 +725,7 @@ describe('shared-vm-provider-status', () => {
           request: async () => device,
         }
       },
-      { status: { freshMs: 1000, minRefreshIntervalMs: 300, now: () => clock } },
+      { status: { freshMs: 1000, minRefreshIntervalMs: 300 } },
     )
     assert.equal((await checked(account)).state, 'signed_in')
     failing = true
@@ -750,6 +757,7 @@ describe('shared-vm-provider-status', () => {
     let failing = true
     let finish: (() => void) | undefined
     let clock = 0
+    useClock(t, { ...systemClock, now: () => clock })
     const account = new CodexAccount(
       store,
       () => ({
@@ -763,7 +771,7 @@ describe('shared-vm-provider-status', () => {
         },
         request: async () => device,
       }),
-      { status: { minRefreshIntervalMs: 300, now: () => clock } },
+      { status: { minRefreshIntervalMs: 300 } },
     )
     assert.deepEqual(await checked(account), { state: 'unavailable' })
     failing = false
@@ -972,7 +980,8 @@ process.stdin.on('data', (chunk) => {
     const root = await scratch(t, 'status-claude-versions-')
     await pairedCertificates(root)
     let now = new Date('2026-12-01T01:00:00.000Z')
-    const tokens = new VersionStore(join(root, 'claude-versions', 'token'), { now: () => now })
+    useClock(t, { ...systemClock, wallNow: () => now })
+    const tokens = new VersionStore(join(root, 'claude-versions', 'token'))
     const socketPath = await statusService(t, root, 'claude', claudeStatusReader(tokens))
     const client = await pairedStatusClient(t, root, socketPath)
     try {
@@ -1117,9 +1126,8 @@ process.stdin.on('data', (chunk) => {
   test('the status endpoint answers only the paired coordinator, with no secret', async (t) => {
     const root = await scratch(t, 'status-endpoint-')
     const { bridge, port } = await coordinator(t, root)
-    const tokens = new VersionStore(join(root, 'claude-versions', 'token'), {
-      now: () => new Date('2026-11-23T22:00:00.000Z'),
-    })
+    useClock(t, { ...systemClock, wallNow: () => new Date('2026-11-23T22:00:00.000Z') })
+    const tokens = new VersionStore(join(root, 'claude-versions', 'token'))
     const version = await tokens.createSecret({ secret: token, checked: 'provider', modelCount: 3 })
     await tokens.setDefault(version)
     const socketPath = await statusService(t, root, 'claude', claudeStatusReader(tokens))

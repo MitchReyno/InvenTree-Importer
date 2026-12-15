@@ -1767,3 +1767,7 @@ The rule, complete:
 
 **Adversarial pass.** The sequence test's search above is the pass for event order. By hand: a kind whose method has no reader while the mark stands (the request is cleared and the row skipped each round, as before); the poll interval at its default, where a retry follows a failure by a minute; a stop while the bridge waits for a command connection (the signal now reaches the bridge). Found nothing further.
 
+### Fourth merge of `origin/main` (2026-12-15)
+
+`origin/main` moved to `14a6196c6`: the agent child and the shared-VM files read the process clock (#924), and a logging plan (#923). Two files conflicted where PR-C's lines sat beside a converted clock read, `shared-vm/coordinator.ts` and `shared-vm/credentials/api-key.ts`; both keep PR-C's lines with the process clock. `main` removed the `now` options from the version store, the Claude runner and the Codex status options, so two PR-C tests that passed one install a clock instead: the two-database cleanup test (its wall clock now starts at the real time, since the cleanup service shares it) and the Codex status-interval case in the credential-command functional test. No behaviour changed.
+

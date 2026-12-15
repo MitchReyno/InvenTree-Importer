@@ -1,3 +1,4 @@
+import { clock } from '#/time/clock.ts'
 import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AgentChild, record } from '#/agents/child.ts'
@@ -192,8 +193,6 @@ export interface CodexStatusOptions {
    * previous one started, so Check again and a failing check can't run back to back.
    */
   minRefreshIntervalMs: number
-  /** Monotonic milliseconds, so a guest clock step never resets freshness or the interval. */
-  now: () => number
 }
 
 /**
@@ -205,7 +204,6 @@ const CODEX_STATUS_OPTIONS: CodexStatusOptions = {
   freshMs: 60_000,
   refreshTimeoutMs: 10_000,
   minRefreshIntervalMs: 5_000,
-  now: () => performance.now(),
 }
 
 type CheckedState = { state: 'signed_in' | 'signed_out'; at: number }
@@ -523,7 +521,7 @@ export class CodexAccount {
     if (this.lastCheck) {
       return {
         state: this.lastCheck.state,
-        ageMs: Math.max(0, this.status.now() - this.lastCheck.at),
+        ageMs: Math.max(0, clock.now() - this.lastCheck.at),
         refreshing: this.check !== undefined,
       }
     }
@@ -542,7 +540,7 @@ export class CodexAccount {
     if (this.check || this.reapUnconfirmed) {
       return false
     }
-    const now = this.status.now()
+    const now = clock.now()
     const sinceLastStart =
       this.lastCheckStartedAt === undefined ? Infinity : now - this.lastCheckStartedAt
     const intervalPassed = sinceLastStart >= this.status.minRefreshIntervalMs
@@ -561,12 +559,12 @@ export class CodexAccount {
     const generation = this.generation
     const stop = new AbortController()
     const timer = setTimeout(() => stop.abort(new CheckTimedOut()), this.status.refreshTimeoutMs)
-    this.lastCheckStartedAt = this.status.now()
+    this.lastCheckStartedAt = clock.now()
     const done = this.readAccount(this.store.path(versionId), stop.signal).then(
       (state) => {
         this.checkRuns.succeeded()
         if (generation === this.generation) {
-          this.lastCheck = { state, at: this.status.now() }
+          this.lastCheck = { state, at: clock.now() }
           this.lastFailure = undefined
         }
       },
@@ -596,7 +594,7 @@ export class CodexAccount {
     void done.finally(() => {
       clearTimeout(timer)
       if (generation === this.generation) {
-        this.lastCheckEndedAt = this.status.now()
+        this.lastCheckEndedAt = clock.now()
       }
       if (this.check === check) {
         this.check = undefined
@@ -800,7 +798,7 @@ export class CodexAccount {
       ? !login.promote && ownerId !== undefined && login.ownerId === ownerId
       : login.promote
     // Any action that finds the login expired ends it first, and says so, as today's flow did.
-    const expired = Date.now() >= login.expires
+    const expired = clock.epochMs() >= login.expires
     if (
       !expired &&
       (!named || !ownFlow || (cancels && loginId !== login.device.loginId) || !(cancels || polls))
@@ -976,12 +974,12 @@ export class CodexAccount {
         device,
         versionId,
         home,
-        expires: Date.now() + LOGIN_LIFETIME_MS,
+        expires: clock.epochMs() + LOGIN_LIFETIME_MS,
         promote,
         ownerId,
       }
       this.timer = setInterval(() => {
-        if (this.pending && Date.now() >= this.pending.expires) {
+        if (this.pending && clock.epochMs() >= this.pending.expires) {
           void this.action('cancel', device.loginId).catch(() => {})
         }
       }, 10000)

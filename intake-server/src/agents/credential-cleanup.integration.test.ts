@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { saveAgentPage } from './settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { describe, test } from 'node:test'
+import { systemClock } from '#/time/clock.ts'
+import { useClock } from '#test/support/clocks.ts'
 import assert from 'node:assert/strict'
 import { processingFixture } from '#test/support/processing.ts'
 import { cleanCredentialKind } from './credential-cleanup.service.ts'
@@ -303,13 +305,13 @@ describe('credential-cleanup', () => {
 
     const root = await mkdtemp(join(tmpdir(), 'two-db-cleanup-'))
     t.after(() => rm(root, { recursive: true, force: true }))
-    let nowMs = Date.parse('2026-12-15T00:00:00.000Z')
-    const now = () => new Date(nowMs)
-    const store = new VersionStore(join(root, 'claude-versions', 'token'), { now })
+    // The guest store and the cleanup share the process's wall clock; it starts at the real time.
+    let nowMs = Date.now()
+    useClock(t, { ...systemClock, wallNow: () => new Date(nowMs), epochMs: () => nowMs })
+    const store = new VersionStore(join(root, 'claude-versions', 'token'))
     const inUse = new Set<string>()
     const runner = claudeVersionRunner({
       store,
-      now,
       check: async () => ({ outcome: 'accepted', modelCount: 10 }),
       keeper: {
         retire: async (id) => (inUse.has(id) ? 'in_use' : 'retired'),
