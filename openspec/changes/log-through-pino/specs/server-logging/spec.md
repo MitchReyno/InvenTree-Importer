@@ -4,7 +4,7 @@
 
 ### Requirement: Records carry their request and work identifiers
 
-Every log record a process writes while handling a web API request or a session tool request SHALL carry that request's ID as `request_id`, whichever module writes it and without the module being handed the ID, including any record written through the request's own logger. A media worker's records for a claimed command SHALL carry its `batch_id` the same way. A bound identifier SHALL override a caller's field of the same name. Other records SHALL carry none.
+Every log record a process writes while handling a web API request or a session tool request SHALL carry that request's ID as `request_id`, whichever module writes it, including any record written through the request's own logger. A media worker's records for a claimed command SHALL carry its `batch_id` the same way. A bound identifier SHALL override a caller's field of the same name. Other work SHALL get no identifier attached; a field a caller gives to name its record's subject is kept.
 
 #### Scenario: A record from below the route
 
@@ -33,8 +33,8 @@ Every log record a process writes while handling a web API request or a session 
 #### Scenario: Background work
 
 - **GIVEN** a sweep whose timer was started at process start, running while a request is in flight
-- **WHEN** the sweep writes a record
-- **THEN** the record carries no `request_id`
+- **WHEN** the sweep writes a record naming the batch it worked on
+- **THEN** the record carries no `request_id`, and the `batch_id` field the sweep itself gave is kept
 
 #### Scenario: A media command and an idle pass
 
@@ -68,7 +68,7 @@ A process SHALL write only records at or above its minimum level, `info` by defa
 
 ### Requirement: One record envelope
 
-Every log record an intake-server process writes SHALL be one JSON line on stderr holding `time` (ISO 8601 UTC), `level` (`debug`, `info`, `warn` or `error`) and `role` (the process's fixed role name, such as `web`, `session-worker` or `apply`). It SHALL also hold `event` (a fixed snake_case code), `message` (fixed text), or both, plus any fields the caller gives, each a string, number, boolean, null, error record or JSON value built from them. `time`, `level` and `role` SHALL come only from the process: a caller's field of one of those names is dropped. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. A record SHALL NOT exceed 65536 bytes. One that would is first shortened in its stacks and causes, and failing that is cut down to its `time`, `level`, `role`, bound identifiers, `event`, `message` clipped to 256 characters, the leading error's type and code, and a `truncated_bytes` count.
+Every log record an intake-server process writes SHALL be one JSON line on stderr holding `time` (ISO 8601 UTC), `level` (`debug`, `info`, `warn` or `error`) and `role` (the process's fixed role name, such as `web`, `session-worker` or `apply`). It SHALL also hold `event` (a fixed snake_case code), `message` (fixed text), or both, and a call that gives neither gets the message `unlabelled record`. It MAY hold any fields the caller gives, each a string, number, boolean, null, error record or JSON value built from them. `time`, `level` and `role` SHALL come only from the process: a caller's field of one of those names is dropped. A string SHALL be clipped to 4096 characters, a stack to 16384, with a marker saying how much was cut. A record SHALL NOT exceed 65536 bytes. One that would is first shortened in its stacks and causes, and failing that is cut down to a fixed set: `time`, `level`, `role`, `event`, `message`, the bound identifiers, `route`, the leading error's type and code, each clipped to 256 characters, and a `truncated_bytes` count.
 
 #### Scenario: A record from a worker
 
@@ -88,6 +88,12 @@ Every log record an intake-server process writes SHALL be one JSON line on stder
 - **WHEN** it is written
 - **THEN** the field holds its first 4096 characters and a marker naming the 5,904 cut
 
+#### Scenario: An error logged with nothing else
+
+- **GIVEN** code that logs only an error object, with no event code and no message
+- **WHEN** the record is written
+- **THEN** the line holds the error record and `message: "unlabelled record"`
+
 #### Scenario: A caller field named like the envelope
 
 - **GIVEN** code that logs with fields `role: "other"`, `level: "other"` and `time: "other"`
@@ -98,7 +104,7 @@ Every log record an intake-server process writes SHALL be one JSON line on stder
 
 - **GIVEN** a `request_failed` record, and a record with only a message, each carrying enough ordinary fields to pass 65536 bytes
 - **WHEN** each is written
-- **THEN** each line is under 65536 bytes and valid JSON; the first keeps its `event`, its `request_id` and its error's type and code, the second keeps its clipped `message`, and both carry `truncated_bytes`
+- **THEN** each line is under 65536 bytes and valid JSON; the first keeps its `event`, its `request_id`, its `route` and its error's type and code, the second keeps its clipped `message`, and both carry `truncated_bytes`
 
 ### Requirement: Web API request IDs and request records
 

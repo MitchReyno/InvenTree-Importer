@@ -16,6 +16,29 @@ Complexity: moderate. No stored state or contract changes. The work is one new m
 
 ## Decisions and alternatives
 
+### The guarantees, and how they are proven
+
+Pino's defaults are looser than this server's logging rules, and two review rounds each found another call shape that slipped through a hook. The plan therefore fixes the guarantees and proves them with one contract test. The hooks in D2 to D5 are the expected implementation; the test is what decides.
+
+Every record written through `log`, `request.log` or `fastify.log`, by any call shape, inside or outside a request:
+
+| | Guarantee |
+| --- | --- |
+| G1 | holds `time`, `level` and `role` once each, from the process |
+| G2 | holds `event`, `message` or both |
+| G3 | holds each bound identifier once, with the bound value |
+| G4 | is written without throwing, whatever the logged value does when read |
+| G5 | has every string redacted and clipped |
+| G6 | is valid JSON of at most 65536 bytes |
+
+The contract test (task 1) runs every combination of:
+
+- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; fields named `time`, `level`, `role` and `request_id`; a record over the size cap;
+- **logger:** `log`, a request's `request.log`, and `fastify.log`, each built by the real server factory with the real log controller;
+- **context:** outside any request, inside one, and from a callback that runs after the response.
+
+It asserts G1 to G6 on each record. A new call shape found later is added to the matrix.
+
 ### D1. One module-level Pino instance
 
 `src/events/log.ts` exports `log`, a Pino instance created when the module loads. It writes to stderr at `info` with role `unset` until the entry point calls `configureLog({ role, level })`. `runEntrypoint` makes that call, so each entry point changes in one place.
@@ -36,7 +59,9 @@ Pino options set the envelope the spec requires:
 - `formatters.level` writing the label;
 - `messageKey: 'message'`.
 
-**Reserved names.** `time`, `level` and `role` come only from the process. `formatters.log` drops a caller's field named `time` or `level`, and `mixinMergeStrategy` lets the mixin's `role` and bound identifiers replace a caller's field of the same name. Pino's default lets the caller win and can write a key twice, so both settings are required. No value in a record is then both caller-supplied and exempt from redaction.
+**Reserved names (G1, G3).** `hooks.logMethod` runs before Pino touches a call's arguments. It removes a caller's field named `time`, `level` or `role`, and any field whose name the logger already has bound, such as `request_id` on `request.log`. `mixinMergeStrategy` lets the mixin's `role` and context identifiers replace a caller's field of the same name. Pino's default lets the caller win and writes a bound key twice. No value in a record is then both caller-supplied and exempt from redaction.
+
+**Event or message (G2).** The same hook gives a call with no string `event` and no message the fixed message `unlabelled record`. Fastify logs bare errors this way.
 
 **Level policy.** The method sets a record's level. The process minimum keeps today's rules:
 
@@ -54,7 +79,7 @@ Pino options set the envelope the spec requires:
 
 Two mechanisms, each for what it does well:
 
-- **The request's own logger.** Fastify builds `request.log` as a child of `log`. Setting `requestIdLogLabel: 'request_id'` binds the UUID that `genReqId` already makes. A bound field survives any callback, however late, so a socket error logged through `request.log` long after the response still carries the ID.
+- **The request's own logger.** Fastify builds `request.log` as a child of `log`, labelling the request's ID with the log controller's `requestIdLogLabel`. Both servers pass their own `SilentLogController`, so the label is set on it (`new SilentLogController({ requestIdLogLabel: 'request_id' })`); the top-level option is ignored when a controller is given. This binds the UUID that `genReqId` already makes. A bound field survives any callback, however late, so a socket error logged through `request.log` long after the response still carries the ID.
 - **Code below the route.** The module holds one `AsyncLocalStorage` and exports `withLogContext(fields, run)`. An `onRequest` hook calls it with the request's ID around the hook's `done`, so the handler and everything it awaits run inside. The Pino `mixin` adds the store to each record, skipping any key the logger already has bound, so `request.log` never writes the ID twice.
 
 What is and is not in a request's context:
@@ -81,7 +106,7 @@ What is and is not in a request's context:
 Pino writes each finished line to one stream object the module owns. For each line it:
 
 1. parses the line and walks its values, passing every string through `processRedactor()` and clipping it (4096 characters, 16384 for a stack);
-2. holds the line to 65536 bytes, measured in bytes after each step: first by shortening stacks and causes as `log.ts` does today, then by the final fallback the spec defines (`time`, `level`, `role`, bound identifiers, `event`, `message` clipped to 256 characters, the leading error's type and code, and `truncated_bytes`);
+2. holds the line to 65536 bytes, measured in bytes after each step: first by shortening stacks and causes as `log.ts` does today, then by the final fallback the spec defines. The fallback keeps a fixed set of at most twelve values, each clipped to 256 characters (`MAX_IDENTITY_CHARS`, as today), so its size is bounded whatever the record held. The bound identifiers are the five names `BINDINGS` lists today. `route` is kept because `request_failed` must carry it;
 3. writes it with the existing synchronous `writeWhole`, and stops writing after a failed write (a closed stderr) without throwing.
 
 Only `time` and `level` skip redaction. The logger produces both, and D2 keeps callers from supplying them.
@@ -98,7 +123,7 @@ Only `time` and `level` skip redaction. The logger produces both, and D2 keeps c
 
 ### D5. Error records
 
-`hooks.logMethod` runs before Pino touches a call's arguments. It turns a bare error argument into `{ error }`, and replaces any `error` or `err` value with `errorRecord(value, caughtBy)` under `error`. `caughtBy` is the call's `event`, or `log` when it has none.
+The `hooks.logMethod` hook of D2 also turns a bare error argument into `{ error }`, and replaces any `error` or `err` value with `errorRecord(value, caughtBy)` under `error`. `caughtBy` is the call's `event`, or `log` when it has none.
 
 **Rationale.** Pino reads `.message` from an `err` value to fill a missing message, before any formatter or serializer runs, and a throwing getter escapes. `errorRecord` already guards every read, so converting first keeps "Recording SHALL never throw", "Logged failures lead with the server's own error" and the five-level cause bound. The hook is inherited by Fastify's child loggers. Pino's own `err` serializer never sees an error.
 
@@ -106,13 +131,13 @@ Only `time` and `level` skip redaction. The logger produces both, and D2 keeps c
 
 ### D6. Fastify takes the instance
 
-Both servers pass `loggerInstance: log` with `requestIdLogLabel: 'request_id'`, and keep `SilentLogController`, `genReqId` and the request recorder. The instance carries `req` and `res` serializers that keep only the method and the status code; an instance's serializers take precedence over Fastify's. `fastify-logger.ts` is deleted, and Fastify's own lines become plain `message` records with no `framework_*` event.
+Both servers pass `loggerInstance: log`, and keep `genReqId`, the request recorder and `SilentLogController`, now constructed with the request ID label (D3). The instance carries `req` and `res` serializers that keep only the method and the status code; an instance's serializers take precedence over Fastify's. `fastify-logger.ts` is deleted, and Fastify's own lines become plain `message` records with no `framework_*` event.
 
 The request recorder (`events/request-recorder.ts`) writes through `log` and keeps its explicit `request_id` fields and its level choices (health, readiness and static assets at `debug`).
 
 ### D7. Raw-output events
 
-`agents/raw-output-events.ts` formats a line without writing it, then queues it to its own writer. The module exports `formatRecord(level, fields)`, backed by a second Pino instance with the same options whose stream hands the finished line back. It follows the configured minimum, so an event below it yields no line, as today. `attach(log)` becomes `enable()`. The session worker, guest, credential and tool-worker entry points call it. The web process and `dev/setup.ts` do not, so the events stay off there (assumption 2).
+`agents/raw-output-events.ts` formats a line without writing it, then queues it to its own writer. The module exports `formatRecord(level, fields)`, backed by a second Pino instance with the same options whose stream hands the finished line back. It follows the configured minimum, so an event below it yields no line, as today. `enable()` switches the events on, and the session worker, guest, credential and tool-worker entry points call it. The web process and `dev/setup.ts` do not, so the events stay off there (assumption 2). `attach` stays until phase 2 as a call that does nothing, so the web process, `dev/setup.ts` and any fixture still calling it keep compiling.
 
 ### D8. Tests
 
@@ -126,15 +151,20 @@ The request recorder (`events/request-recorder.ts`) writes through `log` and kee
 
 `tooling/dev/log-format.cjs` keeps its current rule: a line with string `event`, `level` and `role` is a structured record, with or without `time`. It gains a second: a line with string `level`, `role` and `message` and no `event` is one too. A record with both shows the event and then the message. `line-redaction.cjs` already redacts `message` as a dynamic value and leaves `event` alone.
 
-### D10. Delivery through the old interface
+### D10. Delivery in two phases
 
-PR-A adds the new module and makes the old names work on top of it:
+Two review rounds each found a caller left broken between PRs by a removed parameter. The rule that prevents it: **no logger parameter is removed, and no signature narrowed, until every area writes through `log`.**
 
-- **`EventLog`, `processLog` and `discardLog`** write through the module. `discardLog` still writes nothing.
-- **`recordingLog`** returns the records `captureLogs` collects, so a test that inspects it also sees what Fastify and other modules wrote through the root logger.
-- **Shared helpers** (`runEntrypoint`, the failure-run helpers and the server factories) take their logger parameter as optional and ignore it. Callers in other areas keep compiling until their own PR stops passing it.
+**PR-A, the foundation.** The new module is added, and the old names work on top of it:
 
-PR-B to PR-D then convert call sites by area with a codemod:
+- **`processLog` and `EventLog`** write through the module, so every logger an entry point builds is already the root logger behind the old interface. `runEntrypoint` keeps handing one to `main`.
+- **`discardLog`** still writes nothing, and **`recordingLog`** stays an independent recorder with its own options, backed by its own Pino instance.
+- **`rawOutputEvents.attach`** keeps working.
+- **The failure-run helpers** take their logger as optional. They write to it when given and to `log` when not, so an unconverted caller and its recorder-based tests behave as before.
+
+Nothing outside `src/events`, the two server factories, the request recorder and the media worker changes.
+
+**Phase 1: PR-B, PR-C and PR-D, in any order.** Each area's function bodies write through `log`, converted by a codemod:
 
 ```typescript
 // before
@@ -143,9 +173,13 @@ log.write('prepare_target_read_failed', { issue_code, error })
 log.warn({ event: 'prepare_target_read_failed', issue_code, error })
 ```
 
-The codemod reads each event's level from the catalogue. PR-E deletes the old names, the optional parameters and the catalogue once nothing uses them.
+The codemod reads each event's level from the catalogue. Every logger parameter and default stays in place, unused, so no caller in another area breaks. A converted body stops passing a logger to the failure-run helpers, so all of its records go the same way. A test that read a converted function's records from a recorder moves to `captureLogs` in the same PR, wherever the test lives.
 
-**Rationale.** Each PR is reviewable and leaves `main` working. A single PR would touch about 200 files.
+**Phase 2: PR-E.** One mechanical PR removes every logger parameter and argument across `src` and `tests`, then the old names, the catalogue and the adapter. The typecheck proves it complete.
+
+**Rationale.** Phase 1 changes no signature, so its PRs cannot break each other. Phase 2 changes every signature at once, so there is no intermediate state. A single PR for everything would touch about 200 files with behaviour and mechanics mixed.
+
+**Trade-off accepted.** Between phases, converted functions carry parameters they do not use.
 
 ## State, authority and failure behavior
 
@@ -166,18 +200,21 @@ Failure behaviour:
 
 ## Verification strategy
 
-- **Unit, the module:** envelope shape; the level filter and each rule of the level policy; `message`-only records; reserved-name collisions; clipping; both stages of the size cap; redaction of each credential form in fields, messages and error text; error records, including an error with a throwing `message` getter through `log.error(err)` and `log.error({ err })`; a write to a closed stream.
+- **The contract test:** the matrix above, asserting G1 to G6 through the real server factories.
+- **Unit, the module:** the level filter and each rule of the level policy; both stages of the size cap, including the fallback's byte bound with five maximum-length identifiers; redaction of each credential form in fields, messages and error text; a write to a closed stream.
 - **Unit, context:** two interleaved async chains keep their own identifiers; work outside a chain carries none; a bound identifier replaces a caller's field.
 - **Integration, web API:** a record written by a service below a route carries the response's `correlation_id`; a request with an `Authorization` header and a query string leaks neither through `request.log`; a socket error after the response, and an aborted request, each carry the request's ID.
 - **Existing suites:** the redaction property test, the request-recorder sequence test, the failure-run tests and the process logging tests keep passing, adapted only where they named `framework_*` events, `dropped_fields` or an always-written record.
-- **Guest:** the guest build leaves third-party packages external and loads them from the runner image. The check is that `scripts/build-guest.cjs` resolves `pino`, and that the built guest, started in the runner image, writes its JSON records and `bench-turn-claimed` to stderr.
+- **Guest:** the guest build leaves third-party packages external and loads them from the runner image. Two separate checks:
+  - **Start-up in the image.** `scripts/build-guest.cjs` resolves `pino`, and the built guest entry, started in the runner image with no pairing material, loads Pino and writes its refusal as one JSON record on stderr. This needs only the image.
+  - **The marker.** The guest writes `bench-turn-claimed` only after a paired coordinator sends a command. `guest-turn.claim.functional.test.ts` drives the real guest turn code with such a peer and keeps covering the marker's exact text beside the guest's records.
 - **Launcher:** `pnpm test:dev`, with new cases for `message` records and the unchanged case of an event record with no `time`.
 - **Not verified by tests:** context across a DBOS workflow. Task 1 checks it by hand and records the result.
 - **How tests are run:** unit files with `npx tsx --test <file>`; integration and functional files with `pnpm db:intake test:files <file>...`; the full PostgreSQL and process tiers in CI.
 
 ## Migration, rollout and recovery
 
-No database migration and no stored-shape change. Rollout is the PR order in `tasks.md`. Each PR can be reverted alone, because the old names keep working until PR-E. Saved dev logs from earlier runs stay readable, since the launcher renders both record shapes.
+No database migration and no stored-shape change. Rollout is the PR order in `tasks.md`. Each phase 1 PR can be reverted alone, because no signature changes until PR-E. Saved dev logs from earlier runs stay readable, since the launcher renders both record shapes.
 
 One operator-visible change lands with PR-A: lifecycle records obey the minimum level. `docs/development.md` tells an operator draining a VM deployment to wait for `vm_agent_drain_complete`; PR-A adds that the record needs the default level.
 
@@ -185,7 +222,8 @@ One operator-visible change lands with PR-A: lifecycle records obey the minimum 
 
 - **Context across DBOS workflows is unproven.** Mitigation: the request-scoped requirement is tested at the web API, and a missing identifier is the only cost.
 - **A resource created during a request keeps that request's context.** A timer, socket or pooled connection first created inside a request can write later records with that request's ID. Mitigation: long-lived resources are created at start-up, outside any request; task 2 tests a pool error raised after its creating request ended, and wraps the creation in an empty context if the ID leaks.
-- **The guest loads Pino from the runner image.** Task 1 confirms the build resolves it, and task 5 confirms the built guest runs in the image.
+- **The guest loads Pino from the runner image.** Task 1 confirms the build resolves it, and task 5 confirms the built guest starts in the image.
+- **A call shape outside the contract test's matrix.** The matrix lists every shape found in the code and in two reviews. A shape met later is added to it.
 - **Free fields can log anything.** Accepted: only tokens and keys must stay out, and redaction is by value.
 - **Three overlapping changes** (`inject-the-clock`, `group-source-folders`, `node-tests-on-vitest`) edit the same files. Delivery waits for the first two and coordinates test wiring with the third.
 - **Open decisions:** the three assumptions in the proposal await Mitch's answer. Each changes one decision above (D2, D7, D2) and no task boundary.

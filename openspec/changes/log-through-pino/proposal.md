@@ -33,9 +33,9 @@ Throwaway probes on 2026-12-15 (Pino 10.4.0 and Fastify 5.12.7 from this workspa
 
 - **Serializers.** A Pino instance's own `req` serializer took precedence over Fastify's (`fastify/lib/logger-pino.js:28–36` merges the instance's last). A request with an `Authorization` header and a query string, logged with `{ req }`, leaked neither.
 - **Context.** A record written by "service" code after an `await`, inside a request wrapped in `AsyncLocalStorage.run`, carried the request's ID through a Pino `mixin`.
-- **Request logger.** With `requestIdLogLabel: 'request_id'`, `request.log` carried the ID as a bound field, including from a call made after the response. A `mixin` that skips keys the logger has bound wrote the ID once.
-- **Reserved names.** By default a caller's `role`, `level` or `request_id` field replaced the logger's. With `mixinMergeStrategy` and a `formatters.log` filter, the process's values won and each key was written once.
-- **Errors.** Pino reads an `err` value's `.message` before any formatter, so a throwing getter escaped. Converting the error in `hooks.logMethod` first recorded it without throwing, through `log`, `request.log` and `fastify.log`.
+- **Request logger.** Fastify takes the request ID label from the log controller when one is passed, as both servers do (`fastify/lib/logger-factory.js:31`). With the label set there, `request.log` carried `request_id` as a bound field, including from a call made after the response. A `mixin` that skips keys the logger has bound wrote the ID once.
+- **Reserved names.** By default a caller's `role`, `level` or `request_id` field replaced the logger's, and a field named like a bound one was written twice. With `mixinMergeStrategy`, and a `hooks.logMethod` hook that removes reserved and bound names from the call, the process's values won and each key was written once, through `log` and through `request.log` in a late callback.
+- **Errors.** Pino reads an `err` value's `.message` before any formatter, so a throwing getter escaped. Converting the error in `hooks.logMethod` first recorded it without throwing, through `log`, `request.log` and `fastify.log`. A call left with no event and no message was given a fixed one.
 - **Levels.** A `trace` call is dropped at a `debug` minimum. With the minimum set on Pino as `trace`, it was written and labelled `debug`.
 - **Not tested:** context across a DBOS workflow, and the guest loading Pino in the runner image.
 
