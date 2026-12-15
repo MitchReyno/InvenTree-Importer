@@ -1,17 +1,19 @@
 import { useRef, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import {
   validate,
   type ProcessingAnswerDto,
   type ProcessingAnswerV1Dto,
   type ProcessingQuestionV1Dto,
 } from '@invimport/contracts'
-import { ANSWER_NOT_CONFIRMED, confirmedAnswerRefusal } from '#/processing/question-summary'
+
+import { Banner, Button, DebugDetails, QuestionCard, Small } from '#/components/ui'
+import { Fieldset, Input, Label, OptionRow, TextArea } from '#/forms'
 import { canSendNew, standingWarning, type QuestionStanding } from '#/processing/question-standing'
-import { Small, Banner, QuestionCard, Button, DebugDetails } from '#/components/ui'
-import { Fieldset, Input, Label, TextArea, OptionRow } from '#/forms'
+import { ANSWER_NOT_CONFIRMED, confirmedAnswerRefusal } from '#/processing/question-summary'
+import { space } from '#/theme/generated/tokens'
 
 export type SingleAnswerFormProps = {
   /** The question and capture revision this mount pinned. */

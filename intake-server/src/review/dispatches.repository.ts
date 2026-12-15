@@ -1,9 +1,11 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { sha256 } from '#/digest.ts'
 import { commands, outbox } from '#/db/schema.ts'
+import { sha256 } from '#/digest.ts'
 import { executorRuns } from '#/execution/schema.ts'
+
 import {
   manualApprovals,
   manualDispatches,

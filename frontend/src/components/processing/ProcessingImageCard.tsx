@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+
 import type { MediaEvidenceDto } from '@invimport/contracts'
-import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
-import { Dialog, Heading, Link, Panel, PhotoStage, Small } from '#/components/ui'
+
 import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
-import { mediaResource } from '#/media/types'
-import { previewImage, shownVersion } from '#/media/images'
+import { Dialog, Heading, Link, Panel, PhotoStage, Small } from '#/components/ui'
 import type { MediaIdentityLabels } from '#/media/identity-labels'
+import { previewImage, shownVersion } from '#/media/images'
+import { mediaResource } from '#/media/types'
+import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 
 /** The card's picture box; every card shares it, so the gallery stays even. */
 const CARD_STAGE = { width: 4, height: 3 }

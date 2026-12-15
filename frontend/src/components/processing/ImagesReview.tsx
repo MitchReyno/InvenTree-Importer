@@ -1,7 +1,10 @@
-import styled from 'styled-components'
 import { useQueryClient } from '@tanstack/react-query'
+import styled from 'styled-components'
+
 import type { MediaSnapshotDto, ProcessingImagesReviewDto } from '@invimport/contracts'
+
 import { Banner, Heading, Paragraph, ReadState, Skeleton } from '#/components/ui'
+import { useRetainedPollInterval, useServerScope } from '#/context'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { newestProposals } from '#/processing/images-review'
@@ -9,7 +12,7 @@ import type { ProcessingClient } from '#/processing/types'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { space } from '#/theme/generated/tokens'
-import { useRetainedPollInterval, useServerScope } from '#/context'
+
 import { ImagesProposalSection, type ImagesChat, type ImagesMedia } from './ImagesProposalSection'
 
 /** The Processing client's Images review read and the session chat redo requests go through. */

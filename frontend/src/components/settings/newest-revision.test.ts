@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+
 import { newestRevision } from './newest-revision'
 
 const at = (revision: string) => ({ revision })

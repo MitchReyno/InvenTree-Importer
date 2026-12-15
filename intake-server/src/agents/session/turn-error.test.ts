@@ -1,5 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
+import { deferred, executedTuples, runs } from '@invimport/test-kit'
+
 import { NativeSessionError, providerError } from '#/agents/failure-model.ts'
 import { ClaudeEndedBeforeAdmission } from '#/agents/session/claude-session-admission.ts'
 import { deliveryLoop } from '#/agents/session/session-adapters.ts'
@@ -11,8 +14,6 @@ import {
   type TurnEndFacts,
   type TurnFailureSource,
 } from '#/agents/session/turn-error.ts'
-import { executedTuples, runs, deferred } from '@invimport/test-kit'
-import { describe } from 'node:test'
 
 describe('turn-error', () => {
   const failure = (code: string) => new NativeSessionError(code)

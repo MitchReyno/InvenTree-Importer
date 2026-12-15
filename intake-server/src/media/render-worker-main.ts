@@ -1,14 +1,15 @@
-import { drainMedia } from './drain.ts'
-import { decoderSlots, localSlots } from './local-launcher.ts'
-import { readMediaStoreIdentity } from './store-identity.service.ts'
-import { mediaRuntimeConfig } from './runtime-config.ts'
 import { database } from '#/db/database.ts'
-import { id } from '#/execution/plan.ts'
-import { BlobStore } from './blob-store.service.ts'
-import { isolatedViewRenderer, runFigureRenderConsumer } from './figure-render-consumer.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import type { EventLog } from '#/events/log.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
+import type { EventLog } from '#/events/log.ts'
+import { id } from '#/execution/plan.ts'
+
+import { BlobStore } from './blob-store.service.ts'
+import { drainMedia } from './drain.ts'
+import { isolatedViewRenderer, runFigureRenderConsumer } from './figure-render-consumer.ts'
+import { decoderSlots, localSlots } from './local-launcher.ts'
+import { mediaRuntimeConfig } from './runtime-config.ts'
+import { readMediaStoreIdentity } from './store-identity.service.ts'
 
 /** Supervised figure render consumer. No inventory/provider credentials or .env discovery. */
 async function main(log: EventLog) {

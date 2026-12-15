@@ -8,9 +8,11 @@ import {
   type TextareaHTMLAttributes,
 } from 'react'
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { Button } from '#/components/ui/Button'
 import { Small } from '#/components/ui/primitives'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { CheckboxLabel, Input, Select, TextArea } from './inputs'
 
 type FieldProps = {

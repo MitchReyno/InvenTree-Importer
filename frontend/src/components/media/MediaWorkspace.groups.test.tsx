@@ -1,17 +1,20 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { pickOption } from '#/test/picker'
-import { test, expect, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, MediaSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
-import { fixtureScope, render } from '#/test/render'
-import { deferred } from '#/test/deferred'
-import { MediaWorkspace } from './MediaWorkspace'
 import type { MediaClient } from '#/media/types'
 import type { OperatorReviewClient } from '#/operator/types'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
+import { deferred } from '#/test/deferred'
+import { pickOption } from '#/test/picker'
+import { fixtureScope, render } from '#/test/render'
+
+import { MediaWorkspace } from './MediaWorkspace'
 
 const batch: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',

@@ -4,7 +4,9 @@
 // the guest's acknowledgement of that action; nothing else is remembered, so a refusal, a timeout
 // or a lost answer is never reported as success.
 import { createHash } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import {
   CREDENTIAL_COMMAND_BUDGET_MS,
   type ClaudeCredentialChangeDto,
@@ -16,22 +18,24 @@ import {
   type CodexSignInStatusDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
+
 import {
   CommandPayloadConflict,
   idempotent,
   retainedResponse,
   type CommandScope,
 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import {
   processingChannelConfigured,
   type ProcessingConfig,
 } from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
+
+import type { CredentialCommandClient, WorkerCommandAnswer } from './credential-command-channel.ts'
 import type { CredentialCommand } from './shared-vm/credential-command.ts'
 import type { StatusProvider } from './shared-vm/provider-status.ts'
-import type { CredentialCommandClient, WorkerCommandAnswer } from './credential-command-channel.ts'
 
 /** The receipt action shared by every credential command, so one key serves one change. */
 const RECEIPT_ACTION = 'agent_credential'

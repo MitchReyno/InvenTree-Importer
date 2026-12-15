@@ -1,12 +1,14 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { IntakeRequestError } from '@invimport/contracts/client'
-import { serverQueryKey, type ServerScope } from '#/queries/scope'
+
 import {
   START_FRESH_REFUSAL_TEXT,
   START_FRESH_REFUSALS,
   type StartFreshEligibilityDto,
   type StartFreshRefusal,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { serverQueryKey, type ServerScope } from '#/queries/scope'
 
 /** The server's words for each refusal, which the continuation advice uses too. */
 const REASONS: Record<StartFreshRefusal, string> = START_FRESH_REFUSAL_TEXT

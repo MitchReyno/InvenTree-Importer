@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CreationNotices } from './CreationNotices'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureWorkspaceProps } from '#/capture/types'
-import { Banner, Button, media as breakpoints, useMediaQuery } from '#/components/ui'
+import { Banner, media as breakpoints, Button, useMediaQuery } from '#/components/ui'
+import { useApiClients, useBatchCommands } from '#/context'
+import { batchHref } from '#/navigation/batch-route'
+import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
+import { proposedLots } from '#/processing/proposed-lots'
+import { useSessionStatuses } from '#/processing/session-status'
+import { space } from '#/theme/generated/tokens'
+
 import { BatchSettingsPanel } from './BatchSettingsPanel'
+import { CreationNotices } from './CreationNotices'
 import { EvidencePanel } from './EvidencePanel'
 import { ProposedLotsGlance } from './ProposedLotsGlance'
-import { proposedLots } from '#/processing/proposed-lots'
-import { batchHref } from '#/navigation/batch-route'
-import { useSessionStatuses } from '#/processing/session-status'
-import { useApiClients, useBatchCommands } from '#/context'
-import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
 
 type DirtySource = 'settings' | 'media' | 'note'
 

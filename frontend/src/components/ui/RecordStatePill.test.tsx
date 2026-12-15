@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
+
 import { RecordStatePill } from './RecordStatePill'
 
 it('gives each record state one tone and glyph on every screen', () => {

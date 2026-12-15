@@ -1,17 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import {
   validate,
   type CaptureEditDto,
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
 } from '@invimport/contracts'
+
 import { captureService } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { materializeWithMedia } from '#/review/media-material.service.ts'
 import { mediaScopeFixture } from '#test/support/media-input-scopes.ts'
-import { describe } from 'node:test'
 
 describe('capture-locations', () => {
   type Fixture = Awaited<ReturnType<typeof mediaScopeFixture>>

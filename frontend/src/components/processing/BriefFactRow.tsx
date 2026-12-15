@@ -1,5 +1,6 @@
 import { EventTime } from '#/components/ui'
 import { quantityWords, type BriefFact, type BriefView } from '#/processing/brief-view'
+
 import { BriefMuted, BriefRow, Yours } from './brief-styles'
 
 type Note = Extract<BriefFact, { kind: 'note' }>

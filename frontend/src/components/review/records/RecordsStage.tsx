@@ -1,19 +1,47 @@
 import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
+
 import {
   RECORD_TYPES,
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type RecordTypeDto,
 } from '@invimport/contracts'
+
+import { MappingReader } from '#/components/capture/MappingReader'
+import {
+  Banner,
+  Button,
+  FilterChips,
+  groundBehindOnField,
+  Link,
+  media,
+  onField,
+  Pill,
+  raisedOnField,
+  ReadState,
+  RecordStatePill,
+  Small,
+  Summary,
+  VisuallyHidden,
+} from '#/components/ui'
+import {
+  AskReasonContext,
+  ReloadContext,
+  SavingContext,
+  useApiClients,
+  useBatchCommands,
+  useReportRefreshing,
+  useRetainedPollInterval,
+  useServerScope,
+} from '#/context'
 import { batchHref, parseBatchRoute, processingStepFor } from '#/navigation/batch-route'
-import { serverQueryKey } from '#/queries/scope'
-import { ENDED_SESSIONS } from '#/processing/source'
+import { useDirtySources } from '#/operator/useDirtySources'
 import { clearPending } from '#/processing/pending-messages'
+import { ENDED_SESSIONS } from '#/processing/source'
+import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
-import { useDirtySources } from '#/operator/useDirtySources'
-import { TYPE_LABELS, STATE_LABELS } from '#/records/model'
 import {
   existingRead,
   locationPath,
@@ -22,6 +50,7 @@ import {
   locationUseText,
   stockCountText,
 } from '#/records/locations'
+import { STATE_LABELS, TYPE_LABELS } from '#/records/model'
 import {
   deriveExistingKeys,
   needsAskSessions,
@@ -30,37 +59,11 @@ import {
   type RecordsClient,
 } from '#/records/useBatchRecords'
 import { color, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
-import {
-  media,
-  Banner,
-  Button,
-  Pill,
-  Link,
-  Small,
-  Summary,
-  RecordStatePill,
-  FilterChips,
-  VisuallyHidden,
-  ReadState,
-  onField,
-  groundBehindOnField,
-  raisedOnField,
-} from '#/components/ui'
-import { useReportRefreshing } from '#/context'
-import { RecordsSkeleton } from './RecordsSkeleton'
-import { MappingReader } from '#/components/capture/MappingReader'
-import { RecordDetail } from './RecordDetail'
-import { ParameterMatrix } from './ParameterMatrix'
+
 import { type Save } from './draft'
-import {
-  useApiClients,
-  useServerScope,
-  useRetainedPollInterval,
-  ReloadContext,
-  SavingContext,
-  AskReasonContext,
-  useBatchCommands,
-} from '#/context'
+import { ParameterMatrix } from './ParameterMatrix'
+import { RecordDetail } from './RecordDetail'
+import { RecordsSkeleton } from './RecordsSkeleton'
 
 type Props = {
   batch: CaptureSnapshotDto

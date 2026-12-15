@@ -1,14 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto'
+
 import sharp from 'sharp'
+
 import { viewLayout, type MediaViewRecipeDto } from '@invimport/contracts/media'
-import type { processingFixture } from './processing.ts'
-import { oneStepAsk } from './sessions.ts'
+
+import { grantCaptureRead } from '#/capture/grants.ts'
 import { database, transaction } from '#/db/database.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { RenderedView, RenderView, ViewRenderInput } from '#/media/figure-renders.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
-import type { RenderView, RenderedView, ViewRenderInput } from '#/media/figure-renders.service.ts'
+
+import type { processingFixture } from './processing.ts'
+import { oneStepAsk } from './sessions.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 

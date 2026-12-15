@@ -2,14 +2,16 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { StrictMode, useState } from 'react'
 import { expect, test, vi } from 'vitest'
+
+import { WriteGateContext } from '#/context/WriteGateContext'
+import { AutoValueField, type AutoValue } from '#/forms/AutoValueField'
 import { ChoicePicker } from '#/forms/ChoicePicker'
+import { createWriteGate } from '#/lifecycle/write-gate'
+
 import { Dialog } from './Dialog'
 import { trackDialogOpeners } from './dialog-opener'
 import { Popover } from './Popover'
 import { Toast } from './Toast'
-import { AutoValueField, type AutoValue } from '#/forms/AutoValueField'
-import { WriteGateContext } from '#/context/WriteGateContext'
-import { createWriteGate } from '#/lifecycle/write-gate'
 
 function Opener({ closeDisabled = false }: { closeDisabled?: boolean }) {
   const [open, setOpen] = useState(false)

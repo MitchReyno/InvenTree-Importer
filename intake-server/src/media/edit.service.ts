@@ -1,14 +1,22 @@
-import { withdrawGroupInstructions } from '#/agents/instructions.ts'
-import { activeMediaGroups, retainGroupHistory, retainEvidenceNote } from './context.service.ts'
-import { requireMediaRecipeBounds, MediaEvidence, MediaSnapshot } from '@invimport/contracts/media'
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import { validate, type CaptureSnapshotDto, type MediaEditDto } from '@invimport/contracts'
-import { canonicalMedia, idempotentMedia } from './encoding.service.ts'
+import { MediaEvidence, MediaSnapshot, requireMediaRecipeBounds } from '@invimport/contracts/media'
+
+import { withdrawGroupInstructions } from '#/agents/instructions.ts'
+import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import { selectEvidenceId } from './evidence.repository.ts'
+import type { EventKind } from '#/live/topics.ts'
+
+import { advanceMediaRevision, lockMediaBatch } from './batches.service.ts'
+import { activeMediaGroups, retainEvidenceNote, retainGroupHistory } from './context.service.ts'
 import { insertDecodeCommand, insertDerivationIfAbsent } from './decode.repository.ts'
+import { requireActiveLot, reservedVersionCount } from './edit-checks.ts'
+import { canonicalMedia, idempotentMedia } from './encoding.service.ts'
+import { selectEvidenceId } from './evidence.repository.ts'
 import {
   countGroups,
   insertAttachmentSelection,
@@ -17,15 +25,11 @@ import {
   insertMembership,
   selectBatchLatestMemberships,
 } from './groups.repository.ts'
-import { fail, type CaptureBinding } from '#/capture/model.ts'
-import { advanceMediaRevision, lockMediaBatch } from './batches.service.ts'
-import { mediaSnapshot, operatorMediaSnapshot } from './read.service.ts'
-import { requirePresentEvidence, requirePresentVersion } from './removal.service.ts'
-import { removeEvidence, restoreEvidence } from './removal-edit.service.ts'
-import { DECODER_BUILD } from './media.service.ts'
-import { reservedVersionCount, requireActiveLot } from './edit-checks.ts'
 import { selectImages } from './image-selection-edit.service.ts'
-import type { EventKind } from '#/live/topics.ts'
+import { DECODER_BUILD } from './media.service.ts'
+import { mediaSnapshot, operatorMediaSnapshot } from './read.service.ts'
+import { removeEvidence, restoreEvidence } from './removal-edit.service.ts'
+import { requirePresentEvidence, requirePresentVersion } from './removal.service.ts'
 
 type Change = MediaEditDto['change']
 

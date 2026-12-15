@@ -1,7 +1,8 @@
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { Button } from '#/components/ui'
 import { useAsyncAction } from '#/lifecycle/useAsyncAction'
+import { color, space, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
   paused: boolean

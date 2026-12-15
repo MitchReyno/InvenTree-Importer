@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+
 import { HistoryChanged } from '#/lifecycle/write-gate'
+
 import { IntakeConnectionProvider, useIntakeConnection } from './IntakeConnection'
 
 function Observer() {

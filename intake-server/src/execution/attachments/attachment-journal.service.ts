@@ -1,12 +1,15 @@
-import { cancellationVersion } from '#/execution/cancellation.service.ts'
 import { randomUUID } from 'node:crypto'
+
 import { canonical } from '@invimport/contracts/json'
-import type { AttachmentWire } from '#/inventory/transport.ts'
-import { executorTransaction } from '#/execution/transaction.ts'
-import { journalResponse } from '#/execution/journal-response.ts'
+
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
-import { attachmentOperations } from '#/execution/media-plan.ts'
+import { cancellationVersion } from '#/execution/cancellation.service.ts'
 import { selectRunGuardOwner } from '#/execution/guards.repository.ts'
+import { journalResponse } from '#/execution/journal-response.ts'
+import { attachmentOperations } from '#/execution/media-plan.ts'
+import { executorTransaction } from '#/execution/transaction.ts'
+import type { AttachmentWire } from '#/inventory/transport.ts'
+
 import { selectAttachmentRecoveryVersion } from './attachment-recoveries.repository.ts'
 import {
   insertAttachmentEffect,
@@ -15,7 +18,8 @@ import {
   insertAttachmentVerification,
   selectAttachmentAttempts,
 } from './attachments.repository.ts'
-import type { AttachmentRequestKind, AttachmentJournalContext, AttachmentResult } from './model.ts'
+import type { AttachmentJournalContext, AttachmentRequestKind, AttachmentResult } from './model.ts'
+
 export type { AttachmentRequestKind, AttachmentJournalContext, AttachmentResult } from './model.ts'
 
 export async function authorizeAttachmentRequest(

@@ -1,4 +1,5 @@
 import { Type, type TProperties, type TSchema } from '@sinclair/typebox'
+
 import { Id, PositivePk } from './scalars.ts'
 
 /** Shared capture schema building blocks, kept separate so capture modules avoid import cycles. */

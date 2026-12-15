@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+
 import { readPreference, writePreference, type PreferenceStorage } from './device-preference'
 import type { ThemeId } from './generated/tokens'
 

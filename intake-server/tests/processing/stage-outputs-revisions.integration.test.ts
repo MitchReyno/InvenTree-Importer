@@ -1,17 +1,17 @@
 // The revision notices sent to sessions, and how they name what changed.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { describe, test } from 'node:test'
+
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
+import { pendingSessionInbox } from '#/agents/tools/inbox.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { pendingSessionInbox } from '#/agents/tools/inbox.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
-import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import {
   citations,
   edit,
@@ -23,7 +23,7 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
+import { running } from '#test/support/stage-sessions.ts'
 
 describe('stage-outputs-revisions', () => {
   test('an operator’s reading correction tells the /7 lead and the lot’s sessions, and stales what relied on it', async (t) => {

@@ -1,14 +1,17 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { picker, pickerText } from '#/test/picker'
 import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { fixtureScope, render } from '#/test/render'
-import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import type { MediaClient } from '#/media/types'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
+import { picker, pickerText } from '#/test/picker'
+import { fixtureScope, render } from '#/test/render'
+
 import { MediaWorkspace } from './MediaWorkspace'
 
 const lotA = 'a0000000-0000-4000-8000-00000000000a'

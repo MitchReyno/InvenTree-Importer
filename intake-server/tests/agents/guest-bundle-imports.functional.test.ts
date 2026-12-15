@@ -1,11 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('guest-bundle-imports', () => {
   const SCRIPT = join(PACKAGE_ROOT, 'scripts/build-guest.cjs')

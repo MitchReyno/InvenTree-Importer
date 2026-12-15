@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import styled, { css } from 'styled-components'
+
 import { color, radius, space } from '#/theme/generated/tokens'
+
 import { InfoIcon } from './icons'
 import { hoverTransition } from './motion'
 import { Popover } from './Popover'

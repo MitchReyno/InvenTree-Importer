@@ -1,9 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
+
 import { freePort, until } from '@invimport/test-kit/io'
 import { stoppable, type Own } from '@invimport/test-kit/owned'
+
 import { grantProcessing } from '#/processing/grants.ts'
+
 import { manualFixture } from './manual.ts'
 
 export async function manualProcess(

@@ -1,29 +1,31 @@
-import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
-import { capabilityHeldBy } from './effects/effects-capability.ts'
-import { cancellationVersion } from './cancellation.service.ts'
-import { stockIndexBytes } from './effects/effects-output.service.ts'
-import { supportedStates } from './effects/effects-state.service.ts'
-import { retainSupportedIndex, requireSupportedIndex } from './effects/effects-index.service.ts'
-import { canonical as canonicalStock } from '@invimport/contracts/json'
 import { randomUUID } from 'node:crypto'
-import type { PoolClient, Pool } from 'pg'
-import { canonical } from '@invimport/contracts/json'
+
+import type { Pool, PoolClient } from 'pg'
+
+import { canonical, canonical as canonicalStock } from '@invimport/contracts/json'
+
 import { verifyBytes } from '#/db/authority.ts'
-import { stockBytes, id } from './plan.ts'
-import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
-import { attachmentStates, type AttachmentState } from './attachments/attachment-state.service.ts'
 import {
   lockApprovedMedia,
-  retainApprovedMediaPins,
   requireApprovedMediaPins,
+  retainApprovedMediaPins,
 } from '#/media/execution-pins.service.ts'
-import {
-  retainAttachmentIndex,
-  requireAttachmentIndex,
-} from './attachments/attachment-index.service.ts'
-import { requireApprovalBuild, requireEarlierWriteOpen } from './cutover-policy.service.ts'
+
 import { insertApproval, selectPreparedApproval } from './approvals.repository.ts'
+import {
+  requireAttachmentIndex,
+  retainAttachmentIndex,
+} from './attachments/attachment-index.service.ts'
+import { attachmentStates, type AttachmentState } from './attachments/attachment-state.service.ts'
+import { cancellationVersion } from './cancellation.service.ts'
+import { requireApprovalBuild, requireEarlierWriteOpen } from './cutover-policy.service.ts'
 import { selectDeploymentBinding, selectDeploymentCapability } from './deployments.repository.ts'
+import { capabilityHeldBy } from './effects/effects-capability.ts'
+import { requireSupportedIndex, retainSupportedIndex } from './effects/effects-index.service.ts'
+import { stockIndexBytes } from './effects/effects-output.service.ts'
+import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
+import { supportedStates } from './effects/effects-state.service.ts'
+import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
 import {
   claimGuardForRun,
   insertPlanGuard,
@@ -31,11 +33,14 @@ import {
   lockRunGuard,
   reserveGuard,
 } from './guards.repository.ts'
+import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
+import type { Reservation, RunAuthority } from './model.ts'
 import {
   insertOperation,
   selectApprovedContributions,
   selectRunOperations,
 } from './operations.repository.ts'
+import { id, stockBytes } from './plan.ts'
 import { insertCancel, insertStockRecovery, selectCancels } from './recoveries.repository.ts'
 import {
   insertApplyCommand,
@@ -57,8 +62,7 @@ import {
   selectStockCreateEffects,
   selectStockCreates,
 } from './stock-journal.repository.ts'
-import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
-import type { Reservation, RunAuthority } from './model.ts'
+
 export type { Reservation, RunAuthority } from './model.ts'
 
 /** Source owner invokes this ONLY with retained original capture/lineage authority.

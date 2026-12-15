@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import { HeaderDisclosureProof } from './fixtures/HeaderDisclosureProof'
 
 test('controlled header disclosure exposes labelled content and returns focus on Escape', async () => {

@@ -1,5 +1,7 @@
 import styled from 'styled-components'
+
 import { webPageUrlAccepted, type SessionHistoryLinkDto } from '@invimport/contracts'
+
 import { Link } from '#/components/ui'
 import { batchHref, sessionPageHref, type ProcessingStep } from '#/navigation/batch-route'
 import { color } from '#/theme/generated/tokens'

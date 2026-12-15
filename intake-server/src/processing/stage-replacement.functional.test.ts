@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import { ownedResources } from '@invimport/test-kit/owned'
+
+import { discardLog } from '#/events/log.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { manualProcess } from '#test/support/manual-process.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
 
 describe('stage-replacement', () => {
   for (const route of ['local', 'bridge'] as const) {

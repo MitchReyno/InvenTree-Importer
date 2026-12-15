@@ -1,17 +1,19 @@
-import { IntakeError } from '#/errors/intake-error.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
 import {
   PositivePk,
   validate,
   type InventoryMappingDto,
   type InventoryModelDto,
 } from '@invimport/contracts'
-import type { ReadOperation } from '#/inventory/transport.ts'
 import { strictJson } from '@invimport/contracts/json'
+
+import { IntakeError } from '#/errors/intake-error.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
-import type { CaptureRead, CaptureReadOperation } from './routes.ts'
-import { CaptureError, fail } from './model.ts'
+import type { ReadOperation } from '#/inventory/transport.ts'
+
 import { readBoundedBody } from './bounded-body.ts'
+import { CaptureError, fail } from './model.ts'
+import type { CaptureRead, CaptureReadOperation } from './routes.ts'
 
 const READ_BODY_MAX_BYTES = 64 * 1024
 const READ_BODY_DEADLINE_MS = 5000

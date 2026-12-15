@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
+
 import { CompareTable } from './CompareTable'
 
 test('sets two records side by side and marks differing fields beyond colour', () => {

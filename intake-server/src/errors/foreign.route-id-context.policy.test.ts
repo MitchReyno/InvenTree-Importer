@@ -1,8 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { describe, test } from 'node:test'
+
 import { routeIdContext } from '#/errors/foreign.ts'
-import { describe } from 'node:test'
 
 describe('route-id-context', () => {
   const NAMES: Record<string, string> = {

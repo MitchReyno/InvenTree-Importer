@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
-import { checkDeployment, loadRun } from './authority.service.ts'
-import { cutoverWriterRefusal } from './cutover-policy.service.ts'
+
 import {
   requireRunProfile,
   selectedAttachmentRecoveries,
@@ -9,13 +9,15 @@ import {
   type ApplyDependencies,
 } from './apply.service.ts'
 import { applyAttachments } from './attachments/attachment-apply.service.ts'
+import { selectAttachmentRecoveryKinds } from './attachments/attachment-recoveries.repository.ts'
+import { attachmentVerificationOnly } from './attachments/attachment-recovery.service.ts'
+import { checkDeployment, loadRun } from './authority.service.ts'
+import { cutoverWriterRefusal } from './cutover-policy.service.ts'
 import { applySupportedEffects } from './effects/effects-apply.service.ts'
 import { isEffectsPlan } from './effects/effects-plan.ts'
 import { supportedVerificationOnly } from './effects/effects-recovery.service.ts'
-import { attachmentVerificationOnly } from './attachments/attachment-recovery.service.ts'
-import type { ExecutablePlan } from './media-plan.ts'
-import { selectAttachmentRecoveryKinds } from './attachments/attachment-recoveries.repository.ts'
 import { selectRunSupportedRecoveryKinds } from './effects/supported-recoveries.repository.ts'
+import type { ExecutablePlan } from './media-plan.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 

@@ -1,29 +1,38 @@
-import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
+import { randomUUID } from 'node:crypto'
+
+import {
+  localhostHostValidation,
+  NodeStreamableHTTPServerTransport,
+} from '@modelcontextprotocol/node'
+import { McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
-import { recordMediaDelivery, type DeliveredMedia, type DeliveredPage } from './handlers.ts'
-import { McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server'
-import {
-  NodeStreamableHTTPServerTransport,
-  localhostHostValidation,
-} from '@modelcontextprotocol/node'
+
 import { schemas } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+
+import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
+import { fastifyLogger } from '#/events/fastify-logger.ts'
+import { SilentLogController } from '#/events/log-controller.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { installRequestRecorder } from '#/events/request-recorder.ts'
 import type { BlobStore } from '#/media/blob-store.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { registerSecret } from '#/redaction/secrets.ts'
+
+import { ASK_GUIDANCE } from './ask-guidance.ts'
 import {
   isCapabilityShaped,
   resolveSessionCapability,
   type SessionPrincipal,
 } from './capability.ts'
-import { sessionTools, type SessionToolOutput } from './handlers.ts'
-import { ASK_GUIDANCE } from './ask-guidance.ts'
+import {
+  recordMediaDelivery,
+  sessionTools,
+  type DeliveredMedia,
+  type DeliveredPage,
+  type SessionToolOutput,
+} from './handlers.ts'
 import type { SessionImageOperations } from './image-tools.ts'
-import { randomUUID } from 'node:crypto'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { fastifyLogger } from '#/events/fastify-logger.ts'
-import { SilentLogController } from '#/events/log-controller.ts'
-import { installRequestRecorder } from '#/events/request-recorder.ts'
-import { registerSecret } from '#/redaction/secrets.ts'
 
 const DEFAULT_STATUS_INTERVAL_MS = 2000
 

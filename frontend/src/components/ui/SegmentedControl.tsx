@@ -1,8 +1,10 @@
 import styled from 'styled-components'
+
 import { color, opacity, radius, ring, size, space, typeVar } from '#/theme/generated/tokens'
+
 import { media } from './media'
-import { useRovingFocus } from './useRovingFocus'
 import { hoverTransition } from './motion'
+import { useRovingFocus } from './useRovingFocus'
 
 export type SegmentOption = {
   id: string

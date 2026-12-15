@@ -1,5 +1,32 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
+import {
+  applyRecordChange,
+  captureIntentFromLegacy,
+  pkOf,
+  RecordEditError,
+  referenceKey,
+  validate,
+  validParameterFillValue,
+  type CaptureCreationNoticeDto,
+  type CaptureEditDto,
+  type CaptureListQueryDto,
+  type CaptureLotContextDto,
+  type CaptureLotStockDto,
+  type CaptureObservationDto,
+  type CaptureSnapshotDto,
+  type ConfirmFillChangeDto,
+  type ConfirmLocationChangeDto,
+} from '@invimport/contracts'
+import { canonical, canonicalRecord } from '@invimport/contracts/json'
+
+import { appendEvent, idempotent, retainedResponse, sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { insertStream } from '#/db/stream.repository.ts'
+
+import type { CreationDefaults } from './batch-defaults.service.ts'
 import {
   deleteEditPublication,
   insertBatch,
@@ -18,8 +45,18 @@ import {
   updateBatchTitle,
   updateBatchTitleAndArchive,
 } from './batch.repository.ts'
-import { insertStream } from '#/db/stream.repository.ts'
+import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.service.ts'
+import { readCaptureContexts, retainCaptureContext } from './context.service.ts'
+import { readEvidenceObservations } from './evidence-observation-read.service.ts'
+import {
+  applyObservationEdit,
+  currentLotItemCount,
+  followItemCountEstimate,
+  markLotEdited,
+  observationLot,
+} from './evidence-observations.service.ts'
 import { insertInstruction } from './instructions.repository.ts'
+import { applyGroupLocation, readGroupLocations } from './locations.service.ts'
 import { selectRetiredLotIds } from './lot-history.repository.ts'
 import {
   excludeLot,
@@ -32,12 +69,14 @@ import {
   setBatchLotPart,
   setLotPart,
 } from './lots.repository.ts'
+import { fail, type CaptureBinding } from './model.ts'
 import {
   countObservations,
   insertObservation,
   selectObservations,
   selectReferencedObservation,
 } from './observations.repository.ts'
+import { PartSpecError, validatePartSpec } from './part-spec.ts'
 import { canReadExecutorRuns, canReadMatches } from './privileges.repository.ts'
 import {
   insertFillConfirmation,
@@ -45,6 +84,19 @@ import {
   selectLatestSelection,
   selectLatestSelections,
 } from './selections.repository.ts'
+import {
+  applyBatchSettingsIntent,
+  readReferenceDrafts,
+  readSettingNotes,
+  readSettingsIntent,
+} from './settings-intent.service.ts'
+import {
+  applyLotStockEdit,
+  applyStockDefaults,
+  requireStockCurrency,
+  retainLotStock,
+  stockDetailsFrom,
+} from './stock-details.service.ts'
 import {
   insertPart,
   insertSubject,
@@ -54,55 +106,7 @@ import {
   touchBatchSubject,
   touchSubject,
 } from './subjects.repository.ts'
-import {
-  RecordEditError,
-  applyRecordChange,
-  pkOf,
-  referenceKey,
-  validate,
-  validParameterFillValue,
-  type CaptureEditDto,
-  type ConfirmFillChangeDto,
-  type ConfirmLocationChangeDto,
-  type CaptureLotContextDto,
-  type CaptureLotStockDto,
-  type CaptureListQueryDto,
-  type CaptureSnapshotDto,
-  type CaptureObservationDto,
-  type CaptureCreationNoticeDto,
-  captureIntentFromLegacy,
-} from '@invimport/contracts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
-import type { CreationDefaults } from './batch-defaults.service.ts'
-import { canonical, canonicalRecord } from '@invimport/contracts/json'
-import { fail, type CaptureBinding } from './model.ts'
-import { transaction } from '#/db/database.ts'
-import { validatePartSpec, PartSpecError } from './part-spec.ts'
-import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.service.ts'
-import { readCaptureContexts, retainCaptureContext } from './context.service.ts'
-import { applyGroupLocation, readGroupLocations } from './locations.service.ts'
-import {
-  applyBatchSettingsIntent,
-  readReferenceDrafts,
-  readSettingNotes,
-  readSettingsIntent,
-} from './settings-intent.service.ts'
-import { appendEvent, idempotent, retainedResponse, sha256 } from '#/db/authority.ts'
-import { readEvidenceObservations } from './evidence-observation-read.service.ts'
-import {
-  applyLotStockEdit,
-  applyStockDefaults,
-  retainLotStock,
-  requireStockCurrency,
-  stockDetailsFrom,
-} from './stock-details.service.ts'
-import {
-  applyObservationEdit,
-  currentLotItemCount,
-  followItemCountEstimate,
-  markLotEdited,
-  observationLot,
-} from './evidence-observations.service.ts'
 
 type Binding = CaptureBinding
 type Batch = {

@@ -1,11 +1,13 @@
-import { renderHook, waitFor } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
-import { expect, it, vi } from 'vitest'
-import { SESSION_STATUS_REFRESH_MS, useSessionStatuses } from './session-status'
-import type { ProcessingClient } from './types'
+import { renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { expect, it, vi } from 'vitest'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { fixtureScope } from '#/test/render'
+
+import { SESSION_STATUS_REFRESH_MS, useSessionStatuses } from './session-status'
+import type { ProcessingClient } from './types'
 
 function wrapper({ children }: { children: ReactNode }) {
   return <ServerStateProvider scope={fixtureScope}>{children}</ServerStateProvider>

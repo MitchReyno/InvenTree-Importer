@@ -1,15 +1,16 @@
-import { test } from 'node:test'
-import type { ErrorRecord } from '#/events/error-record.ts'
-import { recordingLog } from '#/events/log.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { describe, test } from 'node:test'
+
 import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { manualFixture } from '#test/support/manual.ts'
+
+import type { ErrorRecord } from '#/events/error-record.ts'
+import { recordingLog } from '#/events/log.ts'
 import { executeManualDispatch } from '#/review/runner.service.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { manualFixture } from '#test/support/manual.ts'
 
 describe('manual', () => {
   async function reviewedPreparation(

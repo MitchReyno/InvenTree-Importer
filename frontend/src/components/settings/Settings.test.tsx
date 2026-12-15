@@ -1,25 +1,28 @@
-import { act, screen, within } from '@testing-library/react'
-import { sessionList } from '#/test/agent-sessions'
-import userEvent from '@testing-library/user-event'
 import { useQueryClient } from '@tanstack/react-query'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { act, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import type { AgentSettingsDto, ConnectionStatusDto } from '@invimport/contracts'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
-import { fixtureScope, render } from '#/test/render'
-import { agentSettings } from '#/test/agent-settings'
-import { serverQueryKey } from '#/queries/scope'
+
 import { HeaderObservationsProvider } from '#/context'
-import { MASTHEAD_MOTION_STORAGE_KEY, mastheadMotionController } from '#/theme/masthead-motion'
-import { MASTHEAD_STORAGE_KEY, mastheadStyleController } from '#/theme/masthead-style'
-import { THEME_STORAGE_KEY, themeController } from '#/theme/theme'
-import { Settings } from './Settings'
 import {
   settingsSection,
   settingsSubsection,
   type AgentSubsectionId,
   type SettingsSectionId,
 } from '#/navigation/app-route'
+import { serverQueryKey } from '#/queries/scope'
+import { sessionList } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
+import { fixtureScope, render } from '#/test/render'
+import { MASTHEAD_MOTION_STORAGE_KEY, mastheadMotionController } from '#/theme/masthead-motion'
+import { MASTHEAD_STORAGE_KEY, mastheadStyleController } from '#/theme/masthead-style'
+import { THEME_STORAGE_KEY, themeController } from '#/theme/theme'
+
+import { Settings } from './Settings'
 
 // Agents reads whether sessions have web access; these tests don't depend on it.
 vi.mock('#/debug/useReadiness', () => ({ useReadiness: () => ({ data: { web: 'available' } }) }))

@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+
 import { strictJson } from '@invimport/contracts/json'
+
 import {
-  ResearchError,
-  ResearchReapPendingError,
   assertResearchActive,
   refuseResearch,
+  ResearchError,
+  ResearchReapPendingError,
 } from './errors.ts'
 import {
   MAX_RESEARCH_FRAME_BYTES,

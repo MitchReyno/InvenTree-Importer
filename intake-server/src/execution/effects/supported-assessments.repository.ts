@@ -1,5 +1,6 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, asc, eq } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
   supportedAssessments,

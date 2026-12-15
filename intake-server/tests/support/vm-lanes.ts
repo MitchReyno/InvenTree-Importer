@@ -15,27 +15,30 @@
 // - once the guest's connection has ended, the keeper removes the run and writes
 //   `runs/<run_id>.removed` (`keeper.mjs`, `finishRemoval`; `journal.mjs`, `settle`), unless the
 //   test holds the removal back.
-import type { TestContext } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { connect as netConnect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { TestContext } from 'node:test'
 import { connect, type TLSSocket } from 'node:tls'
-import { pairedCertificates } from './vm-pairing.ts'
+
 import { freePort } from '@invimport/test-kit/io'
-import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordinator.ts'
-import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
-import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
+
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import type { TurnChild } from '#/agents/session/slots.ts'
+import { startSessionBridge, type TurnTiming } from '#/agents/shared-vm/coordinator.ts'
+import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
+import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
+import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
+
+import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
+import { pairedCertificates } from './vm-pairing.ts'
 
 export type LaneProvider = 'claude' | 'codex'
 export type LaneRoute = LaneProvider | 'claude-key' | 'codex-key' | 'none'

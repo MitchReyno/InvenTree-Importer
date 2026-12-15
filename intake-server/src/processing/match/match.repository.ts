@@ -1,7 +1,10 @@
-import type { MatchBindingDto } from '@invimport/contracts'
 import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
+import type { MatchBindingDto } from '@invimport/contracts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { processingMatches, type MatchRowState } from './schema.ts'
 
 type MatchRow = typeof processingMatches.$inferSelect

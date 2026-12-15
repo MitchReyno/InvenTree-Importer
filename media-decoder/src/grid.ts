@@ -1,5 +1,6 @@
-import sharp from 'sharp'
 import { createCanvas, ImageData, type SKRSContext2D } from '@napi-rs/canvas'
+import sharp from 'sharp'
+
 import { pngHeaderMatches } from './decode.ts'
 import {
   checkedGridInput,

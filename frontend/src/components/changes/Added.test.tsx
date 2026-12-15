@@ -1,15 +1,18 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+
 import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
   ManualRunDto,
   ManualWorkspaceDto,
 } from '@invimport/contracts'
-import { render } from '#/test/render'
-import type { ApprovalTarget } from '#/header/approval-target'
+
 import { eventTimeText } from '#/components/ui'
+import type { ApprovalTarget } from '#/header/approval-target'
+import { render } from '#/test/render'
+
 import { Added } from './Added'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`

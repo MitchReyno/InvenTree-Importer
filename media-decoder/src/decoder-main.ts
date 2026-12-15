@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
-import { assertMediaDecoderInputHeader } from '@invimport/contracts/media'
+
 import { strictJson } from '@invimport/contracts/json'
+import { assertMediaDecoderInputHeader } from '@invimport/contracts/media'
+
 import { decode, renderRetained } from './decode.ts'
 import { MEDIA_LIMITS, type PreviewPage, type ViewImage } from './decoder-protocol.ts'
 import { renderGrid } from './grid.ts'

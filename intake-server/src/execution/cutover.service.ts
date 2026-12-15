@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
-import { isEffectsPlan } from './effects/effects-plan.ts'
-import { supportedStates } from './effects/effects-state.service.ts'
+
+import { IntakeError } from '#/errors/intake-error.ts'
+
 import { loadRun, snapshot } from './authority.service.ts'
 import {
   boundClaimRoot,
@@ -10,19 +11,20 @@ import {
   targetCutover,
   writerClaimHeld,
 } from './cutover-policy.service.ts'
-import { reconcileWitnesses } from './ownership.service.ts'
-import { executorTransaction } from './transaction.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 import {
+  selectClaimRoots as claimRoots,
   insertDesignatedTargetClaim as designatedTargetClaim,
   insertEffectsSwitch,
   insertRunRetirement,
-  selectClaimRoots as claimRoots,
-  selectCutover,
   selectOriginAndGateClaims as originAndGateClaims,
+  selectCutover,
   selectRetirements,
 } from './cutover.repository.ts'
+import { isEffectsPlan } from './effects/effects-plan.ts'
+import { supportedStates } from './effects/effects-state.service.ts'
+import { reconcileWitnesses } from './ownership.service.ts'
 import { selectEarlierRuns } from './runs.repository.ts'
+import { executorTransaction } from './transaction.ts'
 
 /**
  * The effects cutover moves a target's writes from its earlier deployments to one

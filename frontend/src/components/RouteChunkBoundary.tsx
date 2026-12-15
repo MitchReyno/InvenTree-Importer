@@ -1,8 +1,9 @@
 import { Component, Suspense, type ReactNode } from 'react'
+
+import { AppSkeleton } from './AppSkeleton'
 import { Banner } from './ui/Banner'
 import { Button } from './ui/Button'
 import { ReadState } from './ui/ReadState'
-import { AppSkeleton } from './AppSkeleton'
 
 type BoundaryProps = {
   /** Resets a previous chunk failure when navigating to another route. */

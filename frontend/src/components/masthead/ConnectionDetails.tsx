@@ -1,15 +1,22 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import type { ConnectionStatusDto } from '@invimport/contracts'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { LIVE_UPDATE_FRESH_MS } from '#/components/operations/LiveUpdates'
 import { Button, DebugDetails, EventTime, eventTimeText, KeyValue } from '#/components/ui'
-import { observationFresh, safeTargetNavigation, timestampFresh } from '#/header/observations'
-import { IntakeConnectionLabel } from './IntakeConnectionLabel'
-import { targetStatus } from '#/header/observations'
-import { approvalSentence, approvalTarget } from '#/header/approval-target'
-import { DevBadge } from './DevBadge'
 import { type UpdateHealth } from '#/context'
+import { approvalSentence, approvalTarget } from '#/header/approval-target'
+import {
+  observationFresh,
+  safeTargetNavigation,
+  targetStatus,
+  timestampFresh,
+} from '#/header/observations'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
+import { DevBadge } from './DevBadge'
+import { IntakeConnectionLabel } from './IntakeConnectionLabel'
 
 interface Props {
   target?: ConnectionStatusDto['target']

@@ -1,8 +1,8 @@
 import {
   ANSWER_SUMMARY_TEXT_MAX_CHARACTERS,
   type ProcessingAnswerDto,
-  type ProcessingQuestionDto,
   type ProcessingAnswerSummaryDto,
+  type ProcessingQuestionDto,
 } from '@invimport/contracts'
 
 /** One step's answer as an Answered line shows it, in the Processing read's own format. */

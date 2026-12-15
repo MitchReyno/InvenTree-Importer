@@ -1,8 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { readdir, readFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
+
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
+
 import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'

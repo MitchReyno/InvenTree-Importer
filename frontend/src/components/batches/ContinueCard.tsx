@@ -1,9 +1,11 @@
 import styled from 'styled-components'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
-import { batchHref } from '#/navigation/batch-route'
+
 import { Button, media, Pill, RelativeTime, Skeleton } from '#/components/ui'
-import { BatchThumbnail } from './BatchThumbnail'
+import { batchHref } from '#/navigation/batch-route'
+import { color, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { BatchCounts, stageLine, type InboxBatch } from './batchState'
+import { BatchThumbnail } from './BatchThumbnail'
 import { Card, CardTitle } from './Card'
 
 /** Where the batch's work picks up: its questions, then its lots to check, then Capture. */

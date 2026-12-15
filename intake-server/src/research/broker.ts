@@ -4,18 +4,19 @@ import {
   type ResearchEvidenceReadDto,
   type ResearchInventoryLookupDto,
   type ResearchReceiptReadDto,
-  type ResearchSourceFetchDto,
   type ResearchSourceChunkDto,
+  type ResearchSourceFetchDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import type { ResearchInput } from '#/processing/runner.service.ts'
+
+import { sha256 } from '#/db/authority.ts'
 import type { ResearchAttemptAccess } from '#/processing/research.service.ts'
-import type { ResearchReceiptRepository } from './receipts.ts'
-import { stagedEvidenceReader, researchChunk, type EvidenceByteReader } from './evidence.ts'
+import type { ResearchInput } from '#/processing/runner.service.ts'
+
+import { awaitResearchResult } from './abort.ts'
+import { assertResearchActive, refuseResearch, ResearchError } from './errors.ts'
+import { researchChunk, stagedEvidenceReader, type EvidenceByteReader } from './evidence.ts'
 import { researchInventoryReader, type ResearchInventoryRead } from './inventory.ts'
-import { sourceFetcher, type SourceTransport } from './source-fetch.ts'
-import type { SourceResolver } from './source-policy.ts'
-import { assertResearchActive, ResearchError, refuseResearch } from './errors.ts'
 import {
   MAX_RESEARCH_CHUNK_BYTES,
   MAX_RESEARCH_EVIDENCE_BYTES,
@@ -23,8 +24,9 @@ import {
   MAX_RESEARCH_REQUEST_MS,
   MAX_RESEARCH_TOOL_CALLS,
 } from './limits.ts'
-import { sha256 } from '#/db/authority.ts'
-import { awaitResearchResult } from './abort.ts'
+import type { ResearchReceiptRepository } from './receipts.ts'
+import { sourceFetcher, type SourceTransport } from './source-fetch.ts'
+import type { SourceResolver } from './source-policy.ts'
 
 export interface ResearchToolBroker {
   call: (tool: string, args: unknown, callId: string, signal: AbortSignal) => Promise<unknown>

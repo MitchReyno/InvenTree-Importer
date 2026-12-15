@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox'
-import { Id, CursorSequence } from './scalars.ts'
+
 import { statusLine } from './processing.ts'
+import { CursorSequence, Id } from './scalars.ts'
 
 export const SessionFailureCategory = Type.Union(
   (

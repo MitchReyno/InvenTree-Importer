@@ -1,35 +1,39 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type ProcessingEnvelopeDto,
   type ProcessingProposalDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
-import { appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
+
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { isAutomationIntentNote } from '#/capture/context-input.ts'
-import { lockLane } from './scope.service.ts'
+import { appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+
+import { updateAttemptLastSequence } from './attempts.repository.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
-import { MAX_RUNNER_MESSAGE_BYTES } from './limits.ts'
-import { fail, sealed } from './model.ts'
 import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
+import { processingDependencyStatus } from './dependencies.service.ts'
+import { MAX_RUNNER_MESSAGE_BYTES } from './limits.ts'
+import { lockProcessingMediaCurrency } from './media.service.ts'
+import { insertSessionMessage, selectMessage } from './messages.repository.ts'
+import { fail, sealed } from './model.ts'
+import { insertProposal } from './proposals.repository.ts'
+import { validateProposalSources } from './provenance.ts'
+import { insertQuestion } from './questions.repository.ts'
+import { verifyRetainedResearchSources } from './research-sources.service.ts'
+import { lockLane } from './scope.service.ts'
 import {
   lockProcessingAttempt,
-  transitionAttempt,
   releaseProcessingLane,
   requireLotJob,
+  transitionAttempt,
 } from './state.service.ts'
-import { validateProposalSources } from './provenance.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { lockProcessingMediaCurrency } from './media.service.ts'
-import { processingDependencyStatus } from './dependencies.service.ts'
-import { verifyRetainedResearchSources } from './research-sources.service.ts'
-import { insertSessionMessage, selectMessage } from './messages.repository.ts'
-import { insertProposal } from './proposals.repository.ts'
-import { insertQuestion } from './questions.repository.ts'
-import { updateAttemptLastSequence } from './attempts.repository.ts'
 
 type Authority = Awaited<ReturnType<typeof loadProcessingAuthority>>
 

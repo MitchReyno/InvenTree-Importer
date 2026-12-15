@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+
 import { isAndroid } from './platform'
 
 const ANDROID_CHROME =

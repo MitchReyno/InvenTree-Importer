@@ -1,20 +1,22 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import type { Pool } from 'pg'
+
 import { RAW_OUTPUT_STDOUT_MAX_BYTES } from '@invimport/contracts'
 import type { RawOutputMetaDto, RawOutputTurnDto, RawOutputTurnListDto } from '@invimport/contracts'
-import { processingFixture, type ProcessingFixtureOptions } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.ts'
+
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { readRawOutputList, readRawOutputTurn } from '#/agents/raw-output-reads.ts'
+import { retainedSince, retainRawOutput } from '#/agents/raw-output-storage.ts'
 import { RawOutputRecorder } from '#/agents/raw-output.ts'
-import { retainRawOutput, retainedSince } from '#/agents/raw-output-storage.ts'
-import { describe } from 'node:test'
+import { runSessionTurn, type SessionRunnerDeps } from '#/agents/session/session-runner.ts'
+import { processingFixture, type ProcessingFixtureOptions } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('raw-output-reads', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from 'react'
+
 import type { WriteBlock, WriteGate } from '#/lifecycle/write-gate'
 
 /** The page's write latch, created by `App` above every scope; absent outside the app shell. */

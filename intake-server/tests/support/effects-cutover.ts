@@ -2,20 +2,23 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
+
 import { transaction } from '#/db/database.ts'
 import {
   boundClaimRoot,
   fenceEffectsCutover,
   retainedDeployment,
 } from '#/execution/cutover-policy.service.ts'
-import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.service.ts'
-import { durableExclusive } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import { executeManualDispatch } from '#/review/runner.service.ts'
+import { durableExclusive } from '#/execution/ownership.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { mediaService } from '#/media/media.service.ts'
+import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.service.ts'
+import { executeManualDispatch } from '#/review/runner.service.ts'
+
 import { manualFixture } from './manual.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>

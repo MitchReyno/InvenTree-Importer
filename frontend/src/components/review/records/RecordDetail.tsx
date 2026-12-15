@@ -1,48 +1,51 @@
-import styled from 'styled-components'
 import type { UseQueryResult } from '@tanstack/react-query'
+import styled from 'styled-components'
+
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
-import type { ExistingValuesState } from '#/records/useBatchRecords'
+import { referenceKey } from '@invimport/contracts'
+
 import {
   Banner,
   Button,
-  Link,
-  Small,
-  ReadState,
-  Skeleton,
-  RecordStatePill,
   DataTable,
-  DescriptionField,
   DESCRIPTION_LIMIT,
-  type DataColumn,
+  DescriptionField,
+  Link,
   raisedOnField,
+  ReadState,
+  RecordStatePill,
+  Skeleton,
+  Small,
+  type DataColumn,
 } from '#/components/ui'
-import { batchHref } from '#/navigation/batch-route'
 import { useReportRefreshing } from '#/context'
-import { AskControl } from './AskControl'
-import { ProposedCompanyEditor } from './ProposedCompanyEditor'
-import { STATE_LABELS, STEP_LABELS, scopeText, specOf } from '#/records/model'
+import { batchHref } from '#/navigation/batch-route'
+import { scopeText, specOf, STATE_LABELS, STEP_LABELS } from '#/records/model'
+import type { ExistingValuesState } from '#/records/useBatchRecords'
 import { color, radius, space, type } from '#/theme/generated/tokens'
-import { CompanyEditor } from './CompanyEditor'
-import { ParameterEditor } from './ParameterEditor'
+
+import { AskControl } from './AskControl'
 import { CatalogueDraftEditor } from './CatalogueDraftEditor'
+import { CompanyEditor } from './CompanyEditor'
+import type { Save } from './draft'
 import { DraftOffers } from './DraftOffers'
-import { referenceKey } from '@invimport/contracts'
-import { PartDecision } from './PartDecision'
-import { PartEditor } from './PartEditor'
-import { SourcingEditor } from './SourcingEditor'
-import { TemplateEditor } from './TemplateEditor'
+import { ExistingPartFills } from './ExistingPartFills'
 import { FieldSourceChip } from './FieldSourceChip'
-import { RecordDescription } from './RecordDescription'
 import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
+import { ParameterEditor } from './ParameterEditor'
+import { PartDecision } from './PartDecision'
+import { PartEditor } from './PartEditor'
+import { ProposedCompanyEditor } from './ProposedCompanyEditor'
 import { ProposedValues } from './ProposedValues'
-import { ExistingPartFills } from './ExistingPartFills'
+import { RecordDescription } from './RecordDescription'
+import { SourcingEditor } from './SourcingEditor'
 import { StockDetailsEditor } from './StockDetailsEditor'
-import type { Save } from './draft'
+import { TemplateEditor } from './TemplateEditor'
 
 const FIELD_LABELS: Record<string, string> = {
   name: 'Name',

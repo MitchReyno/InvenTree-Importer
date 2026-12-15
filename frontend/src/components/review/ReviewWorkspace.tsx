@@ -1,21 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  Banner,
-  SegmentedControl,
-  Kbd,
-  media,
-  Panel,
-  Paragraph,
-  Small,
-  Button,
-  ShortcutsButton,
-  DebugDetails,
-  HelpButton,
-  raisedOnField,
-} from '#/components/ui'
-import { subjectStatuses, type LotStatus } from '#/processing/source'
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
@@ -24,31 +9,49 @@ import type {
   ProcessingAnswerDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { ReviewQueue, visibleQueueLotIds } from './ReviewQueue'
+
+import { DecisionPanel } from '#/components/operator/DecisionPanel'
+import { LotEvidence } from '#/components/operator/LotEvidence'
+import { QUICK_QUANTITY_INPUT_ID } from '#/components/operator/QuickLotEdit'
+import { ReviewFilters } from '#/components/operator/ReviewFilters'
+import { TableWorkspace } from '#/components/operator/TableWorkspace'
+import { UnassignedObservations } from '#/components/operator/UnassignedObservations'
+import {
+  Banner,
+  Button,
+  DebugDetails,
+  HelpButton,
+  Kbd,
+  media,
+  Panel,
+  Paragraph,
+  raisedOnField,
+  SegmentedControl,
+  ShortcutsButton,
+  Small,
+} from '#/components/ui'
+import { useApiClients, useBatchCommands } from '#/context'
+import type { DirtyReport } from '#/navigation/unsaved-changes'
+import { retainEvidenceQuery } from '#/operator/evidence-location'
 import {
   blockingIssues,
-  openWarnings,
   openQuestionsByLot,
+  openWarnings,
   parseReviewLocation,
-  reviewHash,
   retiredLotIds,
+  reviewHash,
   type ReviewFilter,
   type ReviewLocation,
   type ReviewView,
 } from '#/operator/review-model'
-import { useDirtySources } from '#/operator/useDirtySources'
-import { retainEvidenceQuery } from '#/operator/evidence-location'
-import { useReviewKeyboard } from '#/operator/useReviewKeyboard'
-import { ReviewFilters } from '#/components/operator/ReviewFilters'
-import { LotEvidence } from '#/components/operator/LotEvidence'
-import { DecisionPanel } from '#/components/operator/DecisionPanel'
-import { TableWorkspace } from '#/components/operator/TableWorkspace'
-import { UnassignedObservations } from '#/components/operator/UnassignedObservations'
-import { ADD_LOT, ADD_PART, ReviewSubjectEditor } from './ReviewSubjectEditor'
-import { useApiClients, useBatchCommands } from '#/context'
-import { QUICK_QUANTITY_INPUT_ID } from '#/components/operator/QuickLotEdit'
 import { useAcceptedOperatorReview } from '#/operator/useAcceptedOperatorReview'
-import type { DirtyReport } from '#/navigation/unsaved-changes'
+import { useDirtySources } from '#/operator/useDirtySources'
+import { useReviewKeyboard } from '#/operator/useReviewKeyboard'
+import { subjectStatuses, type LotStatus } from '#/processing/source'
+import { color, radius, space } from '#/theme/generated/tokens'
+
+import { ReviewQueue, visibleQueueLotIds } from './ReviewQueue'
+import { ADD_LOT, ADD_PART, ReviewSubjectEditor } from './ReviewSubjectEditor'
 
 interface Props {
   batch: CaptureSnapshotDto

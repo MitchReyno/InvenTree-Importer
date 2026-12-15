@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
+
 import { ESLint } from 'eslint'
+
 import dataLayerConfig from '../eslint/data-layer.mjs'
 
 const MAP = {

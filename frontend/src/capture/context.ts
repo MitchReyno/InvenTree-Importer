@@ -1,4 +1,5 @@
 import type { CaptureContextDto, CaptureLotContextDto } from '@invimport/contracts'
+
 import type { Snapshot } from './types'
 
 export function captureContext(batch: Snapshot, subjectId: string | null): CaptureLotContextDto {

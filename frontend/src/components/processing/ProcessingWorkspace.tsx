@@ -1,22 +1,11 @@
-import { IntakeRequestError } from '@invimport/contracts/client'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
-import { color, radius, ring, size, space } from '#/theme/generated/tokens'
-import { useQueryClient } from '@tanstack/react-query'
-import { serverQueryKey } from '#/queries/scope'
-import { useFreshRead } from '#/queries/useFreshRead'
-import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
-import { ReadAbandoned } from '#/queries/replaced-reads'
-import { useMountSignal } from '#/lifecycle/useMountSignal'
-import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
-import { clearPending } from '#/processing/pending-messages'
-import { UNPINNED_SESSION, pendingSendKey } from '#/processing/pending-sends'
-import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
-import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
+
 import {
   AGENT_SETTINGS_STAGES,
-  type AgentSettingsStage,
   questionView,
+  type AgentSettingsStage,
   type BatchAttentionDto,
   type CaptureSnapshotDto,
   type ProcessingAnswerDto,
@@ -25,27 +14,34 @@ import {
   type ProcessingSnapshotDto,
   type ProcessingStartDto,
 } from '@invimport/contracts'
-import { confirmedAnswerRefusal } from '#/processing/question-summary'
-import type { ProcessingClient, ProcessingView } from '#/processing/types'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { modelName, notOffered, stepModel } from '#/agents/model-catalog'
+import { rawOutputReader } from '#/agents/raw-output'
+import type { SessionListRead } from '#/agents/session-list'
+import { useModelCatalog } from '#/agents/useModelCatalog'
+import { useSessionList } from '#/agents/useSessionList'
+import type { CaptureEdit } from '#/capture/types'
 import {
   AiMark,
-  Link,
-  Panel,
-  Small,
-  Summary,
   Banner,
   Button,
   Dialog,
-  PageStack,
-  HelpButton,
-  ReadState,
   EventTime,
+  HelpButton,
+  Link,
+  PageStack,
+  Panel,
+  ReadState,
+  Small,
+  Summary,
 } from '#/components/ui'
-import { ProcessingImages } from './ProcessingImages'
-import { ProcessingInventory } from './ProcessingInventory'
-import { ProcessingMatch } from './ProcessingMatch'
-import { DrawerAnswers } from './DrawerAnswers'
-import type { DrawerRestoreStore } from '#/processing/drawer-restore'
+import { useApiClients, useRetainedPollInterval, useServerScope } from '#/context'
+import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { useMountSignal } from '#/lifecycle/useMountSignal'
+import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
+import { openQuestionsByLot } from '#/operator/review-model'
+import { useDirtySources } from '#/operator/useDirtySources'
 import {
   createAnswerOutcomes,
   sentAnswerValues,
@@ -53,47 +49,54 @@ import {
   type AnswerOutcomeStore,
 } from '#/processing/answer-outcomes'
 import { answeredItems, closedLinks, isAnswered } from '#/processing/answered-items'
-import { questionStanding } from '#/processing/question-standing'
-import { AnsweredQuestions } from './AnsweredQuestions'
-import { AnsweredQuestion } from './AnsweredQuestion'
-import { ClosedQuestion } from './ClosedQuestion'
-import { ProcessingJobCard } from './ProcessingJobCard'
-import { SessionPanel } from './SessionPanel'
-import { SessionDrawerSubject } from './SessionDrawerSubject'
-import { SessionDrawerTop } from './SessionDrawerTop'
-import { RecentActivity } from './RecentActivity'
-import { useBatchActivity } from '#/processing/useBatchActivity'
-import { JobEarlierAttempts } from './JobEarlierAttempts'
-import { SessionPage } from './SessionPage'
-import { QuestionAnswer } from './QuestionAnswer'
-import { ProcessingOverview } from './ProcessingOverview'
-import { ProcessingSkeleton } from './ProcessingSkeleton'
-import { StepPage } from './StepPage'
-import { NotOfferedPill } from './NotOfferedPill'
-import { useModelCatalog } from '#/agents/useModelCatalog'
-import { modelName, notOffered, stepModel } from '#/agents/model-catalog'
-import { ExamineView, type SharperRequestStore } from './ExamineView'
-import { InstructionField } from './InstructionField'
-import { STEP_LABEL } from './ProcessingParts'
-import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
-import { lotsFormed } from '#/processing/lots-formed'
+import type { DrawerRestoreStore } from '#/processing/drawer-restore'
+import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import { lotSteps, stepSummary, type LotStage } from '#/processing/lot-steps'
+import { lotsFormed } from '#/processing/lots-formed'
+import { clearPending } from '#/processing/pending-messages'
+import { pendingSendKey, UNPINNED_SESSION } from '#/processing/pending-sends'
+import { questionStanding } from '#/processing/question-standing'
+import { confirmedAnswerRefusal } from '#/processing/question-summary'
+import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import {
   listedSessions,
   questionsInSessions,
   retainedJobsSource,
   type SourceSession,
 } from '#/processing/source'
-import type { OpenSession, RowRecovery } from './SessionRowItem'
-import { useSessionList } from '#/agents/useSessionList'
-import type { SessionListRead } from '#/agents/session-list'
 import { startFreshReason, startFreshRefusal } from '#/processing/start-fresh'
-import { useDirtySources } from '#/operator/useDirtySources'
-import { openQuestionsByLot } from '#/operator/review-model'
-import type { InstructionDelivery } from '#/processing/instruction-delivery'
-import { useApiClients, useServerScope, useRetainedPollInterval } from '#/context'
-import type { CaptureEdit } from '#/capture/types'
-import { rawOutputReader } from '#/agents/raw-output'
+import type { ProcessingClient, ProcessingView } from '#/processing/types'
+import { useBatchActivity } from '#/processing/useBatchActivity'
+import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
+import { ReadAbandoned } from '#/queries/replaced-reads'
+import { serverQueryKey } from '#/queries/scope'
+import { useFreshRead } from '#/queries/useFreshRead'
+import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
+import { color, radius, ring, size, space } from '#/theme/generated/tokens'
+
+import { AnsweredQuestion } from './AnsweredQuestion'
+import { AnsweredQuestions } from './AnsweredQuestions'
+import { ClosedQuestion } from './ClosedQuestion'
+import { DrawerAnswers } from './DrawerAnswers'
+import { ExamineView, type SharperRequestStore } from './ExamineView'
+import { InstructionField } from './InstructionField'
+import { JobEarlierAttempts } from './JobEarlierAttempts'
+import { NotOfferedPill } from './NotOfferedPill'
+import { ProcessingImages } from './ProcessingImages'
+import { ProcessingInventory } from './ProcessingInventory'
+import { ProcessingJobCard } from './ProcessingJobCard'
+import { ProcessingMatch } from './ProcessingMatch'
+import { ProcessingOverview } from './ProcessingOverview'
+import { STEP_LABEL } from './ProcessingParts'
+import { ProcessingSkeleton } from './ProcessingSkeleton'
+import { QuestionAnswer } from './QuestionAnswer'
+import { RecentActivity } from './RecentActivity'
+import { SessionDrawerSubject } from './SessionDrawerSubject'
+import { SessionDrawerTop } from './SessionDrawerTop'
+import { SessionPage } from './SessionPage'
+import { SessionPanel } from './SessionPanel'
+import type { OpenSession, RowRecovery } from './SessionRowItem'
+import { StepPage } from './StepPage'
 
 /** How a step works, behind the help button beside its page heading. */
 const STEP_HELP: Partial<Record<ProcessingView, string>> = {

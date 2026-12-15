@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validationIssues, validate } from '../../../src/index.ts'
+import { test } from 'node:test'
+
+import { validate, validationIssues } from '../../../src/index.ts'
 
 const source = {
   kind: 'note',

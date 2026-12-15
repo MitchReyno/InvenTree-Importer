@@ -1,7 +1,9 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import { render } from '#/test/render'
+
 import { PauseButton } from './PauseButton'
 
 test('is disabled while the change is unanswered and enabled once it settles', async () => {

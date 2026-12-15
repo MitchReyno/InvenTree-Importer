@@ -1,5 +1,5 @@
-import type { useHeaderObservations } from '#/header/useHeaderObservations'
 import { Button, Small } from '#/components/ui'
+import type { useHeaderObservations } from '#/header/useHeaderObservations'
 
 type Check = ReturnType<typeof useHeaderObservations>['check']
 

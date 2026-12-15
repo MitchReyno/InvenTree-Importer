@@ -1,15 +1,17 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { processingFixture } from '../support/processing.ts'
-import { leadSession, lotSession } from '../support/sessions.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { describe, test } from 'node:test'
+
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
+
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { describe } from 'node:test'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+
+import { processingFixture } from '../support/processing.ts'
+import { leadSession, lotSession } from '../support/sessions.ts'
 
 describe('shared-vm-tools', () => {
   type Provider = 'claude' | 'codex'

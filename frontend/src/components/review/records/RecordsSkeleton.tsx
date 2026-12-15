@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import { media, raisedOnField, Skeleton } from '#/components/ui'
+import { color, radius, space } from '#/theme/generated/tokens'
 
 /** Records' layout in skeleton blocks, until the records are read: the heading, rail, list and record. */
 export function RecordsSkeleton() {

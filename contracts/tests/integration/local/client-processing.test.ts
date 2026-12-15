@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { processingClient, IntakeRequestError } from '../../../generated/client.ts'
+import { createServer } from 'node:http'
+import { test } from 'node:test'
+
+import { IntakeRequestError, processingClient } from '../../../generated/client.ts'
 import { CLIENT_LEVEL, READ_LEVEL, validate } from '../../../src/index.ts'
 import type { ProcessingAnswerDto, ProcessingStartDto } from '../../../src/processing.ts'
 

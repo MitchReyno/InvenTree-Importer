@@ -1,7 +1,9 @@
 import type { SessionHistoryEntryDto } from '@invimport/contracts'
+
 import { Link } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import { answerEffectsText, answerPayloadText } from '#/processing/question-summary'
+
 import { ChatBubble } from './ChatBubble'
 import type { HistoryContext } from './HistoryLink'
 import { HistoryLinks } from './HistoryLinks'

@@ -1,21 +1,22 @@
 // Photo removals and note changes, and the identities they make stale.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
+import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { discardLog } from '#/events/log.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import {
   formedBatch,
   photoWithNote,
-  type Fixture,
   settleClear,
+  type Fixture,
 } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { sha256 } from '#/db/authority.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
 import {
   changeStales,
   citations,
@@ -26,8 +27,7 @@ import {
   tools,
   type StaleCase,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
-import { discardLog } from '#/events/log.ts'
+import { running } from '#test/support/stage-sessions.ts'
 
 describe('stage-outputs-stale-photos', () => {
   test('deleting the photo an identity’s markings were read from stales it and refuses it again', async (t) => {

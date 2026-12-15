@@ -1,5 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import {
   validate,
   type BatchRecordsDto,
@@ -7,8 +8,8 @@ import {
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
 import { projectAttention } from '#/attention/projection.ts'
-import { describe } from 'node:test'
 
 describe('projection', () => {
   const batch = '00000000-0000-4000-8000-0000000000b1'

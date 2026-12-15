@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import type {
   CaptureSnapshotDto,
   OperatorLotDto,
@@ -7,6 +8,7 @@ import type {
   ProcessingQuestionV2Dto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
 import {
   approvedLotIds,
   FILTER_LABELS,

@@ -1,10 +1,10 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { containerOomKills } from '#/agents/container-memory.ts'
-import { describe } from 'node:test'
 
 describe('container-memory', () => {
   test("the container's out-of-memory kill count is read from its cgroup events", async (t) => {

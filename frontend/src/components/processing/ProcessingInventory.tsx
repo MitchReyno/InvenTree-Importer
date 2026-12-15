@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+
 import {
   questionView,
   type BatchRecordDto,
@@ -6,22 +7,24 @@ import {
   type CaptureSnapshotDto,
   type ProcessingJobDto,
 } from '@invimport/contracts'
-import { useApiClients, useReportRefreshing } from '#/context'
-import { batchHref } from '#/navigation/batch-route'
-import { STATE_LABELS } from '#/records/model'
-import { locationUse, locationUseText, stockQuantityText } from '#/records/locations'
-import { useBatchRecords } from '#/records/useBatchRecords'
-import { assumptionLine, questionKindLabel, stepKinds } from '#/processing/question-summary'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import {
   Button,
   CompareTable,
   Link,
+  linkTouchArea,
   ReadState,
   RecordStatePill,
   Skeleton,
-  linkTouchArea,
 } from '#/components/ui'
+import { useApiClients, useReportRefreshing } from '#/context'
+import { batchHref } from '#/navigation/batch-route'
+import { assumptionLine, questionKindLabel, stepKinds } from '#/processing/question-summary'
+import { locationUse, locationUseText, stockQuantityText } from '#/records/locations'
+import { STATE_LABELS } from '#/records/model'
+import { useBatchRecords } from '#/records/useBatchRecords'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { Card, CardTitle, Muted } from './ProcessingParts'
 
 const NOT_KNOWN = 'Not known'

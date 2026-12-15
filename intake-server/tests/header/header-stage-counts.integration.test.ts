@@ -1,22 +1,24 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import { validate, type BatchRecordsDto, type CaptureSnapshotDto } from '@invimport/contracts'
-import { devConfig } from '#/config.ts'
-import { headerWork } from '#/header/work.ts'
-import { attentionReader } from '#/attention/reader.ts'
-import { processingService } from '#/processing/processing.service.ts'
-import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+
 import { setBatchPause } from '#/agents/pause.ts'
-import { grantManual } from '#/review/grants.ts'
-import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { attentionReader } from '#/attention/reader.ts'
+import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { devConfig } from '#/config.ts'
+import { transaction } from '#/db/database.ts'
+import { headerWork } from '#/header/work.ts'
 import { startProcessing } from '#/processing/jobs.service.ts'
+import { processingService } from '#/processing/processing.service.ts'
+import { grantManual } from '#/review/grants.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, lotSession } from '#test/support/sessions.ts'
-import { describe } from 'node:test'
 
 describe('header-stage-counts', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

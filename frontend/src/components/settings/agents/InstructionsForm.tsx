@@ -1,12 +1,14 @@
 import type { AgentSettingsDto } from '@invimport/contracts'
+
+import { SettingsCard } from '#/components/settings/SettingsCard'
 import { SettingRow, Small } from '#/components/ui'
 import { TextArea } from '#/forms'
-import { SettingsCard } from '#/components/settings/SettingsCard'
+
+import { storable } from './provider-form'
 import { SaveBar } from './SaveBar'
+import type { FieldKey } from './settings-fields'
 import { Stack } from './Stack'
 import { useSubsectionForm, type SubsectionFormProps } from './useSubsectionForm'
-import { storable } from './provider-form'
-import type { FieldKey } from './settings-fields'
 
 /** The batch instruction limit, so a copied instruction always fits. */
 const MAX_INSTRUCTIONS = 8192

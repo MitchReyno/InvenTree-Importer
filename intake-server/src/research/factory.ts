@@ -1,14 +1,16 @@
 import type { Pool } from 'pg'
+
 import type { BlobStore } from '#/media/blob-store.service.ts'
 import { mediaContent } from '#/media/content.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { researchAttemptAccess } from '#/processing/research.service.ts'
+
 import { researchBroker, type ResearchBrokerFactory } from './broker.ts'
-import { researchReceiptStore } from './receipts.ts'
-import type { ResearchInventoryRead } from './inventory.ts'
-import type { SourceResolver } from './source-policy.ts'
-import type { SourceTransport } from './source-fetch.ts'
 import { assertResearchActive } from './errors.ts'
+import type { ResearchInventoryRead } from './inventory.ts'
+import { researchReceiptStore } from './receipts.ts'
+import type { SourceTransport } from './source-fetch.ts'
+import type { SourceResolver } from './source-policy.ts'
 
 export interface ResearchBrokerServices {
   pool: Pool

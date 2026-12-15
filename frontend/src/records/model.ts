@@ -1,6 +1,6 @@
 import {
-  RecordEditError,
   applyRecordChange,
+  RecordEditError,
   recordScope,
   type BatchRecordDto,
   type CaptureObservationDto,

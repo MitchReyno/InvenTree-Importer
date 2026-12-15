@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type {
   ProcessingAnswerDto,
   ProcessingEnvelopeDto,
@@ -8,18 +9,18 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '#test/support/processing.ts'
+
+import { captureService, lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { sha256 } from '#/db/authority.ts'
+import { database, transaction } from '#/db/database.ts'
+import { answerQuestion } from '#/processing/answers.service.ts'
 import {
-  claimProcessingCommand,
   acceptEnvelope,
+  claimProcessingCommand,
   interruptProcessing,
 } from '#/processing/runner.service.ts'
-import { answerQuestion } from '#/processing/answers.service.ts'
-import { lockCaptureForEdit, captureService } from '#/capture/capture.service.ts'
-import { database, transaction } from '#/db/database.ts'
 import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
-import { sha256 } from '#/db/authority.ts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('processing', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

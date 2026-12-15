@@ -1,7 +1,10 @@
-import type { MatchOutcomeDto } from '@invimport/contracts'
 import { and, desc, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
+
+import type { MatchOutcomeDto } from '@invimport/contracts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { processingMatchOutcomes } from './schema.ts'
 
 export function insertOwnPart(

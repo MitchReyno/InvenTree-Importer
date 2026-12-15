@@ -1,4 +1,5 @@
 import type { ConnectionStatusDto, HeaderWorkDto } from '@invimport/contracts'
+
 import type { ServerScope } from '#/queries/scope'
 
 /** The connection read's interval while its target is reachable or refused. */

@@ -1,5 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { smokeWorld } from '../support/vm-smoke-world.ts'
 import {
   assertionPassed,
@@ -17,7 +18,6 @@ import {
   within,
   writeSessionFile,
 } from '../support/vm-smoke.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-raw-output-vm', () => {
   /**

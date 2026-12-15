@@ -1,4 +1,3 @@
-import { IntakeRequestError } from '@invimport/contracts/client'
 import type {
   AnswerEffectDto,
   QuestionStepAnswerDto,
@@ -6,6 +5,7 @@ import type {
   SessionAnswerPayloadDto,
   SessionAnswerStepValueDto,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
 
 /** A step as Needs you and the attention read describe it: its kind and how many options. */
 type StepKind = { kind: QuestionStepAnswerDto['kind']; options?: number }

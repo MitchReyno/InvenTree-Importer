@@ -1,7 +1,10 @@
-import type { MatchBindingDto } from '@invimport/contracts'
 import { and, desc, eq, inArray, ne } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
+
+import type { MatchBindingDto } from '@invimport/contracts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { processingMatchAnswers, processingMatchQuestions } from './schema.ts'
 
 export function selectBatchQuestion(client: PoolClient, id: string, batchId: string) {

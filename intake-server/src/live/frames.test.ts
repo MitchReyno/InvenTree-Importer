@@ -1,8 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { LIVE_PROTOCOL } from '@invimport/contracts'
+
 import { sendLiveFrame } from '#/live/frames.ts'
-import { describe } from 'node:test'
 
 describe('frames', () => {
   test('slow projection peers are terminated before a frame can exceed the bounded send queue', () => {

@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import type {
   CaptureBatchSettingsChangeDto,
   CaptureObservationDto,
@@ -9,12 +10,14 @@ import type {
   OperatorReviewDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+
 import type { SettingsPorts } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
-import { fixtureScope, render } from '#/test/render'
-import { CaptureWorkspace } from './CaptureWorkspace'
-import { ApiClientsProvider, UpdateHealthContext, BatchCommandsProvider } from '#/context'
+import { ApiClientsProvider, BatchCommandsProvider, UpdateHealthContext } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { fixtureScope, render } from '#/test/render'
+
+import { CaptureWorkspace } from './CaptureWorkspace'
 
 /** Capture names its unsaved settings for the batch's notice. */
 const settingsChange = { label: 'the batch settings', discard: expect.any(Function) }

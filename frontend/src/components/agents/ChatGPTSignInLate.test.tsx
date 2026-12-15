@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
-import { deferred } from '#/test/deferred'
+
 import { credentialClient } from '#/test/credential-api'
+import { deferred } from '#/test/deferred'
+
 import { ChatGPTSignIn } from './ChatGPTSignIn'
 
 // The dialog stands in for the runner flow: its button is the VM confirming the account.

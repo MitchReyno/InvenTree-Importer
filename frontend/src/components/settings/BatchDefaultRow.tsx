@@ -1,8 +1,10 @@
 import type { BatchDefaultRecordDto, CatalogueModelDto } from '@invimport/contracts'
-import { Button, SettingRow, Small } from '#/components/ui'
-import { SearchableReferencePicker } from '#/forms'
-import { useApiClients } from '#/context'
+
 import { useCatalogue } from '#/catalogue/useCatalogue'
+import { Button, SettingRow, Small } from '#/components/ui'
+import { useApiClients } from '#/context'
+import { SearchableReferencePicker } from '#/forms'
+
 import { Stack } from './agents/Stack'
 import type { Draft } from './BatchDefaultsForm'
 

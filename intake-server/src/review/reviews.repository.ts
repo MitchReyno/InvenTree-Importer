@@ -1,8 +1,10 @@
-import type { PoolClient } from 'pg'
 import { and, desc, eq } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { manualReviews } from './schema.ts'
+
 import type { SubjectDependency } from './model.ts'
+import { manualReviews } from './schema.ts'
 
 export function selectSubjectReviews(
   client: PoolClient,

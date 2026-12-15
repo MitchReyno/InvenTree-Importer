@@ -4,10 +4,11 @@ import {
   KeyboardSensor,
   PointerSensor,
   type DragEndEvent,
-  type DragStartEvent,
   type DragOverEvent,
+  type DragStartEvent,
 } from '@dnd-kit/react'
 import { useState, type ReactNode } from 'react'
+
 import { Small } from '#/components/ui'
 
 function labelOf(entity: { data?: { label?: unknown } } | null | undefined): string {

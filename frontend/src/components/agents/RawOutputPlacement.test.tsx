@@ -1,15 +1,18 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
+
 import type { SessionFailureSummaryDto } from '@invimport/contracts'
-import { render } from '#/test/render'
-import { S, sessionRow } from '#/test/agent-sessions'
-import { H, attemptHeader, history } from '#/test/session-history'
-import { debugModeController } from '#/debug/debug-mode'
-import { SessionRowItem } from '#/components/processing/SessionRowItem'
-import { SessionPageHeader } from '#/components/processing/SessionPageHeader'
+
 import { AttemptDivider } from '#/components/processing/AttemptDivider'
+import { SessionPageHeader } from '#/components/processing/SessionPageHeader'
 import { SessionPanel } from '#/components/processing/SessionPanel'
+import { SessionRowItem } from '#/components/processing/SessionRowItem'
+import { debugModeController } from '#/debug/debug-mode'
+import { S, sessionRow } from '#/test/agent-sessions'
+import { render } from '#/test/render'
+import { attemptHeader, H, history } from '#/test/session-history'
+
 import { AgentSessionTable } from './AgentSessionTable'
 import type { RawOutputReader } from './RawOutputDialog'
 

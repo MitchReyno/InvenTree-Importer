@@ -1,6 +1,8 @@
-import type { PoolClient } from 'pg'
 import { eq, sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { mediaBatches } from './schema.ts'
 
 /** Shared media publishers/readers serialize without granting decoders mutable draft rights. */

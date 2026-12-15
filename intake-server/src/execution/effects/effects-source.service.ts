@@ -1,8 +1,11 @@
 import type { PoolClient } from 'pg'
+
 import { selectDeploymentWithTarget } from '#/execution/deployments.repository.ts'
 import type { StockDeployment } from '#/execution/source.service.ts'
+
 import { capabilityHeldBy } from './effects-capability.ts'
 import { effectsBuildFor, type EffectsBuild, type EffectsCapability } from './effects-plan.ts'
+
 export interface EffectsDeployment extends Omit<StockDeployment, 'build' | 'capability'> {
   build: EffectsBuild
   capability: EffectsCapability

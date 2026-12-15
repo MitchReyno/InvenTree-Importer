@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import {
   CAPTURE_MIN_RATIO,
   chipFrame,

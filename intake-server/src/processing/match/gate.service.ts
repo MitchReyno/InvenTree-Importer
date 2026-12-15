@@ -1,6 +1,10 @@
 import type { PoolClient } from 'pg'
+
 import type { MatchBindingDto, SealedMatchDto } from '@invimport/contracts'
+
 import type { MatchStage } from '#/processing/match-outcome.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+
 import {
   bindingContinues,
   currentMatchItemPending,
@@ -9,7 +13,6 @@ import {
   notesCurrent,
   reliesOnMovedOutcome,
 } from './modes.service.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import {
   currentBinding,
   currentOutcome,

@@ -3,9 +3,12 @@
 // Any role on the database can see these messages, so they carry only display states, and a MAC
 // over each one keeps other roles from asking or answering.
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
-import type { Notification, Pool, PoolClient } from 'pg'
 import { setTimeout as delay } from 'node:timers/promises'
+
+import type { Notification, Pool, PoolClient } from 'pg'
+
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+
 import type {
   BridgeProviderStatuses,
   BridgeStatusUnknownReason,

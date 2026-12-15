@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import { useReportDirty } from './useReportDirty'
 
 test('releases the guard when the editor unmounts', () => {

@@ -3,8 +3,8 @@ import {
   customType,
   integer,
   pgTable,
-  text,
   primaryKey,
+  text,
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'

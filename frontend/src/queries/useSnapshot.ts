@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+
 import { useServerScope, useWriteGate } from '#/context'
-import { snapshots } from './snapshots'
+
 import type { SnapshotData, SnapshotKind } from './snapshot-projections'
+import { snapshots } from './snapshots'
 
 /**
  * The snapshot this page stored for its resource in this scope, read once when it mounts. It is

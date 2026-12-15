@@ -1,18 +1,19 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
+import { ownedResources, stoppable } from '@invimport/test-kit/owned'
+
+import { grantMedia } from '#/media/grants.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
-import { ownedResources, stoppable } from '@invimport/test-kit/owned'
-import { mediaEditor } from '#test/support/media-removal.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { describe } from 'node:test'
 
 describe('media-removal-session', () => {
   test(

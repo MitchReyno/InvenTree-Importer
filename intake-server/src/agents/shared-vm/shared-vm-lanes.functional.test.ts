@@ -1,32 +1,30 @@
 // Lanes started for one credential version (design decision 6): start lines, greetings bound to
 // their offer, the turn command's credential, and probes that read the keeper's removal records.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { spawn } from 'node:child_process'
 import { connect as netConnect } from 'node:net'
 import { join } from 'node:path'
-import { connect } from 'node:tls'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { connect } from 'node:tls'
+
+import { freePort } from '@invimport/test-kit/io'
+
 import { NativeSessionError } from '#/agents/failure-model.ts'
-import { commandDigest } from '#/agents/shared-vm/journal.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { serveGuestTurn, type GuestTurnOptions } from '#/agents/shared-vm/guest-turn.ts'
+import { commandDigest } from '#/agents/shared-vm/journal.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { freePort } from '@invimport/test-kit/io'
 import { FIXTURES } from '#test/support/paths.ts'
-import { nativeTurn } from './native-turn.ts'
-import { startGuestProvider } from './provider-proxy.ts'
-import { openToolWorker, runToolWorker } from './worker-turn.ts'
-import { isolatedToolTurnAt } from './tool-client.ts'
 import {
   closes,
+  controlledProxy,
   guestRoot,
   pairedGuestSocket,
-  controlledProxy,
   toolWorkerListening,
   viaProxy,
 } from '#test/support/vm-hops.ts'
@@ -34,15 +32,19 @@ import {
   laneContext,
   laneGreeting,
   laneManifest,
-  laneTurn,
   laneRelay,
+  laneTurn,
   laneWorld,
   rawGuest,
   realGuest,
   type LaneBinding,
   type LaneKind,
 } from '#test/support/vm-lanes.ts'
-import { describe } from 'node:test'
+
+import { nativeTurn } from './native-turn.ts'
+import { startGuestProvider } from './provider-proxy.ts'
+import { isolatedToolTurnAt } from './tool-client.ts'
+import { openToolWorker, runToolWorker } from './worker-turn.ts'
 
 describe('shared-vm-lanes', () => {
   const V1 = '11111111111111111111111111111111'

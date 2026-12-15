@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import styled, { keyframes } from 'styled-components'
+
 import {
   color,
   duration,
@@ -12,6 +13,7 @@ import {
   space,
   zIndex,
 } from '#/theme/generated/tokens'
+
 import { media } from './media'
 
 type ToastProps = {

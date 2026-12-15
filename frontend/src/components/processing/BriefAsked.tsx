@@ -1,5 +1,7 @@
 import type { BriefEntryDto } from '@invimport/contracts'
+
 import { Pill } from '#/components/ui'
+
 import { BriefHeading, BriefMuted, BriefRow, BriefRows, BriefSection } from './brief-styles'
 
 type Question = Extract<BriefEntryDto, { kind: 'question' }>

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import { lotStepWord, lotSteps, stepSummary } from './lot-steps'
+
+import { lotSteps, lotStepWord, stepSummary } from './lot-steps'
 
 const digest = 'a'.repeat(64)
 

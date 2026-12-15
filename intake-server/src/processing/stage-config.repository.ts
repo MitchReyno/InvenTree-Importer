@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import type { GuideRow } from './model.ts'
 
 export function selectStageInstructions(

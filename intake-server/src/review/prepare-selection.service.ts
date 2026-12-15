@@ -1,5 +1,26 @@
-import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
+import { randomUUID } from 'node:crypto'
+
+import type { Pool, PoolClient } from 'pg'
+
+import type { InventoryMappingDto, InventoryModelDto } from '@invimport/contracts'
+import {
+  validate,
+  type ManualEffectDto,
+  type ManualIssueDto,
+  type ManualPreparationResultDto,
+  type ManualPreviewDto,
+  type ManualScopeDto,
+} from '@invimport/contracts'
+import { canonical, strictJson } from '@invimport/contracts/json'
+
+import { fail } from '#/capture/model.ts'
+import { partSpecReferences } from '#/capture/part-spec.ts'
+import type { CaptureRead } from '#/capture/routes.ts'
+import { appendEvent, idempotent, sha256, verifyBytes } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
+import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
+import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 import {
   catalogueEffects,
   effectsCapable,
@@ -11,9 +32,45 @@ import {
   MAX_PLAN_PARTS,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
-import { stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
 import { uploadsOverServerLimit } from '#/execution/effects/fourth-effects-scope.ts'
-import { transaction } from '#/db/database.ts'
+import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
+import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
+import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
+import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
+import type { ValidationStanding } from '#/processing/match/validation.service.ts'
+
+import {
+  currentReviews,
+  deploymentBinding,
+  historyIssues,
+  isEffectsBinding,
+  lockedCapture,
+  requireReviews,
+  type DeploymentBinding,
+  type ManualConfig,
+  type ReviewBinding,
+} from './authority.service.ts'
+import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
+import { partAttachmentsPreview, supportedEffectsPreview } from './effects-preview.ts'
+import {
+  decisionOf,
+  matchStandings,
+  publishValidations,
+  runValidations,
+  type MatchGateDeps,
+} from './match-gate.service.ts'
+import { matchValidationDigest } from './match-receipts.service.ts'
+import { evidenceWithinBounds, materializeWithMedia } from './media-material.service.ts'
+import { preparedPlan } from './media-plan.ts'
+import { retainPreparationMedia } from './media-preparation.service.ts'
+import { mediaPreview } from './media-preview.ts'
+import { issue, type ManualMaterial } from './model.ts'
+import {
+  observePartTransfers,
+  selectedPartTransfers,
+  type ManualAttachmentRead,
+} from './part-attachments.service.ts'
+import { blockedPreparation } from './preparation-issues.service.ts'
 import {
   insertPreparation,
   insertPreparationLot,
@@ -22,69 +79,16 @@ import {
   insertPrepareOutcome,
   selectPrepareOutcome,
 } from './preparations.repository.ts'
-import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
-import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
-import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
-import {
-  selectedPartTransfers,
-  observePartTransfers,
-  type ManualAttachmentRead,
-} from './part-attachments.service.ts'
-import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
-import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
-import { partSpecReferences } from '#/capture/part-spec.ts'
-import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
 import { redactRuns } from './run-access.service.ts'
-import { blockedPreparation } from './preparation-issues.service.ts'
 import { retainedPreparation } from './runs.service.ts'
-import { matchValidationDigest } from './match-receipts.service.ts'
-import { randomUUID } from 'node:crypto'
-import type { Pool, PoolClient } from 'pg'
 import {
-  validate,
-  type ManualEffectDto,
-  type ManualScopeDto,
-  type ManualIssueDto,
-  type ManualPreviewDto,
-  type ManualPreparationResultDto,
-} from '@invimport/contracts'
-import { canonical, strictJson } from '@invimport/contracts/json'
-import { idempotent, appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
-import { fail } from '#/capture/model.ts'
-import type { CaptureRead } from '#/capture/routes.ts'
-import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
-import { mediaPreview } from './media-preview.ts'
-import { retainPreparationMedia } from './media-preparation.service.ts'
-import { preparedPlan } from './media-plan.ts'
-import { issue, type ManualMaterial } from './model.ts'
-import {
-  lockedCapture,
-  deploymentBinding,
-  historyIssues,
-  currentReviews,
-  requireReviews,
-  type ManualConfig,
-  isEffectsBinding,
-  type DeploymentBinding,
-  type ReviewBinding,
-} from './authority.service.ts'
-import { evidenceWithinBounds, materializeWithMedia } from './media-material.service.ts'
-import {
+  checkedSelection,
   commandScope,
   normalizedScope,
   warningIssues,
-  checkedSelection,
 } from './selection.service.ts'
-import {
-  decisionOf,
-  matchStandings,
-  publishValidations,
-  runValidations,
-  type MatchGateDeps,
-} from './match-gate.service.ts'
-import type { ValidationStanding } from '#/processing/match/validation.service.ts'
-import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
-import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
+import { datasheetSubjects, EMPTY_STAGE_SCOPE, stageScope } from './stage-plan.service.ts'
+import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
 export function planCapacityIssue(plan: ExecutablePlan) {

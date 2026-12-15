@@ -1,9 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { AgentChild } from '#/agents/child.ts'
+import { nativeAgentHost } from '#/agents/environment.ts'
+import { NativeSessionError } from '#/agents/failure-model.ts'
 import {
   CLAUDE_CATALOG_ARGS,
   readClaudeCliModels,
@@ -11,10 +14,7 @@ import {
 } from '#/agents/model-catalog/cli-readers.ts'
 import { CatalogReadError, claudeCliModels, codexModels } from '#/agents/model-catalog/normalise.ts'
 import { hostClaudeApiReader, hostCodexApiReader } from '#/agents/model-catalog/readers.ts'
-import { nativeAgentHost } from '#/agents/environment.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
 import { FIXTURES } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('model-catalog-cli', () => {
   const fakeCli = join(FIXTURES, 'model-catalog-cli.cjs')

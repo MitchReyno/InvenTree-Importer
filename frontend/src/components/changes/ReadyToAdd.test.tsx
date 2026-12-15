@@ -1,6 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+
 import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
@@ -8,9 +9,11 @@ import type {
   PreparationNodeDto,
   PreparationTreeDto,
 } from '@invimport/contracts'
-import { render } from '#/test/render'
+
 import type { ApprovalTarget } from '#/header/approval-target'
 import { deferred } from '#/test/deferred'
+import { render } from '#/test/render'
+
 import { ReadyToAdd } from './ReadyToAdd'
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`

@@ -1,19 +1,21 @@
-import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
-import { bindDesignatedProfile } from '#/execution/designation.service.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
+
 import { database } from '#/db/database.ts'
-import { MEDIA_EXECUTOR_BUILD, MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import { bindDesignatedProfile } from '#/execution/designation.service.ts'
+import { DESIGNATED_EFFECTS_BUILD, effectsBuildFor } from '#/execution/effects/effects-plan.ts'
+import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
 import { EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { requireHandlerVersion } from '#/workers/delivery.ts'
+
+import { requireVerifyOnlySwitched } from './cutover.service.ts'
+import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
 import {
   dispatchManualCommands,
   executeManualDispatch,
   type ManualRunnerConfig,
 } from './runner.service.ts'
-import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
-import { requireVerifyOnlySwitched } from './cutover.service.ts'
-import { runEntrypoint } from '#/events/entrypoint.ts'
-import { writeMarker } from '#/events/interface-lines.ts'
 
 /** A runner serves one build: a designated server's, its effects version's, else media or stock. */
 function runnerBuild(config: ManualRunnerConfig) {

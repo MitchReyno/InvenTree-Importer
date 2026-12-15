@@ -1,8 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { connectionStatus, observationFreshness } from '#/header/connection.ts'
+import { describe, test } from 'node:test'
+
 import { statusBinding } from '#/header/binding.ts'
-import { describe } from 'node:test'
+import { connectionStatus, observationFreshness } from '#/header/connection.ts'
 
 describe('connection-status', () => {
   const binding = {

@@ -1,10 +1,11 @@
-import { NativeSessionError } from './failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { performance } from 'node:perf_hooks'
 // `close()` waits on this binding, imported at load, so a test that mocks the global `setTimeout`
 // does not hold up the reap.
 import { setTimeout as delay } from 'node:timers/promises'
-import { performance } from 'node:perf_hooks'
+
 import { ResearchReapPendingError } from '#/research/errors.ts'
+
 import {
   initialLifecycle,
   needsOomSample,
@@ -16,6 +17,7 @@ import {
   type ChildLifecycle,
   type ChildLimits,
 } from './child-lifecycle.ts'
+import { NativeSessionError } from './failure-model.ts'
 import type { ChildOutputTap } from './raw-output.ts'
 
 export type { ChildLimits } from './child-lifecycle.ts'

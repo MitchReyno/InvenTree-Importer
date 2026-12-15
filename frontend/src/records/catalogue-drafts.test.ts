@@ -1,11 +1,13 @@
+import { describe, expect, it } from 'vitest'
+
 import {
   applyRecordChange,
+  CatalogueDraftError,
   checkCatalogueDrafts,
   checkPartSpecDrafts,
   planCatalogueDraftUpdate,
   sameValue,
   validate,
-  CatalogueDraftError,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
   type CaptureSnapshotDto,
@@ -13,9 +15,8 @@ import {
   type RecordChangeDto,
   type RecordSnapshot,
 } from '@invimport/contracts'
-import { describe, expect, it } from 'vitest'
+
 import {
-  NO_DRAFT_EDITS,
   draftConflicts,
   draftEditChange,
   draftRetireChange,
@@ -24,6 +25,7 @@ import {
   editDraft,
   keepDraftEdit,
   manufacturerClash,
+  NO_DRAFT_EDITS,
   offerChange,
   settledDraftEdits,
   takeSavedDraft,

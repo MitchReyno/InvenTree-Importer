@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
+
 import {
   questionView,
   type ProcessingAnswerDto,
   type ProcessingQuestionDto,
 } from '@invimport/contracts'
+
 import { OPEN_MODAL_SELECTOR } from '#/components/ui'
 import { space, typeVar } from '#/theme/generated/tokens'
+
 import { QuestionAnswer } from './QuestionAnswer'
 
 /** A question as its form pinned it, with the capture revision the answer is checked against. */

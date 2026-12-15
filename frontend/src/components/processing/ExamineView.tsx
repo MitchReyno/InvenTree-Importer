@@ -1,32 +1,35 @@
 import { useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
+
 import type {
   CaptureSnapshotDto,
   MediaSnapshotDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { evidenceDisplayNames } from '#/media/identity-labels'
-import { readingSource } from '#/operator/value-evidence'
-import { observationImage } from '#/media/images'
-import { batchHref } from '#/navigation/batch-route'
-import { color, space, type } from '#/theme/generated/tokens'
+
+import type { CaptureEdit } from '#/capture/types'
+import { RegionStage } from '#/components/review/RegionStage'
 import {
   Button,
   Count,
   DebugDetails,
-  Pill,
-  SegmentedControl,
-  SourceChip,
   linkTouchArea,
-  Small,
-  RegionChip,
+  Pill,
   REGION_CHIP_HEIGHT,
+  RegionChip,
+  SegmentedControl,
+  Small,
+  SourceChip,
 } from '#/components/ui'
-import { RegionStage } from '#/components/review/RegionStage'
+import { evidenceDisplayNames } from '#/media/identity-labels'
+import { observationImage } from '#/media/images'
+import { batchHref } from '#/navigation/batch-route'
+import { useDirtySources } from '#/operator/useDirtySources'
+import { readingSource } from '#/operator/value-evidence'
+import { color, space, type } from '#/theme/generated/tokens'
+
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
 import { ProcessingSources } from './ProcessingSources'
-import type { CaptureEdit } from '#/capture/types'
-import { useDirtySources } from '#/operator/useDirtySources'
 import { ReadingEdit } from './ReadingEdit'
 
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]

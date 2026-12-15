@@ -1,9 +1,11 @@
-import { Small, Button } from '#/components/ui'
-import { ChoicePicker, Field, Input, Label } from '#/forms'
 import { useState } from 'react'
+
 import type { CaptureObservationDto } from '@invimport/contracts'
-import type { Snapshot, Reference } from '#/capture/types'
-import type { CaptureObserve } from '#/capture/types'
+
+import type { CaptureObserve, Reference, Snapshot } from '#/capture/types'
+import { Button, Small } from '#/components/ui'
+import { ChoicePicker, Field, Input, Label } from '#/forms'
+
 type ReferenceFieldProps = {
   title: string
   model: 'part' | 'location'

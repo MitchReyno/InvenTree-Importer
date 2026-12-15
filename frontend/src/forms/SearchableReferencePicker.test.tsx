@@ -2,7 +2,9 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import type { CatalogueRecordDto } from '@invimport/contracts'
+
 import { SearchableReferencePicker, type PickerSearch } from './SearchableReferencePicker'
 
 const supplier = (pk: string, name: string): CatalogueRecordDto => ({

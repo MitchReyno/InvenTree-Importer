@@ -1,14 +1,3 @@
-import { launchDecoder } from './docker-decoder.ts'
-import { reservedLauncher } from './decoder-admission.ts'
-import { requestDecode } from './dispatcher-client.ts'
-import {
-  parseDecoderOutput,
-  parseGridOutput,
-  parseLogoMatchOutput,
-  parsePreviewOutput,
-  parseRenditionOutput,
-  parseViewOutput,
-} from './decoder-output.ts'
 import {
   checkedGridInput,
   checkedInput,
@@ -16,8 +5,8 @@ import {
   checkedPreviewInput,
   checkedRenditionInput,
   checkedViewInput,
-  type DecodeInput,
   type DecodedMedia,
+  type DecodeInput,
   type GridInput,
   type GridResult,
   type LogoMatchInput,
@@ -29,6 +18,18 @@ import {
   type ViewInput,
   type ViewResult,
 } from '@invimport/media-decoder/protocol'
+
+import { reservedLauncher } from './decoder-admission.ts'
+import {
+  parseDecoderOutput,
+  parseGridOutput,
+  parseLogoMatchOutput,
+  parsePreviewOutput,
+  parseRenditionOutput,
+  parseViewOutput,
+} from './decoder-output.ts'
+import { requestDecode } from './dispatcher-client.ts'
+import { launchDecoder } from './docker-decoder.ts'
 
 /** Requires an operator-built immutable image, never a browser-selected image/command. */
 export async function decodeIsolated(

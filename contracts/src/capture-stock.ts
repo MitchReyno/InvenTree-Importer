@@ -1,5 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox'
-import { Id } from './scalars.ts'
+
 import {
   CAPTURE_NOTE_MAX_CHARACTERS,
   captureTags,
@@ -8,6 +8,7 @@ import {
   selection,
   tagKey,
 } from './capture-primitives.ts'
+import { Id } from './scalars.ts'
 
 /**
  * Whether this build adds stock with its stock details. Until it does, Review's stock records and

@@ -1,19 +1,22 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+
 import type { AgentSessionDto } from '@invimport/contracts'
-import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
-import { Button, Link } from '#/components/ui'
+
 import { earlierFromList, needsRecovery } from '#/agents/session-list'
+import { SessionLots } from '#/components/processing/SessionLots'
+import { Button, Link } from '#/components/ui'
+import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
+import type { SessionLot } from '#/processing/source'
 import { startFreshReason } from '#/processing/start-fresh'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+
+import type { BatchNames } from './AgentSessions'
 import { EarlierAttempts } from './EarlierAttempts'
 import { FailureSummary } from './FailureSummary'
-import { SessionFailureDetails, type FailureLoader } from './SessionFailureDetails'
 import { RawOutputButton } from './RawOutputButton'
 import type { RawOutputReader } from './RawOutputDialog'
-import type { BatchNames } from './AgentSessions'
-import type { SessionLot } from '#/processing/source'
-import { SessionLots } from '#/components/processing/SessionLots'
+import { SessionFailureDetails, type FailureLoader } from './SessionFailureDetails'
 
 /** Attempt states that have ended; a worker may still hold the slot of one. */
 export const ENDED = new Set(['ready', 'failed', 'cancelled', 'superseded', 'interrupted'])

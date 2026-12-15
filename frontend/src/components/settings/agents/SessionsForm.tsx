@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react'
+
 import type { AgentSettingsDto } from '@invimport/contracts'
-import { NumberStepper, SettingRow, Small } from '#/components/ui'
+
 import { SettingsCard } from '#/components/settings/SettingsCard'
+import { NumberStepper, SettingRow, Small } from '#/components/ui'
+
 import { AgentAutosaveStatus } from './AgentAutosaveStatus'
 import { AgentSubsection } from './AgentSubsection'
 import type { FieldKey } from './settings-fields'

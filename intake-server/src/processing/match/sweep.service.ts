@@ -1,8 +1,16 @@
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
+
+import { database } from '#/db/database.ts'
+import { failureRun } from '#/events/failure-run.ts'
+import type { EventLog } from '#/events/log.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
-import { matchSearch } from './search.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import type { Clock } from '#/time/clock.ts'
+
+import { driftMemory } from './drift-memory.ts'
+import { requestDriftedSearches } from './match.service.ts'
+import { matchSearch } from './search.service.ts'
 import {
   departedRequests,
   MatchDeferFailed,
@@ -12,14 +20,8 @@ import {
   type MatchRequestKey,
   type MatchSearch,
 } from './settle.service.ts'
-import { failureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
-import { requestDriftedSearches } from './match.service.ts'
-import { driftMemory } from './drift-memory.ts'
-import type { Clock } from '#/time/clock.ts'
-import { database } from '#/db/database.ts'
-import { subscribeToCommits } from './ui-events-channel.ts'
 import { scheduleSweep, type SweepPassResult } from './sweep-schedule.ts'
+import { subscribeToCommits } from './ui-events-channel.ts'
 
 export type SweepOptions = {
   clock: Clock

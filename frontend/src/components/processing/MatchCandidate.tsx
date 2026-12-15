@@ -1,5 +1,7 @@
 import styled from 'styled-components'
+
 import type { MatchCandidateDto } from '@invimport/contracts'
+
 import { Pill } from '#/components/ui'
 import { keyText, missingWords, partName, presentWords } from '#/processing/match-view'
 import { color, font, radius, space, typeVar } from '#/theme/generated/tokens'

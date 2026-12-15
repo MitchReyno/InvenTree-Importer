@@ -1,7 +1,10 @@
-import type { PoolClient, Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { verifyBytes } from '#/db/authority.ts'
 import { attachmentOperations, type ExecutablePlan } from '#/execution/media-plan.ts'
+
 import { insertAttachmentIndexEntry, selectAttachmentIndex } from './attachments.repository.ts'
 
 export async function retainAttachmentIndex(

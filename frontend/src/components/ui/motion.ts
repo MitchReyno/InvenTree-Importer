@@ -1,5 +1,7 @@
 import { css, keyframes } from 'styled-components'
+
 import { color, duration, easing, offset, space } from '#/theme/generated/tokens'
+
 import { media } from './media'
 
 const pulseFrames = keyframes`

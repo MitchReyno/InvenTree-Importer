@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import type { BatchCreate } from '@invimport/contracts/api'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { Paragraph, Button } from '#/components/ui'
+import type { BatchCreate } from '@invimport/contracts/api'
+
+import { Button, Paragraph } from '#/components/ui'
 import { Form, Input, Label, TextArea } from '#/forms'
 
 type NewBatchValues = BatchCreate

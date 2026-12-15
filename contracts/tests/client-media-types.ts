@@ -1,4 +1,5 @@
 import createClient from 'openapi-fetch'
+
 import type { paths } from '../generated/api.d.ts'
 import { mediaClient } from '../generated/client.ts'
 

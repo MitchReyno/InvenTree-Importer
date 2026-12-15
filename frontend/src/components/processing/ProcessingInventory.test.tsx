@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+
 import type {
   BatchRecordDto,
   BatchRecordsDto,
@@ -9,7 +10,9 @@ import type {
   ProcessingQuestionV2Dto,
   QuestionStepDto,
 } from '@invimport/contracts'
+
 import { render } from '#/test/render'
+
 import { ProcessingInventory } from './ProcessingInventory'
 
 const id = (n: number) => `c0000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`

@@ -1,7 +1,8 @@
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
-import { batchHref } from '#/navigation/batch-route'
+
 import { coverSizes, observationImage, type ImageAttributes } from '#/media/images'
 import { tileFit } from '#/media/photo-frame'
+import { batchHref } from '#/navigation/batch-route'
 
 export type ProposedLotState = 'approved' | 'ready' | 'to_review' | 'changed' | 'blocked'
 

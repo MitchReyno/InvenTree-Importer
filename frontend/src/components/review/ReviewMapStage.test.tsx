@@ -1,18 +1,21 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
-import { validate, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
-import { fixtureScope, render } from '#/test/render'
-import { deferred } from '#/test/deferred'
+
+import { validate, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
+
+import { ApiClientsProvider, BatchCommandsProvider, RetainedPollIntervalContext } from '#/context'
+import type { MediaClient } from '#/media/types'
+import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
-import type { MediaClient } from '#/media/types'
-import type { ProcessingClient } from '#/processing/types'
-import { ReviewMapStage } from './ReviewMapStage'
-import { ApiClientsProvider, BatchCommandsProvider, RetainedPollIntervalContext } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { deferred } from '#/test/deferred'
+import { listedOptions, picker, pickerText, pickOption, searchAndPick } from '#/test/picker'
+import { fixtureScope, render } from '#/test/render'
+
+import { ReviewMapStage } from './ReviewMapStage'
 
 const lot = (id: string, label: string) => ({ id, label, part_subject_id: null })
 

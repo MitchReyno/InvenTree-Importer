@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { space } from '#/theme/generated/tokens'
+
+import type { CaptureEdit } from '#/capture/types'
 import { Button } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
-import type { CaptureEdit } from '#/capture/types'
+import { space } from '#/theme/generated/tokens'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 

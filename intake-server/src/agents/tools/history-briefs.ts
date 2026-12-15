@@ -1,9 +1,11 @@
 import type { PoolClient } from 'pg'
+
 import type {
   SealedBriefDto,
   SessionHistoryBriefDto,
   SessionHistoryBriefRefDto,
 } from '@invimport/contracts'
+
 import { sealedBriefPage } from '#/processing/brief-pages.service.ts'
 import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
 

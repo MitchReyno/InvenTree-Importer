@@ -1,12 +1,15 @@
 import type { PoolClient } from 'pg'
+
 import type {
   CaptureAssignedLocationChangeDto,
   CaptureGroupLocationDto,
 } from '@invimport/contracts'
+
 import { activeMediaGroups } from '#/media/context.service.ts'
+
+import { fail } from './model.ts'
 import { selectReferencedObservation } from './observations.repository.ts'
 import { insertGroupLocation, selectLatestGroupLocations } from './selections.repository.ts'
-import { fail } from './model.ts'
 
 type Owner = { id: string; actor_id: string; target_id: string; target_context_id: string }
 

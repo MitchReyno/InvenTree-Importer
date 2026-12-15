@@ -1,5 +1,6 @@
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
+
 import { writeWhole } from './log.ts'
 
 /** The stream an interface line goes to, which its reader expects. */

@@ -1,6 +1,8 @@
 import { and, desc, eq } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { processingAttemptModes } from './schema.ts'
 
 const MATCH_ITEMS = `SELECT i.id, i.seq::text AS seq, c.change

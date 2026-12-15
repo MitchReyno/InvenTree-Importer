@@ -1,11 +1,13 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+
 import { serverQueryKey } from '#/queries/scope'
+import { snapshots } from '#/queries/snapshots'
 import { setDebugMode } from '#/test/debug-mode'
 import { fixtureScope, render } from '#/test/render'
+
 import { PageDebugPanel } from './PageDebugPanel'
-import { snapshots } from '#/queries/snapshots'
 
 const batchId = 'b0000000-0000-4000-8000-000000000001'
 

@@ -1,64 +1,63 @@
-import { attemptProfileIn, attemptProfileNotIn } from './attempts.repository.ts'
-import { countAttemptProposals } from './proposals.repository.ts'
-import { countJobQuestions } from './questions.repository.ts'
-import { selectSessionInputVersion } from './inputs.repository.ts'
-import { selectLotProposals } from './proposals.repository.ts'
 import type { Pool, PoolClient } from 'pg'
+
 import {
   lockMemberJobs,
-  selectGroupedCurrentMember,
+  selectActiveMemberInputs,
   selectAnyCurrentMember,
   selectCurrentMember,
-  selectMemberOpenQuestion,
-  selectActiveMemberInputs,
+  selectGroupedCurrentMember,
   selectJobMembership,
-  selectMemberSealedBinding,
   selectMemberJobs,
+  selectMemberOpenQuestion,
+  selectMemberSealedBinding,
 } from './attempt-lots.repository.ts'
-import { countOwnProposals } from './attempts.repository.ts'
-import { selectInputManifests } from './inputs.repository.ts'
+import { attemptProfileIn, attemptProfileNotIn, countOwnProposals } from './attempts.repository.ts'
+import { selectInputManifests, selectSessionInputVersion } from './inputs.repository.ts'
 import {
   lockJob,
-  shareJobCurrentAttempt,
-  shareJobsNoWait,
-  selectJobCurrentAttempt,
-  selectLeadJobOfBatch,
-  selectJobStages,
   selectBatchJobAttempts,
   selectBatchSessionSummaries,
+  selectJobCurrentAttempt,
+  selectJobStages,
+  selectLeadJobOfBatch,
+  shareJobCurrentAttempt,
+  shareJobsNoWait,
 } from './jobs.repository.ts'
 import { selectHeldLaneAttempts } from './lanes.repository.ts'
 import {
   lockGroupLineage,
-  shareLineageNoWait,
   selectLineageBatchId,
+  shareLineageNoWait,
 } from './lot-groups.repository.ts'
 import { selectJobSubject } from './lot-jobs.repository.ts'
 import { selectAnyFreshProposal, selectProposalStaleRow } from './proposal-staleness.repository.ts'
 import {
-  selectProposalSealedValue,
-  selectProposalValueBytes,
+  countAttemptProposals,
+  selectLotProposals,
   selectProposalMatches,
   selectProposalMatchOfLot,
+  selectProposalSealedValue,
+  selectProposalValueBytes,
 } from './proposals.repository.ts'
 import {
+  countJobQuestions,
   lockJobQuestion,
-  selectQuestionEvidence,
-  selectJobOpenQuestion,
   selectJobOpenCounts,
+  selectJobOpenQuestion,
+  selectQuestionEvidence,
 } from './questions.repository.ts'
 import {
-  shareAttemptState,
+  selectAttemptInput,
   selectAttemptJob,
+  selectAttemptJobId,
+  selectAttemptLastSequence,
+  selectBatchQuestionsById,
+  selectBatchResultBytes,
   selectLotGroupMembers,
   selectNativeAttemptState,
-  selectBatchQuestionsById,
   selectProposalJobId,
-  selectBatchResultBytes,
-  selectAttemptInput,
-  selectAttemptLastSequence,
-  selectAttemptJobId,
   selectRunningCurrentAttempt,
+  shareAttemptState,
 } from './session-attempts.repository.ts'
 import { selectStageGuide, selectStageInstructions } from './stage-config.repository.ts'
 

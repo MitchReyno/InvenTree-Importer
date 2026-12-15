@@ -1,6 +1,8 @@
 import styled from 'styled-components'
+
 import type { AgentSessionDto } from '@invimport/contracts'
-import { processingStepFor } from '#/navigation/batch-route'
+
+import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 import {
   DataTable,
   EventTime,
@@ -9,13 +11,14 @@ import {
   WORK_STATE,
   type WorkState,
 } from '#/components/ui'
-import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 import { workState } from '#/header/workSegments'
+import { processingStepFor } from '#/navigation/batch-route'
 import { listedLots, sessionSubject, shownLots } from '#/processing/source'
-import type { FailureLoader } from './SessionFailureDetails'
-import type { RawOutputReader } from './RawOutputDialog'
+
 import { AgentSessionCell, ENDED } from './AgentSessionCell'
 import type { BatchNames } from './AgentSessions'
+import type { RawOutputReader } from './RawOutputDialog'
+import type { FailureLoader } from './SessionFailureDetails'
 
 /** A session row's state word: its current attempt's own state, paused while its batch is. */
 function rowState(session: AgentSessionDto): WorkState {

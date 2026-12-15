@@ -16,8 +16,8 @@ import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { allowedCapabilities } from '../test-placement/guard.mjs'
 import { frontendUnitTestFiles } from '../test-placement/eslint.mjs'
+import { allowedCapabilities } from '../test-placement/guard.mjs'
 
 const require = createRequire(import.meta.url)
 const {

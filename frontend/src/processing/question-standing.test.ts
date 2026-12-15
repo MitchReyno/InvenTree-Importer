@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+
 import { answered, choiceQuestion, fullAnswer, Q } from '#/test/answered-questions'
+
 import { questionStanding, standingWarning, type StandingInput } from './question-standing'
 
 const pinned = choiceQuestion()

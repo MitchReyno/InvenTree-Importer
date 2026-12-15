@@ -1,6 +1,8 @@
 import { renderHook } from '@testing-library/react'
 import { expect, test } from 'vitest'
+
 import type { OperatorReviewDto } from '@invimport/contracts'
+
 import { useAcceptedOperatorReview } from './useAcceptedOperatorReview'
 
 const review = (revision: string) => ({ revision }) as OperatorReviewDto

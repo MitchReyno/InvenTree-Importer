@@ -1,11 +1,14 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import { fixtureScope, render } from '#/test/render'
-import { deferred } from '#/test/deferred'
+
+import type { CaptureListQueryDto, InboxWorkflowDto } from '@invimport/contracts'
+
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
-import type { CaptureListQueryDto, InboxWorkflowDto } from '@invimport/contracts'
+import { deferred } from '#/test/deferred'
+import { fixtureScope, render } from '#/test/render'
+
 import { Batches } from './Batches'
 
 const saved = {

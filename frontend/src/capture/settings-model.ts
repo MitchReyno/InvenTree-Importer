@@ -1,29 +1,31 @@
 import {
-  STOCK_DEFAULT_FIELDS,
   effectiveSettingsIntent,
   sameSelection,
+  STOCK_DEFAULT_FIELDS,
   stockDefaults,
   validate,
   type CaptureBatchSettingsChangeDto,
+  type CaptureDefaultLocationSettingDto,
+  type CaptureReferenceDraftDto,
+  type CaptureSettingsIntentDto,
   type CaptureStockDefaultsDto,
   type StockDefaultField,
   type StockDefaultSelections,
   type StockPackagingDto,
-  type CaptureDefaultLocationSettingDto,
-  type CaptureReferenceDraftDto,
-  type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
-import type { Snapshot } from './types'
+
 import {
+  batchProblem,
   CHANGED_SINCE,
   CURRENCY_FORMAT,
-  batchProblem,
   currencyProblem,
   stockSelectionText,
   storedPackaging,
   storedTags,
   type StockConflict,
 } from '#/records/stock-details'
+
+import type { Snapshot } from './types'
 
 /** The batch's stock defaults as text; an empty field is unset. */
 export type StockDefaultValues = {

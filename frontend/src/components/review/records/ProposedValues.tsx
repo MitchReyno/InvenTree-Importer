@@ -1,14 +1,17 @@
 import styled from 'styled-components'
+
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
   RecordConfirmChangeDto,
   RecordProposedValueDto,
 } from '@invimport/contracts'
-import { Button, Pill, SourceChip, Small } from '#/components/ui'
-import { STEP_LABELS } from '#/records/model'
+
+import { Button, Pill, Small, SourceChip } from '#/components/ui'
 import { evidenceWords } from '#/operator/value-evidence'
+import { STEP_LABELS } from '#/records/model'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { SaveRow, useRecordSave, type Save } from './draft'
 
 type Props = {

@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type {
   BulkEditResultDto,
   CaptureSnapshotDto,
@@ -8,8 +9,8 @@ import type {
   OperatorReviewDto,
   RestructureResultDto,
 } from '@invimport/contracts'
+
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 describe('operator-review', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

@@ -1,11 +1,13 @@
 import { writeSync } from 'node:fs'
+
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
 import { processRedactor, registerEnvironmentSecrets } from '#/redaction/secrets.ts'
+
 import {
   BINDINGS,
-  LEVELS,
   eventSpec,
+  LEVELS,
   type Binding,
   type EventCode,
   type FieldsOf,

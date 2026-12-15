@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import type {
   BriefVocabularyEntryDto,
   ProcessingInputV7Dto,
@@ -7,14 +8,16 @@ import type {
 } from '@invimport/contracts'
 import { VOCABULARY_PAGE_MAX_ENTRIES } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { sha256 } from '#/db/authority.ts'
+
 import { observationsInTransaction } from '#/capture/capture.service.ts'
+import { sha256 } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { GuideRow } from '#/processing/model.ts'
+import { readStageGuide } from '#/processing/reads.service.ts'
 import { stageGuides } from '#/processing/stage-policy.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
+
 import { ToolRefusal } from './refusal.ts'
-import { readStageGuide } from '#/processing/reads.service.ts'
-import { GuideRow } from '#/processing/model.ts'
 
 /** Vocabulary entries per page; a batch holds at most 100 read observations, so most fit one. */
 export const VOCABULARY_PAGE_SIZE = VOCABULARY_PAGE_MAX_ENTRIES

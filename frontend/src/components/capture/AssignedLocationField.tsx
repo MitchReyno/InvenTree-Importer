@@ -1,11 +1,13 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type {
   CaptureAssignedLocationChangeDto,
   CaptureAssignedLocationDto,
 } from '@invimport/contracts'
+
 import type { Snapshot } from '#/capture/types'
 import { ChoicePicker, Field } from '#/forms'
+import { space } from '#/theme/generated/tokens'
 
 type Props = {
   label: string

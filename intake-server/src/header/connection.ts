@@ -1,9 +1,10 @@
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
-import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
-import type { DevConfig } from '#/config.ts'
-import type { ApplyTargetView } from '#/operations/apply-target.service.ts'
+
 import { readBoundedBody } from '#/capture/bounded-body.ts'
+import type { DevConfig } from '#/config.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { CONNECTION_PROBE_TIMEOUT_MS, InventoryTransportError } from '#/inventory/transport.ts'
+import type { ApplyTargetView } from '#/operations/apply-target.service.ts'
 
 type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId' | 'targetKind'> & {
   applyTarget?: ApplyTargetView

@@ -1,7 +1,10 @@
-import { readdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { readdir, readFile } from 'node:fs/promises'
+
 import type { Pool } from 'pg'
+
 import { transaction } from '#/db/database.ts'
+
 import { MIGRATION_FILE_NAME } from './migration-files.ts'
 import {
   createMigrationLedger,

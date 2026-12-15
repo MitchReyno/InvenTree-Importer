@@ -1,12 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import {
   CAPABILITY_GATES,
   capabilityAdmits,
   capabilityHeldBy,
   type CapabilityKind,
 } from '#/execution/effects/effects-capability.ts'
-import { describe } from 'node:test'
 
 describe('effects-capability', () => {
   const BASE: CapabilityKind[] = [

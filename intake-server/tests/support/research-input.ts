@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
+
 import type { ProcessingCommandV3Dto } from '@invimport/contracts'
+
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { researchInputManifest, sealed } from '#/processing/model.ts'
 import { processingProfiles } from '#/processing/policy.ts'
 import type { ResearchInput } from '#/processing/runner.service.ts'
+
 import { manualInputFixture } from './processing-input.ts'
 
 export function literalResearchPdf() {

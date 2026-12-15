@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import styled, { css } from 'styled-components'
+
+import { hoverTransition, media, Popover, useMediaQuery } from '#/components/ui'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
-import { media, hoverTransition, Popover, useMediaQuery } from '#/components/ui'
 
 type Variant = 'activity' | 'connection'
 

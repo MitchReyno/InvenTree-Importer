@@ -10,6 +10,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three'
+
 import { partBuilders, pickPartType } from './catalogue'
 import { FINISHES, type ThemeId } from './finishes'
 import {

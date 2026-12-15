@@ -1,6 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { processingIdentityWork, processingIdentityWorkSettlements } from './schema.ts'
 
 export function selectPendingWork(client: PoolClient, lotId: string) {

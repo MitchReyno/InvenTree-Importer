@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { expect, test } from 'vitest'
+
 import { useKeyedState } from './useKeyedState'
 
 test('a key that comes back starts again from the initial value', () => {

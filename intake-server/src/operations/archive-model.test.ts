@@ -1,8 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { canonical, strictJson } from '@invimport/contracts/json'
+
 import { decodeArchiveManifest, MAX_MANIFEST_BYTES } from '#/operations/archive-model.ts'
-import { describe } from 'node:test'
 
 describe('archive-model', () => {
   test('supported archive manifests above the HTTP JSON limit round-trip under their own bounded parser', () => {

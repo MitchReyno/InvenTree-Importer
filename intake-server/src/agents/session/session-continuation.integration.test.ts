@@ -1,44 +1,45 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
-import { clientLevel } from '#test/support/client-level.ts'
-import { levelZeroIssues } from '#test/support/read-level-zero.ts'
-import { legacySessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
-import { type Fixture } from '#test/support/lot-pipeline.ts'
+import { executedTuples } from '@invimport/test-kit'
+
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { type SessionDriver } from '#/agents/session/session-runner.ts'
 import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { transaction } from '#/db/database.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
+import { clientLevel } from '#test/support/client-level.ts'
 import {
-  SEED,
-  CASES,
-  generator,
-  type Outcome,
-  OUTCOMES,
-  CANCELLABLE,
-  REPLACEABLE,
-  recordingScheduler,
-  setArchived,
-  jobRevision,
-  send,
-  scriptedRunner,
-  type Runner,
-  probe,
-  clearBatchSteps,
-  replace,
-  readContinuation,
   assertAgrees,
+  CANCELLABLE,
+  CASES,
+  clearBatchSteps,
+  generator,
+  jobRevision,
   key,
+  OUTCOMES,
+  probe,
+  readContinuation,
+  recordingScheduler,
+  replace,
+  REPLACEABLE,
+  scriptedRunner,
+  SEED,
+  send,
+  setArchived,
+  type Outcome,
+  type Runner,
 } from '#test/support/continuation.ts'
-import { executedTuples } from '@invimport/test-kit'
-import { describe } from 'node:test'
+import { type Fixture } from '#test/support/lot-pipeline.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { levelZeroIssues } from '#test/support/read-level-zero.ts'
+import { legacySessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
 
 describe('session-continuation', () => {
   /** One-lot sessions' continuations against their gates; see `../../../support/continuation.ts`. */

@@ -1,17 +1,17 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { tmpdir } from 'node:os'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+
 import { AgentChild, DEFAULT_LIMITS, type ChildLimits } from '#/agents/child.ts'
 import type { ChildOutputTap } from '#/agents/raw-output.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { describe } from 'node:test'
 
 describe('agent-child-lifecycle', () => {
   /**

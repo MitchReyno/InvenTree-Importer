@@ -1,6 +1,7 @@
 import { tagKey, type CaptureSnapshotDto, type ProcessingProposalDto } from '@invimport/contracts'
-import { Small, Button } from '#/components/ui'
+
 import type { CaptureEdit } from '#/capture/types'
+import { Button, Small } from '#/components/ui'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 type Part = CaptureSnapshotDto['parts'][number]

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import { coverSizes, needsFullResolution, observationImage, previewImage } from './images'
 
 const page = (width: number, height: number) => ({ preview_id: 'p', width, height })

@@ -1,16 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
 import type {
   BatchRecordDto,
   BatchRecordsDto,
   CaptureSnapshotDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
-import { describe, expect, it, vi } from 'vitest'
-import { render } from '#/test/render'
-import { RecordsStage } from './RecordsStage'
-import type { ProcessingClient } from '#/processing/types'
+
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
+import type { ProcessingClient } from '#/processing/types'
 import { batchCommands } from '#/test/batch-commands'
 import {
   batch,
@@ -23,6 +23,9 @@ import {
   partA,
   records,
 } from '#/test/records-stage'
+import { render } from '#/test/render'
+
+import { RecordsStage } from './RecordsStage'
 
 describe('Descriptions on records', () => {
   const COMPANY_TEXT = 'Interconnect manufacturer: USB, board-to-board and card-edge connectors'

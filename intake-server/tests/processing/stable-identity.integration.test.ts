@@ -1,19 +1,20 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type { ProcessingProposalV5Dto } from '@invimport/contracts'
-import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
-import { transaction } from '#/db/database.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { onLeadIdentity } from '#/processing/stable-identity.service.ts'
-import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
-import { claimSessionSlot } from '#/agents/session/slots.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
+
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { claimSessionSlot } from '#/agents/session/slots.ts'
+import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
+import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
 import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { onLeadIdentity } from '#/processing/stable-identity.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 
 describe('stable-identity', () => {
   test('a stable identity queues the lot’s Research and Images, pinned to it, as agent_writer', async (t) => {

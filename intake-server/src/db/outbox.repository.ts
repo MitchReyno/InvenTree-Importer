@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from './database.ts'
 import { outbox } from './schema.ts'
 

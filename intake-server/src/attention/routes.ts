@@ -1,12 +1,14 @@
-import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance } from 'fastify'
+
 import { schemas, type BatchAttentionDto } from '@invimport/contracts'
+
 import { readModelError } from '#/api/errors.ts'
+import { forReadLevel } from '#/api/read-level.ts'
 import { pathId } from '#/api/request.ts'
-import { bootstrap, type DevConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
+import { bootstrap, type DevConfig } from '#/config.ts'
 import { routeIdContext } from '#/errors/foreign.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** An unexpected failure reading a batch's attention; the original error is its cause. */
 class AttentionReadFailed extends IntakeError {

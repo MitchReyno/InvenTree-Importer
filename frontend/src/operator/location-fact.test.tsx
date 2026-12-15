@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import { captureEditorChange, captureEditorDefaults } from '#/capture/editor-model'
+
 import { lotLocationFact } from './review-model'
 
 const context = '60000000-0000-4000-8000-000000000006'

@@ -1,20 +1,23 @@
-import type { TestContext } from 'node:test'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { TestContext } from 'node:test'
+
 import { freePort } from '@invimport/test-kit/io'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { processingFixture } from './processing.ts'
-import { pairedCertificates } from './vm-pairing.ts'
-import { laneGuest } from './vm-lanes.ts'
-import { lotSession } from './sessions.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+
 import { startRawOutputWriter } from '#/agents/raw-output-storage.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
-import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+
+import { processingFixture } from './processing.ts'
+import { lotSession } from './sessions.ts'
+import { laneGuest } from './vm-lanes.ts'
+import { pairedCertificates } from './vm-pairing.ts'
 
 /**
  * One API-key turn from the real coordinator to the real guest turn handler. The guest runs the

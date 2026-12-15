@@ -1,5 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
+
 import type { Pool } from 'pg'
+
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { BlobStore } from '#/media/blob-store.service.ts'
 import { runMediaCommand } from '#/media/worker.service.ts'

@@ -1,18 +1,20 @@
-import { randomBytes, randomUUID, createHash } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { isolatedDatabase, seedAuthority } from '../../tests/support/database.ts'
-import { grantFoundation, grantProjection } from '#/operations/grants.ts'
+
 import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
-import { grantManual } from '#/review/grants.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
 import type { EventLog } from '#/events/log.ts'
-import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { grantFoundation, grantProjection } from '#/operations/grants.ts'
+import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
+import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
+import { grantManual } from '#/review/grants.ts'
+
+import { isolatedDatabase, seedAuthority } from '../../tests/support/database.ts'
+import { WEB_CONNECTION_LIMIT } from './connection-limit.ts'
 import type { LocalDevState, ReadOnlyDevState } from './state.ts'
 import type { DevelopmentTarget } from './target.ts'
-import { WEB_CONNECTION_LIMIT } from './connection-limit.ts'
 
 type ReadTarget = Extract<DevelopmentTarget, { kind: 'read-only' | 'local-inventree' }>
 

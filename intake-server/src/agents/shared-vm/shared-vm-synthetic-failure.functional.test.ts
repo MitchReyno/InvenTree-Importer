@@ -1,7 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { guestTurn } from '#test/support/guest-turn.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-synthetic-failure', () => {
   test(

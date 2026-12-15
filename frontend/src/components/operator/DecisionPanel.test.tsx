@@ -1,11 +1,14 @@
-import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { render } from '#/test/render'
-import { DecisionPanel, recordLinks } from './DecisionPanel'
-import { batchCommands } from '#/test/batch-commands'
+
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import { BatchCommandsProvider } from '#/context'
+import { batchCommands } from '#/test/batch-commands'
+import { render } from '#/test/render'
+
+import { DecisionPanel, recordLinks } from './DecisionPanel'
 
 const batch = { id: 'b' } as unknown as CaptureSnapshotDto
 const lot = { id: 'l', label: 'Packet A' } as unknown as CaptureSnapshotDto['lots'][number]

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from './database.ts'
 import { streams } from './schema.ts'
 

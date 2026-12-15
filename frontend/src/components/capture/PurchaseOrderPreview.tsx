@@ -1,9 +1,11 @@
 import { useId, useState } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureSettingsIntentDto } from '@invimport/contracts'
-import { DisabledFeature, Button } from '#/components/ui'
+
+import { Button, DisabledFeature } from '#/components/ui'
 import { AutoValueField, CheckboxLabel, NotesField } from '#/forms'
+import { space } from '#/theme/generated/tokens'
 
 type Props = {
   order: CaptureSettingsIntentDto['order']

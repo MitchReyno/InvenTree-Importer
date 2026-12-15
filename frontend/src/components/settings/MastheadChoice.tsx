@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import styled from 'styled-components'
+
 import { media } from '#/components/ui'
 import { color, size, space, typeVar } from '#/theme/generated/tokens'
 import { MASTHEAD_STYLES, useMastheadStyle, type MastheadStyle } from '#/theme/masthead-style'

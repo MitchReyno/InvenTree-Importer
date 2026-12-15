@@ -1,18 +1,20 @@
 import type { PoolClient } from 'pg'
+
 import { questionView, type AnswerDeliveryDto, type ProcessingJobDto } from '@invimport/contracts'
-import type { ProcessingConfig } from './attempts.service.ts'
+
 import {
-  answerEffects,
   answeredValues,
+  answerEffects,
   compactAnswerSummary,
   decodeStoredAnswer,
   fullAnswerSummary,
   type BudgetedAnswer,
 } from './answer-summary.ts'
-import { jobsWithSessionHistory } from './session-history-job.service.ts'
 import { selectAnswersOfJobs } from './answers.repository.ts'
 import { selectAnswerDeliveries } from './attempts.repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
 import { selectQuestionReplacements } from './question-details.repository.ts'
+import { jobsWithSessionHistory } from './session-history-job.service.ts'
 
 /** Each answered question's answer, one per question, in one query for the batch's jobs. */
 async function storedAnswers(client: PoolClient, jobIds: readonly string[]) {

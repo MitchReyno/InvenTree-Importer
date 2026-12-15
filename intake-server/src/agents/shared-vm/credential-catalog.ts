@@ -1,12 +1,13 @@
 // Wires a credential process's versions into its model catalogue endpoint (`model-catalog.ts`).
-import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
 import { CatalogReadError, claudeApiModels } from '#/agents/model-catalog/normalise.ts'
+import { anthropicModelPages } from '#/agents/model-catalog/readers.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+
 import type { CodexAccount } from './codex-login.ts'
 import type { VersionStore } from './credential-versions.ts'
-import { pairing } from './pair.ts'
 import { serveModelCatalog, type GuestCatalogReader } from './model-catalog.ts'
+import { pairing } from './pair.ts'
 import type { StatusProvider } from './provider-status.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
 
 /**
  * Claude's list from Anthropic's models endpoint, read with the named token version through the

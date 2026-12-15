@@ -1,19 +1,21 @@
-import type { HeaderWorkDto } from '@invimport/contracts'
 import styled from 'styled-components'
-import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
-import { batchHref } from '#/navigation/batch-route'
+
+import type { HeaderWorkDto } from '@invimport/contracts'
+
+import { EventTime, media, StatePill, VisuallyHidden } from '#/components/ui'
 import {
   stageCountText,
   stageLinkStep,
   stagePillWord,
-  stageSearching,
   stageReason,
+  stageSearching,
   stageStatus,
   type BatchCounts,
   type Stage,
   type StageStep,
 } from '#/header/workSegments'
-import { EventTime, media, StatePill, VisuallyHidden } from '#/components/ui'
+import { batchHref } from '#/navigation/batch-route'
+import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 
 type Session = HeaderWorkDto['active_sessions'][number]
 

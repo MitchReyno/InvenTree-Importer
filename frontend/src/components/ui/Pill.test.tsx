@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+
 import { Count, Pill, type PillStatus } from './Pill'
 
 describe('Pill', () => {

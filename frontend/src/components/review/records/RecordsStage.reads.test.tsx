@@ -1,20 +1,23 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+
 import type { BatchRecordDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { applyRecordChange, type CaptureEditDto } from '@invimport/contracts'
-import { describe, expect, it, vi } from 'vitest'
-import { fixtureScope, render } from '#/test/render'
-import { deferred } from '#/test/deferred'
-import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
-import { RecordsStage } from './RecordsStage'
-import type { ProcessingClient } from '#/processing/types'
-import { CompanyDecision } from './CompanyDecision'
+
 import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
+import type { ProcessingClient } from '#/processing/types'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
 import { batchCommands } from '#/test/batch-commands'
+import { deferred } from '#/test/deferred'
 import { batch, context, open, partA, records } from '#/test/records-stage'
+import { fixtureScope, render } from '#/test/render'
+
+import { CompanyDecision } from './CompanyDecision'
+import { RecordsStage } from './RecordsStage'
 
 /** Saves move the revision as the server does; the first save can be refused as a 412. */
 function LiveStage({

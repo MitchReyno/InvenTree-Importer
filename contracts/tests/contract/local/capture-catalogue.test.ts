@@ -1,9 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import {
-  CatalogueDraftError,
-  RecordEditError,
   applyRecordChange,
+  CatalogueDraftError,
   catalogueDraftTwin,
   checkCatalogueDrafts,
   checkPartSpecDrafts,
@@ -11,6 +11,7 @@ import {
   mappedPartSpec,
   partSpecDraftIds,
   planCatalogueDraftUpdate,
+  RecordEditError,
   validate,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,

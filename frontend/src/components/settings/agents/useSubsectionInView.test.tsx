@@ -1,19 +1,21 @@
 import { act, renderHook, screen, within } from '@testing-library/react'
-import { StrictMode } from 'react'
-import type { AgentSettingsDto } from '@invimport/contracts'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+import type { AgentSettingsDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
-import { render } from '#/test/render'
-import { agentSettings } from '#/test/agent-settings'
-import { sessionList } from '#/test/agent-sessions'
-import { stubPhoneViewport } from '#/test/viewport'
-import { settingsSection, settingsSubsection } from '#/navigation/app-route'
+
+import { AGENT_SUBSECTIONS, settingsSection, settingsSubsection } from '#/navigation/app-route'
 import { useNavigationGuard } from '#/navigation/useNavigationGuard'
+import { sessionList } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
+import { render } from '#/test/render'
+import { PAGE_END, stubSubsectionLayout } from '#/test/subsection-layout'
+import { stubPhoneViewport } from '#/test/viewport'
+
 import { Settings } from '../Settings'
 import { useSubsectionInView } from './useSubsectionInView'
-import { AGENT_SUBSECTIONS } from '#/navigation/app-route'
-import { PAGE_END, stubSubsectionLayout } from '#/test/subsection-layout'
 
 // Agents reads whether sessions have web access; these tests don't depend on it.
 vi.mock('#/debug/useReadiness', () => ({ useReadiness: () => ({ data: { web: 'available' } }) }))

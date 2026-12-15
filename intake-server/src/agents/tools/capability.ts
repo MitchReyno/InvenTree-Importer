@@ -1,14 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto'
+
 import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { agentSessions } from '#/agents/schema.ts'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { lotGroupOf } from '#/processing/lot-groups.service.ts'
+import { activeMemberInputs } from '#/processing/reads.service.ts'
 import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
-import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
-import { activeMemberInputs } from '#/processing/reads.service.ts'
 
 export const capabilityDigest = (token: string) => createHash('sha256').update(token).digest()
 

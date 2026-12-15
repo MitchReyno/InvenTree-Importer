@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
 import { MASTHEAD_MOTION_STORAGE_KEY } from './masthead-motion'
 
 describe('masthead motion controller', () => {

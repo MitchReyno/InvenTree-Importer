@@ -1,7 +1,8 @@
 import { Type, type Static } from '@sinclair/typebox'
+
 import { object } from './capture-primitives.ts'
 import { Id } from './scalars.ts'
-import { START_FRESH_REFUSALS, START_FRESH_REFUSAL_TEXT } from './start-fresh-refusals.ts'
+import { START_FRESH_REFUSAL_TEXT, START_FRESH_REFUSALS } from './start-fresh-refusals.ts'
 
 /** A union of the literals, keeping each literal in the static type. */
 const choice = <const T extends string>(values: readonly T[]) =>

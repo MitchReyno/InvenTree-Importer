@@ -1,20 +1,23 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import { setDebugMode } from '#/test/debug-mode'
+
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { trackDialogOpeners } from '#/components/ui'
 import { WriteGateContext } from '#/context'
 import { createWriteGate, HistoryChanged, UnqualifiedHistory } from '#/lifecycle/write-gate'
-import { cancelVerified } from '#/queries/fresh-reads'
-import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
-import { fixtureScope } from '#/test/render'
-import type { MediaClient } from '#/media/types'
-import { MediaWorkspace } from './MediaWorkspace'
 import { mediaIdentityLabels } from '#/media/identity-labels'
-import { listedOptions, pickOption, pickerText } from '#/test/picker'
-import { trackDialogOpeners } from '#/components/ui'
+import type { MediaClient } from '#/media/types'
+import { createServerQueryClient } from '#/queries/client'
+import { cancelVerified } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
+import { setDebugMode } from '#/test/debug-mode'
+import { listedOptions, pickerText, pickOption } from '#/test/picker'
+import { fixtureScope } from '#/test/render'
+
+import { MediaWorkspace } from './MediaWorkspace'
 
 const batch: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',

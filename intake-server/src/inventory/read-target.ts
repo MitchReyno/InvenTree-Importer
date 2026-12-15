@@ -1,6 +1,7 @@
 import { bootstrap, type DevConfig } from '#/config.ts'
-import { CredentialHolder, type SavedCredential } from './credential.ts'
+
 import type { CredentialBinding } from './credential-store.ts'
+import { CredentialHolder, type SavedCredential } from './credential.ts'
 import { inventoryTransport, type TargetProfile } from './transport.ts'
 
 /** The protected read target, with the token it reads with and a way to try another. */

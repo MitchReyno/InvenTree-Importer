@@ -1,5 +1,6 @@
 import { NativeAgentResult, validate, type NativeAgentResultDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
 export { NativeAgentResult }
 
 export function decodeNativeResult(value: unknown): NativeAgentResultDto {

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
+
 import { agentSettings } from '#/test/agent-settings'
+
 import { fieldValue, sameField, withFields, withUsableProviders } from './settings-fields'
 
 const claude = { provider: 'claude', authentication: 'subscription', model: 'opus' } as const

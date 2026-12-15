@@ -1,12 +1,16 @@
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
+
 import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
 import { fastifyLogger } from '#/events/fastify-logger.ts'
+import { SilentLogController } from '#/events/log-controller.ts'
 import { discardLog, type EventLog } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
-import { SilentLogController } from '#/events/log-controller.ts'
+
 import {
   hasMismatchedHistory,
   markOutdatedWrite,

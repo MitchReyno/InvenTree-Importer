@@ -1,7 +1,8 @@
 import type { RecordFieldDto, RecordOriginDto } from '@invimport/contracts'
+
 import { SourceChip } from '#/components/ui'
-import { STEP_LABELS } from '#/records/model'
 import { evidenceWords } from '#/operator/value-evidence'
+import { STEP_LABELS } from '#/records/model'
 
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
 

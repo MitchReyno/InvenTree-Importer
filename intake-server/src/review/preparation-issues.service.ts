@@ -1,18 +1,22 @@
 import { randomUUID } from 'node:crypto'
-import type { PoolClient, Pool } from 'pg'
+
+import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type ManualIssueDto,
-  type PreparationIssuePageDto,
   type ManualPreparationResultDto,
+  type PreparationIssuePageDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { verifyBytes } from '#/db/authority.ts'
+
 import { fail, type CaptureBinding } from '#/capture/model.ts'
+import { verifyBytes } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import { redactRuns } from './run-access.service.ts'
+
 import { issue } from './model.ts'
 import { insertIssuePage, selectIssuePage } from './preparation-issues.repository.ts'
+import { redactRuns } from './run-access.service.ts'
 
 type Groups = Extract<PreparationIssuePageDto, { kind: 'groups' }>['groups']
 

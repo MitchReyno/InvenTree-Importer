@@ -1,8 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
+import { describe, test } from 'node:test'
+
 import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
-import { describe } from 'node:test'
 
 describe('migration-files', () => {
   const MIGRATIONS = new URL('../../migrations/', import.meta.url)

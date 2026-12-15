@@ -1,25 +1,28 @@
 import type { PoolClient } from 'pg'
+
 import type { CaptureSnapshotDto, ProcessingInputDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
+
+import { verifyBytes } from '#/db/authority.ts'
+import type { MediaInputs } from '#/media/inputs.service.ts'
+
+import { selectAttemptAuthority } from './attempts.repository.ts'
+import type { ProcessingConfig } from './attempts.service.ts'
+import { selectDependenciesUpTo } from './lanes.repository.ts'
+import { verifyRetainedProcessingMedia } from './media.service.ts'
 import {
+  approvedResearchSources,
+  decodeProcessingCommand,
+  decodeProcessingInput,
   fail,
-  ProcessingError,
   inputManifest,
   mediaInputManifest,
   nativeInputManifest,
+  ProcessingError,
   researchInputManifest,
-  approvedResearchSources,
-  decodeProcessingInput,
-  decodeProcessingCommand,
   type Stage,
 } from './model.ts'
-import { verifyBytes } from '#/db/authority.ts'
 import { processingProfiles } from './policy.ts'
-import type { MediaInputs } from '#/media/inputs.service.ts'
-import { verifyRetainedProcessingMedia } from './media.service.ts'
-import type { ProcessingConfig } from './attempts.service.ts'
-import { selectDependenciesUpTo } from './lanes.repository.ts'
-import { selectAttemptAuthority } from './attempts.repository.ts'
 
 async function verifyDependencyBinding(
   client: PoolClient,

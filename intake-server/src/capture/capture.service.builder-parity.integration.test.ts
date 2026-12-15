@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { captureSnapshot, nextCapture, type CaptureStep } from '@invimport/contracts/testing'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+
 import { captureService } from '#/capture/capture.service.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('repository', () => {
   async function checked(value: Promise<unknown>): Promise<CaptureSnapshotDto> {

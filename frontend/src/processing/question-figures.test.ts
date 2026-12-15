@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
+
 import { figure } from '#/test/question-figures'
+
 import {
   figureShownLine,
   figureSourceLine,

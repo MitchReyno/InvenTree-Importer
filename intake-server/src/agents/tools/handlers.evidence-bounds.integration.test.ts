@@ -1,26 +1,28 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import sharp from 'sharp'
+
 import { validate } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession, leadSession, seedPhoto } from '#test/support/sessions.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { transaction } from '#/db/database.ts'
+
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import {
   AGENT_IMAGE_MAX_BYTES,
   sessionTools,
   type SessionToolOutput,
 } from '#/agents/tools/handlers.ts'
-import { mediaEditor } from '#test/support/media-removal.ts'
+import { transaction } from '#/db/database.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { describe } from 'node:test'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { leadSession, lotSession, seedPhoto } from '#test/support/sessions.ts'
 
 describe('session-evidence-bounds', () => {
   // Larger than the 2,576 px bound on its long edge, in the 3:4 shape of the photos that failed.

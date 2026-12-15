@@ -1,8 +1,10 @@
-import type { Pool } from 'pg'
-import { selectCommandRun } from './runs.repository.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
+import type { Pool } from 'pg'
+
 import { deliverCommand } from '#/workers/delivery.ts'
+
 import { loadRun } from './authority.service.ts'
+import { selectCommandRun } from './runs.repository.ts'
 
 /** One bounded outbox delivery through the qualified DBOS PUBLIC client. A successful
  * scheduler ACK grants neither host ownership nor permission to repeat any request.

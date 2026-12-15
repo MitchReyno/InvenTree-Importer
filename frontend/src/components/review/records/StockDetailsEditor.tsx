@@ -1,21 +1,24 @@
 import { useEffect, useState } from 'react'
 import styled from 'styled-components'
+
 import {
   SEAL_STATES,
-  STOCK_CONDITIONS,
   STOCK_CONDITION_LABELS,
   STOCK_CONDITION_STATUS,
+  STOCK_CONDITIONS,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { CheckboxLabel, Fieldset, TextField } from '#/forms'
+
+import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
 import { Small } from '#/components/ui'
+import { CheckboxLabel, Fieldset, TextField } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import {
   CHANGED_SINCE,
-  NO_STOCK_EDITS,
   editStock,
   emptiedStockField,
   keepStockEdit,
+  NO_STOCK_EDITS,
   settledStockEdits,
   stockChange,
   stockConflicts,
@@ -29,7 +32,7 @@ import {
   type StockEdits,
 } from '#/records/stock-details'
 import { space, type } from '#/theme/generated/tokens'
-import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
+
 import { SaveRow, useRecordSave, type Save } from './draft'
 import { StockFieldUndecided } from './StockFieldUndecided'
 

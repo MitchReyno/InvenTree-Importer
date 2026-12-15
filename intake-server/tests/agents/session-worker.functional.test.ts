@@ -1,16 +1,17 @@
-import { singleProvider } from '../support/agent-settings.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '../support/processing.ts'
+import { fileURLToPath } from 'node:url'
+
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
-import { describe } from 'node:test'
+
+import { singleProvider } from '../support/agent-settings.ts'
+import { processingFixture } from '../support/processing.ts'
 
 describe('session-worker', () => {
   type Job = {

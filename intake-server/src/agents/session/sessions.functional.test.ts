@@ -1,29 +1,30 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
-import { mkdtemp, mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import { validate, type SessionHistoryDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { transaction } from '#/db/database.ts'
-import { sealed } from '#/processing/model.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
+
+import { agentEnvironment } from '#/agents/environment.ts'
+import { runClaudeSession } from '#/agents/session/session-adapters.ts'
 import {
   interruptRunningSessions,
   queueSessionResume,
   runSessionTurn,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
-import { runClaudeSession } from '#/agents/session/session-adapters.ts'
 import { TurnEnding } from '#/agents/session/turn-error.ts'
-import { agentEnvironment } from '#/agents/environment.ts'
+import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { transaction } from '#/db/database.ts'
+import { sealed } from '#/processing/model.ts'
 import { holdItemWrite, loggedBlocking } from '#test/support/held-write.ts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('sessions', () => {
   type Provider = 'claude' | 'codex'

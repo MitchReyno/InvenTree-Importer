@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
-import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
+
+import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
+
 import { EvidenceFileTile, fileTileShape } from './EvidenceFileTile'
 
 const batchId = '10000000-0000-4000-8000-000000000001'

@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { color, radius } from '#/theme/generated/tokens'
+
 import type { TargetStatus } from '#/header/observations'
+import { color, radius } from '#/theme/generated/tokens'
 
 const dotTone = {
   ok: color.ok,

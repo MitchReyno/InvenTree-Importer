@@ -1,8 +1,11 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
+
 import { selectDesignation } from './deployments.repository.ts'
-import { readCurrentUser } from './server-identity.ts'
 import type { Designation } from './model.ts'
+import { readCurrentUser } from './server-identity.ts'
+
 export type { Designation } from './model.ts'
 
 export async function loadDesignation(

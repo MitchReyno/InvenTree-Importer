@@ -1,34 +1,37 @@
-import { forReadLevel } from '#/api/read-level.ts'
-import { readSessionFailure } from './failures.ts'
-import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
+
 import {
   Id,
   schemas,
   validationIssues,
+  validInt64,
   type AgentModelCatalogRefreshDto,
   type AgentPauseUpdateDto,
   type AgentSessionQueryDto,
   type AgentSettingsUpdateDto,
   type ProviderStatusQueryDto,
-  validInt64,
 } from '@invimport/contracts'
+
+import { forReadLevel } from '#/api/read-level.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { readAgentSettings, saveAgentSettings } from './settings.ts'
-import { listAgentSessions } from './session/sessions.ts'
-import { setAllPause, setBatchPause } from './pause.ts'
-import { lastSignInFailures } from './sign-in-failures.ts'
+
+import type { CredentialCommandContext } from './credential-commands.ts'
+import { registerCredentialRoutes } from './credential-routes.ts'
+import { readSessionFailure } from './failures.ts'
 import { deliverInstructions } from './instructions.ts'
 import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.ts'
+import { setAllPause, setBatchPause } from './pause.ts'
 import {
   readProviderStatus,
   workerStatusSource,
   type GuestStatusSource,
 } from './provider-status.ts'
-import { registerCredentialRoutes } from './credential-routes.ts'
-import type { CredentialCommandContext } from './credential-commands.ts'
+import { readRawOutputList, readRawOutputTurn } from './raw-output-reads.ts'
+import { listAgentSessions } from './session/sessions.ts'
+import { readAgentSettings, saveAgentSettings } from './settings.ts'
+import { lastSignInFailures } from './sign-in-failures.ts'
 
 /** Refusals a reload of what is saved resolves: a conflict, or a save whose outcome is unknown. */
 const RELOAD_RECOVERY = new Set([

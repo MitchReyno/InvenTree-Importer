@@ -1,7 +1,9 @@
 import styled from 'styled-components'
-import { color, space } from '#/theme/generated/tokens'
+
 import type { ManualRunDto } from '@invimport/contracts'
-import { Paragraph, Button, DebugDetails } from '#/components/ui'
+
+import { Button, DebugDetails, Paragraph } from '#/components/ui'
+import { color, space } from '#/theme/generated/tokens'
 
 type Attachment = NonNullable<ManualRunDto['attachments']>[number]
 

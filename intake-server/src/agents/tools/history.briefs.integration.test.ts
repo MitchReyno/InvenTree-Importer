@@ -1,7 +1,7 @@
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type {
   BriefEntryDto,
   CaptureSnapshotDto,
@@ -9,16 +9,16 @@ import type {
   SessionHistoryBriefDto,
   SessionHistoryDto,
 } from '@invimport/contracts'
-import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { editMedia } from '#/media/edit.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
+
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import { describe } from 'node:test'
+import { editMedia } from '#/media/edit.service.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { receiptAttempts, running } from '#test/support/stage-sessions.ts'
 
 describe('session-history-brief', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

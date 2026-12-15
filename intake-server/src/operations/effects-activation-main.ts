@@ -1,17 +1,19 @@
 // Trusted operator command for the switch phase after the VM drain.
-import { cutoverPhase } from '#/config.ts'
+import { parseArgs } from 'node:util'
+
 import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
 import { DrainIncomplete } from '#/agents/vm-drain.ts'
-import { parseArgs } from 'node:util'
+import { cutoverPhase } from '#/config.ts'
 import { database } from '#/db/database.ts'
+import { writeMarker, writeResult } from '#/events/interface-lines.ts'
 import { CutoverBlockedError } from '#/execution/cutover.service.ts'
 import { id } from '#/execution/plan.ts'
+
 import { operationalDatabase, requireOperationalDatabase } from './config.ts'
 import {
   activateEffectsDeployment,
   EFFECTS_ACTIVATION_ENABLED,
 } from './effects-activation.service.ts'
-import { writeMarker, writeResult } from '#/events/interface-lines.ts'
 
 async function main() {
   const { values } = parseArgs({

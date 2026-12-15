@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import {
   BUILT_IN_MODEL_CATALOG,
   type AgentModelCatalogDto,
@@ -9,8 +10,10 @@ import {
   type ProviderStatusDto,
 } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
-import { eventTimeText } from '#/components/ui'
+
 import { POLL_MS, resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
+import { eventTimeText } from '#/components/ui'
+import { agentSettings } from '#/test/agent-settings'
 import {
   claudeChanged,
   claudeRead,
@@ -22,9 +25,9 @@ import {
   sentCalls,
 } from '#/test/credential-api'
 import { deferred } from '#/test/deferred'
-import { render } from '#/test/render'
-import { agentSettings } from '#/test/agent-settings'
 import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
+import { render } from '#/test/render'
+
 import { Settings } from './Settings'
 
 vi.mock('#/debug/useReadiness', () => ({ useReadiness: () => ({ data: { web: 'available' } }) }))

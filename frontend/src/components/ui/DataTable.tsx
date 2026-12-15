@@ -1,10 +1,12 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
-import { color, font, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { InlineEdit } from '#/forms/InlineEdit'
+import { color, font, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { media } from './media'
-import { VisuallyHidden } from './VisuallyHidden'
 import { hoverTransition } from './motion'
+import { VisuallyHidden } from './VisuallyHidden'
 
 /** `nowrap` keeps a short label column (a step or a state) from breaking inside a word. */
 export type DataColumn = {

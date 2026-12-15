@@ -1,10 +1,12 @@
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+
 import {
   HISTORY_HEADER,
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
 } from '@invimport/contracts'
+
 import App from './App'
 import { fixtureHistory, render } from './test/render'
 

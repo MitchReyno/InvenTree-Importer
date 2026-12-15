@@ -1,10 +1,13 @@
 import type { PoolClient } from 'pg'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { checkJobPairCapacity, queueJob } from '#/processing/job-queue.service.ts'
 import { lotStageOf, sealedMatchFor } from '#/processing/match-outcome.ts'
 import { reservedMediaFor, type reserveProcessingMedia } from '#/processing/media.service.ts'
 import { fail, type Stage } from '#/processing/model.ts'
+
 import { matchGate } from './gate.service.ts'
 import { pinsOf } from './queue.service.ts'
 import { decodeIdentity, lockMatch } from './state.service.ts'

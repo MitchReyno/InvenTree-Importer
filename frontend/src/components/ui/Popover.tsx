@@ -1,8 +1,10 @@
 import * as RadixPopover from '@radix-ui/react-popover'
 import { useCallback, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import styled from 'styled-components'
-import { color, radius, shadow, space, zIndex } from '#/theme/generated/tokens'
+
 import { useModalContainer } from '#/context/ModalContainerContext'
+import { color, radius, shadow, space, zIndex } from '#/theme/generated/tokens'
+
 import { motion } from './motion'
 
 type Align = 'start' | 'center' | 'end'

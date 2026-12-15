@@ -1,10 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { describe } from 'node:test'
 
 describe('startup', () => {
   test(

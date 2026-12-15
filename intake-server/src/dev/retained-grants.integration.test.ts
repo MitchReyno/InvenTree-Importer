@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
-import { migrate } from '#/operations/migrate.service.ts'
-import { grantManual } from '#/review/grants.ts'
+import { describe, test } from 'node:test'
+
 import { grantRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'
+import { migrate } from '#/operations/migrate.service.ts'
+import { grantManual } from '#/review/grants.ts'
 import { isolatedDatabase, migrateBefore } from '#test/support/database.ts'
-import { describe } from 'node:test'
 
 describe('dev-retained-grants', () => {
   test(

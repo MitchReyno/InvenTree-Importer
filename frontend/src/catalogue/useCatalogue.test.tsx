@@ -1,12 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
+
 import type { CatalogueCandidatesDto } from '@invimport/contracts'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import type { ServerScope } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
+
 import type { CatalogueClient } from './types'
 import { useCatalogue } from './useCatalogue'
 

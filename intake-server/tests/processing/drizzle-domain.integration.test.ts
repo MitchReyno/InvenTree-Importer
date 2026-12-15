@@ -1,17 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '#test/support/processing.ts'
-import { manualFixture } from '#test/support/manual.ts'
-import { transaction } from '#/db/database.ts'
-import { claimProcessingCommand } from '#/processing/runner.service.ts'
-import { releaseProcessingLane } from '#/processing/state.service.ts'
-import { lockLane } from '#/processing/scope.service.ts'
-import { retainOriginalSource } from '#/execution/authority.service.ts'
+
 import { verifyBytes } from '#/db/authority.ts'
-import { describe } from 'node:test'
+import { transaction } from '#/db/database.ts'
+import { retainOriginalSource } from '#/execution/authority.service.ts'
+import { claimProcessingCommand } from '#/processing/runner.service.ts'
+import { lockLane } from '#/processing/scope.service.ts'
+import { releaseProcessingLane } from '#/processing/state.service.ts'
+import { manualFixture } from '#test/support/manual.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('drizzle-domain', () => {
   const EXACT_REVISION = '9007199254740993'

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { RefreshReports, RefreshSignalContext } from '#/context'
+
 import { RefreshLine } from '#/components/ui'
+import { RefreshReports, RefreshSignalContext } from '#/context'
 
 /** A refresh shorter than this shows nothing. */
 export const REFRESH_LINE_DELAY_MS = 400

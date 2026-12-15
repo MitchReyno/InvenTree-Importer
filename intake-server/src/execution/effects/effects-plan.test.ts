@@ -1,31 +1,32 @@
-import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { canonical } from '@invimport/contracts/json'
+import { describe, test } from 'node:test'
+
 import {
   validate,
   type CaptureObservationDto,
   type InventoryPartSpecDto,
 } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
+
+import { validatePartSpec } from '#/capture/part-spec.ts'
 import { sha256 } from '#/db/authority.ts'
-import {
-  decodeEffectsPlan,
-  logicalEffectKey,
-  partEffects,
-  partSpecDigest,
-  EFFECTS_BUILD,
-  EFFECTS_CAPABILITY,
-  type EffectsPlan,
-} from '#/execution/effects/effects-plan.ts'
 import {
   attributedPks,
   supportedResponseEvidence,
 } from '#/execution/effects/effects-apply.service.ts'
+import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
+import {
+  decodeEffectsPlan,
+  EFFECTS_BUILD,
+  EFFECTS_CAPABILITY,
+  logicalEffectKey,
+  partEffects,
+  partSpecDigest,
+  type EffectsPlan,
+} from '#/execution/effects/effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
-import { validatePartSpec } from '#/capture/part-spec.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
-import { describe } from 'node:test'
 
 describe('effects-plan', () => {
   function fixture() {

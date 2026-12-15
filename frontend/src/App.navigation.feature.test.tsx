@@ -1,41 +1,44 @@
-import { pickOption } from '#/test/picker'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { type ReactNode } from 'react'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+
+import { HISTORY_HEADER, type ManualPreviewDto } from '@invimport/contracts'
 import { captureClient, manualClient } from '@invimport/contracts/client'
+import { nextCapture } from '@invimport/contracts/testing'
+
+import { pickOption } from '#/test/picker'
+
+import App from './App'
 import { Batch } from './components/batches/Batch'
+import { Batches } from './components/batches/Batches'
+import { CaptureEditor } from './components/capture/CaptureEditor'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
-import { createServerQueryClient } from './queries/client'
-import { serverQueryKey } from './queries/scope'
-import { fixtureScope, render } from './test/render'
 import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending } from './processing/pending-messages'
 import { clearPendingSends } from './processing/pending-sends'
-import userEvent from '@testing-library/user-event'
-import { afterEach, beforeAll, expect, test, vi } from 'vitest'
-import App from './App'
-import { CaptureEditor } from './components/capture/CaptureEditor'
-import { Batches } from './components/batches/Batches'
+import { createServerQueryClient } from './queries/client'
+import { serverQueryKey } from './queries/scope'
 import { snapshots } from './queries/snapshots'
-import { HISTORY_HEADER, type ManualPreviewDto } from '@invimport/contracts'
-import { nextCapture } from '@invimport/contracts/testing'
-import { networkFailure, type FakeRequest } from './test/fake-intake'
 import {
-  savedRevision,
-  batchId,
-  partId,
-  lotId,
-  fixture,
-  warmUpBatchRoute,
-  clickOriginalRun,
   activityDestination,
   appServer,
+  batchId,
+  bootstrapFor,
+  clickOriginalRun,
   fakeTime,
+  fixture,
+  lotId,
   manualWorkspace,
+  partId,
   pastDebounce,
   retitled,
-  bootstrapFor,
+  savedRevision,
+  warmUpBatchRoute,
   type AppServer,
 } from './test/app-feature'
+import { networkFailure, type FakeRequest } from './test/fake-intake'
+import { fixtureScope, render } from './test/render'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
 beforeAll(async () => {

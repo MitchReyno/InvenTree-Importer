@@ -1,7 +1,8 @@
 import { act } from '@testing-library/react'
 import { vi } from 'vitest'
-import type { AgentSubsectionId } from '#/navigation/app-route'
+
 import { subsectionHeadingId } from '#/components/settings/agents/AgentSubsection'
+import type { AgentSubsectionId } from '#/navigation/app-route'
 
 export const WINDOW_HEIGHT = 900
 export const PAGE_HEIGHT = 4000

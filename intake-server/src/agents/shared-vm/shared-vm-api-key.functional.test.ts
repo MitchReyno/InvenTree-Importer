@@ -1,12 +1,6 @@
-import { ResearchReapPendingError } from '#/research/errors.ts'
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs/promises'
-import { syncBuiltinESMExports } from 'node:module'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
-import {
-  type FileHandle,
+import fs, {
   mkdir,
   mkdtemp,
   open,
@@ -14,13 +8,21 @@ import {
   rm,
   stat,
   writeFile,
+  type FileHandle,
 } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { deferred } from '@invimport/test-kit'
-import { MAX_VERSIONS_PER_KIND, VersionStore } from './credential-versions.ts'
+
+import { ResearchReapPendingError } from '#/research/errors.ts'
+
+import { keyCatalogReader, keyRunner, sweepIncompleteKeys } from './api-key.ts'
 import { credentialCommand, guestCommandAnswer } from './credential-command.ts'
-import { keyRunner, keyCatalogReader, sweepIncompleteKeys } from './api-key.ts'
+import { MAX_VERSIONS_PER_KIND, VersionStore } from './credential-versions.ts'
 
 describe('shared-vm-api-key', () => {
   test('a failed final publication sync cannot leave an unacknowledged key', async (t) => {

@@ -1,7 +1,8 @@
-import { prepareMediaTransaction } from './transaction.ts'
-import { insertBlob, selectBlobByteSize, selectBlobReferenced } from './blobs.repository.ts'
 import type { PoolClient } from 'pg'
+
 import type { RetainedBlob } from './blob-store.service.ts'
+import { insertBlob, selectBlobByteSize, selectBlobReferenced } from './blobs.repository.ts'
+import { prepareMediaTransaction } from './transaction.ts'
 
 export function inspectMediaType(bytes: Buffer) {
   if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {

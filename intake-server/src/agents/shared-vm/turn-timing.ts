@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import type { EventLog } from '#/events/log.ts'
+
 import type { FieldsOf } from '#/events/catalogue.ts'
+import type { EventLog } from '#/events/log.ts'
 
 /** Who asked the coordinator for a guest: a turn's acquisition (by its sample ID) or a probe. */
 export type GuestAsker = { kind: 'turn'; sampleId: string } | { kind: 'probe' }

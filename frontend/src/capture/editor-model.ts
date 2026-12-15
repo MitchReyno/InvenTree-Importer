@@ -4,9 +4,9 @@ import type {
   CaptureLotContextDto,
   CapturePartSpecDto,
 } from '@invimport/contracts'
-import type { Snapshot, Quantity, Reference } from './types'
 
 import { captureContext, normalizeContextTags } from './context'
+import type { Quantity, Reference, Snapshot } from './types'
 
 const empty = { mode: 'unset' } as const
 

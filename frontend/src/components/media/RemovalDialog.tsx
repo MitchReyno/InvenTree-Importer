@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import styled from 'styled-components'
-import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto, MediaEvidenceDto } from '@invimport/contracts'
+
 import { Banner, Button, Dialog, Paragraph, Small, Spinner } from '#/components/ui'
 import { useServerScope } from '#/context'
-import { serverQueryKey } from '#/queries/scope'
-import type { MediaClient } from '#/media/types'
 import { shownVersion, thumbnailUrl } from '#/media/images'
 import {
   attachmentLabel,
@@ -14,6 +13,9 @@ import {
   subjectLabel,
   type RemovalImpact,
 } from '#/media/removal'
+import type { MediaClient } from '#/media/types'
+import { serverQueryKey } from '#/queries/scope'
+import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
   batch: CaptureSnapshotDto

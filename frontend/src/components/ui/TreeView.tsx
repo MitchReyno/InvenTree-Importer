@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { color, icon, opacity, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 export type TreeNode = {

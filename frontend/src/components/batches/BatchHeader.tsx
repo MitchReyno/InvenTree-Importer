@@ -1,24 +1,27 @@
 import { useLayoutEffect, useRef } from 'react'
-import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import styled from 'styled-components'
-import { batchHref, type BatchRoute, type ProcessingStep } from '#/navigation/batch-route'
+
+import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
+
 import { stepStatus, tabCount, type TabCountInput, type TabKey } from '#/attention/tab-count'
-import { color, pageWidth, shadow, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
+import { useOutOfView } from '#/browser/useOutOfView'
 import {
   BackIcon,
   Button,
   IconButton,
+  linkTouchArea,
   media,
+  Pill,
   SubTabs,
   Tabs,
-  type TabItem,
-  Pill,
-  linkTouchArea,
   useMediaQuery,
+  type TabItem,
 } from '#/components/ui'
-import { useOutOfView } from '#/browser/useOutOfView'
-import { NeedsYouPanel } from './NeedsYouPanel'
 import { useCompactStatus } from '#/context'
+import { batchHref, type BatchRoute, type ProcessingStep } from '#/navigation/batch-route'
+import { color, pageWidth, shadow, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
+
+import { NeedsYouPanel } from './NeedsYouPanel'
 
 type BatchHeaderProps = {
   batch: CaptureSnapshotDto

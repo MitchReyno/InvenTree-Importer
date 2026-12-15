@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
+
 import { isBoundaryBlock, WritesBlocked } from '#/lifecycle/write-gate'
+
 import { classifyFailure, failureMessage, type CommandFailure } from './command-failure'
 
 interface Intent<I> {

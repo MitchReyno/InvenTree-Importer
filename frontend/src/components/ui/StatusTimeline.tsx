@@ -1,5 +1,7 @@
 import styled from 'styled-components'
+
 import { color, radius, ring, space, typeVar, zIndex } from '#/theme/generated/tokens'
+
 import { EventTime } from './EventTime'
 
 /** `at` is the entry's instant, shown as an event time, when one is known. */

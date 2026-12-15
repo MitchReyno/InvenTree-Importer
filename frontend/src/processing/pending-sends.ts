@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
+
 import { useServerScope } from '#/context'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 

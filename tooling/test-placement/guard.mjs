@@ -12,9 +12,9 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import workerThreads from 'node:worker_threads'
 
-import { intakePolicy } from './intake-guard.mjs'
 import allow from './allow.cjs'
 import coverage from './coverage.cjs'
+import { intakePolicy } from './intake-guard.mjs'
 
 export const CAPABILITIES = allow.CAPABILITIES
 

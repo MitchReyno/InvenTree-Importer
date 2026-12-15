@@ -1,7 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { drivingTurns } from '#/agents/session/driving-turns.ts'
-import { describe } from 'node:test'
 
 describe('driving-turns', () => {
   test('a settled duplicate leaves the attempt protected while another run is driving', async () => {

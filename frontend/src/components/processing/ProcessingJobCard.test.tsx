@@ -1,12 +1,14 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
+
 import type {
   CaptureSnapshotDto,
   ProcessingJobDto,
   ProcessingQuestionV1Dto,
   ProcessingQuestionV2Dto,
 } from '@invimport/contracts'
+
 import { ProcessingJobCard } from './ProcessingJobCard'
 
 const batch = { lots: [{ id: 'l1', label: 'Reels' }], parts: [] } as unknown as CaptureSnapshotDto

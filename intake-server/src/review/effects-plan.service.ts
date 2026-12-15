@@ -1,47 +1,49 @@
-import { plannedPartTransfers } from './part-attachments.service.ts'
-import { resolvedPartPk, resolvedTarget } from './resolved-target.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { PoolClient } from 'pg'
+
+import { fail } from '#/capture/model.ts'
 import {
   partTransferEffects,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
+import { loadRun } from '#/execution/authority.service.ts'
 import { capabilityAdmits, stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
+import {
+  companyCreateKey,
+  EFFECTS_VERSIONS,
+  effectsPlanManifestDigest,
+  effectsVersionFor,
+  FOURTH_EFFECTS_VERSION,
+  isEffectsPlan,
+  locationCreateKey,
+  partEffects,
+  partSpecDigest,
+  recordEffects,
+  recordSpecDigest,
+  type CompanyBinding,
+  type EffectsPlan,
+  type LocationBinding,
+  type PartBinding,
+  type RecordPrior,
+} from '#/execution/effects/effects-plan.ts'
+import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
+import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { fourthEffects } from '#/execution/effects/fourth-effects-scope.ts'
-import type { PoolClient } from 'pg'
 import {
   selectSourcePartIdentity,
   selectSourceRecordIdentity,
 } from '#/execution/effects/identities.service.ts'
-import { fail } from '#/capture/model.ts'
-import {
-  EFFECTS_VERSIONS,
-  FOURTH_EFFECTS_VERSION,
-  effectsPlanManifestDigest,
-  effectsVersionFor,
-  companyCreateKey,
-  locationCreateKey,
-  recordEffects,
-  recordSpecDigest,
-  type CompanyBinding,
-  type LocationBinding,
-  type RecordPrior,
-  partSpecDigest,
-  partEffects,
-  type EffectsPlan,
-  type PartBinding,
-} from '#/execution/effects/effects-plan.ts'
-import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
-import { loadRun } from '#/execution/authority.service.ts'
+import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'
+
 import {
   evidenceVersion,
-  retainedEvidence,
   mediaManifestDigest,
+  retainedEvidence,
   selectedAttachments,
 } from './media-plan.ts'
 import type { ManualMaterial } from './model.ts'
+import { plannedPartTransfers } from './part-attachments.service.ts'
+import { resolvedPartPk, resolvedTarget } from './resolved-target.ts'
 import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.service.ts'
-import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'
 
 /** Retained source/subject identity is authoritative even when the remote Part has disappeared. */
 export async function knownPartBindings(

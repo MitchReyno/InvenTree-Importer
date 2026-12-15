@@ -1,15 +1,18 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
+
 import type { MediaSnapshotDto, ProcessingQuestionFigureDto } from '@invimport/contracts'
-import { render } from '#/test/render'
-import { F, figure, wornSuffixFigures } from '#/test/question-figures'
-import { Q } from '#/test/answered-questions'
+
 import { questionFigureImage } from '#/media/types'
-import { figureAspect } from '#/processing/question-figures'
-import { batchHref } from '#/navigation/batch-route'
 import type { MediaClient } from '#/media/types'
+import { batchHref } from '#/navigation/batch-route'
+import { figureAspect } from '#/processing/question-figures'
+import { Q } from '#/test/answered-questions'
 import { latestLibrary, libraries, settleLibrary } from '#/test/pan-zoom-library'
+import { F, figure, wornSuffixFigures } from '#/test/question-figures'
+import { render } from '#/test/render'
+
 import { QuestionFigures } from './QuestionFigures'
 
 vi.mock('react-zoom-pan-pinch', () => import('#/test/pan-zoom-library'))

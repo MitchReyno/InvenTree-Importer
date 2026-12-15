@@ -1,4 +1,5 @@
 import { CapsuleGeometry, Group, LatheGeometry, SphereGeometry, SplineCurve, Vector2 } from 'three'
+
 import { fills, PLASTIC_FILLS, RESISTOR_CODE_FILLS } from '#/electronics-current/finishes'
 import {
   createPart,

@@ -1,25 +1,27 @@
-import {
-  partTransferEffects,
-  partTransferKey,
-  partDestinationKey,
-  type PartTransfer,
-} from '#/execution/attachments/part-attachment-plan.ts'
-import { approvedTagNamesValid } from '#/inventory/tags.ts'
-import { effectsManifestDigestFor } from './effects-capability.ts'
-import { fourthEffects, isFourthEffectKind, type FourthEffectKind } from './fourth-effects-scope.ts'
 import { Quantity, validate, type InventoryPartSpecDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
+
 import { sha256, verifyBytes } from '#/db/authority.ts'
-import { id, pk, contributionBarcode, type StockPlan } from '#/execution/plan.ts'
+import {
+  partDestinationKey,
+  partTransferEffects,
+  partTransferKey,
+  type PartTransfer,
+} from '#/execution/attachments/part-attachment-plan.ts'
 import {
   validateEvidence,
-  type MediaPlanEvidence,
   type AttachmentOperation,
+  type MediaPlanEvidence,
 } from '#/execution/media-plan.ts'
+import { contributionBarcode, id, pk, type StockPlan } from '#/execution/plan.ts'
+import { approvedTagNamesValid } from '#/inventory/tags.ts'
+
+import { effectsManifestDigestFor } from './effects-capability.ts'
 import { logicalEffectKey, planRecord as record } from './effects-keys.ts'
+import { fourthEffects, isFourthEffectKind, type FourthEffectKind } from './fourth-effects-scope.ts'
 import {
-  MAX_STOCK_ATTACHMENTS_PER_STOCK,
   decodeStageScope,
+  MAX_STOCK_ATTACHMENTS_PER_STOCK,
   stageEffects,
   type GapsFill,
   type PartImageBinding,

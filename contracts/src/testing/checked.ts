@@ -1,5 +1,6 @@
 import type { TSchema } from '@sinclair/typebox'
 import type { ValidateFunction } from 'ajv/dist/2020.js'
+
 import { contractAjv, schemas, validationIssues } from '../index.ts'
 import { copyValidationIssues } from '../validation-issues.ts'
 

@@ -1,15 +1,17 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { eq } from 'drizzle-orm'
+
 import type { ProcessingEnvelopeDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { processingFixture } from '#test/support/processing.ts'
+
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { loadProcessingAuthority } from '#/processing/authority.service.ts'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
 import { processingAttempts, processingMessages } from '#/processing/schema.ts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('drizzle-processing-bigint', () => {
   const ABOVE_SAFE_INTEGER = '9007199254740993'

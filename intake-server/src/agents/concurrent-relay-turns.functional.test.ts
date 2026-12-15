@@ -1,18 +1,19 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import { freePort } from '@invimport/test-kit/io'
 import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
-import { processingFixture } from '#test/support/processing.ts'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { saveAgentSettings } from '#/agents/settings.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
 
 describe('concurrent-relay-turns', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

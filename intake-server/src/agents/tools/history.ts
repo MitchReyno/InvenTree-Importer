@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import {
   SESSION_HISTORY_PAGE_SIZE,
   validate,
@@ -10,21 +11,23 @@ import {
   type SessionOutboxItemDto,
   type SessionStateDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+
+import { latestSessionFailures } from '#/agents/failures.ts'
+import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
+import { readSessionLots } from '#/agents/session/session-lots.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
-import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
-import { webAccess } from '#/processing/session-policy.ts'
-import { latestSessionFailures } from '#/agents/failures.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
-import { resolveHistoryEntries, type HistoryRow, type HistoryJob } from './history-entries.ts'
-import { attemptBrief, historyBriefRefs, type AttemptBrief } from './history-briefs.ts'
-import { readSessionLots } from '#/agents/session/session-lots.ts'
-import { readContinuations, viewKey } from '#/agents/session/continuation.ts'
-import { ownItemInSession, sessionSpans } from './session-spans.ts'
 import { memberJobs } from '#/processing/reads.service.ts'
 import { HAS_SESSION_HISTORY, SESSION_PEER_LOTS } from '#/processing/session-attempts.repository.ts'
+import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
+import { webAccess } from '#/processing/session-policy.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
+
+import { attemptBrief, historyBriefRefs, type AttemptBrief } from './history-briefs.ts'
+import { resolveHistoryEntries, type HistoryJob, type HistoryRow } from './history-entries.ts'
+import { ownItemInSession, sessionSpans } from './session-spans.ts'
 
 /** Inbox rows sort as if their attempt were this, below every real attempt ID. */
 export const INBOX_ORDER_ATTEMPT = '00000000-0000-0000-0000-000000000000'

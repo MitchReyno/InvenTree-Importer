@@ -1,6 +1,8 @@
-import sharp from 'sharp'
 import { createCanvas, ImageData } from '@napi-rs/canvas'
+import sharp from 'sharp'
+
 import { viewLayout, type ViewLayout } from '@invimport/contracts/media'
+
 import { pngChunksIntact, pngHeaderMatches } from './decode.ts'
 import {
   checkedPreviewInput,

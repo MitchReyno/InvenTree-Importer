@@ -2,6 +2,7 @@ import { spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_p
 import type { Readable, Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+
 import { MEDIA_DECODER_HEADER_MAX_BYTES } from '@invimport/contracts/media'
 import {
   checkedGridInput,
@@ -9,13 +10,15 @@ import {
   checkedPreviewInput,
   MEDIA_LIMITS,
 } from '@invimport/media-decoder/protocol'
-import { previewPacket } from '#/media/decoder-runner.ts'
+
+import type { SessionImageOperations } from '#/agents/tools/image-tools.ts'
 import {
   parseGridOutput,
   parseLogoMatchOutput,
   parsePreviewOutput,
 } from '#/media/decoder-output.ts'
-import type { SessionImageOperations } from '#/agents/tools/image-tools.ts'
+import { previewPacket } from '#/media/decoder-runner.ts'
+
 import { killProcessGroup } from './process-group.ts'
 
 const DECODER_MAIN = fileURLToPath(

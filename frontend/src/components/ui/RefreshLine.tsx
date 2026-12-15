@@ -1,5 +1,7 @@
 import styled from 'styled-components'
+
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import { motion, stillWhenReduced } from './motion'
 import { VisuallyHidden } from './VisuallyHidden'
 

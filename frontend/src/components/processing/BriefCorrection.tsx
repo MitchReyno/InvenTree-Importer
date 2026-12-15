@@ -1,6 +1,8 @@
 import type { BriefEntryDto } from '@invimport/contracts'
+
 import { EventTime, VisuallyHidden } from '#/components/ui'
 import { readingText } from '#/processing/brief-view'
+
 import { BriefMuted, BriefRow, Reading, Was, Yours } from './brief-styles'
 
 type Correction = Extract<BriefEntryDto, { kind: 'correction' }>

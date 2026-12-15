@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import { InstructionField } from './InstructionField'
 
 type Instruct = (text: string, revision: string, key: string) => Promise<unknown>

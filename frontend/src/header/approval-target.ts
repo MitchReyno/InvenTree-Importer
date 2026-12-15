@@ -1,7 +1,9 @@
 import { skipToken, useQuery } from '@tanstack/react-query'
+
 import type { ApplyTargetDto, ConnectionStatusDto } from '@invimport/contracts'
-import { serverQueryKey } from '#/queries/scope'
+
 import { useServerScope } from '#/context'
+import { serverQueryKey } from '#/queries/scope'
 
 /** Where approvals write, as the server's connection status says. Never holds a token. */
 export interface ApprovalTarget {

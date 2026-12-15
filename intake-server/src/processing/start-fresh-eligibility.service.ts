@@ -1,5 +1,5 @@
-import type { MatchStage } from './match-outcome.ts'
 import type { PoolClient } from 'pg'
+
 import type {
   AgentSettingsDto,
   CaptureSnapshotDto,
@@ -8,27 +8,29 @@ import type {
   StartFreshRefusal,
 } from '@invimport/contracts'
 import { START_FRESH_REFUSALS } from '@invimport/contracts'
+
+import { readAgentSettings } from '#/agents/settings.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { readBatchMediaInputResult, type MediaInputScopeResult } from '#/media/inputs.service.ts'
-import { readAgentSettings } from '#/agents/settings.ts'
+
+import { selectJobsHoldingSlots } from './attempts.repository.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
+import { selectCurrentJobs } from './inputs.repository.ts'
+import type { MatchStage } from './match-outcome.ts'
+import { matchGate } from './match/gate.service.ts'
+import { effectiveMatch, restartIdentity } from './match/modes.service.ts'
 import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
-import { ProcessingError } from './model.ts'
-import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
+import { CurrentJob, ProcessingError } from './model.ts'
 import { prepareSessionAttempt } from './session-attempts.service.ts'
+import { decodeSessionInput } from './session-input.ts'
+import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
+import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
 import {
   batchInputVersion,
   configuredInputVersion,
-  type SessionInputVersion,
   stagePacks,
+  type SessionInputVersion,
 } from './stage-policy.service.ts'
-import { decodeSessionInput } from './session-input.ts'
-import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.service.ts'
-import { matchGate } from './match/gate.service.ts'
-import { effectiveMatch, restartIdentity } from './match/modes.service.ts'
-import { selectJobsHoldingSlots } from './attempts.repository.ts'
-import { selectCurrentJobs } from './inputs.repository.ts'
-import { CurrentJob } from './model.ts'
 
 /** Session states an explicit Start fresh may replace. */
 const REPLACEABLE_STATES: ReadonlySet<string> = new Set([

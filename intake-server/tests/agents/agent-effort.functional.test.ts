@@ -1,9 +1,10 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import {
   validate,
   type AgentSelectionDto,
@@ -11,18 +12,18 @@ import {
   type SessionHistoryDto,
   type SessionInputDto,
 } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
+
+import { nativeProfileId } from '#/agents/policy.ts'
 import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { transaction } from '#/db/database.ts'
+import { startProcessing } from '#/processing/jobs.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { createSessionAttempt } from '#/processing/session-attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { startProcessing } from '#/processing/jobs.service.ts'
-import { nativeProfileId } from '#/agents/policy.ts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('agent-effort', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

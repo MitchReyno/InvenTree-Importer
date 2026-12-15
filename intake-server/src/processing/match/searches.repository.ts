@@ -1,6 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { processingMatchSearches } from './schema.ts'
 
 export function selectRequestBytes(client: PoolClient, lotId: string, generation: string) {

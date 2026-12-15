@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
 import sharp from 'sharp'
+
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
+
 import { captureService } from '#/capture/capture.service.ts'
-import { type CaptureBinding } from '#/capture/model.ts'
 import { grantCaptureInputLocks } from '#/capture/grants.ts'
-import { database } from '#/db/database.ts'
+import { type CaptureBinding } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
+import { database } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
+
 import { isolatedDatabase, seedAuthority } from './database.ts'
 
 export interface ScopeEvidence {

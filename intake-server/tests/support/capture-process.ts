@@ -1,12 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer as httpServer } from 'node:http'
-import { randomUUID } from 'node:crypto'
-import { isolatedDatabase, seedAuthority } from './database.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
 import { fileURLToPath } from 'node:url'
+
+import { grantCapture } from '#/capture/grants.ts'
+import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
+import { grantFoundation } from '#/operations/grants.ts'
+
+import { isolatedDatabase, seedAuthority } from './database.ts'
 
 /** Optional additions for a test; the defaults keep the original fixture. */
 export interface CaptureProcessOptions {

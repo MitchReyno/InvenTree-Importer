@@ -1,22 +1,26 @@
 import { randomUUID } from 'node:crypto'
-import type { Pool, PoolClient } from 'pg'
+
 import { and, eq, sql } from 'drizzle-orm'
-import { canonical, strictJson } from '@invimport/contracts/json'
+import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
-  type ResearchReceiptDto,
   type ResearchReceiptDescriptorDto,
+  type ResearchReceiptDto,
   type ResearchReceiptSourceDto,
 } from '@invimport/contracts'
+import { canonical, strictJson } from '@invimport/contracts/json'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { ResearchError, refuseResearch } from './errors.ts'
+
+import { refuseResearch, ResearchError } from './errors.ts'
 import {
-  MAX_RESEARCH_RECEIPTS,
   MAX_RESEARCH_RECEIPT_BYTES,
+  MAX_RESEARCH_RECEIPTS,
   MAX_RESEARCH_SOURCE_BYTES,
 } from './limits.ts'
 import { researchReceipts } from './schema.ts'

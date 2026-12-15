@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import check from './check-request-targets.cjs'
 
 const { isIntakeTarget, offendingRequests } = check

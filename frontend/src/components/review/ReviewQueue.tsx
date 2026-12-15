@@ -1,14 +1,16 @@
 import styled from 'styled-components'
-import { color, space, type } from '#/theme/generated/tokens'
-import { lotCrops } from '#/processing/proposed-lots'
+
 import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
   OperatorLotDto,
   OperatorReviewDto,
 } from '@invimport/contracts'
-import { Heading, HelpButton, Panel, Small, Pill, ItemRow, ITEM_ROW_THUMB } from '#/components/ui'
+
 import { display } from '#/capture/display'
+import { LotStatusChips } from '#/components/operator/LotStatusChips'
+import { RetiredLots } from '#/components/operator/RetiredLots'
+import { Heading, HelpButton, ITEM_ROW_THUMB, ItemRow, Panel, Pill, Small } from '#/components/ui'
 import {
   GROUP_LABELS,
   GROUP_ORDER,
@@ -18,8 +20,8 @@ import {
   type QueueGroup,
   type ReviewFilter,
 } from '#/operator/review-model'
-import { LotStatusChips } from '#/components/operator/LotStatusChips'
-import { RetiredLots } from '#/components/operator/RetiredLots'
+import { lotCrops } from '#/processing/proposed-lots'
+import { color, space, type } from '#/theme/generated/tokens'
 
 interface Props {
   batch: CaptureSnapshotDto

@@ -1,11 +1,11 @@
 // A stage's questions: repeats, replacements and earlier sessions' asks.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { describe, test } from 'node:test'
+
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
 import {
   citations,
   inputOf,
@@ -15,7 +15,7 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
+import { requeueLot, running } from '#test/support/stage-sessions.ts'
 
 describe('stage-outputs-asks', () => {
   test('a publishing /7 ask returns a question already asked unless it brings something new', async (t) => {

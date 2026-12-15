@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import { Skeleton } from '#/components/ui'
+import { space } from '#/theme/generated/tokens'
 
 /** The evidence groups in skeleton blocks, until the retained media is read. */
 export function EvidenceSkeleton() {

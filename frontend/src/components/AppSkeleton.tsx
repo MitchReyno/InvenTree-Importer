@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import { raisedOnField, Skeleton } from '#/components/ui'
+import { color, radius, space } from '#/theme/generated/tokens'
 
 /** A page's heading and first card in skeleton blocks, until bootstrap says what to show. */
 export function AppSkeleton() {

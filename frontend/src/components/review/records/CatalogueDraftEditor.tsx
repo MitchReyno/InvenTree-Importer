@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
+
 import type { CaptureCatalogueDraftRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+
+import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
 import { Button, Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
-import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
 import {
-  DRAFT_KIND_LABELS,
-  NO_DRAFT_EDITS,
-  TOP_LEVEL,
   categoryChoices,
+  DRAFT_KIND_LABELS,
   draftConflicts,
   draftEditChange,
   draftOf,
@@ -16,12 +16,15 @@ import {
   draftTextWith,
   editDraft,
   keepDraftEdit,
+  NO_DRAFT_EDITS,
   settledDraftEdits,
   takeSavedDraft,
+  TOP_LEVEL,
   type DraftEdits,
   type DraftField,
   type DraftText,
 } from '#/records/catalogue-drafts'
+
 import { SaveRow, useRecordSave, type Save } from './draft'
 
 type Draft = CaptureCatalogueDraftRecordDto

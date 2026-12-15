@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+
 import { Pill, type PillStatus } from './Pill'
 
 const RECORD_STATUS: Record<string, PillStatus | undefined> = {

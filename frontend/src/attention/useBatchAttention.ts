@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+
 import type { BatchAttentionDto } from '@invimport/contracts'
+
+import { useRetainedPollInterval, useServerScope } from '#/context'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
-import { useServerScope, useRetainedPollInterval } from '#/context'
 
 export type AttentionClient = { read: (batchId: string) => Promise<BatchAttentionDto> }
 

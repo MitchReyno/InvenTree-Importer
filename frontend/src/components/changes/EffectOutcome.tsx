@@ -1,7 +1,9 @@
 import styled from 'styled-components'
-import { color, space } from '#/theme/generated/tokens'
+
 import type { SupportedEffectResultDto } from '@invimport/contracts'
-import { Link, Paragraph, Small, Button } from '#/components/ui'
+
+import { Button, Link, Paragraph, Small } from '#/components/ui'
+import { color, space } from '#/theme/generated/tokens'
 
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 

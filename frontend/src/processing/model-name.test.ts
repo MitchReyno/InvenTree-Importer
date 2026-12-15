@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+
 import { modelName } from './model-name'
 
 test('names a Claude model as people say it, and leaves other IDs as given', () => {

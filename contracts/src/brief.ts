@@ -1,16 +1,17 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
+
+import { note } from './capture-primitives.ts'
 import { CaptureDefaults, CaptureQuantity, LotExclusion } from './capture.ts'
 import { InventoryMapping } from './effects.ts'
-import { note } from './capture-primitives.ts'
 import {
   CaptureEvidenceObservation,
   EvidenceReadings,
   EvidenceRegion,
 } from './evidence-observations.ts'
-import { RetainedSessionProposal } from './processing.ts'
-import { StepInstructionsText } from './step-instructions.ts'
 import { MatchLot } from './match.ts'
+import { RetainedSessionProposal } from './processing.ts'
+import { Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
+import { StepInstructionsText } from './step-instructions.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })

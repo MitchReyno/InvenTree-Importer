@@ -1,37 +1,8 @@
-import type { EventLog } from '#/events/log.ts'
-import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
-import { registerLive } from '#/live/routes.ts'
-import { registerProcessing } from '#/processing/routes.ts'
-import { registerAttention } from '#/attention/routes.ts'
-import { attentionReader } from '#/attention/reader.ts'
-import { registerRecords } from '#/records/routes.ts'
-import { recordsReader } from '#/records/reader.ts'
-import { stageEffectsDeployed } from '#/review/authority.service.ts'
-import { existingValuesReader } from '#/records/existing.ts'
-import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
-import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
-import { registerAgents } from '#/agents/routes.ts'
-import { lockCaptureForEdit } from '#/capture/capture.service.ts'
-import {
-  EFFECTS_BUILD,
-  EFFECTS_CAPABILITY,
-  RECORD_EFFECTS_BUILD,
-  RECORD_EFFECTS_CAPABILITY,
-  STAGE_EFFECTS_BUILD,
-  STAGE_EFFECTS_CAPABILITY,
-  FOURTH_EFFECTS_BUILD,
-  OWNED_FOURTH_EFFECTS_CAPABILITY,
-} from '#/execution/effects/effects-plan.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { realpath } from 'node:fs/promises'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { registerMediaRoutes } from '#/media/routes.ts'
-import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
 import { HISTORY_HEADER } from '@invimport/contracts'
 import type {
   CaptureEditDto,
@@ -39,28 +10,59 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { migrateBefore, isolatedDatabase, seedAuthority } from './database.ts'
-import { migrate } from '#/operations/migrate.service.ts'
-import { inventoryFake } from '../fixtures/inventory-fake.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-fake.ts'
-import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
-import { grantFoundation } from '#/operations/grants.ts'
+import type { Own } from '@invimport/test-kit/owned'
+
+import { registerAgents } from '#/agents/routes.ts'
+import { createServer } from '#/api/server.ts'
+import { attentionReader } from '#/attention/reader.ts'
+import { registerAttention } from '#/attention/routes.ts'
+import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { grantCapture } from '#/capture/grants.ts'
-import { grantManual } from '#/review/grants.ts'
+import { captureRead } from '#/capture/read.ts'
+import { registerCapture } from '#/capture/routes.ts'
+import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
+import { database, DEFAULT_POOL_CONNECTIONS } from '#/db/database.ts'
+import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
+import type { EventLog } from '#/events/log.ts'
+import {
+  EFFECTS_BUILD,
+  EFFECTS_CAPABILITY,
+  FOURTH_EFFECTS_BUILD,
+  OWNED_FOURTH_EFFECTS_CAPABILITY,
+  RECORD_EFFECTS_BUILD,
+  RECORD_EFFECTS_CAPABILITY,
+  STAGE_EFFECTS_BUILD,
+  STAGE_EFFECTS_CAPABILITY,
+} from '#/execution/effects/effects-plan.ts'
+import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
 import { durableExclusive } from '#/execution/ownership.service.ts'
 import { CAPABILITY, EXECUTOR_BUILD } from '#/execution/plan.ts'
-import { createServer } from '#/api/server.ts'
-import { readHistoryId } from '#/operations/history-identity.service.ts'
-import { registerCapture } from '#/capture/routes.ts'
-import { registerManual } from '#/review/routes.ts'
-import { captureRead } from '#/capture/read.ts'
+import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
+import { registerLive } from '#/live/routes.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { registerMediaRoutes } from '#/media/routes.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { grantFoundation } from '#/operations/grants.ts'
+import { readHistoryId } from '#/operations/history-identity.service.ts'
+import { migrate } from '#/operations/migrate.service.ts'
+import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
 import { matchCaptureHooks } from '#/processing/match/match.service.ts'
+import { registerProcessing } from '#/processing/routes.ts'
+import { existingValuesReader } from '#/records/existing.ts'
+import { recordsReader } from '#/records/reader.ts'
+import { registerRecords } from '#/records/routes.ts'
+import { stageEffectsDeployed } from '#/review/authority.service.ts'
+import { grantManual } from '#/review/grants.ts'
+import { registerManual } from '#/review/routes.ts'
 import type { ManualRunnerConfig } from '#/review/runner.service.ts'
+
+import { inventoryFake } from '../fixtures/inventory-fake.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-fake.ts'
 import { clientLevel } from './client-level.ts'
-import type { Own } from '@invimport/test-kit/owned'
+import { isolatedDatabase, migrateBefore, seedAuthority } from './database.ts'
 
 /**
  * The effects deployment the options ask for. Record creation is a separate `/2` deployment; it

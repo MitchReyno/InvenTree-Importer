@@ -1,10 +1,13 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import type { Pool } from 'pg'
+
 import { fakePool } from '@invimport/test-kit/fake-pool'
+
 import {
   COMMAND_REPLY_CHANNEL,
   COMMAND_REQUEST_CHANNEL,
@@ -19,7 +22,6 @@ import {
 } from '#/agents/credential-command-channel.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
-import { describe } from 'node:test'
 
 describe('credential-command-channel', () => {
   const binding = {

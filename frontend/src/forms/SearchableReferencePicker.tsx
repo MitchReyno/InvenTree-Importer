@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+
 import type { CatalogueCoverageDto, CatalogueRecordDto } from '@invimport/contracts'
+
 import { rankReferences, type RankTier } from '#/capture/reference-rank'
+
 import { SearchablePicker } from './SearchablePicker'
 
 export type PickerSearch = (

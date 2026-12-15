@@ -1,6 +1,8 @@
-import type { MediaSnapshotDto } from '@invimport/contracts'
 import styled from 'styled-components'
-import { DebugDetails, Small, localTime } from '#/components/ui'
+
+import type { MediaSnapshotDto } from '@invimport/contracts'
+
+import { DebugDetails, localTime, Small } from '#/components/ui'
 
 type Props = { title: string; note: MediaSnapshotDto['evidence'][number]['note'] }
 

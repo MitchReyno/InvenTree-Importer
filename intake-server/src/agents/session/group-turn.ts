@@ -1,22 +1,24 @@
-import { finishedIn, leaveGroup } from '#/processing/lot-work.service.ts'
 import type { PoolClient } from 'pg'
+
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
+
+import { attemptMembers, type LotGroup } from '#/processing/lot-groups.service.ts'
+import { finishedIn, leaveGroup } from '#/processing/lot-work.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
+import { LotMember } from '#/processing/model.ts'
+import {
+  anyCurrentMember,
+  inputManifests,
+  memberJobsForUpdate,
+  memberOpenQuestion,
+} from '#/processing/reads.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import {
   claimPinnedIdentity,
   lotRetired,
   pinnedIdentityCurrent,
 } from '#/processing/stable-identity.service.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { attemptMembers, type LotGroup } from '#/processing/lot-groups.service.ts'
-import {
-  anyCurrentMember,
-  memberOpenQuestion,
-  memberJobsForUpdate,
-  inputManifests,
-} from '#/processing/reads.service.ts'
 import { setReadyJobWaiting } from '#/processing/writes.service.ts'
-import { LotMember } from '#/processing/model.ts'
 
 type LotInput = Extract<ProcessingInputV7Dto, { subject_id: string }>
 

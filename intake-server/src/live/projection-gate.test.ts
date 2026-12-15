@@ -1,10 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { describe, test } from 'node:test'
+
 import type { Pool, PoolClient } from 'pg'
+
 import { deferred } from '@invimport/test-kit'
+
 import { CANCEL_SETTLE_MS, ProjectionAborted, projectionGate } from '#/live/projection-gate.ts'
-import { describe } from 'node:test'
 
 describe('projection-gate', () => {
   /** A pool of fake clients that records statements and releases; `hold` stalls a statement. */

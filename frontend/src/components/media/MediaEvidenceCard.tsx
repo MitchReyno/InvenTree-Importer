@@ -1,10 +1,12 @@
-import type { MediaIdentityLabels } from '#/media/identity-labels'
 import styled from 'styled-components'
-import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
+
 import { Button, DebugDetails, Link, PhotoStage, Small, Subheading } from '#/components/ui'
-import { mediaResource } from '#/media/types'
+import type { MediaIdentityLabels } from '#/media/identity-labels'
 import { previewImage } from '#/media/images'
+import { mediaResource } from '#/media/types'
+import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 
 /** The file viewer's page stage: one height for every page, so the dialog never jumps. */
 const PREVIEW_HEIGHT = 280

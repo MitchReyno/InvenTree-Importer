@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { color, duration, easing, opacity, radius, space } from '#/theme/generated/tokens'
 
 type SwitchProps = {

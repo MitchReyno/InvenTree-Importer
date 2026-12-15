@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
+
 import type { MediaSnapshotDto } from '@invimport/contracts'
+
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { evidenceRemoved, evidenceRestored } from '#/processing/currentness.service.ts'
+
 import { activeMediaGroups } from './context.service.ts'
 import {
   selectApprovalPinOfEvidence,
@@ -14,8 +18,8 @@ import {
   insertMembership,
   selectLatestMemberships,
 } from './groups.repository.ts'
-import { mediaSnapshot } from './read.service.ts'
 import { clearRemovedImages } from './image-selection-edit.service.ts'
+import { mediaSnapshot } from './read.service.ts'
 import { currentRemovals, retainRemoval, selectionsOfVersions } from './removal.service.ts'
 
 interface RemovalChange {

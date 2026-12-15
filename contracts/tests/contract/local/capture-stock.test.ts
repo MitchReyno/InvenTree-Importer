@@ -1,8 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import {
-  STOCK_CONDITION_STATUS,
-  StockDetailError,
   canonicalAmount,
   conditionFromText,
   effectiveLotStock,
@@ -13,7 +12,9 @@ import {
   packagingText,
   priceFits,
   renderStockNotes,
+  STOCK_CONDITION_STATUS,
   stockCurrencyRefusal,
+  StockDetailError,
   validate,
   type CaptureStockDetailsDto,
 } from '../../../src/index.ts'

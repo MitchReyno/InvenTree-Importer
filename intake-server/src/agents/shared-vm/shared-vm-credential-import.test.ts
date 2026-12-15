@@ -1,18 +1,18 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
 import {
   importLegacyClaude,
   importLegacyCodex,
   moveFile,
 } from '#/agents/shared-vm/credential-import.ts'
 import { convertForRollback } from '#/agents/shared-vm/credential-rollback.ts'
-import type { RetireClient } from '#/agents/shared-vm/credential-command.ts'
-import { describe } from 'node:test'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 
 describe('shared-vm-credential-import', () => {
   const token = 'sk-ant-oat01-import-sentinel-token'

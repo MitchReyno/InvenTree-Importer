@@ -1,5 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import {
   caseNamed,
   declaredStatuses,
@@ -11,7 +12,6 @@ import {
   type RecordedCase,
   type RecordedStep,
 } from '#test/support/inventree-recordings.ts'
-import { describe } from 'node:test'
 
 describe('inventree-1.5.0-parity-recordings', () => {
   // Recorded replies from the local InvenTree 1.5.0 that bench-effects-plan/5 and its fake are

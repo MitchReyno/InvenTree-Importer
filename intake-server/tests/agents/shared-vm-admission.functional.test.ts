@@ -1,7 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import { DEFAULT_TURN_TIMING, smokeWorld, type SmokeSession } from '../support/vm-smoke-world.ts'
 import {
   assertionPassed,
@@ -22,7 +23,6 @@ import {
   within,
   writeSessionFile,
 } from '../support/vm-smoke.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-admission', () => {
   /**

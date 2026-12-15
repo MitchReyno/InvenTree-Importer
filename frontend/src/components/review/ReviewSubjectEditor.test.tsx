@@ -1,15 +1,18 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { pickOption } from '#/test/picker'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+
+import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import type { MediaClient } from '#/media/types'
 import { useDirtySources } from '#/operator/useDirtySources'
-import { render } from '#/test/render'
-import { ReviewSubjectEditor } from './ReviewSubjectEditor'
-import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { pickOption } from '#/test/picker'
+import { render } from '#/test/render'
+
+import { ReviewSubjectEditor } from './ReviewSubjectEditor'
 
 const lotId = '30000000-0000-4000-8000-000000000003'
 const evidenceId = '60000000-0000-4000-8000-000000000006'

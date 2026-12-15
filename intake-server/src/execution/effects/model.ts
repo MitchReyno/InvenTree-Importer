@@ -1,6 +1,8 @@
 // Records the supported-effect journal's service and repositories share.
 import type { Pool } from 'pg'
+
 import type { supportedRecoveries } from '#/execution/schema.ts'
+
 import type { EffectsPlan } from './effects-plan.ts'
 
 export interface SupportedJournalContext {

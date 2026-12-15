@@ -1,5 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { SETTLEMENT_FENCE_RETRY_MS } from '#/agents/session/session-runner.ts'
 import {
   fencePermits,
@@ -8,7 +9,6 @@ import {
   type SupervisorFence,
   type SupervisorHolder,
 } from '#/agents/supervisor-fence.ts'
-import { describe } from 'node:test'
 
 describe('supervisor-fence', () => {
   const fence: SupervisorFence = {

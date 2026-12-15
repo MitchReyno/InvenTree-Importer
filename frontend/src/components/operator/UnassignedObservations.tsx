@@ -1,19 +1,22 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { observationImage } from '#/media/images'
+
+import type { CaptureEdit } from '#/capture/types'
 import {
+  Button,
   HelpButton,
+  REGION_CHIP_HEIGHT,
+  RegionChip,
   Small,
   Subheading,
-  Button,
-  RegionChip,
-  REGION_CHIP_HEIGHT,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import { ObservationMove } from './ObservationMove'
+import { observationImage } from '#/media/images'
+import { space } from '#/theme/generated/tokens'
+
 import { observationNames } from './observation-names'
-import type { CaptureEdit } from '#/capture/types'
+import { ObservationMove } from './ObservationMove'
 
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]
 

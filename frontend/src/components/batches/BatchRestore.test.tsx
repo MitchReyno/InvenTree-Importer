@@ -1,14 +1,17 @@
-import { act, screen, waitFor } from '@testing-library/react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
+
 import type { Client } from '#/capture/client'
 import type { ManualClient } from '#/manual/types'
 import type { ProcessingClient } from '#/processing/types'
-import { serverQueryKey } from '#/queries/scope'
 import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
 import { snapshots } from '#/queries/snapshots'
 import { fixtureScope, render } from '#/test/render'
+
 import { Batch } from './Batch'
 
 const batchId = '10000000-0000-4000-8000-000000000001'

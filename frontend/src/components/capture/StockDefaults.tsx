@@ -1,12 +1,15 @@
-import styled from 'styled-components'
 import type { UseFormRegister } from 'react-hook-form'
+import styled from 'styled-components'
+
 import { SEAL_STATES, type StockDefaultField } from '@invimport/contracts'
+
+import type { SettingsValues } from '#/capture/settings-model'
 import { Small } from '#/components/ui'
 import { TextField } from '#/forms'
-import type { SettingsValues } from '#/capture/settings-model'
 import type { StockConflict } from '#/records/stock-details'
-import { StockFieldChanged } from './StockFieldChanged'
 import { space, type } from '#/theme/generated/tokens'
+
+import { StockFieldChanged } from './StockFieldChanged'
 
 type Props = {
   register: UseFormRegister<SettingsValues>

@@ -1,6 +1,9 @@
-import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+
+import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
+
 import type { WorkState } from '#/components/ui'
+
 import { openBatchView, otherOpenWork } from './openBatch'
 import { mostPressing, otherOpenJobs, workState, type BatchCounts } from './workSegments'
 

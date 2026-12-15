@@ -1,13 +1,14 @@
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
 import { database } from '#/db/database.ts'
-import { loadRun } from './authority.service.ts'
+import { processLog, type EventLog } from '#/events/log.ts'
+import { settled } from '#/events/settled.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { registerConfigSecrets } from '#/redaction/secrets.ts'
+
 import { executeRun } from './apply.service.ts'
+import { loadRun } from './authority.service.ts'
 import { ExternalGate, WriterConnection } from './ownership.service.ts'
 import type { WorkerInput } from './supervisor.ts'
-import { settled } from '#/events/settled.ts'
-import { processLog, type EventLog } from '#/events/log.ts'
-import { registerConfigSecrets } from '#/redaction/secrets.ts'
 
 let log: EventLog | undefined
 

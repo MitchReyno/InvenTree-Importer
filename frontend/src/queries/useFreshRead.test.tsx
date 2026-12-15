@@ -1,9 +1,11 @@
-import { act, screen, waitFor } from '@testing-library/react'
 import { onlineManager, QueryClient, useQueryClient } from '@tanstack/react-query'
+import { act, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
-import { render } from '#/test/render'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { render } from '#/test/render'
+
 import { cancelVerified, freshReads } from './fresh-reads'
 import { useFreshRead, type FreshRead } from './useFreshRead'
 

@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+
 import { applyGrantPlan, type GrantStatement } from '#/db/grant-plan.ts'
 
 /** The grants `grantProjection` applies. */

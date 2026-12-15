@@ -1,18 +1,16 @@
 import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import { AgentChild, record } from '#/agents/child.ts'
 import { CODEX_CONFIG } from '#/agents/codex.ts'
-import { requireCodexSessionVersion } from '#/agents/session/session-admission.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
 import { codexVersion, listCodexModels } from '#/agents/model-catalog/cli-readers.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
-import type { GuestCatalogRead } from './model-catalog.ts'
-import {
-  LOGIN_ID_PATTERN,
-  VERSION_ID_PATTERN,
-  type PendingChange,
-  type VersionStore,
-} from './credential-versions.ts'
+import { requireCodexSessionVersion } from '#/agents/session/session-admission.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+
 import type { RetireClient } from './credential-command.ts'
 import {
   finishAtStart,
@@ -22,9 +20,13 @@ import {
   type KeeperRetry,
   type RemovalEffects,
 } from './credential-intent.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+import {
+  LOGIN_ID_PATTERN,
+  VERSION_ID_PATTERN,
+  type PendingChange,
+  type VersionStore,
+} from './credential-versions.ts'
+import type { GuestCatalogRead } from './model-catalog.ts'
 
 type Device = { loginId: string; verificationUrl: string; userCode: string }
 /**

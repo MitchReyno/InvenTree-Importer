@@ -1,9 +1,12 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
+
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
+
 import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
+
 import { useRetainedCommand } from './useRetainedCommand'
 
 describe('useRetainedCommand', () => {

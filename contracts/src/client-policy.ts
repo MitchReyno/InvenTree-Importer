@@ -1,7 +1,8 @@
 import type { Middleware } from 'openapi-fetch'
+
 import { clientOperations } from '../generated/operations.ts'
-import { schemas, validate } from './index.ts'
 import { CLIENT_LEVEL, CLIENT_LEVEL_HEADER, READ_LEVEL, READ_LEVEL_HEADER } from './client-level.ts'
+import { schemas, validate } from './index.ts'
 
 type SchemaName = keyof typeof schemas
 

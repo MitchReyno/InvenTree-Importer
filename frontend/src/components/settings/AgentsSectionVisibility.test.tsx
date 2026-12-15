@@ -1,13 +1,16 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import type { AgentSessionListDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
+
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
-import { agentSettings } from '#/test/agent-settings'
 import { sessionList, sessionRow } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
+
 import { AgentsSection } from './AgentsSection'
 
 type ObserverEntry = { target: Element; callback: IntersectionObserverCallback }

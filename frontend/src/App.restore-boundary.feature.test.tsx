@@ -1,14 +1,6 @@
-import { sessionList } from '#/test/agent-sessions'
 import { act, render as renderPage, screen, waitFor, within } from '@testing-library/react'
-import { ServerStateProvider } from './components/query/ServerStateProvider'
-import { createServerQueryClient } from './queries/client'
-import { serverQueryKey } from './queries/scope'
-import { fixtureHistory, fixtureScope, render } from './test/render'
-import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
-import { clearPending } from './processing/pending-messages'
-import { clearPendingSends } from './processing/pending-sends'
 import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
-import App from './App'
+
 import {
   projectRecords,
   validate,
@@ -18,20 +10,27 @@ import {
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { healthReply, liveReady } from '@invimport/contracts/testing'
+
+import { sessionList } from '#/test/agent-sessions'
 import { agentSettings } from '#/test/agent-settings'
 import { builtinModelCatalog } from '#/test/model-catalog'
+
+import App from './App'
+import { ServerStateProvider } from './components/query/ServerStateProvider'
+import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
+import { clearPending } from './processing/pending-messages'
+import { clearPendingSends } from './processing/pending-sends'
+import { createServerQueryClient } from './queries/client'
 import { freshReads } from './queries/fresh-reads'
+import { serverQueryKey } from './queries/scope'
 import { snapshots } from './queries/snapshots'
-import { captureFrom, type CaptureOrigin, type CaptureStep } from './test/capture-history'
-import { deferred } from './test/deferred'
-import { fakeIntake, raw, type FakeRequest } from './test/fake-intake'
 import {
   appServer,
   batchId,
   bootstrapFor,
+  FakeSocket,
   fakeSockets,
   fakeTime,
-  FakeSocket,
   fixture,
   lotId,
   partId,
@@ -42,6 +41,10 @@ import {
   writesSent,
   type AppServer,
 } from './test/app-feature'
+import { captureFrom, type CaptureOrigin, type CaptureStep } from './test/capture-history'
+import { deferred } from './test/deferred'
+import { fakeIntake, raw, type FakeRequest } from './test/fake-intake'
+import { fixtureHistory, fixtureScope, render } from './test/render'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
 beforeAll(async () => {

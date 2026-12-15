@@ -1,25 +1,26 @@
 import { Type, type Static } from '@sinclair/typebox'
-import { Id, PositivePk, Quantity, Revision } from './scalars.ts'
-import { InventoryPartSpec, PartDescription, mappedReference } from './effects.ts'
-import { valueEvidence } from './value-evidence.ts'
-import { object } from './capture-primitives.ts'
-import { CaptureLotStockEdit } from './capture-stock.ts'
+
 import {
   CapturePartSpec,
   CatalogueDraft,
   CatalogueDraftKindSchema,
   CatalogueDraftUpdate,
   CategoryReference,
+  isDraftReference,
   LinkReference,
   ManufacturerReference,
-  TemplateReference,
-  isDraftReference,
   referenceKey,
   sameReference,
   sameValue,
+  TemplateReference,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
 } from './capture-catalogue.ts'
+import { object } from './capture-primitives.ts'
+import { CaptureLotStockEdit } from './capture-stock.ts'
+import { InventoryPartSpec, mappedReference, PartDescription } from './effects.ts'
+import { Id, PositivePk, Quantity, Revision } from './scalars.ts'
+import { valueEvidence } from './value-evidence.ts'
 
 const text = Type.String({ minLength: 1, maxLength: 256 })
 const CompanyRole = Type.Union([Type.Literal('manufacturer'), Type.Literal('supplier')])

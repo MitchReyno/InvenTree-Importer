@@ -1,10 +1,10 @@
-import { parameterNamesDraft, partImageChoice, pkOf } from './records.ts'
-import type { CaptureSnapshotDto } from './capture.ts'
-import type { InventoryPartSpecDto } from './effects.ts'
 import { isDraftReference, type CapturePartSpecDto } from './capture-catalogue.ts'
+import type { CaptureSnapshotDto } from './capture.ts'
+import { assessCatalogue } from './catalogue-assessment.ts'
+import type { InventoryPartSpecDto } from './effects.ts'
 import type { BatchMatchDto, MatchLotDto } from './match.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto, ResearchV1Dto } from './processing.ts'
-import { assessCatalogue } from './catalogue-assessment.ts'
+import { parameterNamesDraft, partImageChoice, pkOf } from './records.ts'
 import type {
   BatchRecordDto,
   FillSourceDto,

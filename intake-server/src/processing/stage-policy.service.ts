@@ -1,9 +1,11 @@
 import type { PoolClient } from 'pg'
+
 import { STAGE_TOOL_PROFILE, type BriefStageDto } from '@invimport/contracts'
+
+import { selectLeadInput } from './attempts.repository.ts'
 import type { ProcessingConfig } from './attempts.service.ts'
 import { unseal } from './model.ts'
 import { sessionProfiles, type SessionProfileId } from './session-policy.ts'
-import { selectLeadInput } from './attempts.repository.ts'
 
 export { STAGE_TOOL_PROFILE }
 

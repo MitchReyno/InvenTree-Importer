@@ -1,5 +1,7 @@
 import sharp from 'sharp'
+
 import { viewLayout, type ViewLayout } from '@invimport/contracts/media'
+
 import { pngHeaderMatches } from './decode.ts'
 import {
   checkedViewInput,

@@ -1,4 +1,4 @@
-import { Paragraph, Banner, Button, DebugDetails, DisplayOnly, ReadState } from '#/components/ui'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   useCallback,
   useEffect,
@@ -8,64 +8,67 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { serverQueryKey } from '#/queries/scope'
-import { useCachedData } from '#/queries/useCachedData'
-import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
-import { useFreshRead } from '#/queries/useFreshRead'
-import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
-import { useMountSignal } from '#/lifecycle/useMountSignal'
-import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
-import { approvedLotIds, predecessorLotIds, retiredLotIds } from '#/operator/review-model'
-import { unusedEvidenceCount } from '#/operator/review-map'
-import { IntakeRequestError } from '@invimport/contracts/client'
-import { classifyFailure, failureMessage, isDefiniteRefusal } from '#/operator/command-failure'
+import styled from 'styled-components'
+
 import { validate } from '@invimport/contracts'
 import type {
   CaptureEditDto,
-  CaptureSnapshotDto,
   CaptureObservationDto,
+  CaptureSnapshotDto,
   MediaSnapshotDto,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { useBatchAttention } from '#/attention/useBatchAttention'
 import type { Client } from '#/capture/client'
 import type { SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
+import { PageContent } from '#/components/AppLayout'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
-import styled from 'styled-components'
-import { typeVar } from '#/theme/generated/tokens'
-import type { ManualClient, ManualStage } from '#/manual/types'
-import { clearPending } from '#/processing/pending-messages'
+import { createSharperRequestStore } from '#/components/processing/ExamineView'
 import { ProcessingStage } from '#/components/processing/ProcessingStage'
 import { ManualWorkspace } from '#/components/review/ManualWorkspace'
+import { RecordsStage } from '#/components/review/records/RecordsStage'
+import { ReviewMapStage } from '#/components/review/ReviewMapStage'
+import { Banner, Button, DebugDetails, DisplayOnly, Paragraph, ReadState } from '#/components/ui'
+import {
+  BatchCommandsProvider,
+  useApiClients,
+  useReportRefreshing,
+  useRetainedPollInterval,
+  useServerScope,
+  useUpdateHealth,
+} from '#/context'
+import { useMountSignal } from '#/lifecycle/useMountSignal'
+import type { ManualClient, ManualStage } from '#/manual/types'
 import {
   batchHref,
-  parseBatchRoute,
   lotFromQuery,
+  parseBatchRoute,
   sessionFromQuery,
   type BatchRoute,
 } from '#/navigation/batch-route'
-import { useBatchAttention } from '#/attention/useBatchAttention'
-import { BatchHeader } from './BatchHeader'
-import { PageContent } from '#/components/AppLayout'
-import {
-  useApiClients,
-  useServerScope,
-  useRetainedPollInterval,
-  useReportRefreshing,
-  useUpdateHealth,
-  BatchCommandsProvider,
-} from '#/context'
-import { RecordsStage } from '#/components/review/records/RecordsStage'
-import { ReviewMapStage } from '#/components/review/ReviewMapStage'
-import { createSharperRequestStore } from '#/components/processing/ExamineView'
-import { useInstructionDelivery } from '#/processing/instruction-delivery'
-import { createDrawerRestore } from '#/processing/drawer-restore'
-import { createAnswerOutcomes } from '#/processing/answer-outcomes'
-import { createSavedStatus } from '#/processing/saved-status'
+import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
+import { classifyFailure, failureMessage, isDefiniteRefusal } from '#/operator/command-failure'
+import { unusedEvidenceCount } from '#/operator/review-map'
+import { approvedLotIds, predecessorLotIds, retiredLotIds } from '#/operator/review-model'
 import { useAcceptedOperatorReview } from '#/operator/useAcceptedOperatorReview'
+import { createAnswerOutcomes } from '#/processing/answer-outcomes'
+import { createDrawerRestore } from '#/processing/drawer-restore'
+import { useInstructionDelivery } from '#/processing/instruction-delivery'
+import { clearPending } from '#/processing/pending-messages'
+import { createSavedStatus } from '#/processing/saved-status'
+import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
+import { useCachedData } from '#/queries/useCachedData'
+import { useFreshRead } from '#/queries/useFreshRead'
+import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
+import { typeVar } from '#/theme/generated/tokens'
+
+import { BatchHeader } from './BatchHeader'
 import { displaysRestored, RestoredTab } from './RestoredTab'
-import { TabSkeleton } from './TabSkeleton'
 import { SavedValuesNotice } from './SavedValuesNotice'
+import { TabSkeleton } from './TabSkeleton'
 
 /** How often saved values are read again while they can't be read. */
 const SAVED_VALUES_RETRY_MS = 5000

@@ -1,8 +1,11 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import { render } from '#/test/render'
+
 import { GroupLocationControl } from './GroupLocationControl'
 
 vi.mock('#/components/capture/AssignedLocationField', () => ({

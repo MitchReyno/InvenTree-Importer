@@ -1,4 +1,5 @@
 import type { BriefView } from '#/processing/brief-view'
+
 import { BriefHeading, BriefMuted, BriefRow, BriefRows, BriefSection } from './brief-styles'
 
 const HEADING = 'Examine’s identity'

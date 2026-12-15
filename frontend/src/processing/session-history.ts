@@ -5,6 +5,7 @@ import type {
   SessionHistoryEntryDto,
   SessionHistoryLinkDto,
 } from '@invimport/contracts'
+
 import type { EarlierAttempt } from '#/agents/session-list'
 
 type Entry = SessionHistoryEntryDto

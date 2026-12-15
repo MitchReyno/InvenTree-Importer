@@ -1,17 +1,19 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+
 import sharp from 'sharp'
-import { sha256Hex } from '@invimport/test-kit'
+
 import {
   MEDIA_TOOLCHAIN,
   viewLayout,
   type MediaViewMarkDto,
   type MediaViewRecipeDto,
 } from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
+
 import { parseViewOutput } from '#/media/decoder-output.ts'
-import { describe } from 'node:test'
 
 describe('decoder-output', () => {
   const DECODER_MAIN = fileURLToPath(

@@ -1,6 +1,9 @@
 import styled from 'styled-components'
+
 import type { SessionHistoryLinkDto } from '@invimport/contracts'
+
 import { space, typeVar } from '#/theme/generated/tokens'
+
 import { HistoryLink, type HistoryContext } from './HistoryLink'
 
 /** An entry's links in one row; the same target is linked once. */

@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+
 import type { MediaViewRecipeDto } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
+
 import { decodeIsolated, renderIsolated, renderViewIsolated } from '#/media/decoder-runner.ts'
+
 import { literalResearchPdf } from './research-input.ts'
 
 const BENCH_PHOTO = new URL(

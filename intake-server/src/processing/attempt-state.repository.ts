@@ -1,9 +1,11 @@
-import { commands, outbox } from '#/db/schema.ts'
-import { alias } from 'drizzle-orm/pg-core'
 import { and, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import type { Pool, PoolClient } from 'pg'
+
 import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { commands, outbox } from '#/db/schema.ts'
+
 import { readyUnobservedOriginals } from './inputs.repository.ts'
 import type { Candidate } from './model.ts'
 import {

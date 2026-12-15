@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
-import { AiMark, Banner, Small, Button, DebugDetails, EventTime } from '#/components/ui'
-import { Form, Label, TextArea } from '#/forms'
 import { useForm } from 'react-hook-form'
+
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+
+import { AiMark, Banner, Button, DebugDetails, EventTime, Small } from '#/components/ui'
+import { Form, Label, TextArea } from '#/forms'
+import { useReportDirty } from '#/navigation/useReportDirty'
 import type { OperatorReviewClient } from '#/operator/types'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
-import { useReportDirty } from '#/navigation/useReportDirty'
 
 const MAX_INSTRUCTION_LENGTH = 8192
 

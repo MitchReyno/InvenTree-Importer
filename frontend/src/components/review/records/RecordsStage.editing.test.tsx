@@ -1,13 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
-import type { BatchRecordsDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
-import { render } from '#/test/render'
-import { RecordsStage } from './RecordsStage'
-import type { ProcessingClient } from '#/processing/types'
+
+import type { BatchRecordsDto } from '@invimport/contracts'
+
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
+import type { ProcessingClient } from '#/processing/types'
 import { batchCommands } from '#/test/batch-commands'
+import { listedOptions, picker, pickerText, pickOption, searchAndPick } from '#/test/picker'
 import {
   batch,
   entry,
@@ -20,6 +20,9 @@ import {
   ref,
   research,
 } from '#/test/records-stage'
+import { render } from '#/test/render'
+
+import { RecordsStage } from './RecordsStage'
 
 function stage(edit = vi.fn(async () => true)) {
   const onDirtyChange = vi.fn()

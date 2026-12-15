@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+
 import { createMastheadMotionController, MASTHEAD_MOTION_STORAGE_KEY } from './masthead-motion'
 
 function memoryStorage(initial: Record<string, string> = {}) {

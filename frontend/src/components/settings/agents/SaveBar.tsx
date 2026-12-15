@@ -1,6 +1,8 @@
 import styled from 'styled-components'
+
 import { Banner, Button, Small } from '#/components/ui'
 import { color, space } from '#/theme/generated/tokens'
+
 import type { SaveState } from './useSettingsSave'
 
 const CONFLICT =

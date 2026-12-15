@@ -1,6 +1,8 @@
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
+
 import { DebugDetails, PhotoStage } from '#/components/ui'
 import { photoViewCrop } from '#/media/types'
+
 import { CropFallback } from './CropFallback'
 import { EntryCrop, Muted } from './history-styles'
 import type { HistoryContext } from './HistoryLink'

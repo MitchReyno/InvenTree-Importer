@@ -1,12 +1,12 @@
 import {
-  pgTable,
-  uuid,
-  text,
   bigint,
-  integer,
-  timestamp,
   customType,
+  integer,
+  pgTable,
   primaryKey,
+  text,
+  timestamp,
+  uuid,
 } from 'drizzle-orm/pg-core'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })

@@ -1,22 +1,23 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '#test/support/processing.ts'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { laneOffer, offerGuest, rawGuest, realGuest } from '#test/support/vm-lanes.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
-import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { ownedResources, type Own } from '@invimport/test-kit/owned'
+
 import { freePort } from '@invimport/test-kit/io'
+import { ownedResources, type Own } from '@invimport/test-kit/owned'
+
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { saveAgentSettings } from '#/agents/settings.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
-import { describe } from 'node:test'
+import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
+import { laneOffer, offerGuest, rawGuest, realGuest } from '#test/support/vm-lanes.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
 
 describe('stale-slots', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

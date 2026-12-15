@@ -1,9 +1,12 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
-import { Profiler } from 'react'
 import userEvent from '@testing-library/user-event'
-import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+import { Profiler } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+
+import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+
+import { listedOptions, picker, pickerText, pickOption, searchAndPick } from '#/test/picker'
+
 import { ReviewMap } from './ReviewMap'
 
 const lot = (id: string, label: string, part: string | null = null) => ({

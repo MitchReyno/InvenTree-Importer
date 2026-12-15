@@ -1,34 +1,37 @@
 import { useState } from 'react'
 import styled from 'styled-components'
+
+import type { CaptureSnapshotDto, ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
+
+import { leftOutLots, readyLotIds } from '#/changes/model'
 import {
-  FilterChips,
-  media,
   Banner,
-  Pill,
-  StatusTimeline,
+  FilterChips,
+  groundBehindOnField,
   Heading,
   Link,
+  media,
+  PageStack,
   Panel,
   Paragraph,
+  Pill,
   Small,
+  StatusTimeline,
   TargetChip,
-  groundBehindOnField,
-  PageStack,
 } from '#/components/ui'
-import { leftOutLots, readyLotIds } from '#/changes/model'
-import type { CaptureSnapshotDto, ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
+import type { ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
+
 import {
   activeRun,
   checking,
   needsAttention,
   refused,
-  roundSummary,
   RoundOutcome,
+  roundSummary,
 } from './RoundOutcome'
-import type { ApprovalTarget } from '#/header/approval-target'
 
 interface Props {
   batch: CaptureSnapshotDto

@@ -1,8 +1,10 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import styled from 'styled-components'
-import { color } from '#/theme/generated/tokens'
+
 import type { ImageAttributes } from '#/media/images'
 import type { FrameFit } from '#/media/photo-frame'
+import { color } from '#/theme/generated/tokens'
+
 import { ratioStyle } from './ratio-style'
 
 /** An image whose size is not known until it loads, such as a crop served by URL alone. */

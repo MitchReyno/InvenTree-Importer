@@ -1,7 +1,9 @@
 import type { PoolClient } from 'pg'
+
 import { matchGate } from '#/processing/match/gate.service.ts'
 import type { decodeSessionInput } from '#/processing/session-input.ts'
 import { lotRetired, successorsCurrent } from '#/processing/stable-identity.service.ts'
+
 import type { PinCheck } from './group-turn.ts'
 
 /** What stops a claimed session's turn from starting. */

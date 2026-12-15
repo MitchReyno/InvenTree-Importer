@@ -1,7 +1,8 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+
 import {
   validate,
   type BatchAttentionDto,
@@ -16,17 +17,19 @@ import {
   captureSnapshot,
   nextCapture,
 } from '@invimport/contracts/testing'
+
 import type { Client } from '#/capture/client'
+import { RetainedPollIntervalContext, UpdateHealthContext } from '#/context'
 import type { ManualClient } from '#/manual/types'
 import type { MediaClient } from '#/media/types'
 import type { ProcessingClient } from '#/processing/types'
-import type { RecordsClient } from '#/records/useBatchRecords'
 import { createServerQueryClient } from '#/queries/client'
 import { cancelVerified } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
-import { RetainedPollIntervalContext, UpdateHealthContext } from '#/context'
+import type { RecordsClient } from '#/records/useBatchRecords'
 import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
+
 import { Batch } from './Batch'
 
 const batchId = '10000000-0000-4000-8000-000000000001'

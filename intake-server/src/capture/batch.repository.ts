@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import type { Pool, PoolClient } from 'pg'
+
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { streams, targets } from '#/db/schema.ts'
+
 import {
   captureBatches,
   captureEditPublications,

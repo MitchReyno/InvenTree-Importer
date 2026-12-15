@@ -1,30 +1,31 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
+import type {
+  AgentSessionListDto,
+  SessionFailureDto,
+  SessionHistoryDto,
+} from '@invimport/contracts'
+
+import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
+import { readSessionFailure } from '#/agents/failures.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
+import { setBatchPause } from '#/agents/pause.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
   type SessionRunnerDeps,
 } from '#/agents/session/session-runner.ts'
-import { NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
-import { readSessionFailure } from '#/agents/failures.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import type {
-  SessionFailureDto,
-  SessionHistoryDto,
-  AgentSessionListDto,
-} from '@invimport/contracts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('session-failures', () => {
   /**

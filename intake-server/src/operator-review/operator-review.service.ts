@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type BulkEditDto,
@@ -11,14 +12,12 @@ import {
   type RestructureDto,
   type RestructureResultDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { idempotent, type CommandScope } from '#/db/authority.ts'
+
 import {
   lockCaptureForOperatorCommand,
   type OperatorCommandScope,
 } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
-import { loadReviewContext } from '#/capture/review-context.service.ts'
 import {
   applyBulkEdit,
   applyRestructure,
@@ -26,9 +25,13 @@ import {
   recordInstruction,
   type StructuralOutcome,
 } from '#/capture/operator-commands.service.ts'
+import { loadReviewContext } from '#/capture/review-context.service.ts'
+import { idempotent, type CommandScope } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media-material.service.ts'
 import { unresolvedWarnings, WARNING_CODES, type ReviewWarningCode } from '#/review/model.ts'
+
 import { operatorImpact, pendingPreparations, type PendingPreparation } from './impact.service.ts'
 import { operatorReview, sourceHistory } from './projection.service.ts'
 import { batchDependencies, retainedReviews } from './review-state.service.ts'

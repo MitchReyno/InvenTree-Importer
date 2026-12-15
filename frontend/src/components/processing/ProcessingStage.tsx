@@ -1,13 +1,15 @@
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
-import type { ProcessingClient } from '#/processing/types'
-import { ProcessingWorkspace } from './ProcessingWorkspace'
-import type { SharperRequestStore } from './ExamineView'
-import type { InstructionDelivery } from '#/processing/instruction-delivery'
+
 import { useBatchCommands } from '#/context'
-import type { DrawerRestoreStore } from '#/processing/drawer-restore'
+import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
 import type { AnswerOutcomeStore } from '#/processing/answer-outcomes'
+import type { DrawerRestoreStore } from '#/processing/drawer-restore'
+import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import type { SavedStatusStore } from '#/processing/saved-status'
+import type { ProcessingClient } from '#/processing/types'
+
+import type { SharperRequestStore } from './ExamineView'
+import { ProcessingWorkspace } from './ProcessingWorkspace'
 
 interface Props {
   batch: CaptureSnapshotDto

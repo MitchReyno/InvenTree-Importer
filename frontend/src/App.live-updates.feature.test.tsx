@@ -1,36 +1,39 @@
-import { sessionList } from '#/test/agent-sessions'
-import { agentSettings } from '#/test/agent-settings'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { type ReactNode } from 'react'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+
+import { validate } from '@invimport/contracts'
 import { attentionClient, captureClient, manualClient } from '@invimport/contracts/client'
+import { liveChanged, liveReady } from '@invimport/contracts/testing'
+
+import { sessionList } from '#/test/agent-sessions'
+import { agentSettings } from '#/test/agent-settings'
+
+import App from './App'
 import { Batch } from './components/batches/Batch'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
-import { createServerQueryClient } from './queries/client'
-import { serverQueryKey } from './queries/scope'
-import { fixtureScope, render } from './test/render'
+import { ApiClientsProvider } from './context'
 import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending } from './processing/pending-messages'
 import { clearPendingSends } from './processing/pending-sends'
-import { afterEach, beforeAll, expect, test, vi } from 'vitest'
-import App from './App'
-import { validate } from '@invimport/contracts'
-import { liveChanged, liveReady } from '@invimport/contracts/testing'
-import { ApiClientsProvider } from './context'
+import { createServerQueryClient } from './queries/client'
+import { serverQueryKey } from './queries/scope'
 import { snapshots } from './queries/snapshots'
-import { networkFailure } from './test/fake-intake'
 import {
   appServer,
   attentionOf,
   batchId,
   editedRead,
+  FakeSocket,
   fakeSockets,
   fakeTime,
-  FakeSocket,
   fixture,
   pastDebounce,
   warmUpBatchRoute,
   writesSent,
 } from './test/app-feature'
+import { networkFailure } from './test/fake-intake'
+import { fixtureScope, render } from './test/render'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
 beforeAll(async () => {

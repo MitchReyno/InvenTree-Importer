@@ -1,11 +1,13 @@
 import type { AgentSettingsDto } from '@invimport/contracts'
+
 import { SettingRow, Small } from '#/components/ui'
 import { TextArea } from '#/forms'
+
+import { storable } from './provider-form'
 import { SaveBar } from './SaveBar'
+import type { FieldKey } from './settings-fields'
 import { Stack } from './Stack'
 import { useSubsectionForm, type SubsectionFormProps } from './useSubsectionForm'
-import { storable } from './provider-form'
-import type { FieldKey } from './settings-fields'
 
 const MAX_STYLE = 500
 

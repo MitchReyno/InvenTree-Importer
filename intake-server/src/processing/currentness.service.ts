@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import type {
   EvidenceReadingsDto,
   EvidenceRegionDto,
@@ -6,36 +7,38 @@ import type {
   RevisionChangeDto,
   RevisionSourceDto,
 } from '@invimport/contracts'
-import type { CaptureBinding } from '#/capture/model.ts'
+
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
+import type { CaptureBinding } from '#/capture/model.ts'
 import {
   activeLotsOf,
   activeLotsOfObservation,
   batchRevision,
   observationSetVersion,
 } from '#/capture/reads.service.ts'
-import { selectLineageFacts } from './lot-groups.repository.ts'
+
 import {
-  selectProposalsCitingProposals,
-  selectProposalsCitingEvidence,
-  selectProposalsOnFields,
-  selectLiveLeadJob,
-  selectProposalLineages,
-  selectProposalsOnObservations,
-  selectProposalsCitingObservation,
   selectAttemptStage,
   selectEvidenceSourceIds,
+  selectLiveLeadJob,
   selectObservationVersion,
+  selectProposalLineages,
+  selectProposalsCitingEvidence,
+  selectProposalsCitingObservation,
+  selectProposalsCitingProposals,
+  selectProposalsOnFields,
+  selectProposalsOnObservations,
 } from './attempt-currentness.repository.ts'
-import { selectProposalKinds, selectProposalsVisible } from './proposals.repository.ts'
-import { selectLotSessionJobs } from './jobs.repository.ts'
 import { selectLineagesPinningProposals } from './inputs.repository.ts'
+import { selectLotSessionJobs } from './jobs.repository.ts'
+import { selectLineageFacts } from './lot-groups.repository.ts'
+import { StaleReason } from './model.ts'
 import {
   insertCascadedStale,
-  insertStaleProposals,
   insertCorrectedStale,
+  insertStaleProposals,
 } from './proposal-staleness.repository.ts'
-import { StaleReason } from './model.ts'
+import { selectProposalKinds, selectProposalsVisible } from './proposals.repository.ts'
 
 /** Who made a change, and the brief revision a `/7` session sees it at. */
 export interface RevisionContext {

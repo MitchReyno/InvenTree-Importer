@@ -1,15 +1,16 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
-import { CaptureDefaults, CaptureSnapshot } from './capture.ts'
-import { captureTags } from './capture-primitives.ts'
+
 import { AgentSelection, OneTurnAgentSelection } from './agent-selection.ts'
-import { ResearchReceiptSource } from './research.ts'
+import { captureTags } from './capture-primitives.ts'
+import { CaptureDefaults, CaptureSnapshot } from './capture.ts'
 import { mappedReference } from './effects.ts'
-import { valueEvidence } from './value-evidence.ts'
 import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
-import { StepInstructionsText } from './step-instructions.ts'
+import { ResearchReceiptSource } from './research.ts'
+import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
 import { SessionContinuation } from './session-continuation.ts'
 import { START_FRESH_REFUSALS } from './start-fresh-refusals.ts'
+import { StepInstructionsText } from './step-instructions.ts'
+import { valueEvidence } from './value-evidence.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })

@@ -1,17 +1,19 @@
 import type {
   ProcessingInputDto,
   ProcessingProposalDto,
-  RetainedSessionProposalDto,
-  ResearchV1Dto,
-  SessionProposalDto,
   ProcessingSourceDto,
   ProcessingSourceV3Dto,
+  ResearchV1Dto,
+  RetainedSessionProposalDto,
+  SessionProposalDto,
   StageProposalDto,
   WebPageSourceDto,
 } from '@invimport/contracts'
-import { sha256 } from '#/db/authority.ts'
+
 import { evidenceNotes } from '#/capture/context-input.ts'
+import { sha256 } from '#/db/authority.ts'
 import { decodeMediaInputs, type MediaInputVersion } from '#/media/inputs.service.ts'
+
 import { fail } from './model.ts'
 
 interface DeliveredEvidence {

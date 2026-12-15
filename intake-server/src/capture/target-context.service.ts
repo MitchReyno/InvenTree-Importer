@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { selectTargetContext } from './batch.repository.ts'
 import { fail, type CaptureBinding } from './model.ts'
 

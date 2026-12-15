@@ -1,6 +1,9 @@
 import type { PoolClient } from 'pg'
+
 import type { ManualIssueDto } from '@invimport/contracts'
+
 import { selectReadableRuns } from '#/execution/runs.service.ts'
+
 import type { ManualConfig } from './authority.service.ts'
 
 /**

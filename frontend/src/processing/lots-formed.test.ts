@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import { lotsFormed } from './lots-formed'
 
 type Lot = CaptureSnapshotDto['lots'][number]

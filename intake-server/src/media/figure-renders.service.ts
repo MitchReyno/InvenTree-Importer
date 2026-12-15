@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
+
+import { strictJson } from '@invimport/contracts/json'
 import {
   assertMediaLitViewRecipe,
   assertMediaViewMarks,
@@ -10,17 +11,21 @@ import {
   type MediaViewMarkDto,
   type MediaViewRecipeDto,
 } from '@invimport/contracts/media'
-import { strictJson } from '@invimport/contracts/json'
-import { appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
-import { transaction } from '#/db/database.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
+import { appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
+import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import { sealed } from '#/processing/model.ts'
-import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
+
+import { tryLockMediaRevision } from './batches.service.ts'
 import { lockBlob, tryLockBlob } from './blob-locks.service.ts'
 import { blobReferenced, retainBlob } from './blob-reference.service.ts'
-import { prepareMediaTransaction } from './transaction.ts'
-import { tryLockMediaRevision } from './batches.service.ts'
+import { BlobStore, MIN_GC_AGE_MS } from './blob-store.service.ts'
+import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
 import {
   countQueuedPreviews,
   deferFigureRenderLease,
@@ -51,9 +56,9 @@ import {
   type ReleasedBlob,
 } from './figure-renders.repository.ts'
 import { selectPagePreview } from './previews.repository.ts'
+import { prepareMediaTransaction } from './transaction.ts'
+
 export type { PreviewRow, ReleasedBlob } from './figure-renders.repository.ts'
-import { DecoderDispatcherBusyError } from './dispatcher-client.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 
 /** A render that fails this many times settles as failed. */
 export const MAX_RENDER_ATTEMPTS = 3

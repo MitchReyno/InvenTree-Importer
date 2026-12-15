@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import test from 'node:test'
+
 import { ESLint } from 'eslint'
 import { format } from 'prettier'
-import test from 'node:test'
+
 import readability from '../eslint/readability.mjs'
 
 function checker(fix = false) {

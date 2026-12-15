@@ -1,12 +1,15 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
+
 import {
   LIVE_MAX_STREAMS,
   LIVE_REPLAY_WINDOW,
   LIVE_TOPICS,
   type LiveCursorDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+
 import type { DevConfig } from '#/config.ts'
+import { transaction } from '#/db/database.ts'
+
 import { ProjectionAborted } from './projection-gate.ts'
 import { windowTopics, type LiveTopic } from './topics.ts'
 

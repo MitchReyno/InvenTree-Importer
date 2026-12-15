@@ -1,12 +1,13 @@
 // Byte transport only. The TLS identities and application protocol terminate at the two peers.
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { once, setMaxListeners } from 'node:events'
+import { connect } from 'node:net'
 import { isAbsolute } from 'node:path'
 import { Duplex } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
-import { connect } from 'node:net'
-import { spawn } from 'node:child_process'
-import { once, setMaxListeners } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
+
 const key = process.env.INTAKE_VM_API_KEY_PROVIDER
 const codex = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
 const subscription = process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1'

@@ -1,5 +1,3 @@
-import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -7,13 +5,28 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+
 import sharp from 'sharp'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { processingCheckpoint } from '#test/support/processing-process.ts'
+
+import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { captureService } from '#/capture/capture.service.ts'
+import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
+import { database, transaction } from '#/db/database.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
+import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
+import { launchDecoder } from '#/media/docker-decoder.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+import { grantFoundation, grantProjection } from '#/operations/grants.ts'
+import { grantProcessing } from '#/processing/grants.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { processingCheckpoint } from '#test/support/processing-process.ts'
+import { processingFixture } from '#test/support/processing.ts'
 import {
   expectedLayout,
   figure,
@@ -23,19 +36,7 @@ import {
   patternedPage,
   seedPages,
 } from '#test/support/question-figures.ts'
-import { database, transaction } from '#/db/database.ts'
-import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { launchDecoder } from '#/media/docker-decoder.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantProcessing } from '#/processing/grants.ts'
-import { captureService } from '#/capture/capture.service.ts'
-import { issueSessionCapability } from '#/agents/tools/capability.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
-import { describe } from 'node:test'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('figure-renders', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

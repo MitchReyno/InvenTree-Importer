@@ -1,5 +1,5 @@
-import sharp from 'sharp'
 import type { Pool } from 'pg'
+import sharp from 'sharp'
 
 /** Only installed in the disposable workload database. Sample the publication transaction at commit. */
 export async function recordPublicationTimes(pool: Pool) {

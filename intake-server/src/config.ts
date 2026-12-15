@@ -1,13 +1,15 @@
+import { isAbsolute, resolve } from 'node:path'
+
 import { Bootstrap, validate, type BootstrapDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { isAbsolute, resolve } from 'node:path'
+
 import type { ProcessingConfig } from './processing/attempts.service.ts'
-import { canonicalSourceUrl } from './research/source-policy.ts'
 import {
   MAX_RESEARCH_PROTECTED_ORIGINS,
   MAX_RESEARCH_SOURCE_URLS,
   MAX_RESEARCH_URL_BYTES,
 } from './research/limits.ts'
+import { canonicalSourceUrl } from './research/source-policy.ts'
 
 export interface DevConfig {
   origin: string

@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises'
-import sharp from 'sharp'
+
 import { createCanvas, ImageData, type SKRSContext2D } from '@napi-rs/canvas'
+import sharp from 'sharp'
+
 import { viewLayout, type ViewLayout } from '@invimport/contracts/media'
+
 import { pngHeaderMatches } from './decode.ts'
 import {
   checkedLogoMatchInput,

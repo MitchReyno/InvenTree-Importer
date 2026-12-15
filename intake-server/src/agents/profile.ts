@@ -1,12 +1,13 @@
 import {
-  mediaProfileId,
   mediaHandlerVersion,
-  researchProfileId,
+  mediaProfileId,
   researchHandlerVersion,
+  researchProfileId,
   type SelectedProcessingProfile,
 } from '#/processing/model.ts'
-import { nativeProfileId, nativeHandlerVersion } from './policy.ts'
 import { isSessionProfile, sessionHandlerVersion } from '#/processing/session-policy.ts'
+
+import { nativeHandlerVersion, nativeProfileId } from './policy.ts'
 
 export function processingHandler(profile: SelectedProcessingProfile | undefined) {
   if (profile && isSessionProfile(profile)) {

@@ -1,17 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { validate, type BatchActivityDto, type SessionHistoryDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { leadSession, lotSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { transaction } from '#/db/database.ts'
+
+import { readBatchActivity } from '#/agents/tools/activity.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
-import { readBatchActivity } from '#/agents/tools/activity.ts'
+import { transaction } from '#/db/database.ts'
 import { sealed } from '#/processing/model.ts'
-import { describe } from 'node:test'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { leadSession, lotSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
 
 describe('batch-activity', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

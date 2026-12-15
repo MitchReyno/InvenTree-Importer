@@ -1,9 +1,10 @@
-import styled from 'styled-components'
 import { Controller, type Control, type UseFormRegister } from 'react-hook-form'
+import styled from 'styled-components'
+
 import type { QuestionViewStep } from '@invimport/contracts'
+
 import { Banner, SegmentedControl } from '#/components/ui'
 import { Input, Label, OptionRow, TextArea } from '#/forms'
-import { color, space, typeVar } from '#/theme/generated/tokens'
 import {
   NUMBER_FIX,
   OTHER_OPTION,
@@ -13,6 +14,7 @@ import {
   type StepDraft,
   type SteppedFields,
 } from '#/processing/stepped-answer'
+import { color, space, typeVar } from '#/theme/generated/tokens'
 
 type StepInputProps = {
   step: QuestionViewStep

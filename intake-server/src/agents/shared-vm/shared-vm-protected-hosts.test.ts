@@ -1,9 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import type { ProcessingInputV6Dto } from '@invimport/contracts'
+
 import {
   bridgeProtectedHosts,
   MAX_PROTECTED_HOSTS,
@@ -14,7 +16,6 @@ import {
   turnPolicy,
   writeTurnPolicy,
 } from '#/agents/shared-vm/turn-policy.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-protected-hosts', () => {
   test('protected hosts come from every configured origin in a standard form, without non-public literals', () => {

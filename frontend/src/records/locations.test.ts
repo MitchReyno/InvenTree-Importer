@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
+
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+
 import { locationPath, locationPathText, type ExistingRead } from './locations'
 
 const context = '00000000-0000-4000-8000-000000000001'

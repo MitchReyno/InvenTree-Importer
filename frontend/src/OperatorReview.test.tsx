@@ -1,37 +1,39 @@
-import { sessionList } from '#/test/agent-sessions'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { searchAndPick } from '#/test/picker'
 import type { ReactNode } from 'react'
-import { ServerStateProvider } from './components/query/ServerStateProvider'
-import { createServerQueryClient } from './queries/client'
-import { serverQueryKey } from './queries/scope'
-import { fixtureScope } from './test/render'
 import { beforeEach, expect, test, vi } from 'vitest'
+
 import {
   validate,
   type CaptureSnapshotDto,
   type ManualWorkspaceDto,
-  type OperatorImpactDto,
   type MediaSnapshotDto,
+  type OperatorImpactDto,
   type OperatorReviewDto,
   type ProcessingAnswerReceiptDto,
   type ProcessingQuestionV2Dto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import type { ProcessingClient } from './processing/types'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { render } from './test/render'
-import { Batch } from './components/batches/Batch'
+
+import { sessionList } from '#/test/agent-sessions'
+import { searchAndPick } from '#/test/picker'
+
 import type { Client } from './capture/client'
+import { Batch } from './components/batches/Batch'
+import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { ManualWorkspace } from './components/review/ManualWorkspace'
-import type { ManualClient } from './manual/types'
-import type { OperatorReviewClient } from './operator/types'
-import type { MediaClient } from './media/types'
 import { ApiClientsProvider, BatchCommandsProvider } from './context'
+import type { ManualClient } from './manual/types'
+import type { MediaClient } from './media/types'
+import type { OperatorReviewClient } from './operator/types'
+import type { ProcessingClient } from './processing/types'
+import { createServerQueryClient } from './queries/client'
+import { cancelVerified } from './queries/fresh-reads'
+import { serverQueryKey } from './queries/scope'
 import { batchCommands } from './test/batch-commands'
 import { deferred } from './test/deferred'
-import { cancelVerified } from './queries/fresh-reads'
+import { fixtureScope, render } from './test/render'
 
 /** The revision behind a "<label>: Saved" status; the number is kept off the visible text. */
 function savedRevision(label: string) {

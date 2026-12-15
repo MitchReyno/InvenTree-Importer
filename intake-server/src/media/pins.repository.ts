@@ -1,8 +1,10 @@
-import type { PoolClient } from 'pg'
 import { and, asc, eq, sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import type { CaptureBinding } from '#/capture/model.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
+
 import { mediaCommandBindings, mediaCommandPins } from './schema.ts'
 
 export interface RetainedVersion {

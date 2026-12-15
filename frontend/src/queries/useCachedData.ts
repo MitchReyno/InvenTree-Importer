@@ -1,5 +1,5 @@
-import { useCallback, useSyncExternalStore } from 'react'
 import { hashKey, notifyManager, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useCallback, useSyncExternalStore } from 'react'
 
 /**
  * Another screen's settled read, taken from the cache without an observer, so that screen's fetch

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { color, space, type } from '#/theme/generated/tokens'
 
 export type DebugRow = {

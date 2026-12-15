@@ -1,7 +1,9 @@
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { companiesFor, referenceTo } from '#/records/model'
+
 import { Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
+import { companiesFor, referenceTo } from '#/records/model'
+
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Props = {

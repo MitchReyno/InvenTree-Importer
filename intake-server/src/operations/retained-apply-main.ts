@@ -1,7 +1,8 @@
 // One-shot trusted step for an installed Apply runner after migration 0065; see the deployment README.
 import { database } from '#/db/database.ts'
-import { upgradeRetainedApply } from './retained-apply.service.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
+
+import { upgradeRetainedApply } from './retained-apply.service.ts'
 
 async function main() {
   const runnerConfigPath = process.env.INTAKE_RUNNER_CONFIG

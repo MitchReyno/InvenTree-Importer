@@ -1,15 +1,18 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+
 import sharp from 'sharp'
-import { sha256Hex } from '@invimport/test-kit'
+
 import {
   assertMediaLogoMatchOutputHeader,
   MEDIA_TOOLCHAIN,
   type MediaViewGeometryDto,
 } from '@invimport/contracts/media'
-import { LOGO_SET_DIRECTORY, matchLogo, SHEET_GEOMETRY } from '../../../src/logo-match.ts'
+import { sha256Hex } from '@invimport/test-kit'
+
 import type { LogoMatchInput } from '../../../src/decoder-protocol.ts'
+import { LOGO_SET_DIRECTORY, matchLogo, SHEET_GEOMETRY } from '../../../src/logo-match.ts'
 import { fixtureBytes, parityFixtures } from '../../support/parity.ts'
 
 async function logoInput(

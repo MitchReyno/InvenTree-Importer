@@ -1,3 +1,4 @@
+import type { AgentModelCatalogRefreshDto } from './agent-model-catalog.ts'
 import type {
   AgentSessionQueryDto,
   AgentSettingsUpdateDto,
@@ -5,7 +6,6 @@ import type {
   CodexSignInCommandDto,
   CodexSignInPollDto,
 } from './agents.ts'
-import type { AgentModelCatalogRefreshDto } from './agent-model-catalog.ts'
 import { successfulData } from './client-policy.ts'
 import { typedClient } from './client-runtime.ts'
 

@@ -1,16 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useIntakeConnection } from '#/context/IntakeConnection'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
-import { freshReads } from '#/queries/fresh-reads'
-import { serverQueryKey } from '#/queries/scope'
+
 import { useNow } from '#/browser/useNow'
 import { useOnForeground } from '#/browser/useOnForeground'
-import { assertHeaderScope, HEADER_POLL_MS, OCCUPANCY_VERIFY_MS, unobserved } from './observations'
-import type { HeaderClient } from './types'
+import { useIntakeConnection } from '#/context/IntakeConnection'
 // Leaf modules, not the barrel: the barrel's HeaderObservationsContext imports this hook.
 import { useRetainedPollInterval } from '#/context/LiveUpdatesContext'
 import { useServerScope } from '#/context/ServerScopeContext'
+import { freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
+
+import { assertHeaderScope, HEADER_POLL_MS, OCCUPANCY_VERIFY_MS, unobserved } from './observations'
+import type { HeaderClient } from './types'
 
 /** The token source a read reported, when it reported one. */
 function readCredential(target: ConnectionStatusDto['target'] | undefined) {

@@ -1,11 +1,12 @@
+import { sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
-import { sql, type SQL, type AnyColumn } from 'drizzle-orm'
+
+import { lockBatchNoKey } from '#/capture/reads.service.ts'
 import { transaction } from '#/db/database.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import type { EventLog } from '#/events/log.ts'
-import { lockBatchNoKey } from '#/capture/reads.service.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { successorsCurrent } from '#/processing/stable-identity.service.ts'
 
 /**
  * The `shared-vm-agent/3` cutover's drain (design, "State for the cutover"): a persisted fence per

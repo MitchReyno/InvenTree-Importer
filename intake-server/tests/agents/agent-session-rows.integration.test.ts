@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import {
   validate,
   type AgentSessionListDto,
@@ -9,20 +10,20 @@ import {
   type SessionFailureDto,
   type SessionStateDto,
 } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { processingMediaFixture } from '#test/support/processing-media.ts'
-import { transaction } from '#/db/database.ts'
+
+import { NativeSessionError, providerError, sessionFailure } from '#/agents/failure-model.ts'
 import { listAgentSessions } from '#/agents/session/sessions.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
-import { NativeSessionError, providerError, sessionFailure } from '#/agents/failure-model.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { readSessionHistory } from '#/agents/tools/history.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { transaction } from '#/db/database.ts'
 import { processingService } from '#/processing/processing.service.ts'
-import { describe } from 'node:test'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { processingMediaFixture } from '#test/support/processing-media.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('agent-session-rows', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

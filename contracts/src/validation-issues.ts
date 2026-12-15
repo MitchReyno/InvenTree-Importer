@@ -1,5 +1,5 @@
-import type { ErrorObject } from 'ajv'
 import { Type, type Static } from '@sinclair/typebox'
+import type { ErrorObject } from 'ajv'
 
 export const ContractValidationIssue = Type.Object(
   {

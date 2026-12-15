@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import {
   BRIEF_MAX_PAGES,
   validate,
@@ -8,7 +9,7 @@ import {
   type SessionBriefDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { fail, sealed, unseal } from './model.ts'
+
 import {
   deleteOlderBriefViews,
   insertBriefView,
@@ -16,6 +17,7 @@ import {
   selectBriefView,
   selectInputPage,
 } from './brief-pages.repository.ts'
+import { fail, sealed, unseal } from './model.ts'
 
 /** Entries are packed into pages of about this; an entry larger than it has a page of its own. */
 export const BRIEF_PAGE_MAX_BYTES = 32 * 1024

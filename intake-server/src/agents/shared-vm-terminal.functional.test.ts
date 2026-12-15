@@ -1,19 +1,20 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { processingFixture } from '#test/support/processing.ts'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { offerGuest } from '#test/support/vm-lanes.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { describe, test } from 'node:test'
+
 import { freePort } from '@invimport/test-kit/io'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
+
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { protocol } from '#/agents/shared-vm/frames.ts'
 import { journalTurn, recordedOutcome } from '#/agents/shared-vm/journal.ts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
+import { offerGuest } from '#test/support/vm-lanes.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
 
 describe('shared-vm-terminal', () => {
   test(

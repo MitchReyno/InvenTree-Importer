@@ -1,16 +1,26 @@
-import { nativeHandlerVersion } from '#/agents/policy.ts'
 import type { Pool } from 'pg'
+
 import type {
+  ProcessingCommandDto,
   ProcessingEnvelopeDto,
   ProcessingInputDto,
-  ProcessingCommandDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
-import { appendEvent } from '#/db/authority.ts'
+
+import { nativeHandlerVersion } from '#/agents/policy.ts'
+import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
-import { lockLane } from './scope.service.ts'
+import { appendEvent } from '#/db/authority.ts'
+import { selectCommand } from '#/db/command.repository.ts'
+import { transaction } from '#/db/database.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+
+import { selectCommandAttempt } from './attempts.repository.ts'
 import { channelToken, type ProcessingConfig } from './attempts.service.ts'
+import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
+import { processingDependencyStatus } from './dependencies.service.ts'
+import { updateLaneAttempt } from './lanes.repository.ts'
+import { lockProcessingMediaCurrency } from './media.service.ts'
 import {
   fail,
   mediaHandlerVersion,
@@ -19,15 +29,8 @@ import {
   sealed,
   type SelectedProcessingProfile,
 } from './model.ts'
-import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { lockProcessingMediaCurrency } from './media.service.ts'
-import { lockProcessingAttempt, transitionAttempt, releaseProcessingLane } from './state.service.ts'
-import { processingDependencyStatus } from './dependencies.service.ts'
-import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.ts'
-import { selectCommand } from '#/db/command.repository.ts'
-import { selectCommandAttempt } from './attempts.repository.ts'
-import { updateLaneAttempt } from './lanes.repository.ts'
+import { lockLane } from './scope.service.ts'
+import { lockProcessingAttempt, releaseProcessingLane, transitionAttempt } from './state.service.ts'
 
 export interface ResearchInput {
   payload: ProcessingCommandDto

@@ -1,16 +1,18 @@
 import type { PoolClient } from 'pg'
+
 import {
   validate,
   type MediaLitViewRecipeDto,
   type ProcessingImageSelectionDto,
   type ProcessingImageSelectionItemDto,
 } from '@invimport/contracts'
-import { retainedDerivedRecipe } from './projection.ts'
+
+import type { DecodeState, ImageRole } from './image-selection-model.ts'
 import {
   selectCurrentImageSelections,
   type CurrentImageRow,
 } from './image-selections.repository.ts'
-import type { DecodeState, ImageRole } from './image-selection-model.ts'
+import { retainedDerivedRecipe } from './projection.ts'
 
 /** One confirmed image of a lot's current selection, with the derivation that crops it. */
 export interface CurrentImage {

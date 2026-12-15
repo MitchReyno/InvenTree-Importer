@@ -1,19 +1,29 @@
-import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
-import styled from 'styled-components'
-import { color, size, space, typeVar } from '#/theme/generated/tokens'
 import type { QueryKey } from '@tanstack/react-query'
-import { batchHref } from '#/navigation/batch-route'
-import { useServerScope } from '#/context'
-import { serverQueryKey } from '#/queries/scope'
+import styled from 'styled-components'
+
+import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
+
 import {
-  batchQuestions,
-  isMatchBatch,
-  batchStages,
+  EventTime,
+  Link,
+  media,
+  ProgressSegments,
+  Small,
+  StatePill,
+  WORK_STATE,
+  type WorkState,
+} from '#/components/ui'
+import { useServerScope } from '#/context'
+import { openBatchView, type OpenBatchView } from '#/header/openBatch'
+import {
   batchPaused,
+  batchQuestions,
+  batchStages,
   batchState,
+  batchStepCounts,
   countedBatchState,
   hasActiveRow,
-  batchStepCounts,
+  isMatchBatch,
   jobState,
   processingSegments,
   segmentSteps,
@@ -22,17 +32,10 @@ import {
   type BatchCounts,
   type RetainedState,
 } from '#/header/workSegments'
-import { openBatchView, type OpenBatchView } from '#/header/openBatch'
-import {
-  EventTime,
-  media,
-  Link,
-  Small,
-  ProgressSegments,
-  StatePill,
-  WORK_STATE,
-  type WorkState,
-} from '#/components/ui'
+import { batchHref } from '#/navigation/batch-route'
+import { serverQueryKey } from '#/queries/scope'
+import { color, size, space, typeVar } from '#/theme/generated/tokens'
+
 import { ResumeBatch } from './ResumeBatch'
 import { StageRow } from './StageRow'
 

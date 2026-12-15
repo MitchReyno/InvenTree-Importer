@@ -1,16 +1,18 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { appendEvent } from '#/db/authority.ts'
-import { commands } from '#/db/schema.ts'
+
 import { captureBatches } from '#/capture/schema.ts'
+import { appendEvent } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { commands } from '#/db/schema.ts'
+import { writeResult } from '#/events/interface-lines.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { heldLaneAttempts } from '#/processing/reads.service.ts'
 import { processingAttempts } from '#/processing/schema.ts'
+
 import { agentSessions, agentSlots, type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { writeResult } from '#/events/interface-lines.ts'
-import { heldLaneAttempts } from '#/processing/reads.service.ts'
 
 /**
  * How long a starting worker waits for the guest's removal proof for one held VM turn. Relays

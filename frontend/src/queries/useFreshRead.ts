@@ -1,4 +1,3 @@
-import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import {
   hashKey,
   keepPreviousData,
@@ -7,6 +6,8 @@ import {
   type QueryKey,
   type UseQueryResult,
 } from '@tanstack/react-query'
+import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+
 import { freshReads } from './fresh-reads'
 
 export type FreshPhase = 'empty' | 'cached' | 'refreshing' | 'current' | 'failed'

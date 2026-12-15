@@ -1,7 +1,8 @@
 import { BufferGeometry, Vector3, type Fog, type Mesh, type Scene } from 'three'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import { FINISHES } from './finishes'
 import type { PartType } from './part-model'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { WICK_ANCHOR } from './parts/wick'
 import { createElectronicsCurrent, HANGING_LAYER_NAME } from './scene'
 

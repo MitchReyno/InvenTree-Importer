@@ -1,14 +1,17 @@
-import { failureRun } from '#/events/failure-run.ts'
-import type { EventLog } from '#/events/log.ts'
 import { eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
+import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
+
+import { fail } from '#/capture/model.ts'
+import type { DevConfig } from '#/config.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
-import { fail } from '#/capture/model.ts'
-import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
-import type { DevConfig } from '#/config.ts'
-import { connectionStatus, type TargetProbe } from './connection.ts'
+import { failureRun } from '#/events/failure-run.ts'
+import type { EventLog } from '#/events/log.ts'
 import type { ApplyTargetView } from '#/operations/apply-target.service.ts'
+
+import { connectionStatus, type TargetProbe } from './connection.ts'
 
 type Binding = Pick<DevConfig, 'actorId' | 'targetId' | 'targetContextId'>
 

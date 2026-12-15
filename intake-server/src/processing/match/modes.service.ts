@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import {
   validate,
   type MatchBindingDto,
@@ -6,22 +7,15 @@ import {
   type SealedMatchDto,
   type StageModeDto,
 } from '@invimport/contracts'
+
 import type { MatchStage } from '#/processing/match-outcome.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import {
-  currentBinding,
-  currentOutcome,
-  decodeIdentity,
-  readMatch,
-  sameBinding,
-  searchPending,
-  type MatchRow,
-} from './state.service.ts'
-import {
-  memberSealedBinding,
   jobCurrentAttempt,
+  memberSealedBinding,
   proposalMatches,
 } from '#/processing/reads.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+
 import {
   insertAttemptMode,
   selectAcknowledgedMatchItems,
@@ -31,9 +25,18 @@ import {
   selectPendingMatchItems,
   updateModesContinued,
 } from './attempt-modes.repository.ts'
-import { selectOutcomeBasis } from './outcomes.repository.ts'
 import { selectIdentityWorkPending, selectQuestionProposals } from './identity-work.repository.ts'
 import { selectReliesOnMovedOutcome } from './match.repository.ts'
+import { selectOutcomeBasis } from './outcomes.repository.ts'
+import {
+  currentBinding,
+  currentOutcome,
+  decodeIdentity,
+  readMatch,
+  sameBinding,
+  searchPending,
+  type MatchRow,
+} from './state.service.ts'
 
 /** The mode an outcome sets for a stage, or none when it skips the stage or holds it. */
 export function stageModeOf(outcome: MatchOutcomeDto, stage: MatchStage): StageModeDto | undefined {

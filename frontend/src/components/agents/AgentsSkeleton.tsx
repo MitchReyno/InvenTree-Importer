@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import { raisedOnField, Skeleton } from '#/components/ui'
+import { color, radius, space } from '#/theme/generated/tokens'
 
 /** The Agents page in skeleton blocks, until its first read lands: the summary, then a batch. */
 export function AgentsSkeleton() {

@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
+
 import { chooseAlign, Popover, roomFor } from './Popover'
 
 test('opens a labelled popover from its trigger and returns focus on Escape', async () => {

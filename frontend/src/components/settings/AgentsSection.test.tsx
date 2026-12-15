@@ -1,9 +1,9 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { sessionList, sessionRow } from '#/test/agent-sessions'
-import { sessionListKey } from '#/agents/session-list'
 import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from 'vitest'
+
 import type {
   AgentSessionListDto,
   AgentSettingsDto,
@@ -11,15 +11,16 @@ import type {
   ProviderStatusDto,
 } from '@invimport/contracts'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
-import { useQueryClient } from '@tanstack/react-query'
-import { fixtureScope, render } from '#/test/render'
-import { serverQueryKey } from '#/queries/scope'
+
+import { sessionListKey } from '#/agents/session-list'
+import { POLL_MS as CODEX_POLL_MS, resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
+import { POLL_LIMIT_MS, POLL_MS } from '#/components/agents/useProviderStatus'
+import type { SettingsSectionId } from '#/navigation/app-route'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
-import { deferred } from '#/test/deferred'
-import type { SettingsSectionId } from '#/navigation/app-route'
-import { Settings } from './Settings'
-import { POLL_MS as CODEX_POLL_MS, resetCodexQueue } from '#/components/agents/useChatGPTSignIn'
+import { serverQueryKey } from '#/queries/scope'
+import { sessionList, sessionRow } from '#/test/agent-sessions'
+import { agentSettings, agentSettingsUpdate } from '#/test/agent-settings'
 import {
   claudeChanged,
   claudeRead,
@@ -32,9 +33,11 @@ import {
   revision,
   sentCalls,
 } from '#/test/credential-api'
-import { POLL_LIMIT_MS, POLL_MS } from '#/components/agents/useProviderStatus'
-import { agentSettings, agentSettingsUpdate } from '#/test/agent-settings'
+import { deferred } from '#/test/deferred'
 import { builtinModelCatalog } from '#/test/model-catalog'
+import { fixtureScope, render } from '#/test/render'
+
+import { Settings } from './Settings'
 
 // Readiness says whether this profile's sessions have web access; each test sets it.
 const readiness = vi.hoisted(() => {

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
+
 import {
   Id,
   schemas,
@@ -7,9 +8,11 @@ import {
   type MatchBatchAnswerDto,
   type MatchCheckDto,
 } from '@invimport/contracts'
+
 import { commandKey } from '#/api/request.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
+
 import { answerMatchBatch, answerMatchQuestion } from './answers.service.ts'
 import { checkMatches, reopenMatch } from './match.service.ts'
 import { readBatchMatch } from './read.service.ts'

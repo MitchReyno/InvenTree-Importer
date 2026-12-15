@@ -1,14 +1,16 @@
 import styled from 'styled-components'
-import { Button, KeyValue, SettingRow, Small } from '#/components/ui'
-import { color, space, typeVar } from '#/theme/generated/tokens'
-import { observationFresh, safeTargetNavigation, targetStatus } from '#/header/observations'
-import { approvalSentence, approvalTarget, designated } from '#/header/approval-target'
-import { useSharedHeaderObservations } from '#/context'
+
 import { ConnectionDot } from '#/components/masthead/ConnectionDot'
 import { IntakeConnectionLabel } from '#/components/masthead/IntakeConnectionLabel'
+import { Button, KeyValue, SettingRow, Small } from '#/components/ui'
+import { useSharedHeaderObservations } from '#/context'
+import { approvalSentence, approvalTarget, designated } from '#/header/approval-target'
+import { observationFresh, safeTargetNavigation, targetStatus } from '#/header/observations'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
+import { ApiTokenRow } from './ApiTokenRow'
 import { SettingsCard } from './SettingsCard'
 import { SettingsSection } from './SettingsSection'
-import { ApiTokenRow } from './ApiTokenRow'
 
 const SHORT_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
 

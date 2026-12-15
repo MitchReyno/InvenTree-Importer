@@ -1,24 +1,27 @@
-import { readMatchWork } from '#/processing/match/work.service.ts'
-import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import type { Pool, PoolClient } from 'pg'
+
 import {
   lotLocationGroups,
   projectRecords,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
-import { croppedVersion } from '#/media/selected-crop.ts'
+import { transaction } from '#/db/database.ts'
 import { currentImageSelections } from '#/media/image-selections.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
+import { croppedVersion } from '#/media/selected-crop.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { batchMatchIn } from '#/processing/match/read.service.ts'
-import { datasheetVersions, fillConfirmations } from './fills.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { batchMatchIn } from '#/processing/match/read.service.ts'
+import { readMatchWork } from '#/processing/match/work.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
+import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
+
+import { datasheetVersions, fillConfirmations } from './fills.ts'
 
 export interface RecordsReadOptions {
   /**

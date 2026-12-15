@@ -1,12 +1,14 @@
 import type { UseQueryResult } from '@tanstack/react-query'
+
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
   RecordExistingValuesDto,
   RecordTypeDto,
 } from '@invimport/contracts'
-import type { ExistingValuesState } from '#/records/useBatchRecords'
+
 import { DESCRIPTION_LIMIT, DescriptionField, SourceChip } from '#/components/ui'
+import type { ExistingValuesState } from '#/records/useBatchRecords'
 
 const LABELS: Partial<Record<RecordTypeDto, string>> = {
   category: 'Category description',

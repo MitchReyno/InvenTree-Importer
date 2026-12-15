@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
+
 import { setDebugMode } from '#/test/debug-mode'
+
 import { MediaNoteSummary } from './MediaNoteSummary'
 
 afterEach(() => setDebugMode(false))

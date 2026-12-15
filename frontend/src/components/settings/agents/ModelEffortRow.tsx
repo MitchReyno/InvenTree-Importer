@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
+
 import type { AgentEffortDto, AgentProviderId } from '@invimport/contracts'
-import { media, Pill, Small } from '#/components/ui'
+
 import {
   effortChoices,
   effortDropped,
@@ -12,7 +13,9 @@ import {
   type CatalogViews,
   type EffortChoice,
 } from '#/agents/model-catalog'
+import { media, Pill, Small } from '#/components/ui'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import { EffortSelect } from './EffortSelect'
 import { ModelPicker, type ModelChoice } from './ModelPicker'
 import { PROVIDER_LABEL } from './provider-form'

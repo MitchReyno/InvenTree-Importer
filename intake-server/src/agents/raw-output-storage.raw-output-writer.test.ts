@@ -1,9 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type { PoolClient } from 'pg'
+
 import type { RawOutputCaptureDto } from '@invimport/contracts'
+
 import { startRawOutputWriter, type PendingRawOutput } from '#/agents/raw-output-storage.ts'
-import { describe } from 'node:test'
 
 describe('raw-output-storage.raw-output-writer', () => {
   /** A record whose capture finishes only when it is discarded, counting the discards. */

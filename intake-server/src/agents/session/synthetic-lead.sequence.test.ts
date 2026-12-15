@@ -1,15 +1,14 @@
 // The synthetic lead's seeded sequences of Review events, and the sequences they found failing.
-import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { after, describe, test } from 'node:test'
+
+import { checked } from '@invimport/contracts/testing'
 import { executedTuples, runs, sha256Hex } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
-import { checked } from '@invimport/contracts/testing'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
-  type Photo,
-  type Reply,
-  TOOL_FAILED,
   deliveredNotice,
   leadInput,
   legacyNotice,
@@ -18,9 +17,11 @@ import {
   page,
   pinned,
   saved,
+  TOOL_FAILED,
   withCwd,
+  type Photo,
+  type Reply,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.sequence', () => {
   const OPERATOR_ID = '00000000-0000-4000-8000-0000000000aa'

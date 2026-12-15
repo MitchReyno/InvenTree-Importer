@@ -1,8 +1,10 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
+
 import type { ValidateFunction } from 'ajv/dist/2020.js'
+
 import { schemas, validationIssues } from '../../../src/index.ts'
 import { copyValidationIssues } from '../../../src/validation-issues.ts'
 import { sharedValidationSchemas } from '../../../src/validation-schemas.ts'

@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import styled, { css } from 'styled-components'
-import { color, font, size, space, typeVar } from '#/theme/generated/tokens'
+
 import { InlineEdit } from '#/forms/InlineEdit'
-import { SourceChip } from './SourceChip'
+import { color, font, size, space, typeVar } from '#/theme/generated/tokens'
+
 import { media } from './media'
+import { SourceChip } from './SourceChip'
 
 export type ValueState = 'plain' | 'edited' | 'override' | 'inherited'
 

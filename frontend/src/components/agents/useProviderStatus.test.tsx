@@ -1,13 +1,16 @@
 import { act, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
+
 import type { ProviderSignInFailuresDto, ProviderStatusDto } from '@invimport/contracts'
+
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
-import { POLL_MS, useProviderStatus, type ProviderStatusState } from './useProviderStatus'
+
 import { READ_FAILED } from './provider-status'
+import { POLL_MS, useProviderStatus, type ProviderStatusState } from './useProviderStatus'
 
 const CHECKED_AT = '2026-11-24T05:00:00.000Z'
 

@@ -1,13 +1,15 @@
 import styled from 'styled-components'
+
 import type { SessionHistoryAttemptDto } from '@invimport/contracts'
+
+import { RawOutputButton } from '#/components/agents/RawOutputButton'
+import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import {
-  SessionFailureDetails,
   FAILED_SESSION_STATES,
+  SessionFailureDetails,
   type FailureLoader,
 } from '#/components/agents/SessionFailureDetails'
 import { Button, EventTime } from '#/components/ui'
-import { RawOutputButton } from '#/components/agents/RawOutputButton'
-import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 
 /** How an attempt stands or ended, in words that say what happened to that attempt. */

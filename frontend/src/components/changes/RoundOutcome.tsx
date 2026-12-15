@@ -1,20 +1,23 @@
 import styled from 'styled-components'
+
+import type { ManualRunDto, PartOutputDto } from '@invimport/contracts'
+
 import {
   Banner,
+  Button,
+  DebugDetails,
   Heading,
   Link,
   Panel,
   Paragraph,
   Small,
-  Button,
-  DebugDetails,
 } from '#/components/ui'
 import { Field } from '#/forms'
-import type { ManualRunDto, PartOutputDto } from '@invimport/contracts'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
+
 import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
 import { PartAttachments } from './PartAttachments'

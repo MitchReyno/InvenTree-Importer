@@ -1,11 +1,13 @@
-import { act, screen, waitFor } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
+import { act, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
+
+import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { fixtureScope, render } from '#/test/render'
+
 import { APPLICATION_FRESH_MS, useApplicationAvailable } from './useApplicationAvailable'
 
 afterEach(() => {

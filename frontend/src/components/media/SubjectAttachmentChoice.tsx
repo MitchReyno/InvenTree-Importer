@@ -1,8 +1,10 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto, MediaEditDto, MediaSnapshotDto } from '@invimport/contracts'
-import { mediaIdentityLabels } from '#/media/identity-labels'
+
 import { ChoicePicker } from '#/forms'
+import { mediaIdentityLabels } from '#/media/identity-labels'
+import { space } from '#/theme/generated/tokens'
 
 type Props = {
   batch: CaptureSnapshotDto

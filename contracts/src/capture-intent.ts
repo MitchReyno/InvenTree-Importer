@@ -1,9 +1,10 @@
 import { Type, type Static, type TSchema } from '@sinclair/typebox'
-import { Id, PositivePk, Revision } from './scalars.ts'
-import { mappedReference } from './effects.ts'
+
 import { calendarDate, captureTags, label, object } from './capture-primitives.ts'
 import { CaptureStockDefaultsEdit } from './capture-stock.ts'
 import type { CaptureContextDto, CaptureLotContextDto, CaptureSnapshotDto } from './capture.ts'
+import { mappedReference } from './effects.ts'
+import { Id, PositivePk, Revision } from './scalars.ts'
 
 /**
  * Batch settings intent. These records are retained human requests, never approved effects:

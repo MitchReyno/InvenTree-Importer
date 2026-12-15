@@ -1,11 +1,14 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+
 import type { AgentModelCatalogRefreshReceiptDto, ProviderStatusDto } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
-import { deferred } from '#/test/deferred'
-import { render } from '#/test/render'
+
 import { agentSettings } from '#/test/agent-settings'
+import { deferred } from '#/test/deferred'
 import { modelCatalog } from '#/test/model-catalog'
+import { render } from '#/test/render'
+
 import { Settings } from './Settings'
 
 vi.mock('#/debug/useReadiness', () => ({ useReadiness: () => ({ data: { web: 'available' } }) }))

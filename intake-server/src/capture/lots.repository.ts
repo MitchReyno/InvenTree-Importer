@@ -1,6 +1,8 @@
-import type { PoolClient } from 'pg'
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { captureLots } from './schema.ts'
 
 export function selectLots(client: PoolClient, batchId: string) {

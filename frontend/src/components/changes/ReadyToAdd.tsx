@@ -1,6 +1,7 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import styled from 'styled-components'
+
 import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
@@ -8,49 +9,51 @@ import type {
   PreparationNodeDto,
   PreparationTreeDto,
 } from '@invimport/contracts'
+
 import {
   byType,
   categoryTree,
+  changeLines,
   leftOutLots,
   locationTree,
   overridingLocation,
   previewNodes,
   readyLotIds,
   STATE_LABELS,
-  changeLines,
   summary,
   withTicks,
 } from '#/changes/model'
-import { MAX_SELECTED_LOTS } from '#/manual/types'
-import { batchHref } from '#/navigation/batch-route'
-import { reviewHash } from '#/operator/review-model'
-import { serverQueryKey } from '#/queries/scope'
-import { color, radius, size, space } from '#/theme/generated/tokens'
 import {
   Banner,
   Button,
   ChangeSummary,
   DebugDetails,
-  SegmentedControl,
-  StickyFooter,
-  TargetChip,
   Heading,
   Link,
+  media,
   Panel,
   Paragraph,
+  PhotoStage,
   ReadState,
+  RecordStatePill,
+  SegmentedControl,
   Skeleton,
   Small,
-  RecordStatePill,
-  PhotoStage,
-  media,
+  StickyFooter,
+  TargetChip,
 } from '#/components/ui'
-import { ChoicePicker } from '#/forms'
-import { PreparationTreeView } from './PreparationTreeView'
-import { lotCrops } from '#/processing/proposed-lots'
-import { tileFit } from '#/media/photo-frame'
 import { useServerScope } from '#/context'
+import { ChoicePicker } from '#/forms'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
+import { MAX_SELECTED_LOTS } from '#/manual/types'
+import { tileFit } from '#/media/photo-frame'
+import { batchHref } from '#/navigation/batch-route'
+import { reviewHash } from '#/operator/review-model'
+import { lotCrops } from '#/processing/proposed-lots'
+import { serverQueryKey } from '#/queries/scope'
+import { color, radius, size, space } from '#/theme/generated/tokens'
+
+import { PreparationTreeView } from './PreparationTreeView'
 
 interface Props {
   batch: CaptureSnapshotDto

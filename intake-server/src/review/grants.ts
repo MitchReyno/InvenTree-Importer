@@ -1,7 +1,8 @@
 import type { Pool } from 'pg'
+
 import { applyGrantPlan, type GrantStatement } from '#/db/grant-plan.ts'
-import { projectionGrantPlan } from '#/operations/grants.ts'
 import { executorGrantPlan } from '#/execution/grants.ts'
+import { projectionGrantPlan } from '#/operations/grants.ts'
 
 const MANUAL_TABLES = [
   'manual_review',

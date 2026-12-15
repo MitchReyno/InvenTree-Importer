@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { color, icon, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import { Button } from './Button'
 import { HelpIcon } from './icons'
 import { Popover } from './Popover'

@@ -1,5 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import {
   MAX_EXISTING_RECORDS,
   UPDATE_REQUIRED_HEADER,
@@ -7,14 +8,14 @@ import {
   type BatchRecordDto,
   type BatchRecordsDto,
 } from '@invimport/contracts'
+
 import { createServer } from '#/api/server.ts'
-import { devConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
+import { devConfig } from '#/config.ts'
+import type { ReadOperation } from '#/inventory/transport.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { registerRecords } from '#/records/routes.ts'
-import type { ReadOperation } from '#/inventory/transport.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 describe('records-existing', () => {
   const context = '00000000-0000-4000-8000-0000000000c1'

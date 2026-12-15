@@ -1,4 +1,34 @@
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { PoolClient } from 'pg'
+
+import {
+  Digest,
+  Id,
+  validate,
+  type ManualPreparationResultDto,
+  type ManualRunDto,
+  type SupportedEffectResultDto,
+} from '@invimport/contracts'
+import type { InventoryMappingDto } from '@invimport/contracts'
+import { canonical, strictJson } from '@invimport/contracts/json'
+
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { fail } from '#/capture/model.ts'
+import { partSpecReferences } from '#/capture/part-spec.ts'
+import { verifyBytes } from '#/db/authority.ts'
+import { snapshot } from '#/execution/authority.service.ts'
+import { isEffectsPlan, logicalEffectKey } from '#/execution/effects/effects-plan.ts'
+import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { decodeExecutablePlan } from '#/execution/media-plan.ts'
+import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
+import { labelBatchEvidence } from '#/media/reads.service.ts'
+
+import type { ManualConfig, ReviewBinding } from './authority.service.ts'
+import { selectLatestDispatchState } from './dispatches.repository.ts'
+import { partAttachmentsPreview, supportedEffectsPreview } from './effects-preview.ts'
+import { matchValidationDigest } from './match-receipts.service.ts'
+import { requirePreparationMedia } from './media-preparation.service.ts'
+import { evidencePreview } from './media-preview.ts'
+import { requirePartTransferReads } from './part-attachments.service.ts'
 import {
   selectPreparation,
   selectPreparationLots,
@@ -6,38 +36,9 @@ import {
   selectPreparationReviews,
   selectPrepareCommand,
 } from './preparations.repository.ts'
-import { selectPreparationReads } from './target-reads.repository.ts'
-import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectRunIdentity, selectStreamHead } from './runs.repository.ts'
-import { selectLatestDispatchState } from './dispatches.repository.ts'
-import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
-import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
-import { matchValidationDigest } from './match-receipts.service.ts'
-import { requirePartTransferReads } from './part-attachments.service.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
-import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
-import type { PoolClient } from 'pg'
-import {
-  validate,
-  Id,
-  Digest,
-  type ManualPreparationResultDto,
-  type ManualRunDto,
-  type SupportedEffectResultDto,
-} from '@invimport/contracts'
-import { canonical, strictJson } from '@invimport/contracts/json'
-import { verifyBytes } from '#/db/authority.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { fail } from '#/capture/model.ts'
-import { partSpecReferences } from '#/capture/part-spec.ts'
-import type { InventoryMappingDto } from '@invimport/contracts'
-import { decodeExecutablePlan } from '#/execution/media-plan.ts'
-import { requirePreparationMedia } from './media-preparation.service.ts'
-import { evidencePreview } from './media-preview.ts'
-import { snapshot } from '#/execution/authority.service.ts'
 import { supportedEffectResultState } from './supported-effect-result.ts'
-import type { ManualConfig } from './authority.service.ts'
-import type { ReviewBinding } from './authority.service.ts'
+import { selectPreparationReads } from './target-reads.repository.ts'
 
 function isReviewBinding(value: unknown): value is ReviewBinding {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {

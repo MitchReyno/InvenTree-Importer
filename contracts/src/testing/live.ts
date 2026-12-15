@@ -1,6 +1,7 @@
+import { Type } from '@sinclair/typebox'
+
 import type { LiveCursorDto, LiveFrameDto, LiveTopicDto } from '../live.ts'
 import { LIVE_PROTOCOL, LiveTopic } from '../live.ts'
-import { Type } from '@sinclair/typebox'
 import { CursorSequence, Id } from '../scalars.ts'
 import { checked, checkedPart } from './checked.ts'
 

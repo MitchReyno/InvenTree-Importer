@@ -1,8 +1,10 @@
 import { Fragment, type MouseEvent } from 'react'
 import styled, { css } from 'styled-components'
-import { onWholeWindow } from './field'
+
 import { color, icon, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { AiMark } from './AiMark'
+import { onWholeWindow } from './field'
 import { BackIcon } from './icons'
 import { media } from './media'
 

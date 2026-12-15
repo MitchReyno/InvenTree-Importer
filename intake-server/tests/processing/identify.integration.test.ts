@@ -1,38 +1,39 @@
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
+
 import type {
   BatchMatchDto,
   CaptureSnapshotDto,
   MatchQuestionDto,
   ProcessingInputV7Dto,
 } from '@invimport/contracts'
-import { inventoryTransport } from '#/inventory/transport.ts'
+
+import { setBatchPause } from '#/agents/pause.ts'
+import type { SessionTurn } from '#/agents/session/session-adapters.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { sessionTools } from '#/agents/tools/handlers.ts'
+import { evidenceNotes } from '#/capture/context-input.ts'
+import { sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { discardLog } from '#/events/log.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { inventoryTransport } from '#/inventory/transport.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { validationStanding } from '#/processing/match/validation.service.ts'
 import {
   matchOwningStage,
   readMatchWork,
   researchOwnedLots,
 } from '#/processing/match/work.service.ts'
-import { setBatchPause } from '#/agents/pause.ts'
-import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { sessionTools } from '#/agents/tools/handlers.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
-import { sha256 } from '#/db/authority.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
 
 describe('identify', () => {
   /** A reel the label names only by the distributor's house number, which the note resolves. */

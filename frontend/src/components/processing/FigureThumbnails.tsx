@@ -1,10 +1,13 @@
 import { useId, useRef, type CSSProperties, type KeyboardEvent } from 'react'
 import styled from 'styled-components'
+
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
+
 import { media, ratioStyle } from '#/components/ui'
 import { clampRatio } from '#/media/photo-frame'
 import { figureAspect } from '#/processing/question-figures'
 import { color, radius, ring, space } from '#/theme/generated/tokens'
+
 import { FigurePicture } from './FigurePicture'
 
 const ARROW_STEP: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 }

@@ -1,17 +1,20 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import styled from 'styled-components'
+
 import {
   AGENT_INSTRUCTION_STAGES,
   STEP_INSTRUCTIONS_MAX_CHARACTERS,
   type AgentInstructionStage,
   type AgentSettingsDto,
 } from '@invimport/contracts'
+
 import { Button, Small } from '#/components/ui'
 import { TextArea } from '#/forms'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
+
+import { STAGE_LABEL, storable } from './provider-form'
 import { SaveBar } from './SaveBar'
-import { storable, STAGE_LABEL } from './provider-form'
 import type { FieldKey, SettingsFields } from './settings-fields'
 import { useSubsectionForm, type SubsectionFormProps } from './useSubsectionForm'
 

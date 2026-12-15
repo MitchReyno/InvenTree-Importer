@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
-import { canonicalRecord } from '@invimport/contracts/json'
+
 import {
   validate,
   type CaptureSnapshotDto,
@@ -9,31 +10,37 @@ import {
   type MatchBatchAnswerDto,
   type MatchPartCandidateDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
+import { canonicalRecord } from '@invimport/contracts/json'
+
 import {
   captureInTransaction,
   lockCaptureForOperatorCommand,
   type OperatorCommandScope,
 } from '#/capture/capture.service.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
+import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+
 import { identitySources } from './identity.service.ts'
+import { updateMatchDecided, updateMatchHeld } from './match.repository.ts'
 import { notesCurrent, questionAmendmentCurrent } from './modes.service.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
+import { insertMatchAnswer, selectBatchQuestion } from './questions.repository.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import type { processingMatchQuestions } from './schema.ts'
 import {
   closeQuestion,
   lotsMedia,
-  settleOutcomeStages,
+  questionPinned,
   recordOutcome,
+  settleOutcomeStages,
   skippedStages,
   tellOutcome,
-  questionPinned,
 } from './settle.service.ts'
 import {
   adoptBinding,
@@ -45,10 +52,7 @@ import {
   searchPending,
   type MatchRow,
 } from './state.service.ts'
-import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
-import { insertMatchAnswer, selectBatchQuestion } from './questions.repository.ts'
-import { updateMatchDecided, updateMatchHeld } from './match.repository.ts'
 
 export type QuestionRow = typeof processingMatchQuestions.$inferSelect
 

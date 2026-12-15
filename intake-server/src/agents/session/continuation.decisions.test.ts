@@ -1,6 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
+
 import {
   decideContinuation,
   type ContinuationFacts,
@@ -8,7 +10,6 @@ import {
   type LotGate,
 } from '#/agents/session/continuation.ts'
 import type { GroupMember } from '#/agents/session/group-members.ts'
-import { describe } from 'node:test'
 
 describe('session-continuation', () => {
   /**

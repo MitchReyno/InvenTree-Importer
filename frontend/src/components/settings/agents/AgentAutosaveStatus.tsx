@@ -1,4 +1,5 @@
 import { AutosaveStatus, type AutosaveState } from '#/components/ui'
+
 import type { SaveState } from './useSettingsSave'
 
 const SHOWN: Record<Exclude<SaveState, 'idle'>, AutosaveState> = {

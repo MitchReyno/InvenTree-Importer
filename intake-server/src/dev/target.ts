@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 export const LOCAL_INVENTREE = {
   kind: 'local-inventree',

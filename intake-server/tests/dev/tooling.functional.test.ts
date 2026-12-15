@@ -1,23 +1,22 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import {
-  mkdtempSync,
-  mkdirSync,
-  writeFileSync,
-  readFileSync,
-  copyFileSync,
   chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
   rmSync,
   statSync,
-  existsSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { describe, test } from 'node:test'
 
 import { DOCKER_NOT_RUNNING_STATUS } from '#/dev/docker-cli.ts'
 import { FIXTURES, PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('tooling', () => {
   const owned = { 'bench-intake.owner': 'inventree-dev' }

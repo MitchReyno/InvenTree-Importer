@@ -1,29 +1,32 @@
 import styled from 'styled-components'
-import {
-  SessionFailureDetails,
-  FAILED_SESSION_STATES,
-} from '#/components/agents/SessionFailureDetails'
+
 import type { ProcessingJobDto } from '@invimport/contracts'
-import type { ProcessingClient } from '#/processing/types'
-import { RawOutputButton } from '#/components/agents/RawOutputButton'
+
 import { rawOutputReader } from '#/agents/raw-output'
-import { drawerItems, sessionSendReason } from '#/processing/session-history'
+import { RawOutputButton } from '#/components/agents/RawOutputButton'
+import {
+  FAILED_SESSION_STATES,
+  SessionFailureDetails,
+} from '#/components/agents/SessionFailureDetails'
+import { Link, ReadState, Small, VisuallyHidden } from '#/components/ui'
+import { processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 import {
   newestInboxSeq,
-  unreadPendingSends,
   UNPINNED_SESSION,
+  unreadPendingSends,
   usePendingSendKey,
   usePendingSends,
 } from '#/processing/pending-sends'
-import { useNewestHistory } from '#/processing/useSessionHistory'
-import { processingStepFor, sessionPageHref } from '#/navigation/batch-route'
-import { Link, ReadState, Small, VisuallyHidden } from '#/components/ui'
-import { space } from '#/theme/generated/tokens'
+import { drawerItems, sessionSendReason } from '#/processing/session-history'
 import { startFreshReason } from '#/processing/start-fresh'
-import { SessionChatPanel } from './SessionChatPanel'
+import type { ProcessingClient } from '#/processing/types'
+import { useNewestHistory } from '#/processing/useSessionHistory'
+import { space } from '#/theme/generated/tokens'
+
 import { STEP_LABEL } from './ProcessingParts'
-import { SessionSkeleton } from './SessionSkeleton'
+import { SessionChatPanel } from './SessionChatPanel'
 import { SessionConversation } from './SessionConversation'
+import { SessionSkeleton } from './SessionSkeleton'
 
 interface Props {
   batchId: string

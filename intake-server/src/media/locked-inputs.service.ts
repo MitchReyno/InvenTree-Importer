@@ -1,9 +1,24 @@
 import { createHash, randomUUID } from 'node:crypto'
+
 import type { PoolClient } from 'pg'
+
 import { Id } from '@invimport/contracts'
-import { canonicalMedia } from './encoding.service.ts'
+
+import type { CaptureBinding } from '#/capture/model.ts'
+import { selectOwnedCommand } from '#/db/command.repository.ts'
+
 import { blobLockCoordinates } from './blob-digest.ts'
 import { lockBlob } from './blob-locks.service.ts'
+import { mediaPinSet } from './command-inputs.service.ts'
+import { canonicalMedia } from './encoding.service.ts'
+import {
+  decodeMediaInputs,
+  resolveBatchMediaInputs,
+  resolveMediaInputScopes,
+  type MediaInputs,
+  type MediaInputVersion,
+  type MediaSubjectScope,
+} from './inputs.service.ts'
 import {
   advisoryLockInputHandle,
   selectHeldAdvisoryLock,
@@ -18,17 +33,6 @@ import {
   selectCommandBindingManifest,
   selectCommandPinSet,
 } from './pins.repository.ts'
-import { selectOwnedCommand } from '#/db/command.repository.ts'
-import {
-  resolveBatchMediaInputs,
-  resolveMediaInputScopes,
-  decodeMediaInputs,
-  type MediaInputVersion,
-  type MediaInputs,
-  type MediaSubjectScope,
-} from './inputs.service.ts'
-import type { CaptureBinding } from '#/capture/model.ts'
-import { mediaPinSet } from './command-inputs.service.ts'
 
 const lockedHandle = Symbol('locked-media-inputs')
 

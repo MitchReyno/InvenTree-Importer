@@ -1,14 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { AgentChild } from '#/agents/child.ts'
 import {
   admitClaudeSession,
   ClaudeEndedBeforeAdmission,
 } from '#/agents/session/claude-session-admission.ts'
-import { describe } from 'node:test'
 
 describe('claude-session-admission', () => {
   // web-fetch-agent is the built-in set a 2.1.319 subscription CLI reports; extra-agent is a user agent.

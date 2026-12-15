@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { type CaptureBinding } from '#/capture/model.ts'
+
 import { MAX_ATTEMPTS } from './rendition-backfill-policy.ts'
 
 export interface BackfillCandidate {

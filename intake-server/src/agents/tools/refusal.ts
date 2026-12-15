@@ -1,4 +1,5 @@
 import type { SessionToolErrorDto, ValidationIssue } from '@invimport/contracts'
+
 import { IntakeError } from '#/errors/intake-error.ts'
 
 /** A tool call refused with a typed result the agent can act on; nothing it did is kept. */

@@ -1,12 +1,13 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
-import { expect, test, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { expect, test, vi } from 'vitest'
+
 import { ServerStateProvider } from './components/query/ServerStateProvider'
+import { useServerScope } from './context'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey, serverScopeIdentity, type ServerScope } from './queries/scope'
 import { fixtureScope } from './test/render'
-import { useServerScope } from './context'
 
 function deferred<T>() {
   let complete: (value: T) => void = () => {

@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { DebugDetails, Paragraph, Small, Button, Dialog, localTime } from '#/components/ui'
+
+import type { CaptureEdit } from '#/capture/types'
+import { Button, DebugDetails, Dialog, localTime, Paragraph, Small } from '#/components/ui'
 import { OptionRow } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
-import type { CaptureEdit } from '#/capture/types'
+import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 type Part = CaptureSnapshotDto['parts'][number]
 type Observation = CaptureSnapshotDto['observations'][number]

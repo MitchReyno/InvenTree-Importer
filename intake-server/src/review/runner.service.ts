@@ -1,26 +1,29 @@
-import type { Pool } from 'pg'
-import { publishManualRun } from './events.service.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
+import type { Pool } from 'pg'
+
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { database, transaction } from '#/db/database.ts'
-import {
-  lockWorkflowDispatch,
-  setDispatchState,
-  selectUndeliveredDispatches,
-  settleDispatch,
-  settleRunningDispatch,
-} from './dispatches.repository.ts'
+
 import { verifyBytes } from '#/db/authority.ts'
+import { database, transaction } from '#/db/database.ts'
 import { loadRun, snapshot } from '#/execution/authority.service.ts'
+import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import {
   verificationOnlySelection,
   verifyEarlierRun,
 } from '#/execution/verification-entry.service.ts'
-import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
-import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
+
+import {
+  lockWorkflowDispatch,
+  selectUndeliveredDispatches,
+  setDispatchState,
+  settleDispatch,
+  settleRunningDispatch,
+} from './dispatches.repository.ts'
+import { publishManualRun } from './events.service.ts'
 
 export interface ManualRunnerConfig {
   runnerDatabaseUrl: string

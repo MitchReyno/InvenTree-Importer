@@ -1,15 +1,17 @@
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
-import type { HeaderWorkDto } from '@invimport/contracts'
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
+import type { HeaderWorkDto } from '@invimport/contracts'
+
 import { Button, Small } from '#/components/ui'
 import { useApiClients, useServerScope } from '#/context'
 import { observationFresh } from '#/header/observations'
 import { batchPaused } from '#/header/workSegments'
 import { useAsyncAction } from '#/lifecycle/useAsyncAction'
 import { freshReads } from '#/queries/fresh-reads'
-import { readAfterHint, useReadAfterHint } from '#/queries/useReadAfterHint'
 import { serverQueryKey } from '#/queries/scope'
+import { readAfterHint, useReadAfterHint } from '#/queries/useReadAfterHint'
+import { color, space, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
   batchId: string

@@ -1,8 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { readFile } from 'node:fs/promises'
+import { describe, test } from 'node:test'
+
+import { validate } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
+
 import {
   appendEvent,
   CommandPayloadConflict,
@@ -10,13 +13,11 @@ import {
   sha256,
   verifyBytes,
 } from '#/db/authority.ts'
-import { migrate } from '#/operations/migrate.service.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { streams } from '#/db/schema.ts'
 import { grantFoundation } from '#/operations/grants.ts'
-import { readFile } from 'node:fs/promises'
-import { canonical } from '@invimport/contracts/json'
-import { validate } from '@invimport/contracts'
-import { describe } from 'node:test'
+import { migrate } from '#/operations/migrate.service.ts'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('foundation', () => {
   test('real PG migration, deferred target cycle, wrong-parent FK, digest length and append-only authority', async () => {

@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { after, before, test } from 'node:test'
+import { after, before, describe, test } from 'node:test'
+
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import sharp from 'sharp'
+
 import {
   HISTORY_HEADER,
   type MediaReceiptDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
-import { researchProcessingFixture } from '#test/support/research-processing.ts'
-import { literalResearchPdf } from '#test/support/research-input.ts'
-import { processingCheckpoint } from '#test/support/processing-process.ts'
-import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { describe } from 'node:test'
+import { decodeQueuedMedia } from '#test/support/media-decode.ts'
+import { processingCheckpoint } from '#test/support/processing-process.ts'
+import { literalResearchPdf } from '#test/support/research-input.ts'
+import { researchProcessingFixture } from '#test/support/research-processing.ts'
 
 describe('research-processing', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>

@@ -1,28 +1,28 @@
 // The synthetic lead's counts and /6 estimates when the operator edits a reading or note.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
-  EMPTY_BATCH,
-  LOT_PAGE,
-  PHOTO,
-  type Photo,
-  type Reply,
-  STALE,
-  TOOL_FAILED,
   batchView,
   deliveredNotice,
+  EMPTY_BATCH,
   leadInput,
+  LOT_PAGE,
   lotId,
   page,
+  PHOTO,
   pinned,
   saved,
   scripted,
+  STALE,
+  TOOL_FAILED,
   viewing,
   withCwd,
+  type Photo,
+  type Reply,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.counts', () => {
   test('a /6 lot retried after the operator edited its counted observation is given no count', async () => {

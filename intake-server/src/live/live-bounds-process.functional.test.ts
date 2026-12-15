@@ -1,12 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { describe, test } from 'node:test'
+
 import WebSocket from 'ws'
+
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
-import { captureProcess } from '#test/support/capture-process.ts'
+
 import { LIVE_PROJECTION_APPLICATION, PROJECTION_DEADLINE_MS } from '#/live/projection-gate.ts'
-import { describe } from 'node:test'
+import { captureProcess } from '#test/support/capture-process.ts'
 
 describe('live-bounds-process', () => {
   /** Opens a socket and subscribes to every batch; resolves once the subscription is sent. */

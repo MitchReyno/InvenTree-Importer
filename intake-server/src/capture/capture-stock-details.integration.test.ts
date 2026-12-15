@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import {
   effectiveLotStock,
   lotStockSelections,
@@ -12,12 +13,12 @@ import {
   type ProcessingSnapshotDto,
   type RestructureDto,
 } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+
 import { captureService, lockCaptureForOperatorCommand } from '#/capture/capture.service.ts'
+import { CaptureError } from '#/capture/model.ts'
 import { applyRestructure } from '#/capture/operator-commands.service.ts'
 import { transaction } from '#/db/database.ts'
-import { CaptureError } from '#/capture/model.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('capture-stock-details', () => {
   type Repo = ReturnType<typeof captureService>

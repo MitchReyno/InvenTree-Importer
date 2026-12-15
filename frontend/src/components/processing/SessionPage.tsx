@@ -1,38 +1,41 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
-import { IntakeRequestError } from '@invimport/contracts/client'
+
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
-import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
-import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
+import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
+import { Banner, Button, FilterChips, Link, media, Small } from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
+import { continuationEnded } from '#/processing/continuation'
+import {
+  newestInboxSeq,
+  UNPINNED_SESSION,
+  unreadPendingSends,
+  usePendingSendKey,
+  usePendingSends,
+} from '#/processing/pending-sends'
 import {
   conversation,
   filterCount,
   sessionSendReason,
   type ConversationFilter,
 } from '#/processing/session-history'
-import { useSessionPageHistory } from '#/processing/useSessionHistory'
-import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
-import type { ProcessingClient } from '#/processing/types'
-import { space } from '#/theme/generated/tokens'
-import { startFreshReason } from '#/processing/start-fresh'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
+import { startFreshReason } from '#/processing/start-fresh'
+import type { ProcessingClient } from '#/processing/types'
+import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
+import { useSessionPageHistory } from '#/processing/useSessionHistory'
+import { space } from '#/theme/generated/tokens'
+
+import { STEP_LABEL } from './ProcessingParts'
 import { SessionChatPanel } from './SessionChatPanel'
-import { continuationEnded } from '#/processing/continuation'
-import {
-  newestInboxSeq,
-  unreadPendingSends,
-  UNPINNED_SESSION,
-  usePendingSendKey,
-  usePendingSends,
-} from '#/processing/pending-sends'
 import { SessionConversation } from './SessionConversation'
-import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
+import { SessionPageHeader } from './SessionPageHeader'
 import { SessionPagePanels } from './SessionPagePanels'
 import { SessionSkeleton } from './SessionSkeleton'
-import { STEP_LABEL } from './ProcessingParts'
 
 const FILTERS: { id: ConversationFilter; label: string }[] = [
   { id: 'all', label: 'All' },

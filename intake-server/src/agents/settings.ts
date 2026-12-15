@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto'
-import type { Pool, PoolClient } from 'pg'
+
 import { and, eq, sql } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import {
-  DEFAULT_MODEL_BEFORE_SAVE,
   AGENT_INSTRUCTION_STAGES,
   AGENT_SETTINGS_STAGES,
+  DEFAULT_MODEL_BEFORE_SAVE,
   STEP_INSTRUCTIONS_MAX_CHARACTERS,
   validate,
+  type AgentInstructionStage,
   type AgentProviderId,
   type AgentProviderSettingsDto,
   type AgentSelectionDto,
@@ -14,13 +17,14 @@ import {
   type AgentSettingsSaveReplayDto,
   type AgentSettingsUpdateDto,
   type LotsPerSessionDto,
-  type AgentInstructionStage,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
+
 import type { CaptureBinding } from '#/capture/model.ts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { fail } from '#/processing/model.ts'
 import { storableText } from '#/db/storable-text.ts'
+import { fail } from '#/processing/model.ts'
+
 import { agentProviderSettings, agentSettings, agentSettingsSaveReceipts } from './schema.ts'
 
 export const DEFAULT_SESSION_CONCURRENCY = 3

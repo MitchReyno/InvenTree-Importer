@@ -1,14 +1,16 @@
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi, type Mock } from 'vitest'
-import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
+
+import { ApiClientsProvider } from '#/context'
 import type { ProcessingClient } from '#/processing/types'
-import { fixtureScope, render } from '#/test/render'
-import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
+import { fixtureScope, render } from '#/test/render'
+
 import { TellExamine } from './TellExamine'
-import { ApiClientsProvider } from '#/context'
 
 type SendChat = NonNullable<ProcessingClient['chat']>
 

@@ -1,5 +1,7 @@
-import type { ConnectionStatusDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+
+import type { ConnectionStatusDto } from '@invimport/contracts'
+
 import { targetStatus, targetSummary, unobserved } from './observations'
 
 type Target = NonNullable<ConnectionStatusDto['target']>

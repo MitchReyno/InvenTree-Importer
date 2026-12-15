@@ -1,11 +1,13 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { readFile, writeFile, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { once } from 'node:events'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import WebSocket from 'ws'
+
 import {
   HISTORY_HEADER,
   LIVE_PROTOCOL,
@@ -13,15 +15,15 @@ import {
   type ManualRunDto,
 } from '@invimport/contracts'
 import { until } from '@invimport/test-kit/io'
-import { clientLevel } from '#test/support/client-level.ts'
-import { manualProcess } from '#test/support/manual-process.ts'
-import { isolatedDatabase } from '#test/support/database.ts'
-import { ownedPgTools } from '#test/support/pg-tools.ts'
-import { backupArchive, restoreArchive } from '#/operations/archive.service.ts'
-import { startApply } from '#/execution/supervisor.ts'
-import { ExternalGate } from '#/execution/ownership.service.ts'
+
 import { loadRun } from '#/execution/authority.service.ts'
-import { describe } from 'node:test'
+import { ExternalGate } from '#/execution/ownership.service.ts'
+import { startApply } from '#/execution/supervisor.ts'
+import { backupArchive, restoreArchive } from '#/operations/archive.service.ts'
+import { clientLevel } from '#test/support/client-level.ts'
+import { isolatedDatabase } from '#test/support/database.ts'
+import { manualProcess } from '#test/support/manual-process.ts'
+import { ownedPgTools } from '#test/support/pg-tools.ts'
 
 describe('operations-recovery', () => {
   async function setActivation(gateRoot: string, enabled: boolean) {

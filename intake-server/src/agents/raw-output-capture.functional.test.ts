@@ -1,16 +1,18 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { once } from 'node:events'
 import { closeSync, constants, openSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { describe, test, type TestContext } from 'node:test'
 import { promisify } from 'node:util'
+
 import type { AgentSelectionDto, RawOutputCaptureDto } from '@invimport/contracts'
+
 import {
   AgentChild,
   DEFAULT_LIMITS,
@@ -25,7 +27,6 @@ import {
   type SessionTurn,
 } from '#/agents/session/session-adapters.ts'
 import { rawOutputRoute } from '#/agents/session/session-raw-output.ts'
-import { describe } from 'node:test'
 
 describe('raw-output-capture', () => {
   const KIB = 1024

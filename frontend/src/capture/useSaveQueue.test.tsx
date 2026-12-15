@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import { useSaveQueue } from './useSaveQueue'
 
 test('the mounted queue still dispatches after StrictMode replays its effects', () => {

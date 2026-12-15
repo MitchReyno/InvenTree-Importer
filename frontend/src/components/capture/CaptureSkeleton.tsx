@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import { media, raisedOnField, Skeleton } from '#/components/ui'
+import { color, radius, space } from '#/theme/generated/tokens'
 
 /** Capture's layout in skeleton blocks, until the batch is read: batch settings, then evidence. */
 export function CaptureSkeleton() {

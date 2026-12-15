@@ -1,21 +1,22 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { lotItemCount, type CaptureSnapshotDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { leadSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
-import { transaction } from '#/db/database.ts'
-import { devConfig } from '#/config.ts'
-import { inboxProjection } from '#/inbox/projection.ts'
-import { grantManual } from '#/review/grants.ts'
-import { mediaSnapshot } from '#/media/read.service.ts'
+
 import {
   proposeLot,
   recordObservation,
   regroup,
   type LeadWriter,
 } from '#/capture/evidence-observations.service.ts'
-import { describe } from 'node:test'
+import { devConfig } from '#/config.ts'
+import { transaction } from '#/db/database.ts'
+import { inboxProjection } from '#/inbox/projection.ts'
+import { mediaSnapshot } from '#/media/read.service.ts'
+import { grantManual } from '#/review/grants.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { leadSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
 
 describe('evidence-observations', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

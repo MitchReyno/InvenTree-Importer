@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
+
 import { agentSettings } from '#/test/agent-settings'
+
 import { providerFormUpdate, providerFormValues, turnOff, turnOn } from './provider-form'
 
 const both = agentSettings(

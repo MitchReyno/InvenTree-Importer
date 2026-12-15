@@ -4,12 +4,14 @@ import {
   type ResearchEvidenceChunkDto,
   type ResearchEvidenceReadDto,
 } from '@invimport/contracts'
-import { decodeMediaInputs } from '#/media/inputs.service.ts'
+
 import { sha256 } from '#/db/authority.ts'
 import { MAX_UPLOAD_BYTES } from '#/media/blob-store.service.ts'
+import { decodeMediaInputs } from '#/media/inputs.service.ts'
+
+import { awaitResearchResult } from './abort.ts'
 import { assertResearchActive, refuseResearch } from './errors.ts'
 import { MAX_RESEARCH_CHUNK_BYTES } from './limits.ts'
-import { awaitResearchResult } from './abort.ts'
 
 export type EvidenceByteReader = (versionId: string) => Promise<Buffer>
 

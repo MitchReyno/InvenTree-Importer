@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { once } from 'node:events'
 import { chmod, lstat, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { once } from 'node:events'
+import { DatabaseSync } from 'node:sqlite'
+
+import { retireOwnerDecoders } from './decoder-cleanup.ts'
 import { createDecoderDispatcher } from './decoder-dispatcher.ts'
 import { launchDecoder } from './docker-decoder.ts'
-import { retireOwnerDecoders } from './decoder-cleanup.ts'
 import { localSlots } from './local-launcher.ts'
 import { ownerFailureMessage } from './stop-report.ts'
 

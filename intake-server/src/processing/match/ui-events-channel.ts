@@ -1,6 +1,8 @@
 import type { Pool } from 'pg'
-import type { Clock } from '#/time/clock.ts'
+
 import { discardClient } from '#/db/database.ts'
+import type { Clock } from '#/time/clock.ts'
+
 import type { SubscribeToCommits } from './sweep-schedule.ts'
 
 /** Notified once by each committed transaction that appends events (migration 0076). */

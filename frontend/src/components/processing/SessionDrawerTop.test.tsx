@@ -1,9 +1,12 @@
 import { screen, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
+
 import { createServerQueryClient } from '#/queries/client'
 import { render } from '#/test/render'
-import { H, at, attemptHeader, history, status } from '#/test/session-history'
+import { at, attemptHeader, H, history, status } from '#/test/session-history'
+
 import { SessionDrawerTop } from './SessionDrawerTop'
 
 const job = {

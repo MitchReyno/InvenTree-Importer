@@ -1,13 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { HISTORY_HEADER } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
+
 import { captureProcess } from '#test/support/capture-process.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 describe('inventory-credential-process', () => {
   const PLANTED = 'planted-replacement-0123456789abcdef'

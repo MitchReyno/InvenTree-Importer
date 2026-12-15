@@ -1,7 +1,9 @@
 import styled from 'styled-components'
+
 import type { SessionFailureSummaryDto } from '@invimport/contracts'
-import { EventTime } from '#/components/ui'
+
 import { failureHeadline } from '#/agents/session-list'
+import { EventTime } from '#/components/ui'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 
 /**

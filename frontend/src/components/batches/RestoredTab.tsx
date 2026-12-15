@@ -1,13 +1,14 @@
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+
 import type { SettingsPorts } from '#/capture/types'
-import type { ManualClient, ManualStage } from '#/manual/types'
-import type { BatchRoute } from '#/navigation/batch-route'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import { ProcessingStage } from '#/components/processing/ProcessingStage'
 import { ManualWorkspace } from '#/components/review/ManualWorkspace'
-import { ReviewMapStage } from '#/components/review/ReviewMapStage'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
+import { ReviewMapStage } from '#/components/review/ReviewMapStage'
 import { useApiClients } from '#/context'
+import type { ManualClient, ManualStage } from '#/manual/types'
+import type { BatchRoute } from '#/navigation/batch-route'
 
 /**
  * The tabs that can show a batch read-only while Capture's read is still landing. Processing,

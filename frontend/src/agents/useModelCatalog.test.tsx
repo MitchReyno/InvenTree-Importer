@@ -1,13 +1,16 @@
-import { act, renderHook } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import type { AgentModelCatalogDto } from '@invimport/contracts'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
-import { fixtureScope } from '#/test/render'
 import { CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
+import { fixtureScope } from '#/test/render'
+
 import { useModelCatalog, type ModelCatalogSource } from './useModelCatalog'
 
 beforeEach(() => {

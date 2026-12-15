@@ -1,7 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+
 import { isMediaLabel, isMediaSourceSize, type MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+
 import { useWriteGate } from '#/context'
+import { useMountedRef } from '#/lifecycle/useMountedRef'
 import {
   HistoryChanged,
   isWriteGateError,
@@ -9,7 +12,6 @@ import {
   WritesBlocked,
 } from '#/lifecycle/write-gate'
 import { classifyFailure } from '#/operator/command-failure'
-import { useMountedRef } from '#/lifecycle/useMountedRef'
 
 export type UploadKind = 'photos' | 'document'
 

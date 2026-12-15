@@ -1,20 +1,22 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import { agentSessions } from '#/agents/schema.ts'
 import type { PoolClient } from 'pg'
+
 import {
   MAX_HEADER_BATCH_STEPS,
   type HeaderWorkDto,
   type ProcessingActivityDto,
 } from '@invimport/contracts'
+
+import { agentSessions } from '#/agents/schema.ts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { processingSummary } from '#/processing/read.service.ts'
 import { unclaimedJobs } from '#/processing/job-state.service.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { readMatchWork } from '#/processing/match/work.service.ts'
-import { jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
+import { processingSummary } from '#/processing/read.service.ts'
+import { jobOpenCounts, jobStages } from '#/processing/reads.service.ts'
+import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 

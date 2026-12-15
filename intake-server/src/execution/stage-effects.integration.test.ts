@@ -1,6 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { transaction } from '#/db/database.ts'
 import { reserveApprovedStock } from '#/execution/authority.service.ts'
 import { logicalEffectKey, partSpecDigest } from '#/execution/effects/effects-plan.ts'
@@ -9,11 +10,10 @@ import {
   gapsFillKey,
   partImageKey,
 } from '#/execution/effects/stage-effects-plan.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { stageEffectsFixture } from '#test/support/stage-effects.ts'
-import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { describe } from 'node:test'
 
 describe('stage-effects', () => {
   const pdf = (label: string) => Buffer.from(`%PDF-1.7\n% ${label}\n%%EOF\n`)

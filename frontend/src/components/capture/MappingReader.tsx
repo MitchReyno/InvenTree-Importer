@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import type { CaptureObserve } from '#/capture/types'
+
 import type { InventoryModelDto } from '@invimport/contracts'
-import { Small, Button } from '#/components/ui'
+
+import type { CaptureObserve } from '#/capture/types'
+import { Button, Small } from '#/components/ui'
 import { Input, Label, Select } from '#/forms'
 
 export function MappingReader({ observe }: { observe: CaptureObserve }) {

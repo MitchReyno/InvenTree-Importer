@@ -1,4 +1,5 @@
 import type { BriefEntryDto, SealedBriefDto } from '@invimport/contracts'
+
 import {
   BRIEF_OPENING_MAX_BYTES,
   openingBrief,

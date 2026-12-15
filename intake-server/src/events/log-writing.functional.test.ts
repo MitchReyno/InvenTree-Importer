@@ -1,9 +1,9 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { describe } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
 import { TURN_CLAIMED_MARKER } from '#/agents/shared-vm/turn-claimed.ts'
 
 describe('log-writing', () => {

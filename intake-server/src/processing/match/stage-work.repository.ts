@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import type { MatchStage } from '#/processing/match-outcome.ts'
 
 export function lockStageJob(

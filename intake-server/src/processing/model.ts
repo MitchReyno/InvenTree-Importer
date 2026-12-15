@@ -1,4 +1,5 @@
 import {
+  validate,
   type AgentSelectionDto,
   type CaptureSnapshotDto,
   type ProcessingCommandDto,
@@ -13,9 +14,9 @@ import {
   type ProcessingQuestionSpecDto,
   type SealedMatchDto,
   type SessionStateDto,
-  validate,
 } from '@invimport/contracts'
 import { canonical, canonicalRecord, strictJson } from '@invimport/contracts/json'
+
 import { nativeInstructionDigest, nativeProfileId } from '#/agents/policy.ts'
 import {
   automationIntentNotes,
@@ -27,6 +28,7 @@ import { IntakeError } from '#/errors/intake-error.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { MAX_RESEARCH_SOURCE_URLS } from '#/research/limits.ts'
 import { canonicalSourceUrl } from '#/research/source-policy.ts'
+
 import {
   instructionDigest,
   instructionVersion,

@@ -1,10 +1,12 @@
 import {
   isDraftReference,
-  type CaptureSnapshotDto,
   type CapturePartSpecDto,
+  type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { companiesFor, referenceTo } from '#/records/model'
+
 import { ChoicePicker, Input, Label } from '#/forms'
+import { companiesFor, referenceTo } from '#/records/model'
+
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Company = NonNullable<CapturePartSpecDto['manufacturer']>['company']

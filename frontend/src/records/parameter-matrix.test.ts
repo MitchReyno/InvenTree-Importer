@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+
 import { parameterMatrix } from './parameter-matrix'
 
 const ref = (id: string, pk: string, model: string) => ({

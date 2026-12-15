@@ -1,9 +1,12 @@
 import styled from 'styled-components'
+
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
+
 import { PhotoStage, SourceChip } from '#/components/ui'
-import { evidenceWords } from '#/operator/value-evidence'
 import { observationCrop } from '#/media/types'
+import { evidenceWords } from '#/operator/value-evidence'
 import { space } from '#/theme/generated/tokens'
+
 import { CropFallback } from './CropFallback'
 import { EntryCrop } from './history-styles'
 

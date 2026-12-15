@@ -1,9 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import type { MediaSnapshotDto } from '@invimport/contracts'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { fixtureScope } from '#/test/render'
+
 import type { MediaClient } from './types'
 import { useEvidenceWorkspace } from './useEvidenceWorkspace'
 

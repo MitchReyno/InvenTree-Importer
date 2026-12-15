@@ -1,9 +1,11 @@
 import styled, { css } from 'styled-components'
+
 import { color, size, space, typeVar } from '#/theme/generated/tokens'
-import { media } from './media'
-import { Badge, type CountTone } from './Pill'
+
 import { Spinner } from './Loading'
+import { media } from './media'
 import { hoverTransition } from './motion'
+import { Badge, type CountTone } from './Pill'
 import { WORK_STATE, type WorkState } from './StatePill'
 
 /** A tab's one count: the number or progress it shows, its words when read, and its tone. */

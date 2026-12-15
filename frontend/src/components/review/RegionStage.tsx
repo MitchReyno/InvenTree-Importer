@@ -1,13 +1,15 @@
-import Moveable from 'react-moveable'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Moveable from 'react-moveable'
 import styled from 'styled-components'
+
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
-import { previewImage } from '#/media/images'
-import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
-import { Button, HelpButton, PhotoBackdrop, Small, ratioStyle } from '#/components/ui'
-import { Input, Label, Select } from '#/forms'
-import { useReportDirty } from '#/navigation/useReportDirty'
+
 import type { CaptureEdit } from '#/capture/types'
+import { Button, HelpButton, PhotoBackdrop, ratioStyle, Small } from '#/components/ui'
+import { Input, Label, Select } from '#/forms'
+import { previewImage } from '#/media/images'
+import { useReportDirty } from '#/navigation/useReportDirty'
+import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 type Evidence = MediaSnapshotDto['evidence'][number]
 type Box = { x: number; y: number; width: number; height: number }

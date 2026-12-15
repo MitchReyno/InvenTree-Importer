@@ -1,7 +1,9 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorAttachmentRecoveries } from '#/execution/schema.ts'
+
 import type { AttachmentJournalContext } from './model.ts'
 
 export const attachmentRecoveryColumns = {

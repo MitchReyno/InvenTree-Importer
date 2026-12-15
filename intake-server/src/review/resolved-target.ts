@@ -1,4 +1,5 @@
 import type { ManualEffectDto, ResolvedTarget } from '@invimport/contracts'
+
 import { logicalEffectKey, type PartBinding } from '#/execution/effects/effects-plan.ts'
 
 /**

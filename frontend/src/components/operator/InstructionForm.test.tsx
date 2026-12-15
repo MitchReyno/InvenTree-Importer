@@ -1,9 +1,12 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+
 import type { OperatorReviewClient } from '#/operator/types'
 import { render } from '#/test/render'
+
 import { InstructionForm } from './InstructionForm'
 
 const batch = { id: 'batch-1', revision: '4' } as CaptureSnapshotDto

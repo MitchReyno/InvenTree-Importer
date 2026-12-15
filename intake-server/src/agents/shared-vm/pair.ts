@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import { createPrivateKey, X509Certificate } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /**

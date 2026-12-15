@@ -1,23 +1,13 @@
 import { describe, expect, it } from 'vitest'
+
 import type { SessionContinuationDto } from '@invimport/contracts'
+
 import {
-  appendOlderPage,
-  railMarks,
-  citedSources,
-  conversation,
-  drawerItems,
-  earlierAttemptsOf,
-  sessionSendReason,
-  mergeNewestPage,
-  shownUnder,
-  viewedPhotos,
-} from './session-history'
-import {
-  attemptHeader,
   at,
+  attemptHeader,
+  briefRef,
   chat,
   H,
-  briefRef,
   history,
   input,
   observation,
@@ -27,6 +17,19 @@ import {
   reply,
   status,
 } from '#/test/session-history'
+
+import {
+  appendOlderPage,
+  citedSources,
+  conversation,
+  drawerItems,
+  earlierAttemptsOf,
+  mergeNewestPage,
+  railMarks,
+  sessionSendReason,
+  shownUnder,
+  viewedPhotos,
+} from './session-history'
 
 const ids = (items: { id: string }[]) => items.map((item) => item.id)
 

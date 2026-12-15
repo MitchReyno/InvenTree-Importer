@@ -1,17 +1,20 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
+
 import type { ProcessingQuestionDto } from '@invimport/contracts'
-import { render } from '#/test/render'
+
+import { answeredLine, newestAnsweredFirst } from '#/processing/answered-line'
 import {
   answered,
   choiceQuestion,
   fullAnswer,
-  quantityQuestion,
   Q,
+  quantityQuestion,
 } from '#/test/answered-questions'
-import { answeredLine, newestAnsweredFirst } from '#/processing/answered-line'
 import { F, figuresQuestion, wornSuffixFigures } from '#/test/question-figures'
+import { render } from '#/test/render'
+
 import { AnsweredQuestions } from './AnsweredQuestions'
 import { ClosedQuestion } from './ClosedQuestion'
 

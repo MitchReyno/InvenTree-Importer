@@ -1,46 +1,48 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import type { Pool } from 'pg'
+
 import type {
   AgentSessionListDto,
   ProcessingSnapshotDto,
   SessionHistoryDto,
   SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
-import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
-import { call, running, withClients, type StageToolResult } from '#test/support/stage-sessions.ts'
-import { transaction } from '#/db/database.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
-import { childImageOperations } from '#test/support/decoder-child.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import { settlePendingSearches, tellOutcome } from '#/processing/match/settle.service.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
-import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
-import { cancelProcessing } from '#/processing/jobs.service.ts'
-import { appendSessionInbox } from '#/agents/tools/inbox.ts'
-import { lotGroupOf, notifyGroup } from '#/processing/lot-groups.service.ts'
-import { currentOutcome, readMatch } from '#/processing/match/state.service.ts'
-import { sendMatchItem } from '#/processing/match/queue.service.ts'
-import { stageModeOf } from '#/processing/match/modes.service.ts'
-import { claimGroupLots } from '#/agents/session/group-turn.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
+
 import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
+import { claimGroupLots } from '#/agents/session/group-turn.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
+import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
+import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { appendSessionInbox } from '#/agents/tools/inbox.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { transaction } from '#/db/database.ts'
+import { discardLog, recordingLog } from '#/events/log.ts'
+import { headerWork, type HeaderReadConfig } from '#/header/work.ts'
+import { cancelProcessing } from '#/processing/jobs.service.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { lotGroupOf, notifyGroup } from '#/processing/lot-groups.service.ts'
 import {
   claimLotWork,
-  finishLotWork,
   finishedIn,
+  finishLotWork,
   queueLotWork,
   settleFailedGroup,
 } from '#/processing/lot-work.service.ts'
-import { discardLog, recordingLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { stageModeOf } from '#/processing/match/modes.service.ts'
+import { sendMatchItem } from '#/processing/match/queue.service.ts'
+import { settlePendingSearches, tellOutcome } from '#/processing/match/settle.service.ts'
+import { currentOutcome, readMatch } from '#/processing/match/state.service.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
+import { childImageOperations } from '#test/support/decoder-child.ts'
+import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { call, running, withClients, type StageToolResult } from '#test/support/stage-sessions.ts'
 
 describe('lot-groups', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>

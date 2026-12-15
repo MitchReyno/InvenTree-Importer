@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import {
   SESSION_FAILURE_CODES,
   UNINFORMATIVE_FAILURE_CODES,
@@ -8,14 +9,15 @@ import {
   type SessionFailureDto,
   type SessionFailureSummaryDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+
 import { recoveryFor } from '#/agents/failure-model.ts'
 import { readContinuations, viewKey, type ContinuationView } from '#/agents/session/continuation.ts'
 import { groupMembers } from '#/agents/session/group-members.ts'
-import { transaction } from '#/db/database.ts'
-import { fail } from '#/processing/model.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
+import { transaction } from '#/db/database.ts'
 import type { EventLog } from '#/events/log.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { fail } from '#/processing/model.ts'
 
 const MAX_DIAGNOSTIC_BYTES = 16 * 1024
 

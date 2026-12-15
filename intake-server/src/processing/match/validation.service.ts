@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+
 import { targetAgrees } from '@invimport/contracts'
 import type {
   DecidedTarget,
@@ -8,18 +8,22 @@ import type {
   MatchOutcomeDto,
   ResolvedTarget,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+import { strictJson } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
+
 import { identitySources } from './identity.service.ts'
 import { searchable } from './keys.ts'
 import { contributionApprovals, type ContributionApproval } from './local-reads.service.ts'
 import { identityWorkPending } from './modes.service.ts'
 import { decidedTarget, outcomeTarget, type MatchResult } from './outcome.ts'
-import { decodeQuestionContent } from './stored-question.ts'
+import { selectQuestion } from './questions.repository.ts'
 import { contributionHitOf, remoteCandidates } from './search.service.ts'
+import { selectSearch } from './searches.repository.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -32,8 +36,7 @@ import {
   type MatchRequest,
   type MatchRow,
 } from './state.service.ts'
-import { selectSearch } from './searches.repository.ts'
-import { selectQuestion } from './questions.repository.ts'
+import { decodeQuestionContent } from './stored-question.ts'
 
 /** The Match state a lot's validation was built from, which approval checks is still the lot's. */
 export interface ValidationPin {

@@ -1,12 +1,14 @@
-import { registerSecret } from '#/redaction/secrets.ts'
 import { readFile, stat } from 'node:fs/promises'
-import { NativeSessionError } from '#/agents/failure-model.ts'
+import { join } from 'node:path'
+
 import { containerOomKills } from '#/agents/container-memory.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { nativeDriver } from '#/agents/session/turn-runtime.ts'
-import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import { join } from 'node:path'
+import { registerSecret } from '#/redaction/secrets.ts'
+
 import { TOKEN_FILENAME } from './claude-token-reader.ts'
 import { keepClaudeTranscripts } from './claude-transcripts.ts'
 import { startMcpProxy } from './mcp-proxy.ts'

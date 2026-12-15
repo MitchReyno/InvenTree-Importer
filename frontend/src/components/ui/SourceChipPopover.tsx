@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { color, space, type } from '#/theme/generated/tokens'
+
 import { Button } from './Button'
 import { Pill, type PillTone } from './Pill'
 import { Small } from './primitives'

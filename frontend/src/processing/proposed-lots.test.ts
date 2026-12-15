@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
+
 import { lotCrops, proposedLots } from './proposed-lots'
 
 const batchId = 'b0000000-0000-4000-8000-000000000001'

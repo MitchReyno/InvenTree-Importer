@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import { Panel, Skeleton } from '#/components/ui'
+import { space } from '#/theme/generated/tokens'
 
 /** Images' gallery in skeleton blocks, until the retained media is read. */
 export function ProcessingImagesSkeleton() {

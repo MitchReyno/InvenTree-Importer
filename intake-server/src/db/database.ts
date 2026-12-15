@@ -1,7 +1,9 @@
 import type { EventEmitter } from 'node:events'
-import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
+
 import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
+import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
+
 import * as schema from './schema.ts'
 
 /** Reuse the caller's connection and transaction; this adapter never checks out a client. */

@@ -1,11 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
-import { finalFrame } from '#/agents/shared-vm/turn-end.ts'
+import { describe, test } from 'node:test'
+
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
+import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
+import { finalFrame } from '#/agents/shared-vm/turn-end.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-native-outcome', () => {
   test('the policy is published before the provider turn starts', async () => {

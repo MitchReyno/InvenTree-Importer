@@ -7,6 +7,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
 import { PanZoomStage, type PanZoomHandle } from './PanZoomStage'
 
 const STAGE = { width: 500, height: 400 }

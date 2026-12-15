@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { until } from '@invimport/test-kit/io'
+
 import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import { bindManualClaimLocation } from '#/review/cutover.service.ts'
-import { manualProcess } from '#test/support/manual-process.ts'
 import {
   approved,
   cutoverFixture,
@@ -14,7 +15,7 @@ import {
   run,
   start,
 } from '#test/support/effects-cutover.ts'
-import { describe } from 'node:test'
+import { manualProcess } from '#test/support/manual-process.ts'
 
 describe('effects-cutover-scheduler', () => {
   async function drainSwitchAndVerify(options: { retainedIpv6?: boolean }) {

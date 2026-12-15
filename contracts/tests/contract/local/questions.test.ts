@@ -1,5 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { IntakeRequestError, processingClient } from '../../../generated/client.ts'
 import {
   LEGACY_QUESTION_STEP_ID,
   questionView,
@@ -9,7 +11,6 @@ import {
   type ProcessingAnswerV2Dto,
   type ProcessingQuestionDto,
 } from '../../../src/index.ts'
-import { IntakeRequestError, processingClient } from '../../../generated/client.ts'
 
 const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`
 const digest = (c: string) => c.repeat(64)

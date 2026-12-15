@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+
 import { newBatch } from '../support/batches.ts'
 
 test('a new batch keeps the note captured in it', async ({ page }) => {

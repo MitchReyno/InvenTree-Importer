@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+
 import { useOnline } from './useOnline'
 
 afterEach(() => {

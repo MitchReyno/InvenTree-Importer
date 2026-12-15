@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
+
 import { HumanNote } from '#/components/capture/HumanNote'
 import { AttachmentOutcome } from '#/components/changes/AttachmentOutcome'
 import { PartAttachments } from '#/components/changes/PartAttachments'

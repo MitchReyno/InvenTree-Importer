@@ -1,15 +1,17 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import type {
   CaptureSnapshotDto,
   MediaReceiptDto,
   MediaSnapshotDto,
   MediaVersionDto,
 } from '@invimport/contracts'
-import { fixtureScope, render } from '#/test/render'
-import type { MediaClient } from '#/media/types'
+
 import { EvidencePanel } from '#/components/capture/EvidencePanel'
+import type { MediaClient } from '#/media/types'
+import { fixtureScope, render } from '#/test/render'
 
 const batch: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',

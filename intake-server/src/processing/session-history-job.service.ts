@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import type { ProcessingConfig } from './attempts.service.ts'
 import { selectJobsWithSessionHistory } from './jobs.repository.ts'
 

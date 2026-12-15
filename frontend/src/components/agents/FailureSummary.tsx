@@ -1,7 +1,10 @@
 import styled from 'styled-components'
+
 import type { SessionFailureSummaryDto } from '@invimport/contracts'
+
 import { HelpButton } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
+
 import { FailureLine } from './FailureLine'
 
 /** A failure's cause and when, with its category's advice once, behind a help button. */

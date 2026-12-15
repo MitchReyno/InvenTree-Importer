@@ -1,11 +1,13 @@
-import { NativeSessionError } from '#/agents/failure-model.ts'
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
+
 import type { AgentSelectionDto } from '@invimport/contracts'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
 
 // Changing the qualified surface invalidates existing conversation provenance.
 const ADMISSION_POLICY = 'native-session-direct-tools/2'

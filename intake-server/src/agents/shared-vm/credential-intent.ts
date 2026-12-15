@@ -1,11 +1,12 @@
 // Finishing a recorded change (design decision 3). A change that takes more than one step records
 // its intent in `store.json` before its first effect; the steps here are each safe to repeat, so
 // the change that recorded it, the next command and the next start all finish it the same way.
+import { failureRun } from '#/events/failure-run.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+
 import type { RetireClient } from './credential-command.ts'
 import { signInContentHash } from './credential-import.ts'
 import { VersionLimitError, type PendingChange, type VersionStore } from './credential-versions.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
-import { failureRun } from '#/events/failure-run.ts'
 
 export type Removal = Extract<PendingChange, { op: 'sign_out' | 'remove_replaced' }>
 type LoginCompletion = Extract<PendingChange, { op: 'complete_login' }>

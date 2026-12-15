@@ -1,9 +1,12 @@
 import { useId } from 'react'
 import styled from 'styled-components'
+
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+
 import { Button, Small } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { space } from '#/theme/generated/tokens'
+
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]

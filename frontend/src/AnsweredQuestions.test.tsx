@@ -2,21 +2,24 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import {
   validate,
   type CaptureSnapshotDto,
   type ProcessingQuestionDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
+import { answered, choiceQuestion, fullAnswer, Q } from '#/test/answered-questions'
+import { attemptHeader, question, history as sessionHistory } from '#/test/session-history'
+
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
+import { createAnswerOutcomes } from './processing/answer-outcomes'
+import { createDrawerRestore } from './processing/drawer-restore'
+import type { ProcessingClient, ProcessingView } from './processing/types'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey, type ServerScope } from './queries/scope'
-import type { ProcessingClient, ProcessingView } from './processing/types'
-import { createDrawerRestore } from './processing/drawer-restore'
-import { createAnswerOutcomes } from './processing/answer-outcomes'
-import { answered, choiceQuestion, fullAnswer, Q } from '#/test/answered-questions'
-import { attemptHeader, history as sessionHistory, question } from '#/test/session-history'
 
 // Each test mounts the whole Processing workspace, which a busy machine renders slowly.
 vi.setConfig({ testTimeout: 15000 })

@@ -1,4 +1,6 @@
 // Wires a credential process's state into its status-only endpoint (`provider-status.ts`).
+import { discardLog, type EventLog } from '#/events/log.ts'
+
 import type { CodexAccount } from './codex-login.ts'
 import { legacyRevision } from './credential-command.ts'
 import { defaultOf, type VersionStore } from './credential-versions.ts'
@@ -9,7 +11,6 @@ import {
   type StatusProvider,
   type StatusReader,
 } from './provider-status.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
 
 /**
  * Claude's answer from its token versions: about the version asked for, or the default. The

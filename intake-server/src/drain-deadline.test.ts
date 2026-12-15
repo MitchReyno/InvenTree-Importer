@@ -1,6 +1,8 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { recordingLog } from '#/events/log.ts'
+
 import { exitAfterDrainDeadline } from './drain-deadline.ts'
 
 describe('web drain deadline', () => {

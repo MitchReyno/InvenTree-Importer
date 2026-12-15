@@ -1,26 +1,29 @@
 import type { PoolClient } from 'pg'
+
 import type {
-  StageModeDto,
   AgentSettingsDto,
   CaptureSnapshotDto,
   MatchBindingDto,
   MatchIdentityDto,
   MatchOutcomeDto,
+  StageModeDto,
 } from '@invimport/contracts'
+
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { notifyRevision } from '#/processing/currentness.service.ts'
 import { checkJobCapacity, queueJob } from '#/processing/job-queue.service.ts'
 import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.service.ts'
 import { sealedMatchFor, type MatchStage } from '#/processing/match-outcome.ts'
+import { ownProposalsCount } from '#/processing/reads.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
+
 import { bindingContinues, effectiveMatch, stageModeOf } from './modes.service.ts'
-import { notifyRevision } from '#/processing/currentness.service.ts'
-import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.service.ts'
-import { ownProposalsCount } from '#/processing/reads.service.ts'
 import { lockStageJob } from './stage-work.repository.ts'
+import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.service.ts'
 
 const STAGES: readonly MatchStage[] = ['research', 'images']
 /** Attempt states that end a stage's work; anything else is still the stage's current work. */

@@ -1,16 +1,17 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import type { SessionInputDto } from '@invimport/contracts'
-import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
-import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
-import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
+
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
-import { describe } from 'node:test'
+import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
+import { evidenceReplyLimit, Frames, guestEvidenceReplyLimit } from '#/agents/shared-vm/frames.ts'
+import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 
 describe('shared-vm-tool-client', () => {
   /**

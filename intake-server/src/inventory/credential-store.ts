@@ -1,8 +1,6 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { promisify } from 'node:util'
-import { constants, type Stats } from 'node:fs'
-import { realpathSync, statSync } from 'node:fs'
+import { constants, realpathSync, statSync, type Stats } from 'node:fs'
 import {
   lstat,
   mkdir,
@@ -15,10 +13,14 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+
 import { InventoryCredentialReplace, MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
-import type { SavedCredential } from './credential.ts'
+
 import { IntakeError } from '#/errors/intake-error.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
+
+import type { SavedCredential } from './credential.ts'
 
 /** The saved read token with the target it was checked against, alone in its file. */
 export const CREDENTIAL_FILE = 'inventory-read-token'

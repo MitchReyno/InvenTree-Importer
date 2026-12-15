@@ -1,11 +1,13 @@
-import { decoderSlots } from './local-launcher.ts'
-import { retireOwnerDecoders } from './decoder-cleanup.ts'
-import { chmod, lstat, rm } from 'node:fs/promises'
 import { once } from 'node:events'
-import { launchDecoder } from './docker-decoder.ts'
-import { createDecoderDispatcher } from './decoder-dispatcher.ts'
+import { chmod, lstat, rm } from 'node:fs/promises'
+
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
+
+import { retireOwnerDecoders } from './decoder-cleanup.ts'
+import { createDecoderDispatcher } from './decoder-dispatcher.ts'
+import { launchDecoder } from './docker-decoder.ts'
+import { decoderSlots } from './local-launcher.ts'
 
 async function main(log: EventLog) {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

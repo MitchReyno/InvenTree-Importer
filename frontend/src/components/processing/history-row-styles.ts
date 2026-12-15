@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 
 /** A history row's border marks the operator's and the app's inputs, as chat puts them right. */

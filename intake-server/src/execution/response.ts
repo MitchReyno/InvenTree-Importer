@@ -1,4 +1,5 @@
 import { strictJson } from '@invimport/contracts/json'
+
 import { pk, type StockOperation } from './plan.ts'
 
 export async function inventoryBody(

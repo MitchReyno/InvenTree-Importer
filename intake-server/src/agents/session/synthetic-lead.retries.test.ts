@@ -1,26 +1,26 @@
 // The synthetic lead's retries: failed reads and turns, and what a later turn picks up.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { syntheticLeadTurn } from '#/agents/session/synthetic-lead.ts'
 import {
-  EMPTY_BATCH,
-  LOT_PAGE,
-  PHOTO,
-  type Photo,
-  type Reply,
-  TOOL_FAILED,
   batchView,
   citedIn,
+  EMPTY_BATCH,
   evidenceId,
   leadInput,
+  LOT_PAGE,
   lotId,
+  PHOTO,
   saved,
   scripted,
+  TOOL_FAILED,
   versionId,
   withCwd,
+  type Photo,
+  type Reply,
 } from '#test/support/synthetic-lead-world.ts'
-import { describe } from 'node:test'
 
 describe('synthetic-lead.retries', () => {
   test('a batch read the server failed is tried again, so the identity cites its observation set', async () => {

@@ -1,17 +1,20 @@
 import type { Pool } from 'pg'
+
 import { validate, type ProcessingInputV3Dto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
 import type { ResearchReceiptScope } from '#/research/receipts.ts'
+
 import type { ProcessingConfig } from './attempts.service.ts'
 import { loadProcessingAuthority, processingInputIsCurrent } from './authority.service.ts'
 import { processingDependencyStatus } from './dependencies.service.ts'
+import { selectAttemptHoldingLane } from './lanes.repository.ts'
 import { processingMediaFor, readProcessingMediaScopes } from './media.service.ts'
 import type { ResearchInput } from './runner.service.ts'
-import { selectAttemptHoldingLane } from './lanes.repository.ts'
 
 export interface ResearchAttemptAccess {
   scope: ResearchReceiptScope

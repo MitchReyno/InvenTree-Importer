@@ -1,8 +1,9 @@
 // Only the guest tool container runs this entrypoint. It has no pairing or journal mount.
-import { openToolWorker, runToolWorker } from './worker-turn.ts'
 import { rawOutputEvents } from '#/agents/raw-output-events.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
 import type { EventLog } from '#/events/log.ts'
+
+import { openToolWorker, runToolWorker } from './worker-turn.ts'
 
 async function main(log: EventLog) {
   rawOutputEvents.attach(log)

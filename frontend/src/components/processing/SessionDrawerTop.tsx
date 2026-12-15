@@ -1,9 +1,11 @@
 import type { ProcessingJobDto } from '@invimport/contracts'
+
 import { processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 import { drawerAttemptOf } from '#/processing/session-history'
 import { groupLots, shownLots } from '#/processing/source'
 import type { ProcessingClient } from '#/processing/types'
 import { useNewestHistory } from '#/processing/useSessionHistory'
+
 import { SessionDrawerHeader } from './SessionDrawerHeader'
 
 export type SessionDrawerProps = {

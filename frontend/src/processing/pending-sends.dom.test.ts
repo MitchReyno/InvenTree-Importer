@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { chat, history, status } from '#/test/session-history'
+import { afterEach, describe, expect, it } from 'vitest'
+
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
+import { chat, history, status } from '#/test/session-history'
+
 import {
   clearPendingSends,
   dropScopeSends,

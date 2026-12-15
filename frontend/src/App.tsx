@@ -1,10 +1,4 @@
-import { Banner } from './components/ui/Banner'
-import { WritesBlockedNotice } from './components/ui/WritesBlockedNotice'
-import { PageTitle, Panel, Paragraph } from './components/ui/primitives'
-import { Button } from './components/ui/Button'
-import { ReadState } from './components/ui/ReadState'
-import { AppSkeleton } from './components/AppSkeleton'
-import { RouteChunkBoundary } from './components/RouteChunkBoundary'
+import { useQuery } from '@tanstack/react-query'
 import {
   lazy,
   useCallback,
@@ -16,24 +10,57 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import styled from 'styled-components'
+
 import {
   agentsClient,
   attentionClient,
   batchDefaultsClient,
-  recordsClient,
   captureClient,
   catalogueClient,
-  inboxClient,
   headerClient,
+  inboxClient,
   intakeClient,
   manualClient,
   mediaClient,
   operatorReviewClient,
   processingClient,
+  recordsClient,
 } from '@invimport/contracts/client'
-import { ServerStateProvider } from './components/query/ServerStateProvider'
+
 import { BoundaryHandoffContext, IntakeConnectionProvider, WriteGateContext } from '#/context'
+
+import { Main, PageContent } from './components/AppLayout'
+import { AppSkeleton } from './components/AppSkeleton'
+import { Batches } from './components/batches/Batches'
+import { GlobalStyle } from './components/GlobalStyle'
+import { AppMasthead } from './components/masthead/AppMasthead'
+import { HeaderStatus } from './components/masthead/HeaderStatus'
+import { IntakeConnectionLabel } from './components/masthead/IntakeConnectionLabel'
+import { MastheadBackdrop } from './components/masthead/MastheadBackdrop'
+import { LiveUpdates } from './components/operations/LiveUpdates'
+import { PageDebugPanel } from './components/operations/PageDebugPanel'
+import { RefreshSignal } from './components/operations/RefreshSignal'
+import { ServerStateProvider } from './components/query/ServerStateProvider'
+import { RouteChunkBoundary } from './components/RouteChunkBoundary'
+import { Banner } from './components/ui/Banner'
+import { Button } from './components/ui/Button'
+import { PageTitle, Panel, Paragraph } from './components/ui/primitives'
+import { ReadState } from './components/ui/ReadState'
+import { WritesBlockedNotice } from './components/ui/WritesBlockedNotice'
+import {
+  ApiClientsProvider,
+  CompactStatusContext,
+  ConfirmationProvider,
+  HeaderObservationsProvider,
+  type ApiClients,
+} from './context'
+import { useDebugMode } from './debug/debug-mode'
+import {
+  clearUnsavedDrafts,
+  hasUnsavedDrafts,
+  subscribeUnsavedDrafts,
+} from './lifecycle/unsaved-drafts'
 import {
   createWriteGate,
   HistoryChanged,
@@ -41,41 +68,17 @@ import {
   NO_DATABASE_HEADER,
   sendToIntake,
 } from './lifecycle/write-gate'
-import {
-  clearUnsavedDrafts,
-  hasUnsavedDrafts,
-  subscribeUnsavedDrafts,
-} from './lifecycle/unsaved-drafts'
+import { appPage, routeBatchId, settingsSection, settingsSubsection } from './navigation/app-route'
+import { pageWidthFor } from './navigation/batch-route'
+import { useNavigationGuard } from './navigation/useNavigationGuard'
 import { clearPending, hasPendingMessages } from './processing/pending-messages'
 import {
   clearPendingSends,
   hasAnyPendingSend,
   subscribePendingSends,
 } from './processing/pending-sends'
-import { IntakeConnectionLabel } from './components/masthead/IntakeConnectionLabel'
-import { LiveUpdates } from './components/operations/LiveUpdates'
-import { PageDebugPanel } from './components/operations/PageDebugPanel'
-import { RefreshSignal } from './components/operations/RefreshSignal'
-import { useDebugMode } from './debug/debug-mode'
 import { serverScopeIdentity } from './queries/scope'
-import { Batches } from './components/batches/Batches'
-import { GlobalStyle } from './components/GlobalStyle'
-import styled from 'styled-components'
 import { color, typeVar } from './theme/generated/tokens'
-import { Main, PageContent } from './components/AppLayout'
-import { pageWidthFor } from './navigation/batch-route'
-import { appPage, routeBatchId, settingsSection, settingsSubsection } from './navigation/app-route'
-import { HeaderStatus } from './components/masthead/HeaderStatus'
-import { AppMasthead } from './components/masthead/AppMasthead'
-import { MastheadBackdrop } from './components/masthead/MastheadBackdrop'
-import { useNavigationGuard } from './navigation/useNavigationGuard'
-import {
-  ApiClientsProvider,
-  ConfirmationProvider,
-  type ApiClients,
-  CompactStatusContext,
-  HeaderObservationsProvider,
-} from './context'
 
 const loadSettings = () =>
   import('./components/settings/Settings').then((module) => ({ default: module.Settings }))

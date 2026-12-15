@@ -1,16 +1,19 @@
 import type { Pool, PoolClient } from 'pg'
+
 import {
   BATCH_ACTIVITY_DEFAULT,
   validate,
   type BatchActivityDto,
   type BatchActivityEntryDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { jobsWithSessionHistory } from '#/processing/session-history-job.service.ts'
 import { fail } from '#/processing/model.ts'
-import { latestStatuses } from './outbox.ts'
+import { batchJobAttempts } from '#/processing/reads.service.ts'
+import { jobsWithSessionHistory } from '#/processing/session-history-job.service.ts'
+
 import { resolveHistoryEntries, type HistoryJob } from './history-entries.ts'
 import {
   INBOX_ORDER_ATTEMPT,
@@ -19,7 +22,7 @@ import {
   storedHistoryRow,
   type StoredHistoryRow,
 } from './history.ts'
-import { batchJobAttempts } from '#/processing/reads.service.ts'
+import { latestStatuses } from './outbox.ts'
 
 /** What an agent did that the app recorded; status lines become the notes, not entries. */
 const ACTION_OUTBOX_KINDS = ['observation', 'lot', 'regroup', 'proposal', 'question']

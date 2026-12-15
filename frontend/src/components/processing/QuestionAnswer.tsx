@@ -1,13 +1,16 @@
 import { useEffect, useRef } from 'react'
+
 import {
   questionView,
   type ProcessingAnswerDto,
   type ProcessingQuestionDto,
 } from '@invimport/contracts'
+
 import { batchHref } from '#/navigation/batch-route'
 import { questionStanding } from '#/processing/question-standing'
 import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { steppedAnswerInput } from '#/processing/stepped-answer'
+
 import { QuestionFigures } from './QuestionFigures'
 import { SingleAnswerForm } from './SingleAnswerForm'
 import { SteppedAnswerForm, type SteppedRefusal } from './SteppedAnswerForm'

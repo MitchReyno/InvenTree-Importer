@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto'
-import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
-import { Digest, Id, PositivePk } from '@invimport/contracts'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable } from 'node:stream'
+
+import { Digest, Id, PositivePk } from '@invimport/contracts'
+import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+
+import { IntakeError } from '#/errors/intake-error.ts'
 import {
   capabilityAdmits,
   capabilityHeldBy,
   type CapabilityKind,
   type GatedCapability,
 } from '#/execution/effects/effects-capability.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 
 export class InventoryTransportError extends IntakeError {
   readonly code = 'target_redirect_refused'

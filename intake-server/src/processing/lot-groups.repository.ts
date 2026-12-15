@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import type { LotGroupStage } from './model.ts'
 
 export function shareLineageNoWait(client: PoolClient, currentGroupLineageId: string) {

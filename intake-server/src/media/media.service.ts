@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool } from 'pg'
+
 import { validate, type MediaReceiptDto } from '@invimport/contracts'
+
+import { type CaptureBinding } from '#/capture/model.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import { type CaptureBinding } from '#/capture/model.ts'
+
+import { advanceMediaRevision, lockMediaBatch, requireUploadCapacity } from './batches.service.ts'
+import { inspectMediaType, retainBlob } from './blob-reference.service.ts'
+import { BlobStore } from './blob-store.service.ts'
+import { insertDecodeCommand } from './decode.repository.ts'
 import { idempotentMedia } from './encoding.service.ts'
 import { insertEvidence, insertVersion } from './evidence.repository.ts'
-import { insertDecodeCommand } from './decode.repository.ts'
-import { BlobStore } from './blob-store.service.ts'
 import { mediaRemovalImpact, operatorMediaSnapshot } from './read.service.ts'
-import { inspectMediaType, retainBlob } from './blob-reference.service.ts'
-import { advanceMediaRevision, lockMediaBatch, requireUploadCapacity } from './batches.service.ts'
 
 export const DECODER_BUILD = 'bench-media-decoder/1'
 

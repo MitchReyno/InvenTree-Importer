@@ -1,15 +1,18 @@
-import { useEffect } from 'react'
-import { useNavigationGuard } from '#/navigation/useNavigationGuard'
-import { withEvidence } from '#/operator/evidence-location'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
+import { useEffect } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
-import { EvidenceViewer } from './EvidenceViewer'
+
 import { mediaDisplayLabels } from '#/media/identity-labels'
+import { useNavigationGuard } from '#/navigation/useNavigationGuard'
+import { withEvidence } from '#/operator/evidence-location'
 import { setDebugMode } from '#/test/debug-mode'
-import { listedOptions, picker, pickerText } from '#/test/picker'
 import { latestLibrary, libraries, settleLibrary } from '#/test/pan-zoom-library'
+import { listedOptions, picker, pickerText } from '#/test/picker'
+
+import { EvidenceViewer } from './EvidenceViewer'
 
 vi.mock('react-zoom-pan-pinch', () => import('#/test/pan-zoom-library'))
 

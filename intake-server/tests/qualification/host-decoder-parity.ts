@@ -1,7 +1,8 @@
 // Compares the host test decoder with the decoder container on the same originals. Both routes
 // must give a complete decode, renditions and view before their summaries are compared.
 import assert from 'node:assert/strict'
-import { completeSummary, decodeSummary, decoderSamples } from '../support/decoder-samples.ts'
+
+import { completeSummary, decoderSamples, decodeSummary } from '../support/decoder-samples.ts'
 import { installHostDecoder } from '../support/host-decoder.ts'
 
 const dockerImage = process.env.INTAKE_MEDIA_DECODER_IMAGE

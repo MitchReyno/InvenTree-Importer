@@ -1,5 +1,7 @@
 import type { PoolClient } from 'pg'
+
 import { appendEvent } from '#/db/authority.ts'
+
 import { selectRunStream } from './runs.repository.ts'
 
 /** Stream lock is acquired last, after the original dispatch/command decision. */

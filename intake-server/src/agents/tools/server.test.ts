@@ -1,10 +1,12 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { fakePool } from '@invimport/test-kit/fake-pool'
+
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { recordingLog } from '#/events/log.ts'
-import { processRedactor } from '#/redaction/secrets.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { processRedactor } from '#/redaction/secrets.ts'
 
 describe('session tool server', () => {
   const token = 'A'.repeat(43)

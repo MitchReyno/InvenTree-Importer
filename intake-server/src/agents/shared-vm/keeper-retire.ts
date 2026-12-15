@@ -4,6 +4,7 @@
 import { once } from 'node:events'
 import { connect } from 'node:net'
 import { createInterface } from 'node:readline'
+
 import type { RetireClient } from './credential-command.ts'
 
 /** Where the management containers mount the keeper's retire socket's directory. */

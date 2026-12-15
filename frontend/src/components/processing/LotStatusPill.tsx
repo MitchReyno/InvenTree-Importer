@@ -1,6 +1,6 @@
-import type { SessionLotStatus } from '#/processing/source'
 import { StatePill, type WorkState } from '#/components/ui'
 import { workPill, workState } from '#/header/workSegments'
+import type { SessionLotStatus } from '#/processing/source'
 
 /** How a lot that has left the session reads: its outcome there, not its job's state now. */
 const LEFT: Record<

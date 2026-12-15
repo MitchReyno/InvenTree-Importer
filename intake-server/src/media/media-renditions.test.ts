@@ -1,14 +1,16 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import sharp from 'sharp'
-import { sha256Hex } from '@invimport/test-kit'
+
 import {
   expectedRenditionSizes,
   MEDIA_TOOLCHAIN,
   renditionDimensions,
 } from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
+
 import { parseDecoderOutput, webpDimensions } from '#/media/decoder-output.ts'
-import { describe } from 'node:test'
 
 describe('media-renditions', () => {
   function fakePng(width: number, height: number) {

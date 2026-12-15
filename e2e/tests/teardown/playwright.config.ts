@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url'
+
 import base from '../../playwright.config.ts'
 
 // The teardown test's runs: the real fixture with one trivial journey that passes or fails.

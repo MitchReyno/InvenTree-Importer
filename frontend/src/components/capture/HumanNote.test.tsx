@@ -1,8 +1,10 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
+
 import type { Snapshot } from '#/capture/types'
 import { fixtureScope, render } from '#/test/render'
+
 import { HumanNote } from './HumanNote'
 
 const batch: Snapshot = {

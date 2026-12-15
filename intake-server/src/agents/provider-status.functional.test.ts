@@ -1,33 +1,34 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { connect as connectNet } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { connect as connectNet } from 'node:net'
-import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import type { ProviderStatusDto } from '@invimport/contracts'
 import { freePort } from '@invimport/test-kit/io'
 import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
-import { processingFixture } from '#test/support/processing.ts'
-import { laneOffer, rawGuest } from '#test/support/vm-lanes.ts'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { declaredString } from '#test/support/declared-constant.ts'
-import { lotSession } from '#test/support/sessions.ts'
+
+import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
+import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+import { claudeVersionRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
 import {
   claudeStatusReader,
   codexStatusReader,
   startStatusService,
 } from '#/agents/shared-vm/credential-status.ts'
-import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
-import { claudeVersionRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
 import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
 import { lastSignInFailures } from '#/agents/sign-in-failures.ts'
-import { describe } from 'node:test'
+import { declaredString } from '#test/support/declared-constant.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
+import { laneOffer, rawGuest } from '#test/support/vm-lanes.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
 
 describe('provider-status', () => {
   const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')

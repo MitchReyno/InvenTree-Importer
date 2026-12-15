@@ -1,6 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import type {
   BatchAttentionDto,
   BatchRecordsDto,
@@ -10,14 +12,14 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { manualFixture } from '#test/support/manual.ts'
-import { leadSession, legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
-import { transaction } from '#/db/database.ts'
+
 import { issueSessionCapability } from '#/agents/tools/capability.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
+import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { describe } from 'node:test'
+import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.service.ts'
+import { manualFixture } from '#test/support/manual.ts'
+import { leadSession, legacySessionQuestion, lotSession } from '#test/support/sessions.ts'
 
 describe('attention', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

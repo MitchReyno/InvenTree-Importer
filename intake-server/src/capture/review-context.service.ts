@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import { selectDispositions, selectLatestInstructions } from './instructions.repository.ts'
 import { selectLineage, selectRetirements } from './lot-history.repository.ts'
 

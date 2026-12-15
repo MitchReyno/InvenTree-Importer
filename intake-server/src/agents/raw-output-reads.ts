@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import {
   assertRawOutputCapture,
   conforms,
@@ -7,15 +8,17 @@ import {
   type RawOutputTurnListDto,
   type RawOutputTurnSummaryDto,
 } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+
 import { transaction } from '#/db/database.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
+
 import {
   CAPTURE_MAX_BYTES,
   META_MAX_BYTES,
   RAW_OUTPUT_RETENTION_HOURS,
-  STORED_LABEL_MAX_BYTES,
   retainedSince,
+  STORED_LABEL_MAX_BYTES,
   storedKind,
 } from './raw-output-storage.ts'
 

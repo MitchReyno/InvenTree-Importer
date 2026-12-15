@@ -1,15 +1,15 @@
 // Successor sessions queued on an identity that has since changed.
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { transaction } from '#/db/database.ts'
-import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { describe, test } from 'node:test'
+
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { transaction } from '#/db/database.ts'
+import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import {
   citations,
   edit,
@@ -20,7 +20,7 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
-import { describe } from 'node:test'
+import { running } from '#test/support/stage-sessions.ts'
 
 describe('stage-outputs-successors', () => {
   test('a successor pinned to an identity resting on a broken one doesn’t start', async (t) => {

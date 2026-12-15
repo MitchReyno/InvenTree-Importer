@@ -1,12 +1,14 @@
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { Controller, useFieldArray } from 'react-hook-form'
+
 import { specReferenceLabel, type CaptureObservationDto } from '@invimport/contracts'
+
 import type { CaptureEditorValues } from '#/capture/editor-model'
-import type { Snapshot } from '#/capture/types'
-import { Small, Button } from '#/components/ui'
-import { ChoicePicker, Input, Label, Field, type PickerChoice } from '#/forms'
+import type { CaptureObserve, Snapshot } from '#/capture/types'
+import { Button, Small } from '#/components/ui'
+import { ChoicePicker, Field, Input, Label, type PickerChoice } from '#/forms'
+
 import { MappingReader } from './MappingReader'
-import type { CaptureObserve } from '#/capture/types'
 
 interface Props {
   batch: Snapshot

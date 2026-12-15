@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, type RefObject } from 'react'
+
 import type { FileDragEvent, FileDropHandlers } from './useFileDrop'
 
 type DragType = 'dragenter' | 'dragover' | 'dragleave' | 'drop'

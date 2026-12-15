@@ -1,13 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import {
   chmod,
   copyFile,
   mkdir,
-  readFile,
   readdir,
+  readFile,
   rename,
   rmdir,
   symlink,
@@ -15,25 +14,27 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
 import { promisify } from 'node:util'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { CutoverBlockedError } from '#/execution/cutover.service.ts'
-import { ExternalGate } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { ExternalGate } from '#/execution/ownership.service.ts'
 import {
-  RUNTIME_PRIVILEGES,
   activateEffectsDeployment,
   EFFECTS_ACTIVATION_ENABLED,
+  RUNTIME_PRIVILEGES,
   type EffectsActivationInput,
   type PublicationFiles,
 } from '#/operations/effects-activation.service.ts'
 import { bindManualClaimLocation, requireVerifyOnlySwitched } from '#/review/cutover.service.ts'
 import { readRunnerConfig } from '#/review/runner-config.ts'
+import { approved, dispatch, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
-import { approved, dispatch, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
 import { lotSession } from '#test/support/sessions.ts'
-import { describe } from 'node:test'
 
 describe('effects-activation', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>

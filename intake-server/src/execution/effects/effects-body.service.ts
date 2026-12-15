@@ -1,6 +1,8 @@
 import type { Pool } from 'pg'
-import { logicalEffectKey, type EffectsPlan, type EffectOperation } from './effects-plan.ts'
+
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
+
+import { logicalEffectKey, type EffectOperation, type EffectsPlan } from './effects-plan.ts'
 import { supportedStates } from './effects-state.service.ts'
 import type { EffectStep } from './effects-step.ts'
 

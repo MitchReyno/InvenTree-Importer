@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+
 import {
   validate,
   type MatchBindingDto,
@@ -7,9 +7,10 @@ import {
   type MatchKeyDto,
   type MatchOutcomeDto,
 } from '@invimport/contracts'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
-import type { processingMatches } from './schema.ts'
-import { insertSearch, selectKeysDigest, selectRequestBytes } from './searches.repository.ts'
+
 import {
   lockMatchRow,
   selectBinding,
@@ -18,6 +19,8 @@ import {
   upsertMatchSearching,
 } from './match.repository.ts'
 import { selectCurrentOutcome, selectLatestOutcome } from './outcomes.repository.ts'
+import type { processingMatches } from './schema.ts'
+import { insertSearch, selectKeysDigest, selectRequestBytes } from './searches.repository.ts'
 
 /**
  * Why a search was requested: Check again is the operator's, an amendment or a match note

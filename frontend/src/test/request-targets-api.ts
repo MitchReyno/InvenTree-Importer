@@ -1,7 +1,8 @@
 import { validationIssues, type AgentSessionListDto } from '@invimport/contracts'
 import { bootstrapReply } from '@invimport/contracts/testing'
-import { agentSettings } from './agent-settings'
+
 import { sessionList } from './agent-sessions'
+import { agentSettings } from './agent-settings'
 import { fakeIntake } from './fake-intake'
 import { builtinModelCatalog } from './model-catalog'
 

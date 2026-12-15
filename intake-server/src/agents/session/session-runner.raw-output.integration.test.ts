@@ -1,20 +1,22 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import type { Pool } from 'pg'
+
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
 import {
   runSessionTurn,
   type RawOutputTurn,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
-import { describe } from 'node:test'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
 
 describe('raw-output-runner', () => {
   /** A driver that prints one frame through a recorder, as an adapter does, then fails. */

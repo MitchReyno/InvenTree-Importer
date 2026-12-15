@@ -2,13 +2,16 @@ import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
+
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
+
 import { WriteGateContext } from '#/context'
 import { createWriteGate, HistoryChanged, UnqualifiedHistory } from '#/lifecycle/write-gate'
-import { render } from '#/test/render'
 import { uploadProgress, useUploadQueue, type UploadQueuePorts } from '#/media/useUploadQueue'
+import { render } from '#/test/render'
+
 import { MediaUpload, type EvidenceUploadHandle } from './MediaUpload'
 import { UploadTile } from './UploadTile'
 

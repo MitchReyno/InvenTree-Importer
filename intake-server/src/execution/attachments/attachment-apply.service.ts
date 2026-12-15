@@ -1,8 +1,16 @@
-import type { AttachmentWire, inventoryTransport } from '#/inventory/transport.ts'
+import { sha256 } from '#/db/authority.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { resolvedStockOperation } from '#/execution/effects/effects-output.service.ts'
 import { loadRun, snapshot } from '#/execution/authority.service.ts'
+import { resolvedStockOperation } from '#/execution/effects/effects-output.service.ts'
 import { attachmentOperations } from '#/execution/media-plan.ts'
+import { inventoryBody, responseObject, responsePk, stockMatches } from '#/execution/response.ts'
+import type { AttachmentWire, inventoryTransport } from '#/inventory/transport.ts'
+
+import {
+  ATTACHMENT_HEADER_BYTES,
+  ATTACHMENT_RESPONSE_BYTES,
+  verifiedAttachmentFrame,
+} from './attachment-frame.ts'
 import {
   authorizeAttachmentRequest,
   checkpointAttachment,
@@ -10,15 +18,8 @@ import {
   type AttachmentJournalContext,
   type AttachmentRequestKind,
 } from './attachment-journal.service.ts'
-import { attachmentReceipt, receiptMatches } from './attachment-response.ts'
-import {
-  ATTACHMENT_RESPONSE_BYTES,
-  ATTACHMENT_HEADER_BYTES,
-  verifiedAttachmentFrame,
-} from './attachment-frame.ts'
-import { inventoryBody, responseObject, responsePk, stockMatches } from '#/execution/response.ts'
 import type { AttachmentRecovery } from './attachment-recovery.service.ts'
-import { sha256 } from '#/db/authority.ts'
+import { attachmentReceipt, receiptMatches } from './attachment-response.ts'
 
 interface ReceivedAttachmentResponse {
   intentId: string

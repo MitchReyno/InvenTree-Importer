@@ -1,16 +1,20 @@
-import { monitorNativeAttempt } from './monitor.ts'
 import { join } from 'node:path'
+
 import type { Pool } from 'pg'
+
 import { validate, type ProcessingEnvelopeV4Dto } from '@invimport/contracts'
+
 import type { BlobStore } from '#/media/blob-store.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import type { RestrictedResearchRunner } from '#/processing/runner.service.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { nativeInstructions, nativeProfileId } from './policy.ts'
-import { agentEnvironment, privateDirectory, type NativeAgentHost } from './environment.ts'
-import { stageNativePrompt, verifyInspectedSources } from './prompt.ts'
-import { runCodex } from './codex.ts'
+
 import { runClaude } from './claude.ts'
+import { runCodex } from './codex.ts'
+import { agentEnvironment, privateDirectory, type NativeAgentHost } from './environment.ts'
+import { monitorNativeAttempt } from './monitor.ts'
+import { nativeInstructions, nativeProfileId } from './policy.ts'
+import { stageNativePrompt, verifyInspectedSources } from './prompt.ts'
 import { recordSessionProgress } from './session/sessions.ts'
 
 /** The coordinator retains DB/channel authority. Children receive staged evidence and one selected auth route only. */

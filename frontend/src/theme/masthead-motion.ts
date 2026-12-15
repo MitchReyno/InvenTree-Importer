@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+
 import { readPreference, writePreference, type PreferenceStorage } from './device-preference'
 
 /** Whether the masthead's electronics move. Off keeps the chosen style as a still frame. */

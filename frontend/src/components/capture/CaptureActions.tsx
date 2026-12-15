@@ -1,7 +1,8 @@
 import { useId } from 'react'
 import styled from 'styled-components'
+
+import { Banner, hoverTransition, media } from '#/components/ui'
 import { color, icon, opacity, radius, space, type, typeVar } from '#/theme/generated/tokens'
-import { media, hoverTransition, Banner } from '#/components/ui'
 
 type Props = {
   mediaDisabled: boolean

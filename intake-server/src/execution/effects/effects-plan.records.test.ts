@@ -1,25 +1,26 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
-import { contributionBarcode } from '#/execution/plan.ts'
 import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
 import {
-  EFFECTS_BUILD,
-  EFFECTS_CAPABILITY,
-  RECORD_EFFECTS_BUILD,
-  RECORD_EFFECTS_CAPABILITY,
   companyCreateKey,
   decodeEffectsPlan,
+  EFFECTS_BUILD,
+  EFFECTS_CAPABILITY,
   locationCreateKey,
+  RECORD_EFFECTS_BUILD,
+  RECORD_EFFECTS_CAPABILITY,
   recordEffects,
   recordSpecDigest,
   type CompanyBinding,
   type EffectsPlan,
   type LocationBinding,
 } from '#/execution/effects/effects-plan.ts'
-import { describe } from 'node:test'
+import { contributionBarcode } from '#/execution/plan.ts'
 
 describe('record-effects-plan', () => {
   function fixture() {

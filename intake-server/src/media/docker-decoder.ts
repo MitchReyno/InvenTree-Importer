@@ -1,8 +1,10 @@
-import { DECODER_LABEL, decoderEngine, reapDecoder } from './decoder-cleanup.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+
 import { MEDIA_DECODER_HEADER_MAX_BYTES } from '@invimport/contracts/media'
 import { MEDIA_LIMITS } from '@invimport/media-decoder/protocol'
+
+import { DECODER_LABEL, decoderEngine, reapDecoder } from './decoder-cleanup.ts'
 
 // Called only by the trusted dispatcher or the existing local worker.
 export async function launchDecoder(

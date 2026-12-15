@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
+
 import { and, asc, count, desc, eq, gt, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
 import {
   validate,
   type RevisionChangeDto,
@@ -8,22 +10,24 @@ import {
   type SessionInboxReceiptDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { versionRemovedSql } from '#/media/removals.repository.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { appendEvent } from '#/db/authority.ts'
-import { fail } from '#/processing/model.ts'
+
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
-import { ownItemInSession, sessionSpans } from './session-spans.ts'
 import { lockBatchShared } from '#/capture/reads.service.ts'
+import { appendEvent } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { versionRemovedSql } from '#/media/removals.repository.ts'
+import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
+import { fail } from '#/processing/model.ts'
 import {
-  jobMembership,
-  jobForUpdate,
-  lineageBatchId,
   groupLineageForUpdate,
+  jobForUpdate,
+  jobMembership,
+  lineageBatchId,
 } from '#/processing/reads.service.ts'
+
+import { ownItemInSession, sessionSpans } from './session-spans.ts'
 
 export const INBOX_READ_LIMIT = 20
 

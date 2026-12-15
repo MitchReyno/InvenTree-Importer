@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import type {
   CaptureEditDto,
   CaptureSnapshotDto,
@@ -6,14 +7,16 @@ import type {
   MatchKeyDto,
   MatchOutcomeDto,
 } from '@invimport/contracts'
+
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+
 import { confirmsMergedIdentity } from './correction.service.ts'
 import { operatorLot } from './keys.ts'
+import { updateMatchDecided } from './match.repository.ts'
 import { coveredOf } from './outcome.ts'
+import { insertOwnPart } from './outcomes.repository.ts'
 import { closeQuestion, recordOutcome, skippedStages, tellOutcome } from './settle.service.ts'
 import { currentBinding, lockMatch, requestSearch, type MatchRow } from './state.service.ts'
-import { updateMatchDecided } from './match.repository.ts'
-import { insertOwnPart } from './outcomes.repository.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 

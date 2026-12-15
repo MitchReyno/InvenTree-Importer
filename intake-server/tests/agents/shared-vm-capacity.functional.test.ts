@@ -1,5 +1,6 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test, type TestContext } from 'node:test'
+
 import { smokeWorld, type SmokeSession } from '../support/vm-smoke-world.ts'
 import {
   assertionPassed,
@@ -15,7 +16,6 @@ import {
   smokeMode,
   within,
 } from '../support/vm-smoke.ts'
-import { describe } from 'node:test'
 
 describe('shared-vm-capacity', () => {
   /**

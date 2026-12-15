@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+
 import {
   validate,
   type ExamineIdentityV1Dto,
@@ -9,6 +9,10 @@ import {
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
 } from '@invimport/contracts'
+import { strictJson } from '@invimport/contracts/json'
+
+import { proposalValueBytes } from '#/processing/reads.service.ts'
+
 import {
   amendmentKeys,
   companiesAgree,
@@ -19,7 +23,6 @@ import {
   mpnKey,
   noteKeys,
 } from './keys.ts'
-import { proposalValueBytes } from '#/processing/reads.service.ts'
 
 /** Most merged fields a Match read carries, as its contract bounds them. */
 const MAX_MERGED_FIELDS = 64

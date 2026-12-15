@@ -1,12 +1,13 @@
 import { database } from '#/db/database.ts'
+import { runEntrypoint } from '#/events/entrypoint.ts'
+import { writeMarker } from '#/events/interface-lines.ts'
+import { writeWhole, type EventLog } from '#/events/log.ts'
 import { BlobStore } from '#/media/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
 import { drainMedia } from '#/media/drain.ts'
 import { localSlots } from '#/media/local-launcher.ts'
 import { stopReport, stopSummary } from '#/media/stop-report.ts'
-import { runEntrypoint } from '#/events/entrypoint.ts'
-import { writeWhole, type EventLog } from '#/events/log.ts'
-import { writeMarker } from '#/events/interface-lines.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+
 import { readDevState } from './state.ts'
 
 async function main(log: EventLog) {

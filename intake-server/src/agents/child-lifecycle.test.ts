@@ -1,5 +1,8 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
+import { executedTuples, runs } from '@invimport/test-kit'
+
 import {
   initialLifecycle,
   MEMORY_EXIT_DRAIN_MS,
@@ -14,8 +17,6 @@ import {
   type ChildLimits,
 } from '#/agents/child-lifecycle.ts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
-import { executedTuples, runs } from '@invimport/test-kit'
-import { describe } from 'node:test'
 
 describe('child-lifecycle', () => {
   /**

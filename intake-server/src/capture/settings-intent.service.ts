@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import {
   captureIntentFromLegacy,
   companyDraftKey,
@@ -13,7 +14,12 @@ import {
   type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
+
 import { retainedImageVersion } from '#/media/context.service.ts'
+
+import { readCatalogueDrafts } from './catalogue-drafts.service.ts'
+import { retainCaptureContext, validateSupplierReference } from './context.service.ts'
+import { fail } from './model.ts'
 import { selectOwnedLocationObservation } from './observations.repository.ts'
 import {
   insertReferenceDraft,
@@ -24,9 +30,6 @@ import {
   selectLatestSettingsIntent,
   selectReferenceDraftHeads,
 } from './settings.repository.ts'
-import { retainCaptureContext, validateSupplierReference } from './context.service.ts'
-import { fail } from './model.ts'
-import { readCatalogueDrafts } from './catalogue-drafts.service.ts'
 
 export interface SettingsOwner {
   batchId: string

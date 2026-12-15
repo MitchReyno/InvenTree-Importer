@@ -1,20 +1,24 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
+import { describe, test } from 'node:test'
+
 import type { ProcessingEnvelopeDto, ProcessingProposalV3Dto } from '@invimport/contracts'
 import { deferred } from '@invimport/test-kit'
-import { researchTrustedInstructions } from '#/processing/policy.ts'
+
 import { researchInputManifest, sealed } from '#/processing/model.ts'
+import { researchTrustedInstructions } from '#/processing/policy.ts'
 import type { ResearchInput } from '#/processing/runner.service.ts'
 import { restrictedResearchRunner } from '#/research/adapter.ts'
-import type { ResearchProtocolSession } from '#/research/protocol.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
-import { assertResearchActive, refuseResearch } from '#/research/errors.ts'
 import { researchBroker } from '#/research/broker.ts'
-import { researchInputFixture } from '#test/support/research-input.ts'
+import {
+  assertResearchActive,
+  refuseResearch,
+  ResearchReapPendingError,
+} from '#/research/errors.ts'
+import type { ResearchProtocolSession } from '#/research/protocol.ts'
 import { emptyProcessingMedia, manualInputFixture } from '#test/support/processing-input.ts'
-import { describe } from 'node:test'
+import { researchInputFixture } from '#test/support/research-input.ts'
 
 describe('research-protocol', () => {
   function inputFixture(): ResearchInput {

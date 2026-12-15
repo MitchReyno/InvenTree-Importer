@@ -1,12 +1,13 @@
 // The start each credential management process runs before it serves (design decision 3), which
 // the rollback conversion also runs before it chooses: half-made versions are swept, a change a
 // stopped process recorded is finished, then the import runs.
+import type { EventLog } from '#/events/log.ts'
+
 import type { CodexAccount } from './codex-login.ts'
 import type { RetireClient } from './credential-command.ts'
 import { importLegacyClaude, importLegacyCodex } from './credential-import.ts'
 import { finishAtStart, finishRecordedChange, type KeeperRetry } from './credential-intent.ts'
 import type { VersionStore } from './credential-versions.ts'
-import type { EventLog } from '#/events/log.ts'
 
 /**
  * The keeper a start reaches, and how long it waits for one it can't. The rollback conversion

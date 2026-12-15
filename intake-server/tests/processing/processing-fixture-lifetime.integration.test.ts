@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import { Pool } from 'pg'
-import { processingFixture, type ProcessingFixtureAllocation } from '#test/support/processing.ts'
+
 import { ProcessingFixtureHttpError } from '#test/support/processing-http.ts'
-import { describe } from 'node:test'
+import { processingFixture, type ProcessingFixtureAllocation } from '#test/support/processing.ts'
 
 describe('processing-fixture-lifetime', () => {
   async function allocationExists(audit: Pool, allocation: ProcessingFixtureAllocation) {

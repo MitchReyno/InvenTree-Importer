@@ -1,22 +1,23 @@
-import { failOnWarnings } from '#test/support/logs.ts'
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
 import { freePort } from '@invimport/test-kit/io'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { processingFixture } from '#test/support/processing.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { describe } from 'node:test'
+
 import { discardLog } from '#/events/log.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { failOnWarnings } from '#test/support/logs.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
 
 describe('stage-briefs', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

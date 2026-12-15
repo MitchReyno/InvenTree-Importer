@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { validate, type MediaEditDto, type MediaSnapshotDto } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+
 import { captureService } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 
 describe('capture-groups', () => {
   test('bulk grouping, rename, notes and ungroup preserve evidence and reject partial moves', async () => {

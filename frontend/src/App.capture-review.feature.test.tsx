@@ -1,36 +1,38 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
-import { captureClient, manualClient } from '@invimport/contracts/client'
-import { Batch } from './components/batches/Batch'
-import { render } from './test/render'
-import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
-import { clearPending } from './processing/pending-messages'
-import { clearPendingSends } from './processing/pending-sends'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { captureClient, manualClient } from '@invimport/contracts/client'
+import { captureSnapshot, nextCapture } from '@invimport/contracts/testing'
+
 import App from './App'
+import { Batch } from './components/batches/Batch'
 import { CaptureEditor } from './components/capture/CaptureEditor'
 import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
 import { BatchCommandsProvider } from './context'
-import { batchCommands } from './test/batch-commands'
+import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
+import { clearPending } from './processing/pending-messages'
+import { clearPendingSends } from './processing/pending-sends'
 import { snapshots } from './queries/snapshots'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { captureSnapshot, nextCapture } from '@invimport/contracts/testing'
-import { fail } from './test/fake-intake'
-import { captureFrom } from './test/capture-history'
 import {
   appServer,
   batchId,
-  partId,
-  lotId,
-  fixture,
   editedRead,
+  fixture,
   inboxWorkflow,
   inboxWorkflowOf,
+  lotId,
+  partId,
   retitled,
   warmUpBatchRoute,
   type AppServer,
 } from './test/app-feature'
+import { batchCommands } from './test/batch-commands'
+import { captureFrom } from './test/capture-history'
+import { fail } from './test/fake-intake'
+import { render } from './test/render'
 
 /** The capture and manual clients a page gets, sending to the fake server. */
 function clientsOf(server: AppServer) {

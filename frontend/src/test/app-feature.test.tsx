@@ -1,5 +1,7 @@
-import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { afterEach, expect, test, vi } from 'vitest'
+
+import { LIVE_PROTOCOL } from '@invimport/contracts'
+
 import { appServer, FakeSocket } from './app-feature'
 
 const stream = '10000000-0000-4000-8000-000000000001'

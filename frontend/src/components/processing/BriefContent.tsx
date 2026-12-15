@@ -1,5 +1,8 @@
 import type { BriefEntryDto, SessionHistoryBriefDto } from '@invimport/contracts'
+
 import { briefView } from '#/processing/brief-view'
+
+import { BriefHeading, BriefMuted, BriefRow, BriefRows, BriefSection } from './brief-styles'
 import { BriefAsked } from './BriefAsked'
 import { BriefFacts } from './BriefFacts'
 import { BriefIdentities } from './BriefIdentities'
@@ -7,7 +10,6 @@ import { BriefMatch } from './BriefMatch'
 import { BriefObservations } from './BriefObservations'
 import { BriefStageLists } from './BriefStageLists'
 import { BriefStepGuidance } from './BriefStepGuidance'
-import { BriefHeading, BriefMuted, BriefRow, BriefRows, BriefSection } from './brief-styles'
 
 type Evidence = Extract<BriefEntryDto, { kind: 'evidence' }>
 

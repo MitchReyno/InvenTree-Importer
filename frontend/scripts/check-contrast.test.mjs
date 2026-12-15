@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
+
 import contrast from './check-contrast.cjs'
 import generator from './generate-tokens.cjs'
 

@@ -1,5 +1,7 @@
 import type { BriefStageDto } from '@invimport/contracts'
+
 import type { BriefView } from '#/processing/brief-view'
+
 import { BriefHeading, BriefRow, BriefRows, BriefSection, Yours } from './brief-styles'
 
 const HEADING = 'Operator guidance for this step'

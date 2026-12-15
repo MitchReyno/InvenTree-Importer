@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+
 import { SettingsNav } from './SettingsNav'
 
 const sections = [

@@ -1,22 +1,6 @@
 import { useState } from 'react'
-import {
-  Banner,
-  Heading,
-  Link,
-  Paragraph,
-  Small,
-  Button,
-  Kbd,
-  StickyFooter,
-  KeyValue,
-  SourceChip,
-  type KeyValueRow,
-  RecordChain,
-  type RecordLink,
-  DebugDetails,
-} from '#/components/ui'
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+
 import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
@@ -24,30 +8,49 @@ import type {
   OperatorLotDto,
   ProcessingAnswerDto,
 } from '@invimport/contracts'
-import { useDirtySources } from '#/operator/useDirtySources'
+
 import { display } from '#/capture/display'
+import { QuestionAnswer } from '#/components/processing/QuestionAnswer'
+import {
+  Banner,
+  Button,
+  DebugDetails,
+  Heading,
+  Kbd,
+  KeyValue,
+  Link,
+  Paragraph,
+  RecordChain,
+  Small,
+  SourceChip,
+  StickyFooter,
+  type KeyValueRow,
+  type RecordLink,
+} from '#/components/ui'
+import { useApiClients, useBatchCommands } from '#/context'
+import { batchHref } from '#/navigation/batch-route'
+import type { DirtyReport } from '#/navigation/unsaved-changes'
+import { partFacts, type PartFacts } from '#/operator/part-facts'
+import { problemActions } from '#/operator/problem-actions'
 import {
   lotLocationFact,
   lotProvenance,
   partProvenance,
   type OpenQuestion,
 } from '#/operator/review-model'
-import { QuestionAnswer } from '#/components/processing/QuestionAnswer'
-import { CompareMatches } from './CompareMatches'
-import { ProvenanceChip } from './ProvenanceChip'
-import { partFacts, type PartFacts } from '#/operator/part-facts'
-import { SharedTagsChoice } from './SharedTagsChoice'
-import { IssuePanel } from './IssuePanel'
-import { QuickLotEdit } from './QuickLotEdit'
-import { ExcludeForm } from './ExcludeLot'
-import { RestructureDialog, type RestructureKind } from './RestructureDialog'
-import { batchHref } from '#/navigation/batch-route'
-import { AgentLine } from './AgentLine'
-import type { LotStatus } from '#/processing/source'
-import { problemActions } from '#/operator/problem-actions'
 import type { Provenance } from '#/operator/review-model'
-import { useApiClients, useBatchCommands } from '#/context'
-import type { DirtyReport } from '#/navigation/unsaved-changes'
+import { useDirtySources } from '#/operator/useDirtySources'
+import type { LotStatus } from '#/processing/source'
+import { color, space, typeVar } from '#/theme/generated/tokens'
+
+import { AgentLine } from './AgentLine'
+import { CompareMatches } from './CompareMatches'
+import { ExcludeForm } from './ExcludeLot'
+import { IssuePanel } from './IssuePanel'
+import { ProvenanceChip } from './ProvenanceChip'
+import { QuickLotEdit } from './QuickLotEdit'
+import { RestructureDialog, type RestructureKind } from './RestructureDialog'
+import { SharedTagsChoice } from './SharedTagsChoice'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 type Part = CaptureSnapshotDto['parts'][number]

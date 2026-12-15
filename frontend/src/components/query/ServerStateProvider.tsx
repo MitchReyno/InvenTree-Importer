@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+
+import { ServerScopeContext, useWriteGate } from '#/context'
+import { dropScopeSends, retireCoveredSends } from '#/processing/pending-sends'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
 import { type ServerScope } from '#/queries/scope'
 import { snapshots } from '#/queries/snapshots'
-import { dropScopeSends, retireCoveredSends } from '#/processing/pending-sends'
-import { freshReads } from '#/queries/fresh-reads'
-import { ServerScopeContext, useWriteGate } from '#/context'
 import { keepClosedLookups } from '#/records/closed-lookups'
 
 interface Props {

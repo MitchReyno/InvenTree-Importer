@@ -1,15 +1,18 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import { IntakeRequestError } from '@invimport/contracts/client'
+
 import type { BatchDefaultsDto, CatalogueModelDto, CatalogueRecordDto } from '@invimport/contracts'
-import { fixtureScope, render } from '#/test/render'
-import { deferred } from '#/test/deferred'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import type { BatchDefaultsClient, CatalogueClient } from '#/catalogue/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
-import type { BatchDefaultsClient, CatalogueClient } from '#/catalogue/types'
-import { BatchDefaultsSection } from './BatchDefaultsSection'
+import { deferred } from '#/test/deferred'
+import { fixtureScope, render } from '#/test/render'
+
 import { BatchDefaultsForm } from './BatchDefaultsForm'
+import { BatchDefaultsSection } from './BatchDefaultsSection'
 
 const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
   location: [

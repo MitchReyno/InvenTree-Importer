@@ -1,9 +1,13 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+
 import { HISTORY_HEADER } from '@invimport/contracts'
 import { executedTuples, fullCorpus, seedsFrom } from '@invimport/test-kit'
-import { deferred } from '#/test/deferred'
+
+import { BoundaryHandoffContext, WriteGateContext } from '#/context'
+import { clearUnsavedDrafts, createDraftHandle, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { createWriteGate, type WriteBlock, type WriteGate } from '#/lifecycle/write-gate'
 import {
   apiError,
   claudeChanged,
@@ -12,11 +16,9 @@ import {
   revision,
   sentCalls,
 } from '#/test/credential-api'
+import { deferred } from '#/test/deferred'
+
 import { PersonalClaudeCredential } from './PersonalClaudeCredential'
-import { BoundaryHandoffContext, WriteGateContext } from '#/context'
-import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
-import { createDraftHandle } from '#/lifecycle/unsaved-drafts'
-import { createWriteGate, type WriteBlock, type WriteGate } from '#/lifecycle/write-gate'
 
 const TOKEN = 'sk-ant-oat01-abcdefghijklmnop'
 const CREDENTIAL_PATH = '/api/v1/agents/credentials/claude'

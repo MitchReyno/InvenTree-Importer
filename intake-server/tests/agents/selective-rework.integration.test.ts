@@ -1,11 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
-import { transaction } from '#/db/database.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { describe, test } from 'node:test'
+
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
+import { transaction } from '#/db/database.ts'
 import { discardLog } from '#/events/log.ts'
-import { describe } from 'node:test'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 
 describe('selective-rework', () => {
   type Formed = Awaited<ReturnType<typeof formedBatch>>

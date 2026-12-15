@@ -4,8 +4,9 @@
 // Claude's chosen token goes back into today's store; Codex's chosen sign-in home goes back to
 // `codex-state/account`, with the thread store copied into it, so the older image's turns can
 // resume their threads.
-import { cp, mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import { credentialStore } from './claude-credential.ts'
 import { CODEX_THREAD_PATHS, keepEarlierSignedOutHomes } from './credential-import.ts'
 import { prepareClaude, prepareCodex } from './credential-start.ts'

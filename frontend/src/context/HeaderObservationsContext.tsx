@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
+
 import type { HeaderClient } from '#/header/types'
 import { useHeaderObservations } from '#/header/useHeaderObservations'
 

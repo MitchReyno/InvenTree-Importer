@@ -1,10 +1,10 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { IntakeError } from '#/errors/intake-error.ts'
 import { recordingLog, type LogRecord } from '#/events/log.ts'
 import { LogRedactor } from '#/redaction/log-redaction.ts'
 import { quotingUndone } from '#/redaction/raw-output-redaction.ts'
-import { describe } from 'node:test'
 
 describe('log-redaction-property', () => {
   /**

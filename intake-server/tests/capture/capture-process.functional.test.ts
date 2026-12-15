@@ -1,12 +1,13 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer } from 'node:net'
-import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { describe, test } from 'node:test'
+
 import { HISTORY_HEADER } from '@invimport/contracts'
+
 import { captureProcess } from '#test/support/capture-process.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 describe('capture-process', () => {
   test('actual capture web process restart retains two same-Part lots and rotates command token', async () => {

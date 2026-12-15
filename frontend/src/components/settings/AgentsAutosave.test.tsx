@@ -1,9 +1,12 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
 import type { AgentSettingsDto } from '@invimport/contracts'
-import { render } from '#/test/render'
+
 import { agentSettings } from '#/test/agent-settings'
 import { agentSettingsServer, type AgentSettingsServer } from '#/test/agent-settings-server'
+import { render } from '#/test/render'
+
 import { Settings } from './Settings'
 
 vi.mock('#/debug/useReadiness', () => ({

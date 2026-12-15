@@ -1,12 +1,14 @@
 import type { PoolClient } from 'pg'
-import { id, CAPABILITY, EXECUTOR_BUILD } from './plan.ts'
+
 import { snapshot, type StockSnapshot } from './authority.service.ts'
 import { selectDeploymentWithTarget } from './deployments.repository.ts'
 import { insertSourceGuard, lockSourceGuard, selectSourceGuard } from './guards.repository.ts'
+import type { OriginalSource } from './model.ts'
 import { selectSourceContributions } from './operations.repository.ts'
+import { CAPABILITY, EXECUTOR_BUILD, id } from './plan.ts'
 import { selectSourceRunHistory } from './runs.repository.ts'
 import { lockSourceTarget, selectSourceOriginalKey } from './sources.repository.ts'
-import type { OriginalSource } from './model.ts'
+
 export type { OriginalSource } from './model.ts'
 
 /** Target/source locks precede capture locks. Enrollment is deliberately not performed here. */

@@ -1,3 +1,6 @@
+import styled from 'styled-components'
+
+import type { Snapshot } from '#/capture/types'
 import {
   ActionsMenu,
   DebugDetails,
@@ -7,8 +10,6 @@ import {
   Small,
   useMinute,
 } from '#/components/ui'
-import type { Snapshot } from '#/capture/types'
-import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 
 const NOTE_DELETE_LATER =

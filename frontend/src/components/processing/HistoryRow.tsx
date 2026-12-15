@@ -1,10 +1,10 @@
 import styled from 'styled-components'
+
 import { EventTime, Link } from '#/components/ui'
 import { sessionPageHref } from '#/navigation/batch-route'
 import type { HistoryItem } from '#/processing/session-history'
 import { space } from '#/theme/generated/tokens'
-import { HistoryEntry } from './HistoryEntry'
-import type { HistoryContext } from './HistoryLink'
+
 import {
   HistoryDetails,
   HistoryLine,
@@ -12,6 +12,8 @@ import {
   HistoryText,
   HistoryTime,
 } from './history-row-styles'
+import { HistoryEntry } from './HistoryEntry'
+import type { HistoryContext } from './HistoryLink'
 
 /** One row of a history list: an entry, a group that expands to its entries, or a folded line. */
 export function HistoryRow({ item, context }: { item: HistoryItem; context: HistoryContext }) {

@@ -1,18 +1,20 @@
 import type { Pool, PoolClient } from 'pg'
-import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
+
 import { verifyBytes } from '#/db/authority.ts'
-import type { EffectsPlan } from './effects-plan.ts'
+import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
+
+import type { EffectsPlan } from './effects-plan.ts'
+import { stockAttachmentKey } from './fourth-effects-scope.ts'
+import { linkFactsFor } from './link-facts.service.ts'
+import type { LinkFacts } from './link-recovery.ts'
+import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
+import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 import {
   selectSupportedAssessments,
   selectSupportedConflicts,
 } from './supported-assessments.repository.ts'
 import { selectScanReplies, selectSupportedCreateAttempts } from './supported-journal.repository.ts'
-import { linkFactsFor } from './link-facts.service.ts'
-import type { LinkFacts } from './link-recovery.ts'
-import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
-import { stockAttachmentKey } from './fourth-effects-scope.ts'
-import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
 export interface SupportedState {
   operationKey: string

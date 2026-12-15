@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { MANUAL_WALL_START, capturedClock, fastClock, manualClock } from '#test/support/clocks.ts'
+import { capturedClock, fastClock, MANUAL_WALL_START, manualClock } from '#test/support/clocks.ts'
 
 describe('test clocks', () => {
   it('starts the manual wall readings at the wall start and advances them with the clock', () => {

@@ -1,13 +1,15 @@
 // The parent's `AgentChild`, `src/agents/child.ts` at `c45d46ad`, kept verbatim except for its
 // relative imports, for `child-differential.functional.test.ts` to compare the lifecycle machine against.
 // Never change it to match the new code.
-import { NativeSessionError } from '#/agents/failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
+import { setTimeout as delay } from 'node:timers/promises'
+
 import { strictJson } from '@invimport/contracts/json'
-import { ResearchReapPendingError } from '#/research/errors.ts'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
 import type { ChildOutputTap, StdoutRefusal } from '#/agents/raw-output.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
 
 /** Per-line and per-turn ceilings on what a provider CLI may print. */
 export interface ChildLimits {

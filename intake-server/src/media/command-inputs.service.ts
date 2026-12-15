@@ -1,11 +1,13 @@
 import type { PoolClient } from 'pg'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
+
 import { canonicalMedia } from './encoding.service.ts'
-import { decodeMediaInputs, type MediaInputs } from './inputs.service.ts'
-import { decodeMediaRecipe } from './projection.ts'
-import { selectCommandBinding, selectCommandPins } from './pins.repository.ts'
 import { selectPinnedVersionFacts } from './evidence.repository.ts'
+import { decodeMediaInputs, type MediaInputs } from './inputs.service.ts'
+import { selectCommandBinding, selectCommandPins } from './pins.repository.ts'
+import { decodeMediaRecipe } from './projection.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 
 /** Exact immutable pin representation shared by command creation and retained verification. */

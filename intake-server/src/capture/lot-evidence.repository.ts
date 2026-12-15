@@ -1,6 +1,8 @@
-import type { PoolClient } from 'pg'
 import { and, asc, eq, inArray } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { captureLotEvidenceObservations } from './schema.ts'
 
 type MembershipStatus = (typeof captureLotEvidenceObservations.$inferInsert)['status']

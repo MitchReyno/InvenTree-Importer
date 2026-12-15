@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
+
 import type {
   BatchMatchDto,
   BatchRecordsDto,
@@ -9,26 +10,26 @@ import type {
   ManualPreviewDto,
   ProcessingInputV7Dto,
 } from '@invimport/contracts'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader } from '#/inventory/match-reads.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
+
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
-import { recordsReader } from '#/records/reader.ts'
-import { transaction } from '#/db/database.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { transaction } from '#/db/database.ts'
+import { matchReader } from '#/inventory/match-reads.ts'
+import { inventoryTransport } from '#/inventory/transport.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
+import { pinnedValidationRefusal } from '#/processing/match/validation.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
-import { pinnedValidationRefusal } from '#/processing/match/validation.service.ts'
-import { describe } from 'node:test'
+import { running } from '#test/support/stage-sessions.ts'
 
 describe('records-proposed', () => {
   /** A reel whose note names its MPN and maker, which Research's amendment merges. */

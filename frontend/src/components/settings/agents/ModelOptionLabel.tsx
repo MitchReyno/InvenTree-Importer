@@ -1,6 +1,8 @@
 import styled from 'styled-components'
+
 import { Skeleton } from '#/components/ui'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { modelOptionText, type ModelOption } from './model-options'
 import { PROVIDER_LABEL } from './provider-form'
 

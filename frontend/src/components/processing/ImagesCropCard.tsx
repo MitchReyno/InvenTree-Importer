@@ -1,6 +1,8 @@
-import styled from 'styled-components'
-import type { ProcessingImageCropDto } from '@invimport/contracts'
 import { useId } from 'react'
+import styled from 'styled-components'
+
+import type { ProcessingImageCropDto } from '@invimport/contracts'
+
 import { Pill, Small } from '#/components/ui'
 import { CheckboxLabel } from '#/forms'
 import { imagesCropImage } from '#/media/types'
@@ -12,6 +14,7 @@ import {
   type ConfirmedPlacement,
 } from '#/processing/images-review'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { CropPicture } from './CropPicture'
 
 /** The crop's attach control: the Part image radio, the stock checkbox, or none for an extra. */

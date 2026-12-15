@@ -1,8 +1,11 @@
 import { skipToken, useQuery } from '@tanstack/react-query'
+
 import type { ConnectionStatusDto } from '@invimport/contracts'
-import { serverQueryKey } from '#/queries/scope'
-import { safeTargetNavigation } from './observations'
+
 import { useServerScope } from '#/context'
+import { serverQueryKey } from '#/queries/scope'
+
+import { safeTargetNavigation } from './observations'
 
 /** The InvenTree web address from the header's connection read; this never reads it again. */
 export function useTargetNavigation() {

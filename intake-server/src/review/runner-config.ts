@@ -1,16 +1,19 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+
 import { strictJson } from '@invimport/contracts/json'
+
+import { capabilityAdmits, capabilityHeldBy } from '#/execution/effects/effects-capability.ts'
 import {
   DESIGNATED_EFFECTS_CAPABILITY,
   effectsCapable,
   type EffectsCapability,
 } from '#/execution/effects/effects-plan.ts'
-import { isDesignatedOrigin } from '#/inventory/transport.ts'
-import { registerConfigSecrets } from '#/redaction/secrets.ts'
-import { capabilityAdmits, capabilityHeldBy } from '#/execution/effects/effects-capability.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { id } from '#/execution/plan.ts'
+import { isDesignatedOrigin } from '#/inventory/transport.ts'
+import { registerConfigSecrets } from '#/redaction/secrets.ts'
+
 import type { ManualRunnerConfig } from './runner.service.ts'
 
 /** Development setup and the process tests wait for "manual runner ready" in this line. */

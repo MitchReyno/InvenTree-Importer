@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import type {
   AgentModelCatalogDto,
   AgentSettingsDto,
@@ -8,12 +9,14 @@ import type {
   ProviderStatusDto,
 } from '@invimport/contracts'
 import type { agentsClient } from '@invimport/contracts/client'
-import { deferred } from '#/test/deferred'
-import { fixtureScope, render } from '#/test/render'
+
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { agentSettings, agentSettingsUpdate } from '#/test/agent-settings'
+import { deferred } from '#/test/deferred'
 import { modelCatalog } from '#/test/model-catalog'
+import { fixtureScope, render } from '#/test/render'
+
 import { Settings } from './Settings'
 
 vi.mock('#/debug/useReadiness', () => ({ useReadiness: () => ({ data: { web: 'available' } }) }))

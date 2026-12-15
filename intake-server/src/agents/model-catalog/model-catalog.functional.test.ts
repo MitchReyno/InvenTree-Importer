@@ -1,14 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { BUILT_IN_MODEL_CATALOG, type AgentCatalogModelDto } from '@invimport/contracts'
 import { ownedResources, settlesWithin } from '@invimport/test-kit/owned'
-import { processingFixture } from '#test/support/processing.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
+
+import { nativeAgentHost } from '#/agents/environment.ts'
 import { readModelCatalog, refreshModelCatalog } from '#/agents/model-catalog/api.ts'
 import { CatalogReadError } from '#/agents/model-catalog/normalise.ts'
 import {
@@ -17,21 +17,22 @@ import {
   hostClaudeApiReader,
   hostClaudeSubscriptionReader,
   hostCodexApiReader,
-  type CatalogReader,
   type CatalogRead,
+  type CatalogReader,
   type GuestCatalog,
 } from '#/agents/model-catalog/readers.ts'
-import type { BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
-import { modelCatalogWorker, type CatalogProviderSetting } from '#/agents/model-catalog/worker.ts'
 import {
   CATALOG_MAX_AGE_MS,
   CATALOG_RETRY_MS,
   observeCatalogGeneration,
   readCatalogRows,
 } from '#/agents/model-catalog/store.ts'
-import { nativeAgentHost } from '#/agents/environment.ts'
-import { describe } from 'node:test'
+import { modelCatalogWorker, type CatalogProviderSetting } from '#/agents/model-catalog/worker.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.ts'
+import type { BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
 import { recordingLog, type EventLog } from '#/events/log.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { processingFixture } from '#test/support/processing.ts'
 
 describe('model-catalog', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

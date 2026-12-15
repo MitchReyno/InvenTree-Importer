@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+
 import { newBatch } from '../support/batches.ts'
 
 /** A small PNG the browser draws, so the journey needs no image file. */

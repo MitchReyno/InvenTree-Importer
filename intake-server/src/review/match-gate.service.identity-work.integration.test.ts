@@ -1,26 +1,27 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
+
 import type { BatchMatchDto, CaptureSnapshotDto, ProcessingInputV7Dto } from '@invimport/contracts'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import type { ManualMaterial } from '#/review/model.ts'
+import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
+import { inventoryTransport } from '#/inventory/transport.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
 import {
   matchStandings,
   publishValidations,
   requireMatchValidations,
   runValidations,
 } from '#/review/match-gate.service.ts'
+import type { ManualMaterial } from '#/review/model.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { describe } from 'node:test'
 
 describe('match-validation-identity', () => {
   /** A reel with nothing on it that names the part. */

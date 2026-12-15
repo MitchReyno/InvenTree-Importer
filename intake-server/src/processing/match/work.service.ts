@@ -1,8 +1,10 @@
 import type { PoolClient } from 'pg'
-import { answerRefusal } from './answers.service.ts'
+
 import type { MatchLotDto, MatchQuestionDto, MatchWorkDto } from '@invimport/contracts'
-import { selectBatchQuestion } from './questions.repository.ts'
+
+import { answerRefusal } from './answers.service.ts'
 import { selectMatch } from './match.repository.ts'
+import { selectBatchQuestion } from './questions.repository.ts'
 import { selectResearchOwnedLots } from './stage-work.repository.ts'
 
 /** The stages a lot's Match work can belong to. */

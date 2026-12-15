@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+
 import { DataTable, linkTouchArea, StatePill, type DataRow } from '#/components/ui'
 import { lotFocusHref } from '#/navigation/batch-route'
 import { LOT_STAGES, lotStepWord, type LotSteps } from '#/processing/lot-steps'

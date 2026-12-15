@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
+
 import type { OperatorLotDto } from '@invimport/contracts'
+
 import { LotStatusChips } from './LotStatusChips'
 
 const lot = (overrides: Partial<OperatorLotDto>) =>

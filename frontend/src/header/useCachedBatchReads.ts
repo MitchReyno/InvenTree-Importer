@@ -1,7 +1,8 @@
 import type { BatchAttentionDto } from '@invimport/contracts'
+
+import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import { useCachedData } from '#/queries/useCachedData'
-import { useServerScope } from '#/context'
 
 type CachedBatch = { title: string; revision: string }
 

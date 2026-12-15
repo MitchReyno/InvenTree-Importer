@@ -1,36 +1,39 @@
 import { useId } from 'react'
 import styled from 'styled-components'
+
 import type { HeaderWorkDto } from '@invimport/contracts'
-import { color, radius, space, typeVar } from '#/theme/generated/tokens'
-import { observationFresh, preferredWork } from '#/header/observations'
-import { useCachedBatchReads } from '#/header/useCachedBatchReads'
-import { useServerScope } from '#/context'
-import { useReadAfterHint, useReadAfterLoss, useReadNewer } from '#/queries/useReadAfterHint'
-import { serverQueryKey } from '#/queries/scope'
-import {
-  batchPaused,
-  batchStepCounts,
-  isMatchBatch,
-  jobGroup,
-  processingProgress,
-  hasActiveRow,
-  processingSegments,
-  segmentSteps,
-  slotHeld,
-} from '#/header/workSegments'
-import { type WorkSummary } from '#/header/workSummary'
-import { openBatchView, otherOpenWork } from '#/header/openBatch'
+
 import {
   AiMark,
-  Skeleton,
-  Spinner,
   media,
   ProgressSegments,
+  Skeleton,
+  Spinner,
   VisuallyHidden,
   visuallyHidden,
   WORK_STATE,
   type WorkState,
 } from '#/components/ui'
+import { useServerScope } from '#/context'
+import { observationFresh, preferredWork } from '#/header/observations'
+import { openBatchView, otherOpenWork } from '#/header/openBatch'
+import { useCachedBatchReads } from '#/header/useCachedBatchReads'
+import {
+  batchPaused,
+  batchStepCounts,
+  hasActiveRow,
+  isMatchBatch,
+  jobGroup,
+  processingProgress,
+  processingSegments,
+  segmentSteps,
+  slotHeld,
+} from '#/header/workSegments'
+import { type WorkSummary } from '#/header/workSummary'
+import { serverQueryKey } from '#/queries/scope'
+import { useReadAfterHint, useReadAfterLoss, useReadNewer } from '#/queries/useReadAfterHint'
+import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import { ActivityPopover } from './ActivityPopover'
 import { HeaderDisclosure } from './HeaderDisclosure'
 

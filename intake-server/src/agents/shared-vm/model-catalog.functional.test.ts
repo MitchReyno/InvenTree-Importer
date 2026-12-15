@@ -1,27 +1,29 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { connect } from 'node:tls'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { connect } from 'node:tls'
+
 import { freePort } from '@invimport/test-kit/io'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
+
+import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import { startSessionBridge, type BridgeCatalogAnswer } from '#/agents/shared-vm/coordinator.ts'
-import { Frames } from '#/agents/shared-vm/frames.ts'
-import { pairing } from '#/agents/shared-vm/pair.ts'
-import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
-import { claudeStatusReader, startStatusService } from '#/agents/shared-vm/credential-status.ts'
-import { catalogByMethod, keyCatalogReader, keyRunner } from './api-key.ts'
 import { claudeCatalogReader, startCatalogService } from '#/agents/shared-vm/credential-catalog.ts'
+import { claudeStatusReader, startStatusService } from '#/agents/shared-vm/credential-status.ts'
+import { VersionStore } from '#/agents/shared-vm/credential-versions.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
 import {
   CATALOG_PROTOCOL,
   LEGACY_CATALOG_PROTOCOL,
   type GuestCatalogReader,
 } from '#/agents/shared-vm/model-catalog.ts'
-import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
-import { describe } from 'node:test'
+import { pairing } from '#/agents/shared-vm/pair.ts'
+import { pairedCertificates } from '#test/support/vm-pairing.ts'
+
+import { catalogByMethod, keyCatalogReader, keyRunner } from './api-key.ts'
 
 describe('model-catalog', () => {
   const relay = resolve(import.meta.dirname, '../../../../tooling/deployment/bridge/relay.mjs')

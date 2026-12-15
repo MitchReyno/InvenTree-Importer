@@ -1,9 +1,9 @@
 import {
-  boolean,
-  jsonb,
   bigint,
+  boolean,
   customType,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,

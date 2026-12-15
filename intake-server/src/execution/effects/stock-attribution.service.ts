@@ -1,6 +1,7 @@
-import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { selectLatestLinkSend, selectOpenLinkSends } from './supported-journal.repository.ts'
+import { recordGone } from '#/execution/response.ts'
+import type { inventoryTransport } from '#/inventory/transport.ts'
+
 import {
   checkpointSupportedRequest,
   recordSupportedAssessment,
@@ -11,9 +12,9 @@ import {
 import type { EffectOperation, EffectsStockOperation } from './effects-plan.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import { dependencyMet, supportedStates, type SupportedState } from './effects-state.service.ts'
-import { recordGone } from '#/execution/response.ts'
 import { linkRecovery } from './link-recovery.ts'
 import { classifyScan, itemBarcodeHash, keyHash, type ScanSpecification } from './stock-scan.ts'
+import { selectLatestLinkSend, selectOpenLinkSends } from './supported-journal.repository.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
 

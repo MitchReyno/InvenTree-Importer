@@ -1,6 +1,7 @@
 import styled from 'styled-components'
-import { color, space } from '#/theme/generated/tokens'
+
 import { Skeleton } from '#/components/ui'
+import { color, space } from '#/theme/generated/tokens'
 
 /** The batch list's rows in skeleton blocks, until the batches are read. */
 export function BatchesSkeleton() {

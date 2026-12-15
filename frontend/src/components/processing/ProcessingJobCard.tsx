@@ -1,20 +1,23 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { space } from '#/theme/generated/tokens'
+
 import { questionView, type CaptureSnapshotDto, type ProcessingJobDto } from '@invimport/contracts'
-import { continuationNeedsSaying, continuationNote } from '#/processing/continuation'
-import { assumptionLine, questionKindLabel, stepKinds } from '#/processing/question-summary'
+
 import {
+  Button,
   Heading,
   HelpButton,
-  Paragraph,
   Panel,
-  Small,
-  Button,
+  Paragraph,
   Pill,
+  Small,
   StatePill,
 } from '#/components/ui'
 import { workPill } from '#/header/workSegments'
+import { continuationNeedsSaying, continuationNote } from '#/processing/continuation'
+import { assumptionLine, questionKindLabel, stepKinds } from '#/processing/question-summary'
+import { space } from '#/theme/generated/tokens'
+
 import { ProcessingSources } from './ProcessingSources'
 
 type Job = ProcessingJobDto

@@ -1,6 +1,8 @@
-import { readdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { readdir, readFile } from 'node:fs/promises'
+
 import type { Pool, PoolClient } from 'pg'
+
 import { MIGRATION_FILE_NAME } from './migration-files.ts'
 import { readAppliedMigrations } from './migrations.repository.ts'
 

@@ -1,9 +1,12 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
+
 import { validate, type ProcessingProposalDto } from '@invimport/contracts'
-import { render } from '#/test/render'
+
 import { setDebugMode } from '#/test/debug-mode'
+import { render } from '#/test/render'
+
 import { ProcessingSources } from './ProcessingSources'
 
 const id = (n: number) => `a0000000-0000-4000-8000-${n.toString().padStart(12, '0')}`

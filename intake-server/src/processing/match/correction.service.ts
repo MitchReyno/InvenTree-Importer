@@ -1,30 +1,33 @@
 import type { PoolClient } from 'pg'
-import { canonicalRecord } from '@invimport/contracts/json'
+
 import type {
   CaptureSnapshotDto,
   MatchIdentityDto,
   MatchKeyDto,
   MergedIdentityFieldDto,
 } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
+
+import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
+
 import {
   identityProposals,
   keysOfIdentity,
   mergeIdentity,
   searchKeysOf,
 } from './identity.service.ts'
-import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { companiesAgree, mpnKey, operatorKeys, operatorLot } from './keys.ts'
+import { selectRequestBytes } from './searches.repository.ts'
 import {
   decodeIdentity,
   decodeRequest,
+  keysDigest,
   lockMatch,
   readMatch,
-  requestSearch,
   requestKeysDigest,
-  keysDigest,
+  requestSearch,
   type MatchRow,
 } from './state.service.ts'
-import { selectRequestBytes } from './searches.repository.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 

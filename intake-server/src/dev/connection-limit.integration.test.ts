@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
-import { isolatedDatabase } from '#test/support/database.ts'
+import { describe, test } from 'node:test'
+
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output-storage.ts'
 import { raiseConnectionLimit } from '#/dev/connection-limit.ts'
-import { describe } from 'node:test'
+import { isolatedDatabase } from '#test/support/database.ts'
 
 describe('dev-connection-limit', () => {
   test('a processing role gets room for the raw output connection, and no limit is lowered', async () => {

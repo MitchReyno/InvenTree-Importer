@@ -1,23 +1,23 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readFile, writeFile, unlink } from 'node:fs/promises'
+import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { executorFixture, STOCK_WIRE, BARCODE } from '#test/support/executor.ts'
-import { transaction } from '#/db/database.ts'
+import { describe, test } from 'node:test'
+
 import { sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import {
   cancelRun,
-  selectRecovery,
-  snapshot,
   loadRun,
   retainOriginalSource,
+  selectRecovery,
+  snapshot,
 } from '#/execution/authority.service.ts'
-import { encodePlan, contributionBarcode } from '#/execution/plan.ts'
-import { startApply } from '#/execution/supervisor.ts'
 import { grantExecutor } from '#/execution/grants.ts'
+import { contributionBarcode, encodePlan } from '#/execution/plan.ts'
+import { startApply } from '#/execution/supervisor.ts'
 import { verifyKnownStock } from '#/execution/verification.service.ts'
-import { describe } from 'node:test'
+import { BARCODE, executorFixture, STOCK_WIRE } from '#test/support/executor.ts'
 
 describe('executor', () => {
   test(

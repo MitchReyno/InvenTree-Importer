@@ -1,19 +1,22 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react'
-import { DebugDetails, Summary, raisedOnField } from '#/components/ui'
-import type { Snapshot } from '#/capture/types'
 import styled from 'styled-components'
-import { color, radius, ring, space, type } from '#/theme/generated/tokens'
-import { MediaWorkspace, type EvidenceFilesHandle } from '#/components/media/MediaWorkspace'
+
 import type { OperatorReviewDto } from '@invimport/contracts'
+
+import { usePastedFiles } from '#/browser/usePastedFiles'
+import type { Snapshot } from '#/capture/types'
+import { MediaWorkspace, type EvidenceFilesHandle } from '#/components/media/MediaWorkspace'
+import { RefusedFilesNotice } from '#/components/media/RefusedFilesNotice'
+import { useFileDrop } from '#/components/media/useFileDrop'
+import { useSlotFileDrop } from '#/components/media/useSlotFileDrop'
+import { DebugDetails, raisedOnField, Summary } from '#/components/ui'
+import { useApiClients, useBatchCommands } from '#/context'
+import { MEDIA_UNAVAILABLE_REASON } from '#/media/upload-gate'
+import { color, radius, ring, space, type } from '#/theme/generated/tokens'
+
 import { CaptureActions } from './CaptureActions'
 import { EvidenceNoteForm } from './EvidenceNoteForm'
 import { HumanNote } from './HumanNote'
-import { useApiClients, useBatchCommands } from '#/context'
-import { usePastedFiles } from '#/browser/usePastedFiles'
-import { MEDIA_UNAVAILABLE_REASON } from '#/media/upload-gate'
-import { useFileDrop } from '#/components/media/useFileDrop'
-import { useSlotFileDrop } from '#/components/media/useSlotFileDrop'
-import { RefusedFilesNotice } from '#/components/media/RefusedFilesNotice'
 
 type Props = {
   batch: Snapshot

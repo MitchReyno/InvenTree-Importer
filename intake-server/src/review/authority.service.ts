@@ -1,28 +1,31 @@
-import { effectsCapable } from '#/execution/effects/effects-plan.ts'
+import type { PoolClient } from 'pg'
+
+import type { ManualIssueDto } from '@invimport/contracts'
+
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { fail } from '#/capture/model.ts'
+import type { DevConfig } from '#/config.ts'
+import { verifyBytes } from '#/db/authority.ts'
 import {
   catalogueCreationAdmitted,
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
-import { selectSubjectReviews } from './reviews.repository.ts'
+import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import {
   effectsDeployment,
   type EffectsDeployment,
 } from '#/execution/effects/effects-source.service.ts'
-import type { PoolClient } from 'pg'
-import type { ManualIssueDto } from '@invimport/contracts'
-import type { DevConfig } from '#/config.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
-import { fail } from '#/capture/model.ts'
-import {
-  lockStockSource,
-  stockSourceHistory,
-  stockDeployment,
-  type StockDeployment,
-} from '#/execution/source.service.ts'
 import { mediaDeployment, type MediaDeployment } from '#/execution/media-source.service.ts'
 import type { StockPlan } from '#/execution/plan.ts'
-import { verifyBytes } from '#/db/authority.ts'
+import {
+  lockStockSource,
+  stockDeployment,
+  stockSourceHistory,
+  type StockDeployment,
+} from '#/execution/source.service.ts'
+
 import { issue, type ManualMaterial } from './model.ts'
+import { selectSubjectReviews } from './reviews.repository.ts'
 import { redactRuns } from './run-access.service.ts'
 
 export interface ManualConfig extends DevConfig {

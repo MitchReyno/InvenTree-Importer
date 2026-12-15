@@ -1,7 +1,8 @@
 // ESLint layer rules for the intake server's services and repositories. Editor feedback only: the
 // table-ownership policy test is the gate. See intake-server/CODE_GUIDELINES.md.
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
+
 import tseslint from 'typescript-eslint'
 
 const MAP_FILE = 'intake-server/table-ownership.json'

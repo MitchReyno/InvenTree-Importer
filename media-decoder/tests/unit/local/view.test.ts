@@ -1,8 +1,9 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import sharp from 'sharp'
-import { sha256Hex } from '@invimport/test-kit'
+import { test } from 'node:test'
+
 import { createCanvas } from '@napi-rs/canvas'
+import sharp from 'sharp'
+
 import {
   MEDIA_TOOLCHAIN,
   viewLayout,
@@ -10,10 +11,12 @@ import {
   type MediaViewMarkDto,
   type MediaViewRecipeDto,
 } from '@invimport/contracts/media'
+import { sha256Hex } from '@invimport/test-kit'
+
 import { decode } from '../../../src/decode.ts'
-import { renderLitCrop } from '../../../src/lit-crop.ts'
-import { MARK_FONT_FAMILY, renderView, markFont } from '../../../src/view.ts'
 import type { ViewInput } from '../../../src/decoder-protocol.ts'
+import { renderLitCrop } from '../../../src/lit-crop.ts'
+import { MARK_FONT_FAMILY, markFont, renderView } from '../../../src/view.ts'
 
 type Colour = readonly [number, number, number]
 

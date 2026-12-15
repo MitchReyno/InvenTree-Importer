@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+
 import { Id } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
+
 import { privateDirectory, privateFile } from './files.ts'
 
 /** Inspection cannot enable activation, reap a claim, or erase an independent remote witness. */

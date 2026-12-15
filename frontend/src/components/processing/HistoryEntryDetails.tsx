@@ -1,6 +1,8 @@
 import type { SessionHistoryDetailsDto, SessionHistoryEntryDto } from '@invimport/contracts'
+
 import { Button, EventTime } from '#/components/ui'
 import { answerEffectsText } from '#/processing/question-summary'
+
 import { DetailLabel, Muted } from './history-styles'
 import type { HistoryContext } from './HistoryLink'
 import { LotDetails } from './LotDetails'

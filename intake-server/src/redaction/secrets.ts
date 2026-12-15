@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+
 import { LogRedactor, type LogSecret } from './log-redaction.ts'
 
 /** A credential that has been registered with the process's log redactor. */

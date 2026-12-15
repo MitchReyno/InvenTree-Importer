@@ -1,14 +1,15 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { connect, type Socket } from 'node:net'
-import WebSocket from 'ws'
+import { describe, test } from 'node:test'
+
 import type { Pool } from 'pg'
-import { registerLive } from '#/live/routes.ts'
+import WebSocket from 'ws'
+
 import type { LogRecord } from '#/events/log.ts'
+import { registerLive } from '#/live/routes.ts'
 import { loggedServer, until } from '#test/support/web-logging.ts'
-import { describe } from 'node:test'
 
 describe('request-recorder-sequence', () => {
   const SEEDS = Number(process.env.RECORDER_SEQUENCE_SEEDS ?? 25)

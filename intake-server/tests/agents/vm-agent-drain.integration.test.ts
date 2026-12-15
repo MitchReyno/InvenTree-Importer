@@ -1,49 +1,51 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { processingFixture } from '#test/support/processing.ts'
-import { leadSession, lotSession, seedPhoto } from '#test/support/sessions.ts'
-import { ScriptedScheduler } from '#test/support/session-scheduler.ts'
+
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { promptedInbox } from '#test/support/opening-prompt.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.ts'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
 import { setBatchPause } from '#/agents/pause.ts'
-import { submitSessionInbox, pendingSessionInbox } from '#/agents/tools/inbox.ts'
+import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import {
   closeWithin,
   runSessionTurn,
   settleCancelledIdleSessions,
   type SessionDriver,
 } from '#/agents/session/session-runner.ts'
-import { SessionCapacityUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.ts'
-import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
-import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
-import { recoverHeldCapacity } from '#/agents/held-capacity.ts'
-import { lockAgentSupervisor } from '#/agents/worker.ts'
-import { ResearchReapPendingError } from '#/research/errors.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
-import { replaceSession } from '#/processing/session-replacement.service.ts'
-import { transaction } from '#/db/database.ts'
+import { saveAgentSettings } from '#/agents/settings.ts'
+import { pendingSessionInbox, submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
+  admitSwitchedChild,
   enterDrain,
   parkStrandedAttempts,
-  admitSwitchedChild,
   requireDrainComplete,
   retainedVmWork,
   stampDrainCompleted,
 } from '#/agents/vm-drain.ts'
-import { describe } from 'node:test'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { transaction } from '#/db/database.ts'
 import { discardLog } from '#/events/log.ts'
+import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { cancelProcessing, startProcessing } from '#/processing/jobs.service.ts'
+import { replaceSession } from '#/processing/session-replacement.service.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { promptedInbox } from '#test/support/opening-prompt.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { ScriptedScheduler } from '#test/support/session-scheduler.ts'
+import { leadSession, lotSession, seedPhoto } from '#test/support/sessions.ts'
 
 describe('vm-agent-drain', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

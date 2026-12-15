@@ -1,17 +1,20 @@
 import { useState } from 'react'
-import { Banner, media, Paragraph, SegmentedControl, Small, Button, Dialog } from '#/components/ui'
-import { CheckboxLabel, ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
 import { Controller, useFieldArray, useForm, type FieldErrors } from 'react-hook-form'
 import styled from 'styled-components'
-import { color, radius, space } from '#/theme/generated/tokens'
+
 import type { CaptureSnapshotDto, OperatorImpactDto, RestructureDto } from '@invimport/contracts'
-import type { OperatorReviewClient } from '#/operator/types'
+
+import { Banner, Button, Dialog, media, Paragraph, SegmentedControl, Small } from '#/components/ui'
+import { CheckboxLabel, ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
+import { useReportDirty } from '#/navigation/useReportDirty'
 import { classifyFailure, failureMessage } from '#/operator/command-failure'
+import type { OperatorReviewClient } from '#/operator/types'
+import { useDraftGeneration } from '#/operator/useDraftGeneration'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
+import { color, radius, space } from '#/theme/generated/tokens'
+
 import { ImpactSummary } from './ImpactSummary'
 import { observationNames } from './observation-names'
-import { useReportDirty } from '#/navigation/useReportDirty'
-import { useDraftGeneration } from '#/operator/useDraftGeneration'
 
 export type RestructureKind = 'split' | 'merge' | 'move'
 

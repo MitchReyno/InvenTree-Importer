@@ -1,9 +1,13 @@
-import type { Pool, PoolClient } from 'pg'
 import { and, asc, eq, sql } from 'drizzle-orm'
-import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { Pool, PoolClient } from 'pg'
+
 import type { EvidenceRegionDto } from '@invimport/contracts'
 import type { MediaRenditionSize } from '@invimport/contracts/media'
+
 import type { CaptureBinding } from '#/capture/model.ts'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
+import { versionRemovedSql } from './removals.repository.ts'
 import {
   mediaDecodeResults,
   mediaEvidence,
@@ -11,7 +15,6 @@ import {
   mediaPreviews,
   mediaVersions,
 } from './schema.ts'
-import { versionRemovedSql } from './removals.repository.ts'
 
 export function selectBatchPreviews(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(

@@ -1,8 +1,10 @@
 import { act, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useState } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import { useReportRefreshing } from '#/context'
-import { RefreshSignal, REFRESH_LINE_DELAY_MS, REFRESH_STATUS_DELAY_MS } from './RefreshSignal'
+
+import { REFRESH_LINE_DELAY_MS, REFRESH_STATUS_DELAY_MS, RefreshSignal } from './RefreshSignal'
 
 let setRefreshing: (refreshing: boolean) => void = () => undefined
 

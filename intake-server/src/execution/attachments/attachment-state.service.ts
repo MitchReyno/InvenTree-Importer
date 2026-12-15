@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { attachmentOperations, type ExecutablePlan } from '#/execution/media-plan.ts'
+
 import { selectAttachmentCreates, selectAttachmentVerifications } from './attachments.repository.ts'
 
 export interface KnownStockOutput {

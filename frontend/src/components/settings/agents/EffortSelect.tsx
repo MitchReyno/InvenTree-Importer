@@ -1,7 +1,9 @@
 import styled from 'styled-components'
+
 import type { AgentEffortDto } from '@invimport/contracts'
-import { Select } from '#/forms'
+
 import type { EffortChoice } from '#/agents/model-catalog'
+import { Select } from '#/forms'
 import { size } from '#/theme/generated/tokens'
 
 type Props = {

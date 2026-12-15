@@ -1,7 +1,10 @@
+import { describe, expect, it } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { describe, expect, it } from 'vitest'
+
 import { classifyFailure, failureMessage } from '#/operator/command-failure'
+
 import { settingsChange, settingsValues, unsavableSettings } from './settings-model'
 
 const batch = {

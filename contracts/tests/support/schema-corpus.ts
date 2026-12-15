@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+
 import { Ajv2020 } from 'ajv/dist/2020.js'
+
 import { schemas, validate } from '../../src/index.ts'
 import { validInt64 } from '../../src/scalars.ts'
 

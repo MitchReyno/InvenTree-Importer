@@ -1,9 +1,11 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { backendPid, observeBlocked, release } from '#test/support/pg-locks.ts'
+
 import { captureInTransaction, lockCaptureForInputs } from './capture.service.ts'
 
 describe('repository', () => {

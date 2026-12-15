@@ -1,18 +1,19 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { canonical } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
-import { decodeEffectsPlan, effectsVersionFor } from '#/execution/effects/effects-plan.ts'
 import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
+import { decodeEffectsPlan, effectsVersionFor } from '#/execution/effects/effects-plan.ts'
+import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import {
   buildFourthEffectsPlan,
   buildStageEffectsPlan,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
-import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/fourth-effects-scope.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
-import { describe } from 'node:test'
 
 describe('fourth-effects-plan', () => {
   const SOURCE = '00000000-0000-4000-8000-000000000031'

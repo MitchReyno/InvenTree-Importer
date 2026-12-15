@@ -1,30 +1,32 @@
 import { canonical } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
-import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import {
   partTransferEffects,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
+import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
+
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import {
-  FOURTH_EFFECTS_BUILD,
-  FOURTH_EFFECTS_VERSION,
-  STAGE_EFFECTS_BUILD,
-  STAGE_EFFECTS_CAPABILITY,
   decodeEffectsPlan,
   effectsPlanManifestDigest,
-  type DESIGNATED_EFFECTS_CAPABILITY,
-  type OWNED_FOURTH_EFFECTS_CAPABILITY,
+  FOURTH_EFFECTS_BUILD,
+  FOURTH_EFFECTS_VERSION,
   partEffects,
   recordEffects,
+  STAGE_EFFECTS_BUILD,
+  STAGE_EFFECTS_CAPABILITY,
   type CompanyBinding,
+  type DESIGNATED_EFFECTS_CAPABILITY,
   type EffectsPlan,
   type EffectsStockOperation,
   type LocationBinding,
+  type OWNED_FOURTH_EFFECTS_CAPABILITY,
   type PartBinding,
 } from './effects-plan.ts'
-import { stageEffects, type GapsFill, type PartImageBinding } from './stage-effects-scope.ts'
 import { fourthEffects } from './fourth-effects-scope.ts'
+import { stageEffects, type GapsFill, type PartImageBinding } from './stage-effects-scope.ts'
 
 export {
   MAX_STOCK_ATTACHMENTS_PER_STOCK,

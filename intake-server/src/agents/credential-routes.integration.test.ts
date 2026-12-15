@@ -1,22 +1,23 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+
 import type { Pool } from 'pg'
-import { createServer } from '#/api/server.ts'
-import { devConfig } from '#/config.ts'
-import { registerAgents } from '#/agents/routes.ts'
+
+import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts'
 import {
   commandLocks,
   pollCodexSignIn,
   readClaudeCredential,
 } from '#/agents/credential-commands.ts'
-import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts'
+import { registerAgents } from '#/agents/routes.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+import { createServer } from '#/api/server.ts'
+import { devConfig } from '#/config.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
-import { describe } from 'node:test'
 
 describe('credential-routes', () => {
   const config = devConfig({

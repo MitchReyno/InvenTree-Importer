@@ -1,18 +1,25 @@
 // A VM turn's raw output record at each hop: the trailing frame's checks, the bounded reader that
 // owns the connection after the terminal frame, and each endpoint's send and receipt of it.
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { rawOutputEvents } from '#/agents/raw-output-events.ts'
-import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
-import { Duplex } from 'node:stream'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { createConnection, createServer as createNetServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Duplex } from 'node:stream'
+import { describe, test, type TestContext } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { Frames, frameLimit, protocol } from '#/agents/shared-vm/frames.ts'
+
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { rawOutputEvents } from '#/agents/raw-output-events.ts'
+import { RawOutputSink } from '#/agents/raw-output.ts'
+import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
+import { frameLimit, Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
+import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import {
   awaitTrailer,
   RAW_OUTPUT_TRAILER_WAIT_MS,
@@ -22,29 +29,23 @@ import {
   trailerSource,
   type TrailerDrop,
 } from '#/agents/shared-vm/raw-output-trailer.ts'
-import { RawOutputSink } from '#/agents/raw-output.ts'
-import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import { serveWorkerTurn } from '#/agents/shared-vm/worker-turn.ts'
-import { NativeSessionError } from '#/agents/failure-model.ts'
-import { SessionResumeUnavailable } from '#/agents/session/turn-error.ts'
-import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import { recordingLog } from '#/events/log.ts'
 import {
   bridgeFixture,
   closes,
   coordinatorContext,
   coordinatorTurn,
   frameBytes,
+  GUEST_CREDENTIAL,
   guestManifest,
   guestOptions,
-  GUEST_CREDENTIAL,
   guestRoot,
   pairedGuestSocket,
   toolWorkerListening,
   wire,
 } from '#test/support/vm-hops.ts'
-import { describe } from 'node:test'
-import { recordingLog } from '#/events/log.ts'
 
 describe('shared-vm-raw-output', () => {
   function capture(text = 'hello'): RawOutputCaptureDto {

@@ -1,7 +1,8 @@
 import { Type, type Static } from '@sinclair/typebox'
+
 import { CaptureRef, object } from './capture-primitives.ts'
-import { Id, Revision } from './scalars.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
+import { Id, Revision } from './scalars.ts'
 
 /** A shared-Part or evidence-group assignment. Absence means no assignment; `unknown` is not one. */
 export const CaptureAssignedLocation = Type.Union([

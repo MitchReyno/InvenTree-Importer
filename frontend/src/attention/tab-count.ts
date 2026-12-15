@@ -1,6 +1,7 @@
 import type { BatchAttentionDto } from '@invimport/contracts'
-import type { BatchTab, ProcessingStep } from '#/navigation/batch-route'
+
 import { formatCount } from '#/components/ui'
+import type { BatchTab, ProcessingStep } from '#/navigation/batch-route'
 
 /** The steps whose work the attention read counts per step; Match counts its own. */
 type Step = Exclude<ProcessingStep, 'overview' | 'match'>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+
 import { SaveQueue } from './save-queue'
 
 /** Mounts one queue for the lifetime of the editor; it survives own acknowledgements. */

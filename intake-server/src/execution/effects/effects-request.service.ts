@@ -1,6 +1,9 @@
+import { canonical } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
-import { inventoryBody } from '#/execution/response.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
+import { inventoryBody } from '#/execution/response.ts'
+
 import { replyRules, supportedResponseEvidence } from './effects-evidence.ts'
 import {
   authorizeSupportedRequest,
@@ -10,7 +13,6 @@ import {
   type SupportedRequestKind,
 } from './effects-journal.service.ts'
 import type { EffectStep } from './effects-step.ts'
-import { canonical } from '@invimport/contracts/json'
 
 /**
  * How a mutation's response is read: an update (PATCH) answers 200 and is attributed to the

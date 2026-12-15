@@ -1,23 +1,26 @@
-import { ResearchReapPendingError } from '#/research/errors.ts'
-import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
+
 import { nativeAgentHost } from '#/agents/environment.ts'
+import { safeGuestOutput } from '#/agents/guest-credential-output.ts'
 import {
-  anthropicModelPages,
-  openAiModels,
-  hostCodexPages,
-} from '#/agents/model-catalog/readers.ts'
-import {
-  CatalogReadError,
   anthropicModelCount,
+  CatalogReadError,
   claudeApiModels,
   codexModels,
 } from '#/agents/model-catalog/normalise.ts'
+import {
+  anthropicModelPages,
+  hostCodexPages,
+  openAiModels,
+} from '#/agents/model-catalog/readers.ts'
+import { ResearchReapPendingError } from '#/research/errors.ts'
+
 import { trimModelsPage } from './credential-catalog.ts'
 import {
   deleteVersion,

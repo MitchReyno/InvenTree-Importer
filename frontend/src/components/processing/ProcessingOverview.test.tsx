@@ -1,13 +1,16 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IntakeRequestError } from '@invimport/contracts/client'
-import type { BatchAttentionDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
-import type { ProcessingSource } from '#/processing/source'
+
+import type { BatchAttentionDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+
+import { eventTimeText } from '#/components/ui'
 import type { LotSteps } from '#/processing/lot-steps'
+import type { ProcessingSource } from '#/processing/source'
+
 import { InstructionField } from './InstructionField'
 import { ProcessingOverview } from './ProcessingOverview'
-import { eventTimeText } from '#/components/ui'
 
 const b = 'b0000000-0000-4000-8000-000000000001'
 

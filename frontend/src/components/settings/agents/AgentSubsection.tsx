@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
-import type { AgentSubsectionId } from '#/navigation/app-route'
+
 import { onField } from '#/components/ui'
+import type { AgentSubsectionId } from '#/navigation/app-route'
+import { color, space, type, typeVar } from '#/theme/generated/tokens'
 
 export const SUBSECTION_TITLE: Record<AgentSubsectionId, string> = {
   providers: 'Providers',

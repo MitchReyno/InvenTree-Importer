@@ -1,6 +1,8 @@
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+
 import { createCanvas, GlobalFonts, ImageData, type SKRSContext2D } from '@napi-rs/canvas'
+
 import { VIEW_MARK_UNITS, type MediaViewMarkDto } from '@invimport/contracts/media'
 
 /**

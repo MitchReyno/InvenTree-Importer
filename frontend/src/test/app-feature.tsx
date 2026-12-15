@@ -1,8 +1,7 @@
 import { act, cleanup, screen } from '@testing-library/react'
-import { fixtureHistory, fixtureScope, render } from './render'
 import userEvent from '@testing-library/user-event'
 import { onTestFinished, vi } from 'vitest'
-import App from '#/App'
+
 import {
   HISTORY_HEADER,
   LIVE_PROTOCOL,
@@ -18,16 +17,20 @@ import {
   type ManualWorkspaceDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
+import { strictJson } from '@invimport/contracts/json'
 import {
   bootstrapReply,
   captureLot,
-  healthReply,
-  successStatus,
   captureNote,
   captureSnapshot,
+  healthReply,
   nextCapture,
   processingSnapshot,
+  successStatus,
 } from '@invimport/contracts/testing'
+
+import App from '#/App'
+
 import {
   fail,
   fakeIntake,
@@ -37,7 +40,7 @@ import {
   type FakePhase,
   type FakeRequest,
 } from './fake-intake'
-import { strictJson } from '@invimport/contracts/json'
+import { fixtureHistory, fixtureScope, render } from './render'
 
 /** The revision behind a "<label>: Saved" status; the number is kept off the visible text. */
 export function savedRevision(label: string) {

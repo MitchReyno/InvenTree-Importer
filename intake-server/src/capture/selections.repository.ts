@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { PoolClient } from 'pg'
+
 import { and, asc, desc, eq, isNull, like } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import { captureContexts, captureGroupLocations, captureSelections } from './schema.ts'
 
 type SelectionField = (typeof captureSelections.$inferInsert)['field']

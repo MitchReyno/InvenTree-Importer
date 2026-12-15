@@ -1,14 +1,15 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { describe, test } from 'node:test'
+
 import { sql } from 'drizzle-orm'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { recordingLog } from '#/events/log.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
+import { recordingLog } from '#/events/log.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { describe } from 'node:test'
 
 describe('log-error-record', () => {
   class LotWriteFailed extends IntakeError {

@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import { selectCancelVersion } from './recoveries.repository.ts'
 
 export async function cancellationVersion(client: PoolClient, runId: string): Promise<string> {

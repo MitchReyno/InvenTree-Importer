@@ -3,8 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
+
 import { ESLint } from 'eslint'
 import tseslint from 'typescript-eslint'
+
 import { testSupportAllowed, testSupportImports, testSupportSyntax } from '../../eslint.config.mjs'
 import clockConfig from '../eslint/clock.mjs'
 

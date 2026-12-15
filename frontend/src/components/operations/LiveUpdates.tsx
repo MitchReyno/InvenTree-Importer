@@ -1,5 +1,6 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+
 import {
   LIVE_PROTOCOL,
   validate,
@@ -7,9 +8,9 @@ import {
   type LiveReadyCursorDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
-import { cancelVerified, freshReads } from '#/queries/fresh-reads'
+
+import { useOnForeground } from '#/browser/useOnForeground'
+import { Small } from '#/components/ui'
 import {
   RetainedPollIntervalContext,
   ServerScopeContext,
@@ -18,8 +19,9 @@ import {
   useWritesBlocked,
   type LiveConnection,
 } from '#/context'
-import { Small } from '#/components/ui'
-import { useOnForeground } from '#/browser/useOnForeground'
+import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
+import { cancelVerified, freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
 
 export const LIVE_UPDATE_FRESH_MS = 30_000
 

@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+
 import { EventTime, eventTimeText, eventTimeTitle } from './EventTime'
 
 // Local times, so the day labels hold in any time zone the tests run in.

@@ -1,48 +1,6 @@
-import { SessionFailureSummary } from './session-failures.ts'
-import { SessionContinuation } from './session-continuation.ts'
-import { StageMode } from './match-outcome.ts'
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
+
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
-import { CaptureQuantity } from './capture.ts'
-import {
-  ProcessingFields,
-  ProcessingStageV2,
-  ProcessingState,
-  ProcessingMediaSource,
-  AnswerEffect,
-  SessionState,
-  ProcessingQuestionSpec,
-  ProcessingQuestionValue,
-  QuestionOption,
-  QuestionStepId,
-  QuestionSteps,
-  QuestionTitle,
-  QuestionNumberValue,
-  QuestionOtherValue,
-  QuestionTextValue,
-  QuestionFigures,
-  STATUS_LINE_MAX_CHARACTERS,
-  SessionProposal,
-  StagePublishedProposal,
-  ImagesV1,
-  RetainedSessionProposal,
-  ProposalStaleReason,
-  WebPageSource,
-  StartFreshEligibility,
-  statusLine,
-} from './processing.ts'
-import { ContractValidationIssue } from './validation-issues.ts'
-import {
-  DECODER_LABEL_MAX_CHARACTERS,
-  GRID_MAX_BOXES,
-  GRID_MAX_PREVIEW_WIDTH,
-  GRID_MIN_PREVIEW_WIDTH,
-  LOGO_MATCH_MAX_CANDIDATES,
-  MediaLitViewRecipe,
-  MediaViewGeometry,
-  PREVIEW_MAX_CROPS,
-} from './media.ts'
 import {
   BriefAnswerEntry,
   BriefPageToken,
@@ -55,6 +13,7 @@ import {
   SessionBriefPage,
   VOCABULARY_PAGE_MAX_ENTRIES,
 } from './brief.ts'
+import { CaptureQuantity } from './capture.ts'
 import {
   EvidenceReadings,
   EvidenceRegion,
@@ -62,6 +21,48 @@ import {
   LotFormingConflict,
   SeparationReason,
 } from './evidence-observations.ts'
+import { StageMode } from './match-outcome.ts'
+import {
+  DECODER_LABEL_MAX_CHARACTERS,
+  GRID_MAX_BOXES,
+  GRID_MAX_PREVIEW_WIDTH,
+  GRID_MIN_PREVIEW_WIDTH,
+  LOGO_MATCH_MAX_CANDIDATES,
+  MediaLitViewRecipe,
+  MediaViewGeometry,
+  PREVIEW_MAX_CROPS,
+} from './media.ts'
+import {
+  AnswerEffect,
+  ImagesV1,
+  ProcessingFields,
+  ProcessingMediaSource,
+  ProcessingQuestionSpec,
+  ProcessingQuestionValue,
+  ProcessingStageV2,
+  ProcessingState,
+  ProposalStaleReason,
+  QuestionFigures,
+  QuestionNumberValue,
+  QuestionOption,
+  QuestionOtherValue,
+  QuestionStepId,
+  QuestionSteps,
+  QuestionTextValue,
+  QuestionTitle,
+  RetainedSessionProposal,
+  SessionProposal,
+  SessionState,
+  StagePublishedProposal,
+  StartFreshEligibility,
+  STATUS_LINE_MAX_CHARACTERS,
+  statusLine,
+  WebPageSource,
+} from './processing.ts'
+import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
+import { SessionContinuation } from './session-continuation.ts'
+import { SessionFailureSummary } from './session-failures.ts'
+import { ContractValidationIssue } from './validation-issues.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })

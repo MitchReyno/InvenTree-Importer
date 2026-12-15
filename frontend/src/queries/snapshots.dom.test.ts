@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
 import {
   validate,
   type BatchRecordsDto,
@@ -6,9 +7,10 @@ import {
   type ManualWorkspaceDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+
 import type { ServerScope } from './scope'
-import { SNAPSHOT_MAX_AGE_MS, SNAPSHOT_WRITE_INTERVAL_MS, SnapshotStore } from './snapshots'
 import { SNAPSHOT_KINDS } from './snapshot-projections'
+import { SNAPSHOT_MAX_AGE_MS, SNAPSHOT_WRITE_INTERVAL_MS, SnapshotStore } from './snapshots'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 const scope: ServerScope = {

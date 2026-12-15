@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+
 import { color, space, typeVar } from '#/theme/generated/tokens'
 
 /** Shown on a history crop's stage when its image fails, such as after the photo is removed. */

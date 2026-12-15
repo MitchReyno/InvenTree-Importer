@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { color, space } from '#/theme/generated/tokens'
+
 import { AiSparkleIcon } from './icons'
 
 export type AiMarkSize = 'sm' | 'md' | 'lg'

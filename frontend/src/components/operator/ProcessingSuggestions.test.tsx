@@ -1,9 +1,12 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, ProcessingProposalDto } from '@invimport/contracts'
+
 import { render } from '#/test/render'
-import { ProcessingSuggestions, mergeTags } from './ProcessingSuggestions'
+
+import { mergeTags, ProcessingSuggestions } from './ProcessingSuggestions'
 
 const lot = {
   id: '30000000-0000-4000-8000-000000000003',

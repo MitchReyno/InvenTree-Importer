@@ -1,35 +1,38 @@
-import { DRAINED_PROFILE, drainFenceSet, notParked } from '#/agents/vm-drain.ts'
-import { workerRunsColumn } from './worker-profiles.ts'
-import { claimOrder } from './slots.ts'
-import { and, asc, eq, gt, inArray, notExists, notInArray, sql } from 'drizzle-orm'
-import { deliverableInboxItem } from '#/agents/tools/inbox.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
+import { and, asc, eq, gt, inArray, notExists, notInArray, sql } from 'drizzle-orm'
 import type { Pool } from 'pg'
+
 import { validate, type ProcessingCommandV5Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { verifyBytes } from '#/db/authority.ts'
-import { commands } from '#/db/schema.ts'
-import { captureBatches } from '#/capture/schema.ts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { fail } from '#/processing/model.ts'
-import { processingAttempts, processingJobs } from '#/processing/schema.ts'
-import { attemptNotHeld } from '#/processing/match/held.repository.ts'
-import { lotGroupOf } from '#/processing/lot-groups.service.ts'
-import { groupNeedsWake } from './lot-delivery.ts'
-import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
+
 import {
   agentBatchPauses,
   agentSessionCursors,
   agentSessionInbox,
   agentSessions,
 } from '#/agents/schema.ts'
+import { deliverableInboxItem } from '#/agents/tools/inbox.ts'
+import { DRAINED_PROFILE, drainFenceSet, notParked } from '#/agents/vm-drain.ts'
+import { captureBatches } from '#/capture/schema.ts'
+import { verifyBytes } from '#/db/authority.ts'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { commands } from '#/db/schema.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+import { lotGroupOf } from '#/processing/lot-groups.service.ts'
+import { attemptNotHeld } from '#/processing/match/held.repository.ts'
+import { fail } from '#/processing/model.ts'
+import { processingAttempts, processingJobs } from '#/processing/schema.ts'
+import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
+
+import { groupNeedsWake } from './lot-delivery.ts'
 import {
   queueSessionResume,
   runSessionTurn,
   settleCancelledIdleSessions,
   type SessionRunnerDeps,
 } from './session-runner.ts'
+import { claimOrder } from './slots.ts'
+import { workerRunsColumn } from './worker-profiles.ts'
 
 export const SESSION_RESUME_WORKFLOW = 'sessionResume'
 

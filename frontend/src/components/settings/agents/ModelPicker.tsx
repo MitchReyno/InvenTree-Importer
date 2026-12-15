@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
+
 import type { AgentProviderId } from '@invimport/contracts'
-import { SearchablePicker } from '#/forms'
-import { useMinute } from '#/components/ui'
+
 import type { CatalogViews } from '#/agents/model-catalog'
-import { ModelOptionLabel } from './ModelOptionLabel'
+import { useMinute } from '#/components/ui'
+import { SearchablePicker } from '#/forms'
+
 import {
   chosenOption,
   modelMenu,
@@ -11,6 +13,7 @@ import {
   type ModelChoice,
   type ModelOption,
 } from './model-options'
+import { ModelOptionLabel } from './ModelOptionLabel'
 
 export type { ModelChoice } from './model-options'
 

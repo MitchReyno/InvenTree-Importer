@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
+
 import type { BatchMatchDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader } from '#/inventory/match-reads.ts'
-import { transaction } from '#/db/database.ts'
-import { recordsReader } from '#/records/reader.ts'
-import { confirmedFills, fillConfirmations } from '#/records/fills.ts'
+
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { transaction } from '#/db/database.ts'
+import { matchReader } from '#/inventory/match-reads.ts'
+import { inventoryTransport } from '#/inventory/transport.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { confirmedFills, fillConfirmations } from '#/records/fills.ts'
+import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { describe } from 'node:test'
 
 describe('fill-confirmations', () => {
   /** A reel whose note names its MPN and maker, so Match searches it with a strong key. */

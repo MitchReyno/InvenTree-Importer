@@ -1,23 +1,23 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { render } from './test/render'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+
+import { healthReply, liveReady } from '@invimport/contracts/testing'
+
+import { setDebugMode } from '#/test/debug-mode'
+
+import App from './App'
 import { clearUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending } from './processing/pending-messages'
 import { clearPendingSends } from './processing/pending-sends'
-import { afterEach, beforeAll, expect, test, vi } from 'vitest'
-import App from './App'
-import { healthReply, liveReady } from '@invimport/contracts/testing'
 import { snapshots } from './queries/snapshots'
-import { deferred } from './test/deferred'
-import { setDebugMode } from '#/test/debug-mode'
-import { networkFailure } from './test/fake-intake'
 import {
   appServer,
   batchId,
   bootstrapFor,
   bootstrapsServed,
+  FakeSocket,
   fakeSockets,
   fakeTime,
-  FakeSocket,
   fixture,
   pastDebounce,
   restoredHistory,
@@ -25,6 +25,9 @@ import {
   warmUpBatchRoute,
   writesSent,
 } from './test/app-feature'
+import { deferred } from './test/deferred'
+import { networkFailure } from './test/fake-intake'
+import { render } from './test/render'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
 beforeAll(async () => {

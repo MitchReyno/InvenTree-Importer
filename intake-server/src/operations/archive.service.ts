@@ -1,27 +1,31 @@
+import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
+
 import type { Pool, PoolClient } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
-import { BlobStore } from '#/media/blob-store.service.ts'
+
 import { blobReferenced } from '#/media/blob-reference.service.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
-import { compatibleSchema, expectedMigrations } from './compatibility.service.ts'
+import { BlobStore } from '#/media/blob-store.service.ts'
 import { blobPage } from '#/media/reads.service.ts'
-import { replaceHistoryIdentity } from './history-identity.repository.ts'
-import { privateDirectory, privateFile, newDirectory, writeExclusive } from './files.ts'
-import { requireDisabledGate } from './quiescence.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.service.ts'
+
 import {
   archiveManifest,
   decodeArchiveManifest,
-  MAX_MANIFEST_BYTES,
-  MAX_ARCHIVE_BYTES,
   MAX_ARCHIVE_BLOBS,
+  MAX_ARCHIVE_BYTES,
+  MAX_MANIFEST_BYTES,
   type ArchiveManifest,
 } from './archive-model.ts'
-import { nativePgTools, type PgTools } from './pg-tools.ts'
+import { compatibleSchema, expectedMigrations } from './compatibility.service.ts'
 import { operationalDatabase, requireOperationalDatabase } from './config.ts'
+import { newDirectory, privateDirectory, privateFile, writeExclusive } from './files.ts'
+import { replaceHistoryIdentity } from './history-identity.repository.ts'
+import { nativePgTools, type PgTools } from './pg-tools.ts'
+import { requireDisabledGate } from './quiescence.ts'
 
 interface ArchiveConfig {
   databaseUrl: string

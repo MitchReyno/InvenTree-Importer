@@ -1,5 +1,6 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import { schemas, validate, validationIssues } from '../../../src/index.ts'
 
 // Its own file: the registry gains the contract before this process validates anything.

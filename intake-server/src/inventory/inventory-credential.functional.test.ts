@@ -1,8 +1,7 @@
-import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import {
   chmod,
   mkdir,
@@ -21,36 +20,38 @@ import { createServer as httpServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
+
 import { MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
-import { createServer } from '#/api/server.ts'
-import { recordingLog } from '#/events/log.ts'
-import { processRedactor } from '#/redaction/secrets.ts'
-import type { ErrorRecord } from '#/events/error-record.ts'
+
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
+import { createServer } from '#/api/server.ts'
 import { bootstrap, devConfig } from '#/config.ts'
+import type { ErrorRecord } from '#/events/error-record.ts'
+import { recordingLog } from '#/events/log.ts'
 import { connectionStatus } from '#/header/connection.ts'
-import { CredentialHolder } from '#/inventory/credential.ts'
+import {
+  registerInventoryCredential,
+  type InventoryCredentialRoutes,
+} from '#/inventory/credential-routes.ts'
 import {
   claimStore,
   CREDENTIAL_FILE,
   deleteCredential,
   loadSavedCredential,
+  openSecretsDir,
   requireStableAncestors,
   requireUnpublished,
-  openSecretsDir,
   saveCredential,
   servesOutside,
 } from '#/inventory/credential-store.ts'
-import {
-  registerInventoryCredential,
-  type InventoryCredentialRoutes,
-} from '#/inventory/credential-routes.ts'
+import { CredentialHolder } from '#/inventory/credential.ts'
 import { configureReadTarget } from '#/inventory/read-target.ts'
 import { inventoryTransport, withoutEcho } from '#/inventory/transport.ts'
+import { processRedactor } from '#/redaction/secrets.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { PACKAGE_ROOT } from '#test/support/paths.ts'
-import { describe } from 'node:test'
 
 describe('inventory-credential', () => {
   const ENVIRONMENT_TOKEN = 'environment-token-synthetic'

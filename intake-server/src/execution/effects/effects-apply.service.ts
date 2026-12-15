@@ -1,35 +1,38 @@
 import type { Pool } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
-import { inventoryTransport } from '#/inventory/transport.ts'
+
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { applyAttachments } from '#/execution/attachments/attachment-apply.service.ts'
 import { selectSelectedAttachmentRecoveries } from '#/execution/attachments/attachment-recoveries.repository.ts'
-import { releaseEffectsGuard } from '#/execution/guards.repository.ts'
-import { selectSupportedRecoveries } from './supported-recoveries.repository.ts'
+import { applyPartAttachmentEffect } from '#/execution/attachments/part-attachment-apply.service.ts'
+import { applyStockAttachmentEffect } from '#/execution/attachments/stock-attachment-apply.service.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
-import { supportedCreateBody } from './effects-body.service.ts'
-import { sentCreateBody } from './effects-sent-body.service.ts'
-import { reusedRecordsUsable } from './effects-index.service.ts'
 import { companyMultipart } from '#/execution/company-wire.ts'
+import { releaseEffectsGuard } from '#/execution/guards.repository.ts'
+import { responseObject, responsePk } from '#/execution/response.ts'
+import { executorTransaction } from '#/execution/transaction.ts'
+import { inventoryTransport } from '#/inventory/transport.ts'
+
+import { supportedCreateBody } from './effects-body.service.ts'
 import { fieldsMatch, replyRules } from './effects-evidence.ts'
+import { reusedRecordsUsable } from './effects-index.service.ts'
 import {
   recordSupportedAssessment,
   type SupportedJournalContext,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
+import { catalogueEffects, FOURTH_EFFECTS_VERSION, type EffectsPlan } from './effects-plan.ts'
 import { cataloguePreconditionsComplete } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
-import { catalogueEffects, FOURTH_EFFECTS_VERSION, type EffectsPlan } from './effects-plan.ts'
-import { isFourthEffectKind } from './fourth-effects-scope.ts'
-import { applyStockLink, scanBeforeCreate } from './stock-attribution.service.ts'
-import { applyStockAttachmentEffect } from '#/execution/attachments/stock-attachment-apply.service.ts'
+import { sentCreateBody } from './effects-sent-body.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import type { EffectStep } from './effects-step.ts'
 import { effectStepKey, effectStepKind } from './effects-step.ts'
-import { applyPartAttachmentEffect } from '#/execution/attachments/part-attachment-apply.service.ts'
+import { isFourthEffectKind } from './fourth-effects-scope.ts'
 import { applyStageEffect, isStageStep } from './stage-effects-apply.service.ts'
-import { responseObject, responsePk } from '#/execution/response.ts'
-import { executorTransaction } from '#/execution/transaction.ts'
+import { applyStockLink, scanBeforeCreate } from './stock-attribution.service.ts'
+import { selectSupportedRecoveries } from './supported-recoveries.repository.ts'
 
 export { attributedPks, supportedResponseEvidence } from './effects-evidence.ts'
 

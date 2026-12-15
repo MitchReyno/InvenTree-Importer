@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import pg from 'pg'
+
 import { developmentAdminUrl, developmentRuntimeUrl } from '#/dev/postgres-url.ts'
-import { describe } from 'node:test'
 
 describe('postgres-url', () => {
   test('development PostgreSQL accepts generated loopback configuration and normalizes explicit localhost administration', () => {

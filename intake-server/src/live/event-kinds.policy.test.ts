@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { LIVE_TOPICS } from '@invimport/contracts'
+
 import { inStreamOrder } from '#/db/authority.ts'
 import { EVENT_KIND_TOPICS, isEventKind } from '#/live/topics.ts'
-import { describe } from 'node:test'
 
 describe('event-kinds', () => {
   const SOURCE = join(import.meta.dirname, '..')

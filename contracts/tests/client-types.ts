@@ -1,5 +1,6 @@
 import createClient from 'openapi-fetch'
-import type { paths, CaptureSnapshot } from '../generated/api.d.ts'
+
+import type { CaptureSnapshot, paths } from '../generated/api.d.ts'
 import { captureClient } from '../generated/client.ts'
 
 /** Compile-only adverse cases: a changed API must invalidate incompatible callers. */

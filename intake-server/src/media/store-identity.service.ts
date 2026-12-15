@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
+
 import { id } from '#/execution/plan.ts'
+
 import { selectMediaStoreIdentity } from './blobs.repository.ts'
 
 /** Read-only at runtime. Only the migration creates this durable database authority. */

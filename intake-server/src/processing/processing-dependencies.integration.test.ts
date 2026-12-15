@@ -1,12 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type {
   ProcessingAnswerDto,
   ProcessingEnvelopeV2Dto,
-  ProcessingSnapshotDto,
   ProcessingJobDto,
+  ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
+
 import { sha256 } from '#/db/authority.ts'
 import {
   acceptEnvelope,
@@ -15,7 +17,6 @@ import {
   type ResearchCommand,
 } from '#/processing/runner.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { describe } from 'node:test'
 
 describe('processing-dependencies', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>

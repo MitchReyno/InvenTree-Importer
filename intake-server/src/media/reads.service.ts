@@ -1,28 +1,24 @@
 import type { PoolClient } from 'pg'
-import { selectMediaBatch } from './batches.repository.ts'
+
+import { selectMediaBatch, selectMediaRevisionText } from './batches.repository.ts'
 import { selectBlobPage } from './blobs.repository.ts'
 import {
   selectBatchEvidenceLabels,
-  selectEvidenceLabels,
-  selectEvidenceVersion,
-} from './evidence.repository.ts'
-import { selectEvidencePreviews } from './previews.repository.ts'
-
-import {
   selectBatchRemovedVersions,
   selectBatchVersionBlobs,
   selectBatchVersionDigests,
   selectEvidenceDescription,
   selectEvidenceLabelRows,
+  selectEvidenceLabels,
   selectEvidenceNotes,
+  selectEvidenceVersion,
   selectEvidenceVersionSource,
   selectFigureSource,
   selectToolPage,
   selectVersionDigests,
   selectVersionLabels,
 } from './evidence.repository.ts'
-import { selectMediaRevisionText } from './batches.repository.ts'
-import { selectVersionPreviewPages } from './previews.repository.ts'
+import { selectEvidencePreviews, selectVersionPreviewPages } from './previews.repository.ts'
 
 export type { FigureSourceRow, ToolPageRow } from './evidence.repository.ts'
 

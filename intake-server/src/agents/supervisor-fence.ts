@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+
 import { IntakeError } from '#/errors/intake-error.ts'
 
 /** `hashtextextended` seeds: the supervisor lock, and the fence ordering writes against a new one. */

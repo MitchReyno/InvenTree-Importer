@@ -1,13 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { strictJson } from '../../../src/json.ts'
+import { test } from 'node:test'
+
 import {
-  validate,
   LIVE_MAX_PROGRESS_FRAMES,
   LIVE_PROGRESS_ENTRIES,
   LIVE_PROTOCOL,
   LIVE_TOPICS,
+  validate,
 } from '../../../src/index.ts'
+import { strictJson } from '../../../src/json.ts'
 
 const stream = '10000000-0000-4000-8000-000000000001'
 const batch = '20000000-0000-4000-8000-000000000002'

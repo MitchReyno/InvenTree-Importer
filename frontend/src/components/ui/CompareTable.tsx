@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import { VisuallyHidden } from './VisuallyHidden'
 
 export type CompareRow = {

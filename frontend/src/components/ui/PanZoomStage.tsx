@@ -10,12 +10,13 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import styled from 'styled-components'
 import {
   TransformComponent,
   TransformWrapper,
   type ReactZoomPanPinchRef,
 } from 'react-zoom-pan-pinch'
+import styled from 'styled-components'
+
 import { createPanZoomController, type PanZoomOptions } from '#/media/pan-zoom-controller'
 import type { Size } from '#/media/photo-frame'
 import { pixelBox, type ZoomRange } from '#/media/zoom'

@@ -1,14 +1,15 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type { SessionInputDto } from '@invimport/contracts'
-import { devConfig, processingConfig } from '#/config.ts'
-import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
-import { webAccess } from '#/processing/session-policy.ts'
-import { turnPolicy } from '#/agents/shared-vm/turn-policy.ts'
-import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
+
 import { catalogRoute } from '#/agents/model-catalog/readers.ts'
+import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
+import { turnPolicy } from '#/agents/shared-vm/turn-policy.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
-import { describe } from 'node:test'
+import { devConfig, processingConfig } from '#/config.ts'
+import { webAccess } from '#/processing/session-policy.ts'
+import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
 
 describe('stage-profile-admission', () => {
   const development = devConfig({

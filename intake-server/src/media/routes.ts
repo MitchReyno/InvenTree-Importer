@@ -1,17 +1,21 @@
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
+
 import { Id, Revision, schemas, validInt64, type MediaEditDto } from '@invimport/contracts'
-import { CommandPayloadConflict } from '#/db/authority.ts'
-import { bootstrap, type DevConfig } from '#/config.ts'
+import { MEDIA_RENDITION_SIZE_NAMES, type MediaRenditionSize } from '@invimport/contracts/media'
+
 import { CaptureError, fail } from '#/capture/model.ts'
+import { bootstrap, type DevConfig } from '#/config.ts'
+import { CommandPayloadConflict } from '#/db/authority.ts'
+
 import { BlobStore, MAX_UPLOAD_BYTES } from './blob-store.service.ts'
-import { mediaService } from './media.service.ts'
 import { mediaContent } from './content.service.ts'
 import { editMedia } from './edit.service.ts'
-import { MEDIA_RENDITION_SIZE_NAMES, type MediaRenditionSize } from '@invimport/contracts/media'
+import { mediaService } from './media.service.ts'
 
 function identifier(value: unknown) {
   if (typeof value !== 'string' || !new RegExp(Id.pattern!).test(value)) {

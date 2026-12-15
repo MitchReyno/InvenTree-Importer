@@ -1,6 +1,7 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
-import { CursorSequence, Digest, Id, IsoTime } from './scalars.ts'
+
 import { statusLine } from './processing.ts'
+import { CursorSequence, Digest, Id, IsoTime } from './scalars.ts'
 import { SessionHistoryCursor, SessionHistoryEntryId } from './sessions.ts'
 
 export const LIVE_PROTOCOL = 'bench-intake-live/3' as const

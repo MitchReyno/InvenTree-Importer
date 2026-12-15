@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
+
 import { and, asc, desc, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+
 import type { CaptureBinding as Binding } from './model.ts'
 import {
   batchDefaults,

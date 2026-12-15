@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
+
 import {
   MAX_EXISTING_RECORDS,
   type BatchRecordDto,
@@ -17,18 +18,20 @@ import {
   nextCapture,
   testId,
 } from '@invimport/contracts/testing'
+
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { RetainedPollIntervalContext, WriteGateContext } from '#/context'
+import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
+
 import {
   deriveExistingKeys,
   useBatchRecords,
   useExistingValues,
   type RecordsClient,
 } from './useBatchRecords'
-import { RetainedPollIntervalContext, WriteGateContext } from '#/context'
-import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 
 afterEach(() => {
   vi.useRealTimers()

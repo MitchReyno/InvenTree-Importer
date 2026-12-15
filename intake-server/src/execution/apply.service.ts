@@ -1,32 +1,36 @@
-import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
-import { capabilityHeldBy } from './effects/effects-capability.ts'
-import { cancellationVersion } from './cancellation.service.ts'
-import { applySupportedEffects } from './effects/effects-apply.service.ts'
-import type { BlobStore } from '#/media/blob-store.service.ts'
-import { applyAttachments } from './attachments/attachment-apply.service.ts'
-import type { AttachmentRecovery } from './attachments/attachment-recovery.service.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { Pool } from 'pg'
+
 import { canonical } from '@invimport/contracts/json'
-import { executorTransaction as transaction } from './transaction.ts'
+
 import { sha256 } from '#/db/authority.ts'
+import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
+import type { BlobStore } from '#/media/blob-store.service.ts'
+
 import { selectApprovalPlanDigest } from './approvals.repository.ts'
+import { applyAttachments } from './attachments/attachment-apply.service.ts'
 import { selectAttachmentRecoveriesById } from './attachments/attachment-recoveries.repository.ts'
+import type { AttachmentRecovery } from './attachments/attachment-recovery.service.ts'
+import { loadRun, lockRun, snapshot, type RunAuthority } from './authority.service.ts'
+import { cancellationVersion } from './cancellation.service.ts'
 import { selectDeploymentOrigin } from './deployments.repository.ts'
+import { applySupportedEffects } from './effects/effects-apply.service.ts'
+import { capabilityHeldBy } from './effects/effects-capability.ts'
+import { FOURTH_EFFECTS_VERSION, isEffectsPlan } from './effects/effects-plan.ts'
 import { releaseRunGuard, selectRunGuard } from './guards.repository.ts'
+import type { ExecutablePlan } from './media-plan.ts'
+import { ExternalGate, WriterConnection } from './ownership.service.ts'
+import { stockBytes, type StockOperation } from './plan.ts'
 import { selectRecoveryCancelVersion, selectStockRecoveries } from './recoveries.repository.ts'
+import { inventoryBody, responseObject, responsePk, stockMatches } from './response.ts'
 import {
   insertStockEffect,
   insertStockIntent,
   insertStockResult,
   selectStockAttempts,
 } from './stock-journal.repository.ts'
-import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
-import { loadRun, lockRun, snapshot, type RunAuthority } from './authority.service.ts'
-import { stockBytes, type StockOperation } from './plan.ts'
-import type { ExecutablePlan } from './media-plan.ts'
-import { ExternalGate, WriterConnection } from './ownership.service.ts'
-import { inventoryBody, responseObject, responsePk, stockMatches } from './response.ts'
+import { executorTransaction as transaction } from './transaction.ts'
 
 /**
  * Test hooks between the journal's steps. `response_received` follows a supported effect's send,

@@ -1,7 +1,7 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { heldCapacityVerdict, type HeldCapacity, type VmReapProof } from '#/agents/held-capacity.ts'
-import { describe } from 'node:test'
 
 describe('held-capacity', () => {
   const attemptId = '7a1f0c52-9e1d-4c35-8b3f-0d2b6e5a4c91'

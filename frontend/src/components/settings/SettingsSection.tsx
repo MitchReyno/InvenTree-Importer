@@ -1,7 +1,8 @@
 import { useId, type ReactNode } from 'react'
 import styled from 'styled-components'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
+
 import { AiMark, onField, PageStack } from '#/components/ui'
+import { color, space, type, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
   title: string

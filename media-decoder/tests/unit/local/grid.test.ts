@@ -1,11 +1,14 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import sharp from 'sharp'
+
 import { MEDIA_TOOLCHAIN } from '@invimport/contracts/media'
 import { sha256Hex } from '@invimport/test-kit'
+
 import { decode } from '../../../src/decode.ts'
-import { renderGrid } from '../../../src/grid.ts'
 import type { GridInput, GridResult } from '../../../src/decoder-protocol.ts'
+import { renderGrid } from '../../../src/grid.ts'
 import { fixtureBytes, parityFixtures, rgbRaster, type GridFixture } from '../../support/parity.ts'
 
 /** grid.py's default preview width. */

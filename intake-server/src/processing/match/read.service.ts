@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+
 import {
   validate,
   type BatchMatchDto,
@@ -9,14 +9,25 @@ import {
   type MatchLotDto,
   type MatchQuestionDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { sha256 } from '#/db/authority.ts'
+import { strictJson } from '@invimport/contracts/json'
+
 import { captureInTransaction } from '#/capture/capture.service.ts'
+import { sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
+
+import { selectLabelSuggestion } from './identity-work.repository.ts'
 import { identityProposals, mergeIdentity } from './identity.service.ts'
 import { searchable } from './keys.ts'
+import { selectBatchMatchIn, selectMatchLots } from './match.repository.ts'
 import type { MatchResult } from './outcome.ts'
+import {
+  selectAnsweredQuestions,
+  selectAnswers,
+  selectOpenQuestions,
+} from './questions.repository.ts'
+import { selectSearch } from './searches.repository.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -30,14 +41,6 @@ import {
 } from './state.service.ts'
 import { decodeQuestionContent } from './stored-question.ts'
 import { matchIdentityCurrent } from './validation.service.ts'
-import { selectSearch } from './searches.repository.ts'
-import {
-  selectAnsweredQuestions,
-  selectAnswers,
-  selectOpenQuestions,
-} from './questions.repository.ts'
-import { selectBatchMatchIn, selectMatchLots } from './match.repository.ts'
-import { selectLabelSuggestion } from './identity-work.repository.ts'
 
 /** The read lists every open question (at most one per lot) and fills the rest with history. */
 const MAX_READ_QUESTIONS = 200

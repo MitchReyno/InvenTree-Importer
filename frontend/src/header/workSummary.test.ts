@@ -1,5 +1,7 @@
-import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+
+import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
+
 import type { BatchCounts } from './workSegments'
 import { workSummary } from './workSummary'
 

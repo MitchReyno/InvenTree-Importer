@@ -1,15 +1,18 @@
+import { useQuery } from '@tanstack/react-query'
 import { useRef, useState, type SyntheticEvent } from 'react'
 import styled from 'styled-components'
-import { useQuery } from '@tanstack/react-query'
+
 import type { SessionHistoryBriefDto, SessionHistoryBriefRefDto } from '@invimport/contracts'
+
 import { EventTime } from '#/components/ui'
 import { useRetainedPollInterval, useServerScope } from '#/context'
 import { briefRefSummary, briefSummaryId } from '#/processing/brief-view'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
+
 import { BriefBody } from './BriefBody'
-import type { HistoryContext } from './HistoryLink'
 import { HistoryText, HistoryTime } from './history-row-styles'
+import type { HistoryContext } from './HistoryLink'
 
 export type BriefLoader = (
   batchId: string,

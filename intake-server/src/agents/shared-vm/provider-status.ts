@@ -1,16 +1,18 @@
 // The status-only endpoint of a guest credential process, and the protocol the coordinator reads
 // it with. It offers one read and no action, and needs no management key.
-import { mkdir, rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
 import { once } from 'node:events'
+import { mkdir, rm } from 'node:fs/promises'
 import { createServer, type Server, type Socket } from 'node:net'
+import { dirname } from 'node:path'
 import { connect, type ConnectionOptions } from 'node:tls'
-import { Frames } from './frames.ts'
-import { settled } from '#/events/settled.ts'
-import { discardLog, type EventLog } from '#/events/log.ts'
+
 import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+import { discardLog, type EventLog } from '#/events/log.ts'
+import { settled } from '#/events/settled.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
+
 import { decodeDefaultFact, VERSION_ID_PATTERN, type DefaultFact } from './credential-versions.ts'
+import { Frames } from './frames.ts'
 
 export const STATUS_PROTOCOL = 'bench-provider-status/2'
 /** The protocol an outdated guest greets with; the coordinator refuses it and reports it outdated. */

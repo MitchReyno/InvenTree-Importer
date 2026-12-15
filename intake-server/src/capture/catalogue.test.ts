@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import { validate } from '@invimport/contracts'
+
 import { catalogueReader, type ListOperation } from '#/capture/catalogue.ts'
-import { inventoryTransport, type ReadOperation } from '#/inventory/transport.ts'
-import { recordingLog } from '#/events/log.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
-import { describe } from 'node:test'
+import { recordingLog } from '#/events/log.ts'
+import { inventoryTransport, type ReadOperation } from '#/inventory/transport.ts'
 
 describe('catalogue', () => {
   const CONTEXT = '6c1f4a2e-9b3d-4e5f-8a7b-0c1d2e3f4a5b'

@@ -1,5 +1,7 @@
 import styled from 'styled-components'
+
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
+
 import { useFigurePagePreview } from '#/media/useFigurePagePreview'
 import { figureLayout } from '#/processing/question-figures'
 import { color, space, typeVar } from '#/theme/generated/tokens'

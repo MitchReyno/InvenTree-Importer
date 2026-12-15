@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
+
 import type { Pool } from 'pg'
+
 import { recordingLog, type LogRecord } from '#/events/log.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import {
   applyPendingIdentityWork,
   identityWorkRuns,
 } from '#/processing/match/identity-work.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { describe } from 'node:test'
 
 describe('sweep-failures', () => {
   const CONFIG: ProcessingConfig = {

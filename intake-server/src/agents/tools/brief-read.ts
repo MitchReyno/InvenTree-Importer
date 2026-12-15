@@ -1,19 +1,19 @@
 import type { Pool, PoolClient } from 'pg'
-import { transaction } from '#/db/database.ts'
+
 import type {
   CaptureSnapshotDto,
   ProcessingInputV7Dto,
   SessionBriefDto,
   SessionBriefPageDto,
 } from '@invimport/contracts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { MediaInputContextDto } from '@invimport/contracts/media'
+
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
+import { activeMediaGroups } from '#/media/context.service.ts'
 import { readBatchMediaInputResult, readMediaInputScopeResults } from '#/media/inputs.service.ts'
 import { removedVersionIds } from '#/media/removal.service.ts'
-import { activeMediaGroups } from '#/media/context.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { assembleBrief, type BriefVersion } from '#/processing/brief.service.ts'
-import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
 import {
   briefDigest,
   briefPages,
@@ -25,8 +25,11 @@ import {
   sealedBriefPage,
   type BriefPageCursor,
 } from '#/processing/brief-pages.service.ts'
+import { withoutRemovedMedia } from '#/processing/brief-removal.service.ts'
+import { assembleBrief, type BriefVersion } from '#/processing/brief.service.ts'
 import { ProcessingError, processingSubjectScope } from '#/processing/model.ts'
 import { briefScope } from '#/processing/session-input.ts'
+
 import type { SessionPrincipal } from './capability.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 

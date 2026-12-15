@@ -1,18 +1,21 @@
 import type { Pool } from 'pg'
+
 import type {
   ClaudeProviderStatusDto,
   CodexProviderStatusDto,
   ProviderSignInFailureDto,
   ProviderStatusDto,
 } from '@invimport/contracts'
+
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
-import type { CodexBridgeStatus } from './shared-vm/coordinator.ts'
+
 import {
   requestProviderStatus,
   type ClaudeDisplayStatus,
   type DisplayProviderStatuses,
 } from './provider-status-channel.ts'
+import type { CodexBridgeStatus } from './shared-vm/coordinator.ts'
 import { lastSignInFailures } from './sign-in-failures.ts'
 
 /** A read of the guest is reused this long, so repeated page loads don't each reach the VM. */

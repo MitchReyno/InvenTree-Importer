@@ -1,11 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import fastifyStatic from '@fastify/static'
+
 import { createServer } from '#/api/server.ts'
-import { describe } from 'node:test'
 
 describe('capture-static', () => {
   test('capture static dependency serves only its asset root, preserving API guards; patched glob works', async () => {

@@ -1,9 +1,13 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
 import type { Pool } from 'pg'
+
 import { deferred } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
+
 import { manualClock } from '#test/support/clocks.ts'
+
 import {
   MATCH_LISTEN_TIMEOUT_MS,
   subscribeToCommits,

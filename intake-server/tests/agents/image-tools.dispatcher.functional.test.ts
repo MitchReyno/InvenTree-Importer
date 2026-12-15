@@ -1,21 +1,22 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { describe, test } from 'node:test'
+
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
+
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
-import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { isolatedViewRenderer } from '#/media/figure-render-consumer.ts'
 import { renderFigureStep, sweepFigureRenders } from '#/media/figure-renders.service.ts'
 import { readImagesReview } from '#/processing/images-review.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { describe } from 'node:test'
 
 describe('image-tools.dispatcher', () => {
   const image = process.env.INTAKE_MEDIA_DECODER_IMAGE

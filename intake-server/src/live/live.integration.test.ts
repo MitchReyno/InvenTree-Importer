@@ -1,10 +1,11 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import WebSocket from 'ws'
+import { describe, test } from 'node:test'
+
 import type { PoolClient } from 'pg'
-import { until } from '@invimport/test-kit/io'
+import WebSocket from 'ws'
+
 import {
   LIVE_PROTOCOL,
   LIVE_REPLAY_WINDOW,
@@ -12,11 +13,12 @@ import {
   validate,
   type LiveFrameDto,
 } from '@invimport/contracts'
-import { manualFixture } from '#test/support/manual.ts'
+import { until } from '@invimport/test-kit/io'
+
 import { appendEvent } from '#/db/authority.ts'
 import { liveProjection } from '#/live/projection.ts'
 import { isEventKind } from '#/live/topics.ts'
-import { describe } from 'node:test'
+import { manualFixture } from '#test/support/manual.ts'
 
 describe('live', () => {
   async function connect(fixture: Awaited<ReturnType<typeof manualFixture>>) {

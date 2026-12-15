@@ -1,16 +1,19 @@
-import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
 import type { PoolClient } from 'pg'
-import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+
 import type { ManualScopeDto } from '@invimport/contracts'
+
 import { fail } from '#/capture/model.ts'
-import { issue, unresolvedWarnings, type ManualMaterial } from './model.ts'
+import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
+
 import {
-  lockedCapture,
   deploymentBinding,
   historyIssues,
+  lockedCapture,
   type ManualConfig,
 } from './authority.service.ts'
 import { materializeWithMedia } from './media-material.service.ts'
+import { issue, unresolvedWarnings, type ManualMaterial } from './model.ts'
 
 /** Idempotency scope for one manual command on a batch, or on a preparation for approval. */
 export function commandScope(

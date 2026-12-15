@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler, useState } from 'react'
 import { expect, test, vi } from 'vitest'
+
 import { SharedTagsInput, type SharedTags } from './SharedTagsInput'
 
 function Harness({

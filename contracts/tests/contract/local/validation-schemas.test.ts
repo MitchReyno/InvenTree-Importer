@@ -1,17 +1,19 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
 import { Type } from '@sinclair/typebox'
+
 import { LIVE_PROTOCOL, schemas, validate } from '../../../src/index.ts'
 import { sharedValidationSchemas } from '../../../src/validation-schemas.ts'
 import {
   ajv,
-  STRING_CANDIDATES,
-  isSchemaObjectNode,
-  recordKey,
+  corpus,
   edit,
   isRecord,
-  corpus,
+  isSchemaObjectNode,
+  recordKey,
   rejects,
+  STRING_CANDIDATES,
 } from '../../support/schema-corpus.ts'
 import type { SchemaNode } from '../../support/schema-corpus.ts'
 

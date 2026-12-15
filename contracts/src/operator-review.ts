@@ -1,4 +1,5 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
+
 import { CaptureLocation, CaptureQuantity, LotExclusion } from './capture.ts'
 import { CursorSequence, Digest, Id, Quantity, Revision } from './scalars.ts'
 

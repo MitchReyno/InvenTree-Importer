@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+
 import { NumberStepper } from './NumberStepper'
 
 test('steps by one within its range and announces the value', async () => {

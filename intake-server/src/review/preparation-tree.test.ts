@@ -1,12 +1,12 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validate, type ManualPreviewDto, type InventoryPartSpecDto } from '@invimport/contracts'
-import { accountsForPlan, preparationTree } from '#/review/preparation-tree.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import { describe, test } from 'node:test'
+
+import { validate, type InventoryPartSpecDto, type ManualPreviewDto } from '@invimport/contracts'
+
 import {
+  locationCreateKey,
   logicalEffectKey,
   partEffects,
-  locationCreateKey,
 } from '#/execution/effects/effects-plan.ts'
 import {
   gapsFillKey,
@@ -14,7 +14,8 @@ import {
   type GapsFill,
   type PartImageBinding,
 } from '#/execution/effects/stage-effects-scope.ts'
-import { describe } from 'node:test'
+import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import { accountsForPlan, preparationTree } from '#/review/preparation-tree.ts'
 
 describe('preparation-tree', () => {
   const context = '0c6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'

@@ -1,7 +1,9 @@
-import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DRIFT_ORDER_MS, DRIFT_SKIP_MS, driftMemory, driftQueryLooks } from './drift-memory.ts'
+import { describe, test } from 'node:test'
+
 import { manualClock } from '#test/support/clocks.ts'
+
+import { DRIFT_ORDER_MS, DRIFT_SKIP_MS, driftMemory, driftQueryLooks } from './drift-memory.ts'
 
 describe('drift memory', () => {
   const A = '00000000-0000-4000-8000-00000000000a'

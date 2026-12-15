@@ -1,14 +1,17 @@
-import { expect, test, vi } from 'vitest'
-import { picker } from '#/test/picker'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { render } from './test/render'
-import { CaptureEditor } from './components/capture/CaptureEditor'
-import { DecisionPanel } from './components/operator/DecisionPanel'
-import { EffectOutcome as SupportedEffectResult } from './components/changes/EffectOutcome'
+import { expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { batchCommands } from './test/batch-commands'
+
+import { picker } from '#/test/picker'
+
+import { CaptureEditor } from './components/capture/CaptureEditor'
+import { EffectOutcome as SupportedEffectResult } from './components/changes/EffectOutcome'
+import { DecisionPanel } from './components/operator/DecisionPanel'
 import { BatchCommandsProvider } from './context'
+import { batchCommands } from './test/batch-commands'
+import { render } from './test/render'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 const partId = '20000000-0000-4000-8000-000000000002'

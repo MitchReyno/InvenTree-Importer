@@ -1,7 +1,9 @@
 import styled from 'styled-components'
+
 import { Pill } from '#/components/ui'
 import type { AnsweredItem } from '#/processing/answered-items'
 import { color, space, type } from '#/theme/generated/tokens'
+
 import { AnsweredQuestion } from './AnsweredQuestion'
 
 /**

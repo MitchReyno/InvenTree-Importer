@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+
 import type { DevConfig } from '#/config.ts'
 
 /** The configured target, if it is still on the configured context. */

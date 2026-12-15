@@ -3,6 +3,7 @@ import { isIPv4 } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
 import kinds from './intake-kind.cjs'
 
 // Walk missing components too. A symlink in a parent can lead outside the scratch tree.

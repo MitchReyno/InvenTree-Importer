@@ -1,8 +1,9 @@
-import { SettingRow, Switch } from '#/components/ui'
 import { DevToolActions } from '#/components/operations/DevToolActions'
 import { LocalSetup } from '#/components/operations/LocalSetup'
+import { SettingRow, Switch } from '#/components/ui'
 import { useDebugMode } from '#/debug/debug-mode'
 import { useReadiness } from '#/debug/useReadiness'
+
 import { SettingsCard } from './SettingsCard'
 import { SettingsSection } from './SettingsSection'
 

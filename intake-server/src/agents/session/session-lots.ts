@@ -1,10 +1,13 @@
-import type { PoolClient } from 'pg'
 import { and, eq, sql } from 'drizzle-orm'
+import type { PoolClient } from 'pg'
+
 import type { SessionGroupLotDto } from '@invimport/contracts'
-import type { ProcessingConfig } from '#/processing/attempts.service.ts'
+
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { matchHolds } from '#/processing/match/held.repository.ts'
 import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
+
 import { readContinuations, viewKey } from './continuation.ts'
 import { groupMembers } from './group-members.ts'
 

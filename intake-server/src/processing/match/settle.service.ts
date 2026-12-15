@@ -1,20 +1,27 @@
-import { holdInGroups } from '#/processing/lot-groups.service.ts'
 import { randomUUID } from 'node:crypto'
+
 import type { Pool, PoolClient } from 'pg'
-import { canonicalRecord } from '@invimport/contracts/json'
+
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchOutcomeDto } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
-import { appendEvent, sha256 } from '#/db/authority.ts'
+import { canonicalRecord } from '@invimport/contracts/json'
+
+import { contextBatchIds } from '#/capture/batch.service.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { CaptureError } from '#/capture/model.ts'
+import { appendEvent, sha256 } from '#/db/authority.ts'
+import { transaction } from '#/db/database.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
+import { holdInGroups } from '#/processing/lot-groups.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { CaptureError } from '#/capture/model.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
 import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
+
+import { earliestRetryInMs, selectIdentityRevision, updateMatch } from './match.repository.ts'
+import { questionAmendmentCurrent } from './modes.service.ts'
 import {
   coveredOf,
   IDENTIFY_MODES,
@@ -24,32 +31,14 @@ import {
   type MatchResult,
   type MatchStanding,
 } from './outcome.ts'
-import { matchQuestion } from './questions.ts'
-import { questionAmendmentCurrent } from './modes.service.ts'
-import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
-import {
-  requestKeysDigest,
-  outcomePinned,
-  currentBinding,
-  currentOutcome,
-  decodeIdentity,
-  latestOutcome,
-  sameBinding,
-  decodeRequest,
-  lockMatch,
-  type MatchRequest,
-  type MatchRow,
-} from './state.service.ts'
-import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
-import { earliestRetryInMs } from './match.repository.ts'
-import { contextBatchIds } from '#/capture/batch.service.ts'
+import { insertOutcome } from './outcomes.repository.ts'
 import {
   insertMatchQuestion,
   selectOpenQuestion,
   updateQuestionClosed,
 } from './questions.repository.ts'
-import { selectIdentityRevision, updateMatch } from './match.repository.ts'
-import { insertOutcome } from './outcomes.repository.ts'
+import { matchQuestion } from './questions.ts'
+import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
 import {
   selectDepartedRequests,
   selectPendingRequests,
@@ -58,6 +47,20 @@ import {
   updateSearchSettled,
 } from './searches.repository.ts'
 import { selectOutcomeSessions } from './stage-work.repository.ts'
+import {
+  currentBinding,
+  currentOutcome,
+  decodeIdentity,
+  decodeRequest,
+  latestOutcome,
+  lockMatch,
+  outcomePinned,
+  requestKeysDigest,
+  sameBinding,
+  type MatchRequest,
+  type MatchRow,
+} from './state.service.ts'
+import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
 
 /** Runs a request's reads, outside any transaction. */
 export type MatchSearch = (request: MatchRequest) => Promise<MatchResult>

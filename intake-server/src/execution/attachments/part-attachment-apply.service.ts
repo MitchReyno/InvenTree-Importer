@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
+
 import type { Pool } from 'pg'
-import type { inventoryTransport } from '#/inventory/transport.ts'
+
+import { sha256 } from '#/db/authority.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { lockRun } from '#/execution/authority.service.ts'
 import type { SupportedCreateBody } from '#/execution/effects/effects-body.service.ts'
 import {
   recordSupportedConflict,
@@ -10,8 +12,15 @@ import {
   type SupportedRecovery,
 } from '#/execution/effects/effects-journal.service.ts'
 import { performSupportedRequest } from '#/execution/effects/effects-request.service.ts'
+import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import type { EffectStep } from '#/execution/effects/effects-step.ts'
 import { effectStepKey, effectStepKind } from '#/execution/effects/effects-step.ts'
+import { insertPartAttachmentAssessment } from '#/execution/effects/supported-assessments.repository.ts'
+import { recordGone, responseObject, responsePk } from '#/execution/response.ts'
+import { executorTransaction } from '#/execution/transaction.ts'
+import type { inventoryTransport } from '#/inventory/transport.ts'
+
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
 import {
   partAttachmentMetadata,
@@ -19,12 +28,6 @@ import {
   samePartAttachmentBytes,
   type PartAttachmentWire,
 } from './part-attachment-wire.ts'
-import { executorTransaction } from '#/execution/transaction.ts'
-import { lockRun } from '#/execution/authority.service.ts'
-import { sha256 } from '#/db/authority.ts'
-import { insertPartAttachmentAssessment } from '#/execution/effects/supported-assessments.repository.ts'
-import { recordGone, responseObject, responsePk } from '#/execution/response.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 
 export interface PartAttachmentRequest {
   (

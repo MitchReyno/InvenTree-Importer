@@ -1,18 +1,21 @@
-import { IntakeRequestError, operatorReviewClient } from '@invimport/contracts/client'
-import { createServerQueryClient } from '#/queries/client'
-import { serverQueryKey } from '#/queries/scope'
-import { ServerStateProvider } from '#/components/query/ServerStateProvider'
-import { render, fixtureScope } from '#/test/render'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { pickOption, pickerText } from '#/test/picker'
 import { afterEach, expect, test, vi } from 'vitest'
+
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
-import type { MediaClient } from '#/media/types'
+import { IntakeRequestError, operatorReviewClient } from '@invimport/contracts/client'
+
 import type { SettingsPorts } from '#/capture/types'
-import { CaptureWorkspace } from './CaptureWorkspace'
+import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
+import type { MediaClient } from '#/media/types'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
 import { batchCommands } from '#/test/batch-commands'
+import { pickerText, pickOption } from '#/test/picker'
+import { fixtureScope, render } from '#/test/render'
+
+import { CaptureWorkspace } from './CaptureWorkspace'
 
 const batch: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',
