@@ -654,7 +654,7 @@ Sweep the backend, frontend, contracts, scripts and skills for unused legacy cod
 Several source folders hold 50 to 125 files directly, which makes one feature's files hard to find. This change groups them into subfolders by responsibility, starting with the frontend's processing components and the agents' shared-vm folder, then the intake server's agents, media and processing modules. Each move is a rename with import rewrites, and every test still runs with the same outcome.
 
 - Change: `group-source-folders`
-- Status: Planned
+- Status: In progress — the frontend move (PR-A) merged on 2026-12-15; the shared-vm and intake module moves wait on their prerequisites.
 - Size: M — three move PRs, each a mapping, an import rewrite and a before-and-after test comparison.
 - Prerequisites: None for the frontend move. The shared-vm move follows #903 of [BI-055](../openspec/changes/inject-the-clock/); the intake modules follow the archive of [BI-052](../openspec/changes/intake-services-and-repositories/).
 - OpenSpec: [group-source-folders](../openspec/changes/group-source-folders/)
