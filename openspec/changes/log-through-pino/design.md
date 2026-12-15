@@ -33,7 +33,7 @@ Every record written through `log`, `request.log` or `fastify.log`, by any call 
 
 The contract test (task 1) runs every combination of:
 
-- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; an aggregate error holding an entry that throws when read; fields named `time`, `level`, `role` and `request_id`; a record over the size cap;
+- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; an aggregate error holding an entry that throws when read; fields named `time`, `level`, `role` and `request_id`; a registered credential equal to the role and to part of the event code; a record over the size cap;
 - **logger:** `log`, a request's `request.log`, and `fastify.log`, each built by the real server factory with the real log controller;
 - **context:** outside any request, inside one, and from a callback that runs after the response.
 
@@ -115,7 +115,7 @@ Pino writes each finished line to one stream object the module owns. For each li
 2. holds the line to 65536 bytes, measured in bytes after each step: first by shortening stacks and causes as `log.ts` does today, then by the final fallback the spec defines. The fallback keeps a fixed set of at most thirteen strings, each clipped to 256 characters (`MAX_IDENTITY_CHARS`, as today), and the `truncated_bytes` number, so its size is bounded whatever the record held. The identifiers are the five names `BINDINGS` lists today, taken from the finished record whether a logger bound them or the caller gave them: the request recorder gives `request_id` explicitly on paths that run outside any context. `route` is kept because `request_failed` must carry it;
 3. writes it with the existing synchronous `writeWhole`, and stops writing after a failed write (a closed stderr) without throwing.
 
-Only `time` and `level` skip redaction. The logger produces both, and D2 keeps callers from supplying them.
+`time`, `level`, `role` and `event` skip redaction, as they do in today's logger and in the launcher's line redaction. The process produces the first three, and D2 keeps callers from supplying them. `event` skips it only when it is a snake_case code of at most 64 characters; anything else in that field is redacted like any other string. Otherwise a registered credential that happens to spell a role or part of an event code would rewrite them, and the spec requires those codes to stay fixed.
 
 **Rationale.** Every record passes this point: application calls, Fastify's own lines and any child logger. Redaction therefore cannot be bypassed by a call shape. Walking parsed values keeps each line valid JSON and reuses the redactor unchanged.
 
@@ -165,7 +165,8 @@ Two review rounds each found a caller left broken between PRs by a removed param
 
 **PR-A, the foundation.** The new module is added, and the old names work on top of it:
 
-- **`processLog` and `EventLog`** write through the module, so every logger an entry point builds is already the root logger behind the old interface. `runEntrypoint` keeps handing one to `main`.
+- **`processLog` and `EventLog`** write through the module, so every logger an entry point builds is already the root logger behind the old interface. `runEntrypoint` keeps handing one to `main`. `processLog`'s `fd`, `redactor` and `clock` options are no longer honoured. Only tests pass them, and those tests move to the stream factory below.
+- **The output stream is built by an exported factory** taking a file descriptor and a redactor. The root logger uses it on stderr. The existing file-backed and closed-stream tests in `event-log.test.ts` build one on a real descriptor, so the synchronous write and the failed-write behaviour stay tested against a real sink.
 - **`discardLog`** still writes nothing, and **`recordingLog`** stays an independent recorder with its own options, backed by its own Pino instance.
 - **`rawOutputEvents.attach`** keeps working.
 - **The failure-run helpers** keep their two parameters, and the first accepts `undefined`. They write to the logger when given one and to `log` when given `undefined`, so an unconverted caller and its recorder-based tests behave as before.
@@ -220,7 +221,7 @@ Failure behaviour:
   - **The marker.** The guest writes `bench-turn-claimed` only after a paired coordinator sends a command, and the paired test replaces the callback that writes it. Importing the entry point starts a guest, so its callback cannot be tested there. Task 5 moves the marker write into `events/interface-lines.ts` as `writeTurnClaimed`, which the entry point passes directly as `onClaimed`. A functional test runs that function in a child process beside a `log` call and reads stderr: one line is exactly `bench-turn-claimed`, the other is a JSON record, and stdout is empty. The existing start-up test keeps covering the entry point itself.
 - **Launcher:** `pnpm test:dev`, with new cases for `message` records and the unchanged case of an event record with no `time`.
 - **Not verified by tests:** context across a DBOS workflow. Task 1 checks it by hand and records the result.
-- **How tests are run:** unit files with `npx tsx --test <file>`; integration and functional files with `pnpm db:intake test:files <file>...`; the full PostgreSQL and process tiers in CI.
+- **How tests are run:** unit files with `npx tsx --test <file>` and the same preloads the package scripts pass, so a local run logs and reads the clock as CI does; integration and functional files with `pnpm db:intake test:files <file>...`; the full PostgreSQL and process tiers in CI.
 
 ## Migration, rollout and recovery
 
