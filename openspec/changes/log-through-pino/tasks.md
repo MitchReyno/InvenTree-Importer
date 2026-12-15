@@ -31,7 +31,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A | The logger module and its contract test, the old names working on top of it, the Fastify wiring, request context, the request recorder and the launcher's renderer | 1, 2 | The behaviour change lands once, behind the old interface, and can be reviewed without the mechanical conversion | The prerequisites of task 1 | Base `main`; branch `feat/log-through-pino-foundation`; subject `feat(log-through-pino): log through one Pino instance` | The task checks, `pnpm test:dev`, review, CI green including the full PostgreSQL and process tiers |
+| PR-A | The logger module and its contract test, the old names working on top of it, the phase 1 codemod, the Fastify wiring, request context, the request recorder and the launcher's renderer | 1, 2 | The behaviour change lands once, behind the old interface, and can be reviewed without the mechanical conversion | The prerequisites of task 1 | Base `main`; branch `feat/log-through-pino-foundation`; subject `feat(log-through-pino): log through one Pino instance` | The task checks, `pnpm test:dev`, review, CI green including the full PostgreSQL and process tiers |
 | PR-B | The web process and its services write through `log`; no signature changes | 3 | One process's function bodies and tests | PR-A | Base `main`; branch `refactor/log-through-pino-web`; subject `refactor(log-through-pino): convert the web process` | The task checks, review, CI green |
 | PR-C | Media and processing write through `log`; no signature changes | 4 | The worker processes outside agents | PR-A | Base `main`; branch `refactor/log-through-pino-workers`; subject `refactor(log-through-pino): convert media and processing` | The task checks, review, CI green |
 | PR-D | Agents, the guest and raw-output events write through `log`; no signature changes | 5 | The largest area, with the guest and the off-loop writer | PR-A | Base `main`; branch `refactor/log-through-pino-agents`; subject `refactor(log-through-pino): convert agents and the guest` | The task checks, the guest checks, review, CI green |
@@ -41,7 +41,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 ## 1. The logger module
 
 - PR delivery: PR-A.
-- Outcome: `src/events/log.ts` exports `log`, `configureLog`, `withLogContext` and `formatRecord`, and meets guarantees G1 to G6 in the design. The old names work on top of it, so no call site or test outside `src/events` changes.
+- Outcome: `src/events/log.ts` exports `log`, `configureLog`, `withLogContext` and `formatRecord`, and meets guarantees G1 to G6 in the design. The old names work on top of it, so no call site or test outside `src/events` changes. The phase 1 codemod exists and is tested.
 - Scope and approach: design D1, D2, D4, D5, D8 and D10. Add `pino` as a direct dependency of `intake-server` at the version the lockfile already resolves. Keep `error-record.ts`, the redactor, `parseLogLevel` and `writeWhole` as they are. Update `docs/development.md` where it tells an operator to wait for a lifecycle record.
 - Prerequisites: `inject-the-clock` archived, and the intake moves of `group-source-folders` merged.
 - Acceptance: the delta's "One record envelope" and "A minimum level set by configuration"; the main spec's redaction, error-record and "lead with the server's own error" requirements; both deltas' wording on `web_draining`.
@@ -57,17 +57,18 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - [ ] 1.2.1 Add the dependency and confirm `node scripts/build-guest.cjs` resolves `pino` from the output directory, which is where the built guest loads third-party packages.
   - [ ] 1.2.2 Write a record inside a DBOS workflow step started from a request wrapped in `AsyncLocalStorage.run`, and record whether the identifier is present.
   - [ ] 1.2.3 Time 10,000 records through the parse, redact and write path, and record the cost per record.
-- [ ] 1.3 RED: write the contract test from the design ("The guarantees, and how they are proven") for the `log` rows of its matrix: every call shape, outside and inside a context, asserting G1 to G6. Task 2 adds the `request.log` and `fastify.log` rows.
+- [ ] 1.3 RED: write the contract test from the design ("The guarantees, and how they are proven") for the `log` rows of its matrix: every call shape, outside and inside a context. Assert on the raw line: exactly one line per enabled call, each envelope and identifier key once, G1 to G6, and the expected error record on error rows. Task 2 adds the `request.log` and `fastify.log` rows.
 - [ ] 1.4 RED: add failing unit tests for what the matrix does not cover:
   - [ ] 1.4.1 the size cap's first stage, and the fallback's byte bound with five maximum-length identifiers, a `route` and an error;
   - [ ] 1.4.2 a token redacted in a message, a field and an error's text;
   - [ ] 1.4.3 the level policy: `trace`, `fatal` and `silent` refused from `INTAKE_LOG_LEVEL`; a `trace` call written as `debug` at a `debug` minimum; `configureLog` changing what `formatRecord` yields.
 - [ ] 1.5 GREEN: write the module (D1, D2), its output stream (D4) and the call hook (D2, D5).
 - [ ] 1.6 Make the old names work on the module (D10): `processLog` and `EventLog` (`write`, `child`, `redirect`, `enabled`) write through it; `discardLog` writes nothing; `recordingLog` stays an independent recorder with its own options. Replace the old fallback assertions in `event-log.test.ts` with the new fallback's, and adapt the other logger tests only where they assert `dropped_fields` or an always-written record below the minimum.
-- [ ] 1.7 Have `runEntrypoint` call `configureLog` and keep handing `main` a logger, keeping the invalid-level refusal path and registering the environment's credentials before the level is read. The failure-run helpers take their logger as optional, writing to it when given and to `log` when not, with a test for each. Their existing tests keep passing unchanged.
+- [ ] 1.7 Have `runEntrypoint` call `configureLog` and keep handing `main` a logger, keeping the invalid-level refusal path and registering the environment's credentials before the level is read. The failure-run helpers accept `undefined` as their first argument, writing to the logger when given one and to `log` when given `undefined`, with a test for each. Their existing tests keep passing unchanged.
 - [ ] 1.8 Add `captureLogs` to `tests/support` and the quiet preload to the test scripts (D8), with a test that a captured record does not reach stderr.
-- [ ] 1.9 Update `docs/development.md`: a lifecycle record such as `vm_agent_drain_complete` needs the default level.
-- [ ] 1.10 Run the verification commands and the checks named above.
+- [ ] 1.9 Write the phase 1 codemod under `tooling/`, with tests for each call shape it converts, including the per-call level override and a logger passed to a failure-run helper.
+- [ ] 1.10 Update `docs/development.md`: a lifecycle record such as `vm_agent_drain_complete` needs the default level.
+- [ ] 1.11 Run the verification commands and the checks named above.
 
 ## 2. Fastify, request context and the launcher
 
@@ -93,7 +94,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - [ ] 2.2.5 `request.log.info({ req })` leaks no header or query string.
 - [ ] 2.3 GREEN: pass `loggerInstance: log`, set `requestIdLogLabel` on `SilentLogController`, add the `onRequest` context hook to both servers, and convert the request recorder to `log`, keeping its explicit IDs and levels.
 - [ ] 2.4 RED then GREEN, media: a record written during a claimed command's decode carries its `batch_id`, and an idle pass's record carries none. Open the context when the command is claimed.
-- [ ] 2.5 Move `tests/support/web-logging.ts` and the tool-server fixtures to `captureLogs`, so they see what Fastify writes through the root logger.
+- [ ] 2.5 Have `tests/support/web-logging.ts` and the tool-server fixtures collect from both the recorder they still pass to unconverted routes and `captureLogs`, as one list (D10). Every existing assertion, such as the projection-fault test's `live_socket_closed` beside `request_completed`, keeps passing unchanged.
 - [ ] 2.6 RED then GREEN in `tooling/tests/dev-log-format.test.cjs`: a record with `message` and no `event` renders as a structured line, one with both shows both, and an event record with no `time` renders as it does today.
 - [ ] 2.7 Run the verification commands; attach a `pnpm dev` start and stop listing to the PR.
 
@@ -101,7 +102,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 
 - PR delivery: PR-B.
 - Outcome: every function under `src/api`, `src/capture`, `src/review`, `src/operator-review`, `src/attention`, `src/header`, `src/inventory`, `src/live`, `src/research`, `src/execution`, `src/operations`, `src/records` and `src/dev`, and in `main.ts` and `drain-deadline.ts`, writes through `log`. Every logger parameter and default stays, unused.
-- Scope and approach: design D10, phase 1. Write the codemod under `tooling/` and keep it for tasks 4 and 5.
+- Scope and approach: design D10, phase 1, using the codemod task 1 added.
 - Prerequisites: task 2.
 - Acceptance: behaviour unchanged. Every record these modules wrote before is still written, with the same event code, level and fields. No exported signature changes.
 - TDD approach: a refactor on existing coverage. Before converting, capture each affected test file's asserted records; they must match afterwards.
@@ -110,23 +111,22 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
   - A function whose caller passed `discardLog`, or left a defaulted logger off, now writes. List each one in the PR body, so a newly visible record is expected.
   - A parameter left unused must pass lint. Mark it the way the lint configuration accepts, and say so in `notes.md`.
 
-- [ ] 3.1 Write the codemod with tests for each call shape it converts, including the per-call level override.
-- [ ] 3.2 Run it over this task's paths, and replace each body's use of its passed logger with `log`, including dropping the logger it passes to the failure-run helpers. Leave every parameter and default in place.
-- [ ] 3.3 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside this task's paths. Find them by running the affected files, and by CI's full tiers.
-- [ ] 3.4 Search this task's paths for `.write('` and for uses of a logger parameter, record the matches in `notes.md`, and resolve each.
-- [ ] 3.5 Run the verification commands.
+- [ ] 3.1 Run it over this task's paths, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
+- [ ] 3.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside this task's paths. Find them by running the affected files, and by CI's full tiers.
+- [ ] 3.3 Search this task's paths for `.write('` and for uses of a logger parameter, record the matches in `notes.md`, and resolve each.
+- [ ] 3.4 Run the verification commands.
 
 ## 4. Convert media and processing
 
 - PR delivery: PR-C.
 - Outcome: every function under `src/media` and `src/processing` writes through `log`. Every logger parameter and default stays, unused.
-- Scope and approach: as task 3, with the codemod it wrote.
-- Prerequisites: task 2. Task 3's codemod, taken from `main` or cherry-picked if PR-B has not merged.
+- Scope and approach: as task 3.
+- Prerequisites: task 2.
 - Acceptance and TDD approach: as task 3.
 - Verification: the affected unit files with `npx tsx --test`, the affected integration and functional files with `pnpm db:intake test:files`, typecheck and lint; the full tiers in CI. Build the decoder image first if a PostgreSQL or process file needs it.
 - Risks and decisions: the media drain, dispatcher and render worker default to `discardLog` at five sites, so their records become visible to any caller that relied on the default.
 
-- [ ] 4.1 Run the codemod over `src/media` and `src/processing`, and replace each body's use of its passed logger with `log`, including dropping the logger it passes to the failure-run helpers. Leave every parameter and default in place.
+- [ ] 4.1 Run the codemod over `src/media` and `src/processing`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
 - [ ] 4.2 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside these paths.
 - [ ] 4.3 Search these paths for `.write('` and for uses of a logger parameter, record and resolve each.
 - [ ] 4.4 Run the verification commands.
@@ -136,7 +136,7 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - PR delivery: PR-D.
 - Outcome: every function under `src/agents` writes through `log`. Raw-output events format through `formatRecord` and are switched on by `enable()`. Every logger parameter and default stays, unused, and `rawOutputEvents.attach` stays as a call that does nothing.
 - Scope and approach: as task 3, plus design D7.
-- Prerequisites: task 2, and the codemod as in task 4.
+- Prerequisites: task 2.
 - Acceptance: as task 3. The main spec's "Interface lines keep their text and stream" guest scenario holds, and raw-output events stay off in the web process.
 - TDD approach: a refactor on existing coverage, with RED first for `enable()`: an event emitted before it is dropped, and one after it is queued.
 - Verification:
@@ -149,10 +149,10 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 
 - [ ] 5.1 RED then GREEN: add `enable()` and `formatRecord` to raw-output events, make `attach` do nothing, and have the session worker, guest, credential and tool-worker entry points call `enable()`.
 - [ ] 5.2 Search `src` and `tests` for `rawOutputEvents.attach`, record the matches in `notes.md`, and move each caller that needs the events on to `enable()`. The web process and `dev/setup.ts` need nothing.
-- [ ] 5.3 Run the codemod over `src/agents`, and replace each body's use of its passed logger with `log`, including dropping the logger it passes to the failure-run helpers. Leave every parameter and default in place.
+- [ ] 5.3 Run the codemod over `src/agents`, and replace each body's use of its passed logger with `log`, passing `undefined` where it passed a logger to the failure-run helpers. Leave every parameter and default in place.
 - [ ] 5.4 Move every test that reads these functions' records from a recorder to `captureLogs`, including tests outside `src/agents`.
 - [ ] 5.5 Guest start-up: build the runner image, start the built guest entry in it with no pairing material, and record in `notes.md` that it loads Pino from the image and writes its refusal as one JSON record on stderr.
-- [ ] 5.6 Guest marker: run `guest-turn.claim.functional.test.ts`, which drives the guest turn with a paired peer, and confirm the line `bench-turn-claimed` still arrives beside the guest's records.
+- [ ] 5.6 Guest marker, RED then GREEN: export the guest entry point's marker callback, and add a functional test that runs it in a child process beside a `log` call. Stderr holds one line exactly equal to `bench-turn-claimed` and one JSON record, and stdout is empty.
 - [ ] 5.7 Search `src/agents` for `.write('` and for uses of a logger parameter, record and resolve each.
 - [ ] 5.8 Run the verification commands.
 
@@ -165,11 +165,11 @@ Tasks 3, 4 and 5 are independent of each other and can merge in any order. They 
 - Acceptance: a repository search finds no logger parameter, no import of a removed name and no `discardLog` argument. Behaviour is unchanged.
 - TDD approach: not test-first. The typecheck and `pnpm lint:unused` prove the removal; the existing suites prove behaviour.
 - Verification: `pnpm typecheck:intake`, `pnpm lint:unused`, `pnpm lint:readability`, `pnpm lint:tests`, `pnpm lint:markdown`; the events unit files with `npx tsx --test`; the events integration and functional files with `pnpm db:intake test:files`; the full tiers in CI.
-- Risks and decisions: check each known issue the proposal lists as related (#706, #829, #839, #845). For each one this change fixed, remove its `TODO` and say `Fixes #n` in this PR.
+- Risks and decisions: check each known issue the proposal lists as related (#693, #706, #829, #839, #845). For each one this change fixed, remove its `TODO` and say `Fixes #n` in this PR.
 
 - [ ] 6.1 Search `src` and `tests` for logger parameters, arguments and the names to be removed, and record the counts in `notes.md`.
 - [ ] 6.2 Remove every logger parameter, default and argument, including the server factories' and their callers under `src/operations`, `src/records` and `tests/support`. `runEntrypoint` stops handing `main` a logger.
-- [ ] 6.3 Move the remaining tests that use `recordingLog` or `discardLog` to `captureLogs` or to nothing, so the failure-run, request-recorder and logger coverage stays. Delete only tests of removed behaviour.
+- [ ] 6.3 Remove the failure-run helpers' first parameter and every `undefined` passed to it. Move the remaining tests and fixtures that use `recordingLog` or `discardLog`, `tests/support/web-logging.ts` included, to `captureLogs` or to nothing, so the failure-run, request-recorder and logger coverage stays. Delete only tests of removed behaviour.
 - [ ] 6.4 Delete the old names, the catalogue, the adapter and the codemod.
 - [ ] 6.5 Update the documents, and check every logging claim in them against the code.
 - [ ] 6.6 Review the related known issues and close or update each.

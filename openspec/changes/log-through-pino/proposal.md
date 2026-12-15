@@ -96,7 +96,7 @@ None.
   - [`inject-the-clock`](../inject-the-clock/) converts the same files. Delivery starts after it archives.
   - [`node-tests-on-vitest`](../node-tests-on-vitest/) rewrites the test scripts and many test files. Whichever change delivers second adapts its test helper wiring.
   - [`group-source-folders`](../group-source-folders/) moves files this change edits. Delivery follows its intake moves.
-- **Known issues:** related to #706, #829, #839 and #845. Each delivery PR says which it fixes, once the code shows it.
+- **Known issues:** related to #693, #706, #829, #839 and #845. Each delivery PR says which it fixes, once the code shows it.
 - **Docs:** `intake-server/CODE_GUIDELINES.md`, `ARCHITECTURE.md`, `README.md`, `TESTING.md` and `docs/development.md`.
 - **Operators:** with `INTAKE_LOG_LEVEL` above `info`, lifecycle records such as `web_draining` and `vm_agent_drain_complete` are no longer written. This follows from dropping the always-written flag.
 - **Spec overlap:** `write-to-real-inventree` also has an `operations-backup-restore` delta, on a different requirement.

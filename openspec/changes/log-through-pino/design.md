@@ -33,11 +33,17 @@ Every record written through `log`, `request.log` or `fastify.log`, by any call 
 
 The contract test (task 1) runs every combination of:
 
-- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; fields named `time`, `level`, `role` and `request_id`; a record over the size cap;
+- **call shape:** message only; fields and message; fields with `event` only; fields with neither; a bare error; `{ err }`; `{ error }`; an error whose `message` getter throws; an aggregate error whose `errors` getter throws; fields named `time`, `level`, `role` and `request_id`; a record over the size cap;
 - **logger:** `log`, a request's `request.log`, and `fastify.log`, each built by the real server factory with the real log controller;
 - **context:** outside any request, inside one, and from a callback that runs after the response.
 
-It asserts G1 to G6 on each record. A new call shape found later is added to the matrix.
+For each row it asserts, on the raw line as written:
+
+- exactly one line per call at or above the minimum, and none below it;
+- G1 to G6, counting key occurrences in the raw text, because parsing a line hides a key written twice;
+- on error rows, the expected error record: its type, code and message, and `caught_by`.
+
+The error rows include an aggregate error whose `errors` getter throws. A new call shape found later is added to the matrix.
 
 ### D1. One module-level Pino instance
 
@@ -106,7 +112,7 @@ What is and is not in a request's context:
 Pino writes each finished line to one stream object the module owns. For each line it:
 
 1. parses the line and walks its values, passing every string through `processRedactor()` and clipping it (4096 characters, 16384 for a stack);
-2. holds the line to 65536 bytes, measured in bytes after each step: first by shortening stacks and causes as `log.ts` does today, then by the final fallback the spec defines. The fallback keeps a fixed set of at most twelve values, each clipped to 256 characters (`MAX_IDENTITY_CHARS`, as today), so its size is bounded whatever the record held. The bound identifiers are the five names `BINDINGS` lists today. `route` is kept because `request_failed` must carry it;
+2. holds the line to 65536 bytes, measured in bytes after each step: first by shortening stacks and causes as `log.ts` does today, then by the final fallback the spec defines. The fallback keeps a fixed set of at most thirteen strings, each clipped to 256 characters (`MAX_IDENTITY_CHARS`, as today), and the `truncated_bytes` number, so its size is bounded whatever the record held. The identifiers are the five names `BINDINGS` lists today, taken from the finished record whether a logger bound them or the caller gave them: the request recorder gives `request_id` explicitly on paths that run outside any context. `route` is kept because `request_failed` must carry it;
 3. writes it with the existing synchronous `writeWhole`, and stops writing after a failed write (a closed stderr) without throwing.
 
 Only `time` and `level` skip redaction. The logger produces both, and D2 keeps callers from supplying them.
@@ -125,7 +131,9 @@ Only `time` and `level` skip redaction. The logger produces both, and D2 keeps c
 
 The `hooks.logMethod` hook of D2 also turns a bare error argument into `{ error }`, and replaces any `error` or `err` value with `errorRecord(value, caughtBy)` under `error`. `caughtBy` is the call's `event`, or `log` when it has none.
 
-**Rationale.** Pino reads `.message` from an `err` value to fill a missing message, before any formatter or serializer runs, and a throwing getter escapes. `errorRecord` already guards every read, so converting first keeps "Recording SHALL never throw", "Logged failures lead with the server's own error" and the five-level cause bound. The hook is inherited by Fastify's child loggers. Pino's own `err` serializer never sees an error.
+The hook calls `errorRecord` inside a guard. `errorRecord` protects most reads but not all: an aggregate error whose `errors` getter throws escapes it today (#693). If it throws, the hook records a fixed `UnrecordableError` record naming `caughtBy`.
+
+**Rationale.** Pino reads `.message` from an `err` value to fill a missing message, before any formatter or serializer runs, and a throwing getter escapes. Converting first keeps "Recording SHALL never throw", "Logged failures lead with the server's own error" and the five-level cause bound. The hook is inherited by Fastify's child loggers. Pino's own `err` serializer never sees an error.
 
 **Rejected.** `formatters.log` and a custom `err` serializer both run after Pino has read the message.
 
@@ -141,7 +149,7 @@ The request recorder (`events/request-recorder.ts`) writes through `log` and kee
 
 ### D8. Tests
 
-- **Capturing:** `captureLogs(t)` in `tests/support` swaps the module's stream for one that keeps each parsed record, and restores it when the test ends. It captures everything written through the module, Fastify's lines included.
+- **Capturing:** `captureLogs(t)` in `tests/support` swaps the module's stream for one that keeps each line as written and its parsed record, and restores it when the test ends. It captures everything written through the module, Fastify's lines included.
 - **Quiet by default:** the test scripts already preload `tooling/test-placement/guard.mjs`. A second preload sets the stream to discard, so tests that pass `discardLog` today need nothing. Under Vitest this becomes a `setupFiles` entry.
 - **Level:** captured records include `debug`, as `recordingLog` does.
 
@@ -160,7 +168,9 @@ Two review rounds each found a caller left broken between PRs by a removed param
 - **`processLog` and `EventLog`** write through the module, so every logger an entry point builds is already the root logger behind the old interface. `runEntrypoint` keeps handing one to `main`.
 - **`discardLog`** still writes nothing, and **`recordingLog`** stays an independent recorder with its own options, backed by its own Pino instance.
 - **`rawOutputEvents.attach`** keeps working.
-- **The failure-run helpers** take their logger as optional. They write to it when given and to `log` when not, so an unconverted caller and its recorder-based tests behave as before.
+- **The failure-run helpers** keep their two parameters, and the first accepts `undefined`. They write to the logger when given one and to `log` when given `undefined`, so an unconverted caller and its recorder-based tests behave as before.
+- **The codemod** for phase 1 and its tests are added here, so no phase 1 PR depends on another.
+- **`tests/support/web-logging.ts`** collects from both places at once: the recorder it still passes to routes that have not been converted, and `captureLogs` for what Fastify and the request recorder now write through the root. Its tests read one combined list, so no assertion loses a record while its producer waits for phase 1.
 
 Nothing outside `src/events`, the two server factories, the request recorder and the media worker changes.
 
@@ -173,7 +183,7 @@ log.write('prepare_target_read_failed', { issue_code, error })
 log.warn({ event: 'prepare_target_read_failed', issue_code, error })
 ```
 
-The codemod reads each event's level from the catalogue. Every logger parameter and default stays in place, unused, so no caller in another area breaks. A converted body stops passing a logger to the failure-run helpers, so all of its records go the same way. A test that read a converted function's records from a recorder moves to `captureLogs` in the same PR, wherever the test lives.
+The codemod reads each event's level from the catalogue. Every logger parameter and default stays in place, unused, so no caller in another area breaks. A converted body passes `undefined` to the failure-run helpers, so all of its records go the same way. A test that read a converted function's records from a recorder moves to `captureLogs` in the same PR, wherever the test lives.
 
 **Phase 2: PR-E.** One mechanical PR removes every logger parameter and argument across `src` and `tests`, then the old names, the catalogue and the adapter. The typecheck proves it complete.
 
@@ -207,7 +217,7 @@ Failure behaviour:
 - **Existing suites:** the redaction property test, the request-recorder sequence test, the failure-run tests and the process logging tests keep passing, adapted only where they named `framework_*` events, `dropped_fields` or an always-written record.
 - **Guest:** the guest build leaves third-party packages external and loads them from the runner image. Two separate checks:
   - **Start-up in the image.** `scripts/build-guest.cjs` resolves `pino`, and the built guest entry, started in the runner image with no pairing material, loads Pino and writes its refusal as one JSON record on stderr. This needs only the image.
-  - **The marker.** The guest writes `bench-turn-claimed` only after a paired coordinator sends a command. `guest-turn.claim.functional.test.ts` drives the real guest turn code with such a peer and keeps covering the marker's exact text beside the guest's records.
+  - **The marker.** The guest writes `bench-turn-claimed` only after a paired coordinator sends a command, and the paired test replaces the callback that writes it. Task 5 exports the entry point's own marker callback and adds a functional test that runs it in a child process beside a `log` call, reading stderr: one line is exactly `bench-turn-claimed`, the other is a JSON record, and stdout is empty.
 - **Launcher:** `pnpm test:dev`, with new cases for `message` records and the unchanged case of an event record with no `time`.
 - **Not verified by tests:** context across a DBOS workflow. Task 1 checks it by hand and records the result.
 - **How tests are run:** unit files with `npx tsx --test <file>`; integration and functional files with `pnpm db:intake test:files <file>...`; the full PostgreSQL and process tiers in CI.
