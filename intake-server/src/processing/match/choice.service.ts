@@ -7,11 +7,13 @@ import type {
   MatchOutcomeDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'
-import { confirmsMergedIdentity } from './correction.ts'
+import { confirmsMergedIdentity } from './correction.service.ts'
 import { operatorLot } from './keys.ts'
 import { coveredOf } from './outcome.ts'
-import { closeQuestion, recordOutcome, skippedStages, tellOutcome } from './settle.ts'
-import { currentBinding, lockMatch, requestSearch, type MatchRow } from './state.ts'
+import { closeQuestion, recordOutcome, skippedStages, tellOutcome } from './settle.service.ts'
+import { currentBinding, lockMatch, requestSearch, type MatchRow } from './state.service.ts'
+import { updateMatchDecided } from './match.repository.ts'
+import { insertOwnPart } from './outcomes.repository.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
@@ -115,11 +117,7 @@ export async function recordOperatorChoice(
     targetPartPk: input.partPk,
   })
   const revision = BigInt(outcome.revision)
-  await client.query(
-    `UPDATE public.processing_match SET state='decided', waits=ARRAY['images']::text[],
-       outcome_revision=$2, question_id=NULL, updated_at=now() WHERE lot_id=$1`,
-    [input.lotId, revision.toString()],
-  )
+  await updateMatchDecided(client, input.lotId, revision.toString(), 'decided', ['images'])
   await tellOutcome(
     client,
     snapshot,
@@ -151,14 +149,6 @@ export async function recordOwnParts(
     if (!row || !(await confirmsMergedIdentity(client, snapshot, lot))) {
       continue
     }
-    await client.query(
-      `INSERT INTO public.processing_match_own_part(lot_id,part_subject_id,identifiers,identity_revision)
-       SELECT $1, $2, public.processing_match_part_identifiers(s.value), $3
-       FROM public.capture_selection s
-       WHERE s.subject_id=$2 AND s.field='choice'
-       ORDER BY s.version DESC LIMIT 1
-       ON CONFLICT (lot_id, part_subject_id) DO NOTHING`,
-      [lotId, lot.part_subject_id, row.identityRevision.toString()],
-    )
+    await insertOwnPart(client, lotId, lot.part_subject_id, row.identityRevision.toString())
   }
 }

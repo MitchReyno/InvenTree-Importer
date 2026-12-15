@@ -22,30 +22,30 @@ import type {
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { matchSearch } from '#/processing/match/search.ts'
+import { matchSearch } from '#/processing/match/search.service.ts'
 import {
   settleInTransaction,
   settlePendingSearches,
   MatchDeferFailed,
   type MatchOutcome,
   type MatchSearch,
-} from '#/processing/match/settle.ts'
+} from '#/processing/match/settle.service.ts'
 import {
   MATCH_SWEEP_APPLICATION,
   MATCH_SWEEP_CONNECTIONS,
   matchSweepRuns,
   startMatchSweep,
-  UI_EVENT_CHANNEL,
   type SweepOptions,
-} from '#/processing/match/sweep.ts'
+} from '#/processing/match/sweep.service.ts'
+import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
 import { MATCH_SWEEP_GAP_MS } from '#/processing/match/sweep-schedule.ts'
 import { systemClock } from '#/time/clock.ts'
 import { fastClock } from '#test/support/clocks.ts'
 import { until } from '@invimport/test-kit/io'
 import { recordingLog, type RecordingLog, discardLog, type EventLog } from '#/events/log.ts'
 import type { Pool, PoolClient, QueryResult } from 'pg'
-import { matchGate } from '#/processing/match/gate.ts'
-import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
+import { currentBinding, decodeRequest } from '#/processing/match/state.service.ts'
 import { database, transaction } from '#/db/database.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'

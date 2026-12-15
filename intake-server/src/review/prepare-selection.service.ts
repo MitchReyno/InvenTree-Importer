@@ -82,7 +82,7 @@ import {
   runValidations,
   type MatchGateDeps,
 } from './match-gate.service.ts'
-import type { ValidationStanding } from '#/processing/match/validation.ts'
+import type { ValidationStanding } from '#/processing/match/validation.service.ts'
 import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 

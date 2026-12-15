@@ -157,7 +157,7 @@ test('the root config applies the clock rules to an intake source that is not li
     return result.messages.map((message) => `${message.line}: ${message.ruleId}`)
   }
 
-  assert.deepEqual(await lint('intake-server/src/processing/match/sweep.ts'), [
+  assert.deepEqual(await lint('intake-server/src/processing/match/sweep.service.ts'), [
     '1: no-restricted-imports',
     '2: no-restricted-properties',
   ])

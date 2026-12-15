@@ -3,7 +3,7 @@ import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { workerRunsProfiles } from './worker-profiles.ts'
-import { attemptNotHeld } from '#/processing/match/held.ts'
+import { attemptNotHeld } from '#/processing/match/held.repository.ts'
 import { commands } from '#/db/schema.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.service.ts'

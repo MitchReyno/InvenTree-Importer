@@ -1,6 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { and, eq, isNull } from 'drizzle-orm'
 import { strictJson } from '@invimport/contracts/json'
 import {
   validate,
@@ -14,7 +13,7 @@ import {
   type ResearchV1Dto,
   type RetainedSessionProposalDto,
 } from '@invimport/contracts'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { lockCaptureForInputSettlement } from '#/capture/capture.service.ts'
 import { recordLotLabel } from '#/capture/evidence-observations.service.ts'
@@ -33,16 +32,16 @@ import {
   searchKeysOf,
   withAmendment,
   withNote,
-} from './identity.ts'
+} from './identity.service.ts'
 import { MAX_MATCH_KEYS } from '@invimport/contracts'
 import { operatorKeys, noteKeys, searchable, strongKey } from './keys.ts'
 import { matchQuestion } from './questions.ts'
-import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.ts'
-import { pinsOf } from './queue.ts'
+import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.service.ts'
+import { pinsOf } from './queue.service.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 import type { EventLog } from '#/events/log.ts'
-import { processingIdentityWork, processingIdentityWorkSettlements } from './schema.ts'
-import { openMatchQuestion, settleWithoutReads, tellOutcome } from './settle.ts'
+import type { processingIdentityWork } from './schema.ts'
+import { openMatchQuestion, settleWithoutReads, tellOutcome } from './settle.service.ts'
 import {
   currentBinding,
   decodeIdentity,
@@ -52,7 +51,7 @@ import {
   requestSearch,
   sameBinding,
   type MatchRow,
-} from './state.ts'
+} from './state.service.ts'
 import { lockLot } from '#/capture/reads.service.ts'
 import {
   leadJobOfBatch,
@@ -60,6 +59,17 @@ import {
   proposalMatchOfLot,
 } from '#/processing/reads.service.ts'
 import { addSupersededStale } from '#/processing/writes.service.ts'
+import {
+  insertIdentityWork,
+  insertWorkSettlement,
+  selectIdentityWork,
+  selectMergedRevisions,
+  selectPendingProposals,
+  selectPendingWork,
+  selectWorkSettlement,
+} from './identity-work.repository.ts'
+import { updateQuestionBinding } from './questions.repository.ts'
+import { updateMatchAsked } from './match.repository.ts'
 
 /** A lot's identity takes in at most this many noted proposals, as its contract bounds. */
 const MAX_IDENTITY_PROPOSALS = 32
@@ -110,12 +120,7 @@ async function knownRevisions(client: PoolClient, publisher: Publisher, lotId: s
     known.add(applied.identityRevision)
   }
   // Revisions its own amendments made: a later amendment of the same session builds on them.
-  const own = await client.query<{ revision: string }>(
-    `SELECT s.identity_revision::text AS revision FROM public.processing_identity_work w
-     JOIN public.processing_identity_work_settlement s ON s.proposal_id=w.proposal_id
-     WHERE w.lot_id=$1 AND w.lineage_id=$2 AND s.outcome='merged'`,
-    [lotId, publisher.lineageId],
-  )
+  const own = await selectMergedRevisions(client, lotId, publisher.lineageId)
   for (const row of own.rows) {
     known.add(BigInt(row.revision))
   }
@@ -123,22 +128,7 @@ async function knownRevisions(client: PoolClient, publisher: Publisher, lotId: s
 }
 
 async function pendingWork(client: PoolClient, lotId: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ proposalId: processingIdentityWork.proposalId })
-      .from(processingIdentityWork)
-      .leftJoin(
-        processingIdentityWorkSettlements,
-        eq(processingIdentityWorkSettlements.proposalId, processingIdentityWork.proposalId),
-      )
-      .where(
-        and(
-          eq(processingIdentityWork.lotId, lotId),
-          isNull(processingIdentityWorkSettlements.proposalId),
-        ),
-      )
-      .limit(1),
-  )
+  const rows = await selectPendingWork(client, lotId)
   return rows[0]?.proposalId
 }
 
@@ -232,20 +222,16 @@ export async function recordIdentityWork(
       "The lot's identity changed since you last read it. Read your inbox and brief, then publish again.",
     )
   }
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(processingIdentityWork)
-      .values({
-        proposalId,
-        kind,
-        lotId,
-        batchId: publisher.batchId,
-        lineageId: publisher.lineageId,
-        attemptId: publisher.attemptId,
-        baseRevision: row.identityRevision,
-        binding: await currentBinding(client, lotId),
-      }),
-  )
+  await insertIdentityWork(client, {
+    proposalId,
+    kind,
+    lotId,
+    batchId: publisher.batchId,
+    lineageId: publisher.lineageId,
+    attemptId: publisher.attemptId,
+    baseRevision: row.identityRevision,
+    binding: await currentBinding(client, lotId),
+  })
 }
 
 /**
@@ -282,18 +268,13 @@ async function settleWork(
   identityRevision: bigint,
   extra: { labelSuggestion?: string; questionId?: string } = {},
 ) {
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .insert(processingIdentityWorkSettlements)
-      .values({
-        proposalId: work.proposalId,
-        outcome,
-        identityRevision,
-        labelSuggestion: extra.labelSuggestion ?? null,
-        questionId: extra.questionId ?? null,
-      })
-      .onConflictDoNothing(),
-  )
+  await insertWorkSettlement(client, {
+    proposalId: work.proposalId,
+    outcome,
+    identityRevision,
+    labelSuggestion: extra.labelSuggestion ?? null,
+    questionId: extra.questionId ?? null,
+  })
 }
 
 async function proposalOf(client: PoolClient, proposalId: string) {
@@ -421,15 +402,15 @@ async function askWithoutSearch(
   const question = matchQuestion(input.kind, label, result)
   const opened = await openMatchQuestion(client, fresh, question, generation)
   // The question holds for the Capture binding it was asked under.
-  await client.query('UPDATE public.processing_match_question SET binding=$2 WHERE id=$1', [
+  await updateQuestionBinding(client, opened.id, JSON.stringify(fresh.binding))
+  await updateMatchAsked(
+    client,
+    row.lotId,
+    generation.toString(),
+    opened.revision.toString(),
     opened.id,
-    JSON.stringify(fresh.binding),
-  ])
-  await client.query(
-    `UPDATE public.processing_match SET settled_generation=$2, outcome_revision=$3, state='question',
-       waits=ARRAY['research','images']::text[], question_id=$4, updated_at=now()
-     WHERE lot_id=$1`,
-    [row.lotId, generation.toString(), opened.revision.toString(), opened.id],
+    'question',
+    ['research', 'images'],
   )
   await tellOutcome(client, snapshot, row.lotId, fresh.outcomeRevision, opened.revision)
   return { revision: requested.identityRevision, questionId: opened.id }
@@ -584,12 +565,7 @@ export async function applyIdentityWork(
   config: ProcessingConfig,
   proposalId: string,
 ) {
-  const found = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(processingIdentityWork)
-      .where(eq(processingIdentityWork.proposalId, proposalId)),
-  )
+  const found = await selectIdentityWork(client, proposalId)
   const work = found[0]
   if (!work) {
     return undefined
@@ -599,12 +575,7 @@ export async function applyIdentityWork(
   // The lot row with the other Capture heads, before any job lock a notice takes.
   await lockLot(client, work.lotId)
   const row = await lockMatch(client, work.lotId)
-  const settled = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: processingIdentityWorkSettlements.proposalId })
-      .from(processingIdentityWorkSettlements)
-      .where(eq(processingIdentityWorkSettlements.proposalId, proposalId)),
-  )
+  const settled = await selectWorkSettlement(client, proposalId)
   if (settled.length) {
     return undefined
   }
@@ -768,25 +739,20 @@ export async function applyPendingIdentityWork(
   limit = IDENTITY_WORK_LIMIT,
   runs?: IdentityWorkRuns,
 ) {
-  const pending = await pool
-    .query<{ proposal_id: string }>(
-      `SELECT w.proposal_id FROM public.processing_identity_work w
-     JOIN public.capture_batch b ON b.id=w.batch_id
-     WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
-       AND NOT EXISTS (SELECT 1 FROM public.processing_identity_work_settlement s
-                       WHERE s.proposal_id=w.proposal_id)
-     ORDER BY w.recorded_at, w.proposal_id
-     LIMIT $4`,
-      [config.actorId, config.targetId, config.targetContextId, limit],
-    )
-    .catch((error: unknown) => {
-      const failure = new IdentityWorkFailed('identity_work_failed', { cause: error })
-      if (!runs) {
-        throw failure
-      }
-      runs.failed(PENDING_READ, { error: failure })
-      return undefined
-    })
+  const pending = await selectPendingProposals(
+    pool,
+    config.actorId,
+    config.targetId,
+    config.targetContextId,
+    limit,
+  ).catch((error: unknown) => {
+    const failure = new IdentityWorkFailed('identity_work_failed', { cause: error })
+    if (!runs) {
+      throw failure
+    }
+    runs.failed(PENDING_READ, { error: failure })
+    return undefined
+  })
   if (!pending) {
     return []
   }

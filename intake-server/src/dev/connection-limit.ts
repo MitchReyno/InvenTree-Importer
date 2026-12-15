@@ -1,5 +1,5 @@
 import { DEFAULT_POOL_CONNECTIONS } from '#/db/database.ts'
-import { MATCH_SWEEP_CONNECTIONS } from '#/processing/match/sweep.ts'
+import { MATCH_SWEEP_CONNECTIONS } from '#/processing/match/sweep.service.ts'
 import type { ManualRunnerConfig } from '#/review/runner.service.ts'
 import { escapeIdentifier, type Pool } from 'pg'
 
