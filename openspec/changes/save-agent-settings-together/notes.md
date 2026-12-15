@@ -1737,3 +1737,33 @@ Independent read-only review of `501d59341` confirmed round 6's fixes 1 and 4 an
 
 **Adversarial pass.** An invalidation followed by a failed discovery, then two more rounds (list stays marked, the earlier version is not read); Try again without invalidation (goes to the guest, then reads the named version); a second invalidation during a discovery (the mark stays, by `invalidation_seq`; checked by reading the statement, not by a test); a discovery naming no sign-in (no list read is requested); a stop during the starting write (guest not asked, request stands, `reading_since` cleared); the scope-level worker's functional tests under a VM profile (unchanged, pass). Found nothing further.
 
+### PR-C review 8 (c2868a68c) and impact before review 9 (2026-12-15)
+
+Independent read-only review of `c2868a68c` confirmed round 7's fix and returned `CHANGES_REQUESTED` with one Important finding and one out-of-scope Minor.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Important | A failed discovery answered its request and kept the invalidation, but nothing asked again. After the guest recovered, a freshly read list stayed marked as from an earlier sign-in until someone refreshed. | An unconfirmed invalidation is itself due for discovery, at the generation poll's pace (`discoveryDue`), with the failure shown between attempts. |
+| 2 | Minor, out of scope (main drops the signal at the same place) | The guest reader checked its signal and then dropped it, so a discovery waiting for a command connection could still send after a stop. | The signal is passed to the bridge's command, which already takes one. |
+
+**The scope-request class, sixth round: a sequence test instead of another scenario.** Rounds 3 to 8 each found an order of events the scenario tests had not listed. `vm-catalog-sequence.integration.test.ts` now generates them: one operator's refreshes and invalidations, the guest signing in and out and turning busy, outdated or unreadable, status observations and worker rounds, with a refresh or invalidation also injected while the worker waits on the guest. After every step a stored list must not read as current while an invalidation is unconfirmed. At the end the guest recovers and nobody clicks: the invalidation must settle and the mark clear; then one refresh must leave the list current, with no request, read or mark left on the scope's row.
+
+The rule, complete:
+
+- On a VM agent profile the scope's row carries only default discovery: its request, its outcome and the invalidation mark. The version rows carry lists and their reads.
+- One discovery runs at a time, with at most one follow-up, and none starts after the stop signal.
+- A discovery answers only the request it started from. A busy guest answers nothing.
+- An invalidation is settled only by a discovery that succeeds and started after it. Until then it is due for discovery again at the poll's pace, a refresh asks for a discovery and no list read, and the stored list reads as from an earlier sign-in.
+- A successful discovery asks for the list of the version the guest named.
+- The catalogue shows an outstanding discovery as a read in progress, and a failed one when it is later than the version's own attempt.
+
+**Seed search.** 1,080 seeds (six runs of 180; a run is one test inside the 60 s limit) pass. Two mutants fail it: the retry clause removed (seed 12), and the invalidation fence removed from `updateCatalogReadEnded` (seed 3). The search's own first failures were in the test: it kept injecting refreshes in the final phase, expected a signed-out kind's earlier list to lose its mark, and let one seed's observed default carry into the next.
+
+**Impact check.** Searches used: `discoveryDue` and `staleSignIn` in `worker.service.ts`; `guestDefaultVersion(` (two callers, the read's own lookup passes no signal as before); `credentialCommand(` implementations of `GuestCatalog`.
+
+- **Readers.** `discoverDefaults` is the only reader of the due rule. A retry sets `reading_since`, so the catalogue shows a read in progress during each attempt.
+- **Siblings.** The scope-level worker does not run discovery. The version pass's own retry of a failed list read is unchanged.
+- **State.** No field is added. `attempted_at` on the scope's row is now also read, as the last discovery attempt's time.
+
+**Adversarial pass.** The sequence test's search above is the pass for event order. By hand: a kind whose method has no reader while the mark stands (the request is cleared and the row skipped each round, as before); the poll interval at its default, where a retry follows a failure by a minute; a stop while the bridge waits for a command connection (the signal now reaches the bridge). Found nothing further.
+

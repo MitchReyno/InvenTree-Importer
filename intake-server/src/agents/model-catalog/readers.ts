@@ -63,7 +63,11 @@ export interface GuestCatalog {
     signal?: AbortSignal,
     method?: CatalogAuthentication,
   ): Promise<BridgeCatalogAnswer>
-  credentialCommand(command: CredentialCommand, budgetMs: number): Promise<BridgeCommandAnswer>
+  credentialCommand(
+    command: CredentialCommand,
+    budgetMs: number,
+    cancel?: AbortSignal,
+  ): Promise<BridgeCommandAnswer>
 }
 
 /** The guest's `list` answers in this, well inside the worker's generation read. */
@@ -93,6 +97,7 @@ async function guestDefaultVersion(
   catalog: GuestCatalog,
   provider: CatalogProvider,
   method: CatalogAuthentication,
+  signal?: AbortSignal,
 ) {
   const command: CredentialCommand =
     method === 'api_key'
@@ -100,7 +105,7 @@ async function guestDefaultVersion(
       : provider === 'claude'
         ? { provider, action: 'list', kind: 'token' }
         : { provider, action: 'list', kind: 'signin' }
-  const answer = await catalog.credentialCommand(command, GUEST_LIST_MS)
+  const answer = await catalog.credentialCommand(command, GUEST_LIST_MS, signal)
   if (answer.outcome === 'versions' && answer.kind === command.kind) {
     return answer.default.version_id
   }
@@ -186,8 +191,10 @@ export function guestReader(
       }
     },
     async generation(signal) {
-      signal?.throwIfAborted()
-      return (await guestDefaultVersion(catalog, provider, method)) ?? GUEST_SIGNED_OUT_GENERATION
+      return (
+        (await guestDefaultVersion(catalog, provider, method, signal)) ??
+        GUEST_SIGNED_OUT_GENERATION
+      )
     },
   }
 }

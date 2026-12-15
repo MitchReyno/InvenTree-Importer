@@ -195,13 +195,22 @@ export function modelCatalogWorker(options: CatalogWorkerOptions) {
    * sign-in change is unconfirmed. Asking the guest for the kind's default records it, and a
    * failure is kept on the scope's row.
    */
+  /** A request, or a sign-in change no discovery has confirmed, retried at the poll's pace. */
+  function discoveryDue(row: CatalogRow) {
+    if (row.refreshRequestedAt) {
+      return true
+    }
+    const last = row.attemptedAt?.getTime() ?? 0
+    return row.staleSignIn && clock.epochMs() - last >= pollMs
+  }
+
   async function discoverDefaults() {
     if (stopping.signal.aborted) {
       return
     }
     const rows = await readCatalogRows(pool, scope)
     for (const row of rows) {
-      if (!row.refreshRequestedAt || stopping.signal.aborted) {
+      if (!discoveryDue(row) || stopping.signal.aborted) {
         continue
       }
       const key = { provider: row.provider, authentication: row.authentication }
