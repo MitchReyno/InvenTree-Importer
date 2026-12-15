@@ -86,6 +86,9 @@ class Clock:
         return self.now
 
     def sleep(self, seconds):
+        # As time.sleep does.
+        if seconds < 0:
+            raise ValueError("sleep length must be non-negative")
         self.sleeps += 1
         self.now += seconds
 
